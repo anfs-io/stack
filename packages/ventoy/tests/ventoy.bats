@@ -557,3 +557,13 @@ STUB
   run "$VENTOY" config get VENTOY_IMAGE_SIZE
   [ "$output" = "32G" ]
 }
+
+@test "every summary is a line that stands alone, the details after a blank line (core's rule)" {
+  local name summary first bad=""
+  while IFS=$'\t' read -r -d '' name summary; do
+    first="${summary%%$'\n'*}"
+    (( ${#first} < 72 )) || bad+="$name: ${#first} characters"$'\n'
+    [[ "$summary" != *$'\n'* || "${summary#*$'\n'}" == $'\n'* ]] || bad+="$name: no blank line"$'\n'
+  done < <("$VENTOY" __summaries)
+  [ -z "$bad" ] || { printf '%s' "$bad"; false; }
+}

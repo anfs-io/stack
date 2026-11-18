@@ -43,50 +43,72 @@ EX_UNAVAIL=69
 
 CLI_TOOL=ventoy
 
-cli_group disk "The disk itself: list the USB disks, install or upgrade Ventoy on one, show it"
-cli_cmd "disk list" "USB disks: DEVICE SIZE VENTOY USB-ID BUS:ADDR MOUNTED NAME (VENTOY: yes
-when Ventoy is on it; macOS: the ids are what QEMU passthrough takes)" --alias ls
-cli_cmd "disk prepare" "Install Ventoy to a USB disk, e.g. /dev/sdb, or a disk image
-(Linux; ERASES the disk). Never found for you: name it, or set VENTOY_DISK. A path
-that does not exist yet is created as a sparse disk image: ventoy disk prepare
-~/ventoy.img --size 32G. Other options go on to Ventoy2Disk.sh: -g (GPT), -s
-(secure boot), -L LABEL, -r MiB" \
+cli_group disk "The disk: find it, install or upgrade Ventoy on it"
+cli_cmd "disk list" "The USB disks, and which have Ventoy
+
+DEVICE SIZE VENTOY USB-ID BUS:ADDR MOUNTED NAME. VENTOY is yes when Ventoy is on
+it (a VTOYEFI partition). macOS: the ids are what QEMU passthrough takes." --alias ls
+cli_cmd "disk prepare" "Install Ventoy on a USB disk or a disk image (erases it)
+
+Linux. The disk is never found for you: name it (/dev/sdb), or set VENTOY_DISK.
+A path that does not exist yet is created as a sparse disk image:
+  ventoy disk prepare ~/ventoy.img --size 32G
+Other options go on to Ventoy2Disk.sh: -g (GPT), -s (secure boot), -L LABEL,
+-r MiB." \
   --opt "-f --force: Reinstall even if Ventoy is already on the disk" \
   --opt "--size SIZE: Size of a new image (default \$VENTOY_IMAGE_SIZE, else 64G)" \
   --passthrough --arg "[disk]"
 cli_cmd "disk update" "Upgrade Ventoy on the disk, keeping its ISOs (Linux)" --arg "[disk]"
-cli_cmd "disk status" "Show Ventoy on the disk: its version, partition style, secure boot
-(Linux; Ventoy2Disk.sh -l)" --arg "[disk]"
-cli_cmd "disk path" "Print the disk: VENTOY_DISK, else the one Ventoy disk plugged in:
-pmm up <machine> --media \"\$(ventoy disk path)\""
-cli_cmd list "ISOs: SIZE STATUS ISO. With no place, the disk's against the selection
-(VENTOY_ISO_DIR): on disk, only on disk, differs, not copied, what sync would change.
-disk:[glob] the disk's alone; store:[glob] the store's: SIZE STATUS ID ISO, STATUS
-selected or not selected, ID the catalogue's" --alias ls --arg "[place]"
-cli_cmd copy "Copy ISOs from one place to another, the destination last, like cp:
-ventoy cp store:arch disk:, ventoy cp disk: store:, ventoy cp 'disk:deb*' ~/isos. A
-place is disk:<glob> (paths as ventoy ls disk: shows them; disk: alone, every ISO)
-or store:<id|glob> (a catalogue id, or a glob over the store's names and ids); a
-destination is disk:, store: or a directory. To disk: each is selected (a link in
-VENTOY_ISO_DIR), so sync keeps it there; a newer version of an id replaces the one
-selected before. To store: from the disk, an ISO goes in under the catalogue id
-whose file name it has, checked against its sha256, and is selected. Nothing is
-downloaded: ventoy iso pull <id> does that" --alias cp \
+cli_cmd "disk status" "Ventoy on the disk: its version, partition style, secure boot
+
+Linux: Ventoy2Disk.sh -l." --arg "[disk]"
+cli_cmd "disk path" "Print the disk: VENTOY_DISK, else the Ventoy disk plugged in
+
+For another tool's line: pmm up <machine> --media \"\$(ventoy disk path)\""
+cli_cmd list "The ISOs on the disk, or in the store, and where they differ
+
+  ventoy ls              the disk against the selection (VENTOY_ISO_DIR): on disk,
+                         only on disk, differs, not copied (what sync would change)
+  ventoy ls disk:[glob]  the disk's ISOs alone
+  ventoy ls store:[glob] the store's: SIZE STATUS ID ISO, STATUS selected or not
+                         selected, ID the catalogue's" --alias ls --arg "[place]"
+cli_cmd copy "Copy ISOs between the disk, the store and a directory
+
+The destination comes last, as with cp:
+  ventoy cp store:arch disk:
+  ventoy cp disk: store:
+  ventoy cp 'disk:deb*' ~/isos
+A source is disk:<glob> (paths as ventoy ls disk: shows them; disk: alone is every
+ISO) or store:<id|glob> (a catalogue id, or a glob over the store's names and ids).
+A destination is disk:, store: or a directory.
+To disk:, each ISO is selected (a link in VENTOY_ISO_DIR), so sync keeps it there;
+a newer version of an id replaces the one selected before.
+To store:, from the disk, an ISO goes in under the catalogue id whose file name it
+has, checked against its sha256, and is selected.
+Nothing is downloaded: ventoy iso pull <id> does that." --alias cp \
   --opt "-k --keep: Keep the older version selected" \
   --opt "-a --add: To store:, add an ISO no catalogue entry names, as ventoy iso add <file>" \
   --arg "[place...]"
-cli_cmd remove "Delete ISOs from the disk or the store, and deselect them, so sync does not
-put them back: ventoy rm 'disk:arch*', ventoy rm store:arch ('disk:*' for every ISO)" \
+cli_cmd remove "Delete ISOs from the disk or the store, and deselect them
+
+Deselected, so sync does not put them back:
+  ventoy rm 'disk:arch*'
+  ventoy rm store:arch
+  ventoy rm 'disk:*'      every ISO on the disk" \
   --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..."
-cli_cmd sync "Make the disk's ISOs match VENTOY_ISO_DIR exactly: copy missing or
-changed ISOs, remove all others. Refused when nothing is selected, unless --empty" \
+cli_cmd sync "Make the disk's ISOs match the selection exactly
+
+Copies what is missing or changed from VENTOY_ISO_DIR and removes every other ISO.
+Refused when nothing is selected, unless --empty." \
   --opt "-n --dry-run: Show what would change" --opt "-y --yes: Do not ask before applying" \
   --opt "--empty: With nothing selected, remove every ISO from the disk"
 # The catalogue and the store are anfs's, and so is the group: `ventoy iso ls [-c]`, `ventoy iso pull`
 # are `anfs iso` and `pmm iso` (lib/anfs/iso.sh)
 anfs_iso_cli
-cli_cmd info "Where everything is: the Ventoy release, the disk, the selection, the store
-and the catalogue files"
+cli_cmd info "Where everything is: Ventoy, the disk, the selection, the store
+
+The Ventoy release, the disk (found or VENTOY_DISK), the selection, the store and
+each catalogue file, with its entry count."
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
