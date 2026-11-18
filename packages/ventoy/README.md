@@ -6,9 +6,10 @@ A wrapper around the upstream [Ventoy](https://www.ventoy.net) release: it prepa
 ```bash
 ventoy disk list                      # USB disks: DEVICE SIZE VENTOY USB-ID BUS:ADDR MOUNTED NAME
 ventoy disk prepare /dev/sdb          # install Ventoy (Linux; ERASES the disk, asks for its path)
-ventoy iso ls -c                      # the catalogue: ISO STATUS NAME ARCH FILE SIZE
-ventoy iso pull debian proxmox        # download into the store
-ventoy cp store:debian store:proxmox disk:   # select both, copy them to the disk
+ventoy iso update                     # ask the publishers for each ISO's newest release
+ventoy iso ls -c                      # the catalogue: ISO STATUS ARCH VERSION FILE SIZE
+ventoy iso pull alpine proxmox        # download into the store
+ventoy cp store:alpine store:proxmox disk:   # select both, copy them to the disk
 ventoy ls                             # the disk against the selection: what sync would change
 ventoy sync -y                        # make the disk match the selection exactly
 ventoy cp disk: store:                # the other way: the disk's ISOs into the store, selected
@@ -55,16 +56,18 @@ anfs source (stack ships one), `~/.config/anfs/isos.yml` for your own entries, a
 `anfs iso` and `pmm iso` are the same commands, from the same code (core's `lib/anfs/iso.sh`):
 
 ```bash
+ventoy iso update [alpine]            # ask the publishers for the newest releases (no other command reads their pages)
 ventoy iso ls ['deb*']                # the store: what you have, verified, outdated, unlisted
-ventoy iso ls -c ['deb*']             # the catalogue: what you could have
-ventoy iso show 'deb*'                # each entry, which isos.yml defines it, its file and sum
-ventoy iso pull [-f] debian           # download and verify, without a disk (alias: get)
+ventoy iso ls -c ['deb*']             # the catalogue: what you could have, release by release
+ventoy iso show 'deb*'                # each entry, which isos.yml defines it, its releases and sums
+ventoy iso pull [-f] alpine           # the newest, downloaded and verified (alias: get)
+ventoy iso pull ubuntu@24.04          # the newest 24.04.x; ubuntu@24.04.3 that one
 ventoy iso add ~/Downloads/some.iso --id some     # your own: copied into the store, pinned
 ventoy iso add https://example.org/x.iso --checksum-url https://example.org/SHA256SUMS
-ventoy iso rm debian                  # delete the file (an id, a file name or a glob)
+ventoy iso rm alpine                  # delete its files, every release (an id, alpine@3.24.1, a file name, a glob)
 ventoy iso rm -c some                 # drop an entry of your own; its file stays
-ventoy iso path debian
-ventoy iso prune                      # delete the files no entry names
+ventoy iso path alpine
+ventoy iso prune                      # delete the files no entry names now: strays, and outdated releases
 ```
 
 As with `git branch -r` or `pacman -S`, `-c` turns `ls` and `rm` from the store to the
@@ -72,14 +75,18 @@ catalogue. `remove` asks before it deletes a file whose entry has no url (one `i
 nothing can pull it again. `prune` refuses to run while an `isos.yml` cannot be read as a list of
 entries, or when there are no entries at all, since every file would then look unnamed.
 
-An amd64 ISO is listed on an arm64 Mac too: putting it on a Ventoy disk is what this is for.
+Most entries are products: they say where the publisher lists its releases (`find:`) and how a
+release's file and URLs are made, so a new release needs no edit, only `ventoy iso update`. A
+release is `<id>@<version>`; the id alone is the newest found. The ISOs go on a PC's disk, so an
+id means its amd64 release here whatever this machine is (`VENTOY_ARCH`, default amd64; an arm64
+ISO is `VENTOY_ARCH=arm64`).
 
 `ventoy isos` and `ventoy get` are gone: `ventoy iso ls -c` and `ventoy iso pull` replace them,
 and selecting for the disk is `ventoy cp store:<id> disk:`.
 
 ## What goes on the disk
 
-ventoy's settings (`VENTOY_DISK`, `VENTOY_ISO_DIR`, `VENTOY_IMAGE_SIZE`) are documented in
+ventoy's settings (`VENTOY_DISK`, `VENTOY_ISO_DIR`, `VENTOY_IMAGE_SIZE`, `VENTOY_ARCH`) are documented in
 `~/.config/ventoy/ventoy.env`; this machine's go in `ventoy.local.env` beside it (`ventoy config
 set VENTOY_DISK=/dev/disk/by-id/...`; `ventoy config list` shows them all).
 
@@ -95,7 +102,8 @@ selected `sync` refuses, since it would remove every ISO; `--empty` clears the d
 
 - `disk:<glob>`: on the disk, matched against the paths `ventoy ls disk:` shows; `disk:` alone is
   every ISO (for `cp`; `rm` wants `'disk:*'` said).
-- `store:<id|glob>`: in the store. An id is the catalogue's, and its file has to be in the store
+- `store:<id|glob>`: in the store. An id is the catalogue's: its newest release in the store (an
+  older one when that is all there is; `store:alpine@3.24.1` a given one), which has to be there
   already: nothing downloads but `ventoy iso pull <id>`. A glob matches the store's file names and
   ids, `'store:deb*'`. Quote a glob, or the shell expands it.
 
@@ -113,13 +121,15 @@ ventoy rm 'disk:arch*'                # off the disk, and deselected (sync won't
 ventoy rm store:arch                  # out of the store with its sum, and deselected
 ```
 
-To the disk, an ISO from the store is selected; when the catalogue's entry for its id has moved on
-to a newer file, that replaces the one selected before (`-k` keeps both). The older file stays in
-the store until `ventoy iso prune`, or `ventoy rm store:<file>`.
+To the disk, an ISO from the store is selected; a newer release of an id replaces the one selected
+before (`-k` keeps both). The older file stays in the store until `ventoy iso prune`, or
+`ventoy rm store:<file>`.
 
-Into the store from the disk, an ISO goes in under the id whose file name it has, and is checked
-against the entry's sha256 (its `checksum`, else the line for it in its `checksum_url`). One that
-differs, an older release under the same name or a damaged copy, is not put in the store. When
+Into the store from the disk, an ISO goes in as the release the catalogue says it is: an entry's
+file, or a product's older release by its file name (`alpine-standard-3.24.1-x86_64.iso` is
+`alpine@3.24.1`). It is checked against that release's sha256 (a pinned one, the one `iso update`
+found, else the line for it in its publisher's checksum file). One that differs, a damaged copy,
+is not put in the store. When
 the checksum file can't be fetched (offline) the ISO goes in unverified, with a warning, and is
 checked the next time the store fetches that id. Each is selected, so `ventoy sync` after
 `ventoy cp disk: store:` changes nothing. An ISO no entry names is skipped, or with `-a` added as

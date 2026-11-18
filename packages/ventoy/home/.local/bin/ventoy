@@ -38,6 +38,10 @@ anfs_gitsrc_env
 : "${VENTOY_ISO_DIR:=$VENTOY_CACHE_HOME/isos}"
 VENTOY_MOUNT="$VENTOY_CACHE_HOME/mnt"
 : "${VENTOY_IMAGE_SIZE:=64G}"
+# The architecture of what goes on a disk: the releases the store and the catalogue mean by an id
+# (lib/anfs/iso.sh's ANFS_ISO_ARCH), whatever this machine is
+: "${VENTOY_ARCH:=amd64}"
+export ANFS_ISO_ARCH="$VENTOY_ARCH"
 
 EX_UNAVAIL=69
 
@@ -130,6 +134,8 @@ environment wins):
   VENTOY_DISK     The disk, when it is not to be found, e.g. /dev/disk/by-id/usb-... (stable across
                   replugs, unlike /dev/sdX), or a disk image, e.g. /srv/nfs/pikvm/ventoy.img
   VENTOY_IMAGE_SIZE  Size of images created by disk prepare (default 64G)
+  VENTOY_ARCH     The architecture an id means here (default amd64): store:alpine is its
+                  x86_64 release, whatever this machine is
   VENTOY_ISO_DIR  The selection, what goes on the disk (default ~/.cache/ventoy/isos): links
                   `copy` makes into the store, and any file put there by hand. Delete one to
                   drop it.
@@ -589,13 +595,21 @@ is_store_iso() {
   [[ "$1" != *.sha256 && "$1" != *.id && "$1" != *.part && "$1" != *.tmp ]]
 }
 
-# The catalogue's ids by file name, into the associative array named <var>
+# The releases (<id>@<version>) of the store's files by name, into the associative array named
+# <var>: core's anfs_iso_names_of (an entry's file, or one its file: template fits)
 catalogue_by_name() {
   local -n _by="$1"
-  local id name
-  while IFS=$'\t' read -r id name; do
-    [[ -n "${_by[$name]:-}" ]] || _by[$name]="$id"
-  done < <(catalogue_names)
+  local name ref arch file
+  local -a names=()
+  shopt -s nullglob
+  for file in "$ANFS_ISO_HOME"/*; do
+    name="${file##*/}"
+    [[ -f "$file" ]] && is_store_iso "$name" && names+=("$name")
+  done
+  [[ ${#names[@]} -gt 0 ]] || return 0
+  while IFS=$'\t' read -r name ref arch; do
+    [[ -n "${_by[$name]:-}" ]] || _by[$name]="$ref"
+  done < <(anfs_iso_names_of "${names[@]}")
 }
 
 # Resolve store:<id|glob> arguments to files in the store: STORE_FILES, and STORE_IDS beside them
@@ -611,11 +625,14 @@ resolve_store() {
   for arg in "$@"; do
     pat="${arg#store:}"
     [[ -n "$pat" ]] || cli_usage_err "store: alone names no ISO: store:<id>, or a glob, 'store:deb*' ('store:*' for every one)"
-    # A glob is never an id: yq's == takes * as a wildcard, so anfs_iso_known '*' is true
+    # A glob is never an id: yq's == takes * as a wildcard, so anfs_iso_known '*' is true.
+    # An id is its newest release in the store (an older one when that is all there is)
     if [[ "$pat" != *[\*\?\[]* ]] && anfs_iso_known "$pat"; then
-      file=$(anfs_iso_file "$pat") || exit 1
-      [[ -f "$file" ]] || die "$pat is not in the store (download it with: ventoy iso pull $pat)"
-      [[ -n "${seen[$file]:-}" ]] || { seen[$file]=1; STORE_FILES+=("$file"); STORE_IDS+=("$pat"); }
+      local -a of=()
+      anfs_iso_files_of of "$pat" "$VENTOY_ARCH"
+      [[ ${#of[@]} -gt 0 ]] || die "$pat is not in the store (download it with: ventoy iso pull $pat)"
+      file="${of[0]}"
+      [[ -n "${seen[$file]:-}" ]] || { seen[$file]=1; STORE_FILES+=("$file"); STORE_IDS+=("${pat%%@*}"); }
       continue
     fi
     matched=false
@@ -624,9 +641,9 @@ resolve_store() {
       [[ -f "$file" ]] && is_store_iso "$name" || continue
       id="${by_name[$name]:-}"
       # shellcheck disable=SC2053 # the pattern is a glob
-      [[ "$name" == $pat || ( -n "$id" && "$id" == $pat ) ]] || continue
+      [[ "$name" == $pat || ( -n "$id" && ( "$id" == $pat || "${id%%@*}" == $pat ) ) ]] || continue
       matched=true
-      [[ -n "${seen[$file]:-}" ]] || { seen[$file]=1; STORE_FILES+=("$file"); STORE_IDS+=("$id"); }
+      [[ -n "${seen[$file]:-}" ]] || { seen[$file]=1; STORE_FILES+=("$file"); STORE_IDS+=("${id%%@*}"); }
     done
     $matched || die "nothing in the store matches $arg (ventoy ls store: lists it; a catalogue ISO not downloaded yet: ventoy iso pull <id>)"
   done
@@ -823,63 +840,24 @@ copy_to_dir() {
   return "$rc"
 }
 
-# The catalogue's file names, "id<TAB>name" per line, the highest priority first.
-# TODO(core): a lookup by file name belongs in lib/anfs/iso.sh (anfs_iso_id_of); this asks
-# id by id through the public functions.
-catalogue_names() {
-  local id file
-  while IFS= read -r id; do
-    [[ -n "$id" ]] || continue
-    file=$(anfs_iso_file "$id" 2>/dev/null) || continue
-    printf '%s\t%s\n' "$id" "${file##*/}"
-  done < <(anfs_iso_ids)
-}
-
-# Check a copy against the sha256 the catalogue gives <id>: its checksum, else the line for
-# <name> in its publisher's checksum file. VERIFIED_SUM is left set when it was checked; 1 when
-# the copy is not the catalogue's file. Not checked (no sum, or none to be fetched) is a warning.
-verify_copy() {
-  local id="$1" copy="$2" name="$3" want sum_url got
-  VERIFIED_SUM=""
-  want=$(anfs_iso_get "$id" checksum)
-  want="${want,,}"
-  want="${want#sha256:}"
-  if [[ -z "$want" ]]; then
-    sum_url=$(anfs_iso_get "$id" checksum_url)
-    if [[ -z "$sum_url" ]]; then
-      warn "$id: $name not verified (its entry has no checksum)"
-      return 0
-    fi
-    want=$(anfs_iso_checksum "$sum_url" "$name") || want=""
-    if [[ -z "$want" ]]; then
-      warn "$id: $name not verified (no sum for it from $sum_url); it is checked when the store next fetches $id"
-      return 0
-    fi
-  fi
-  anfs_info "Verifying $name"
-  got=$(anfs_iso_sha256 "$copy")
-  if [[ "$got" != "$want" ]]; then
-    warn "$id: $name on the disk is not the catalogue's file (sha256 $got, not $want): an older release, or damaged; not put in the store (copy it to a directory instead)"
-    return 1
-  fi
-  VERIFIED_SUM="$got"
-}
-
-# Bring ISOs (paths on the disk) into the store under the catalogue's ids, checked against their
-# sums, and select them, so sync keeps them on the disk. One the catalogue does not name is
-# skipped, or with --add becomes an entry of your own (iso add <file>).
-# TODO(core): putting a file into the store for an existing entry belongs in lib/anfs/iso.sh
-# (anfs_iso_adopt <id> <file>).
+# Bring ISOs (paths on the disk) into the store as the releases the catalogue says they are
+# (core's anfs_iso_names_of: an entry's file, or an older release its file: template fits),
+# checked against their sums (anfs_iso_adopt), and select them, so sync keeps them on the disk.
+# One the catalogue does not name is skipped, or with --add becomes an entry of your own (iso add
+# <file>).
 import_to_store() {
-  local rel name id file need=0 copied=0 skipped=0 rc=0 i
-  local -a ids=() rels=()
-  local -A by_name=() taken=()
-  catalogue_by_name by_name
+  local rel name ref arch id file need=0 copied=0 skipped=0 rc=0 i
+  local -a refs=() arches=() rels=() names=()
+  local -A by_name=() arch_of=() taken=()
+  for rel in "$@"; do names+=("$(basename "$rel")"); done
+  while IFS=$'\t' read -r name ref arch; do
+    [[ -n "${by_name[$name]:-}" ]] || { by_name[$name]="$ref"; arch_of[$name]="$arch"; }
+  done < <(anfs_iso_names_of "${names[@]}")
 
   for rel in "$@"; do
     name="$(basename "$rel")"
-    id="${by_name[$name]:-}"
-    if [[ -z "$id" ]]; then
+    ref="${by_name[$name]:-}"
+    if [[ -z "$ref" ]]; then
       if ${CLI_OPT[add]:-false}; then
         add_to_store "$rel" || rc=1
       else
@@ -887,53 +865,37 @@ import_to_store() {
       fi
       continue
     fi
-    if [[ -n "${taken[$id]:-}" ]]; then
-      warn "$rel: skipped, ${taken[$id]} is $id's file already"
+    if [[ -n "${taken[$name]:-}" ]]; then
+      warn "$rel: skipped, ${taken[$name]} is $name already"
       rc=1
       continue
     fi
-    taken[$id]="$rel"
-    file=$(anfs_iso_file "$id") || { rc=1; continue; }
+    taken[$name]="$rel"
+    file="$ANFS_ISO_HOME/$name"
     if [[ -f "$file" && "$(file_size "$file")" == "$(file_size "$STICK_DIR/$rel")" ]]; then
-      anfs_info "$id: $name is in the store already"
-      select_file "$id" "$file"
+      anfs_info "$ref: $name is in the store already"
+      select_file "${ref%%@*}" "$file"
       skipped=$((skipped + 1))
       continue
     fi
-    ids+=("$id")
+    refs+=("$ref")
+    arches+=("${arch_of[$name]}")
     rels+=("$rel")
     need=$(( need + $(file_size "$STICK_DIR/$rel") ))
   done
 
-  if [[ ${#ids[@]} -gt 0 ]]; then
+  if [[ ${#refs[@]} -gt 0 ]]; then
     mkdir -p "$ANFS_ISO_HOME"
     check_space "$ANFS_ISO_HOME" "$need"
   fi
-  for i in "${!ids[@]}"; do
-    id="${ids[$i]}" rel="${rels[$i]}"
-    file=$(anfs_iso_file "$id")
-    name="${file##*/}"
-    anfs_info "Copying $rel into the store ($id)"
-    if ! { cp "$STICK_DIR/$rel" "$file.part" && chmod 644 "$file.part"; }; then
-      rm -f "${file:?}.part"
-      warn "could not copy $rel"
+  for i in "${!refs[@]}"; do
+    ref="${refs[$i]}" rel="${rels[$i]}"
+    anfs_info "Copying $rel into the store ($ref)"
+    if ! file=$(anfs_iso_adopt --arch "${arches[$i]}" "$ref" "$STICK_DIR/$rel"); then
       rc=1
       continue
     fi
-    if ! verify_copy "$id" "$file.part" "$name"; then
-      rm -f "${file:?}.part"
-      rc=1
-      continue
-    fi
-    mv -f "$file.part" "$file"
-    if [[ -n "$VERIFIED_SUM" ]]; then
-      echo "$VERIFIED_SUM" > "$file.sha256"
-    else
-      rm -f "${file:?}.sha256"
-    fi
-    # the id it is there for, as iso pull records it (iso ls: outdated once the entry moves on)
-    echo "$id" > "$file.id"
-    select_file "$id" "$file"
+    select_file "${ref%%@*}" "$file"
     copied=$((copied + 1))
   done
   anfs_info "Done: $copied copied into the store, $skipped there already"

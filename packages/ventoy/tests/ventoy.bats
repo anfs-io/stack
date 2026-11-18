@@ -244,7 +244,7 @@ EOF
   [ "$status" -eq 64 ]
   run "$VENTOY" iso
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Usage: ventoy iso <list|show|pull|add|remove|path|prune>"* ]]
+  [[ "$output" == *"Usage: ventoy iso <list|update|show|pull|add|remove|path|prune>"* ]]
 }
 
 @test "iso ls -c is the catalogue and iso ls the store, the same rows as anfs's" {
@@ -252,8 +252,8 @@ EOF
   echo sum > "$STORE/debian-13.iso.sha256"
   run "$VENTOY" iso ls -c
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "debian"$'\t'"present"$'\t'"-"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
-  [ "${lines[1]}" = "arch"$'\t'"missing"$'\t'"-"$'\t'"-"$'\t'"arch.iso"$'\t'"-" ]
+  [[ "${lines[0]}" == "debian"$'\t'"present"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
+  [ "${lines[1]}" = "arch"$'\t'"missing"$'\t'"amd64"$'\t'"-"$'\t'"arch.iso"$'\t'"-" ]
   [ "${#lines[@]}" -eq 2 ]
   local catalog="$output"
   run "$VENTOY" iso ls
@@ -372,9 +372,9 @@ EOF
   [ "$status" -eq 1 ]
   [ "$(cat "$STORE/debian-13.iso")" = debian ]
   [ "$(cat "$STORE/debian-13.iso.sha256")" = "$(sha256 debian)" ]
-  [ "$(cat "$STORE/debian-13.iso.id")" = debian ]
+  [ "$(cat "$STORE/debian-13.iso.id")" = debian:amd64 ]
   [ "$(readlink "$ISOS/debian-13.iso")" = "$STORE/debian-13.iso" ]
-  [[ "$output" == *"arch: arch.iso on the disk is not the catalogue's file"* ]]
+  [[ "$output" == *"arch: arch.iso is not its file"* ]]
   [ ! -e "$STORE/arch.iso" ] && [ ! -e "$STORE/arch.iso.part" ] && [ ! -e "$ISOS/arch.iso" ]
   [[ "$output" == *"other.iso: skipped, no catalogue entry names other.iso"* ]]
   [ ! -e "$STORE/other.iso" ]
@@ -566,4 +566,38 @@ STUB
     [[ "$summary" != *$'\n'* || "${summary#*$'\n'}" == $'\n'* ]] || bad+="$name: no blank line"$'\n'
   done < <("$VENTOY" __summaries)
   [ -z "$bad" ] || { printf '%s' "$bad"; false; }
+}
+
+@test "a product's older release on the disk comes in as that release; store:<id> is its newest there, for VENTOY_ARCH" {
+  cat > "$XDG_CONFIG_HOME/anfs/isos.yml" <<EOF
+---
+- id: alp
+  arch: {amd64: x86_64, arm64: aarch64}
+  find: [{from: "https://example.invalid/", match: 'alp-([0-9.]+)-{arch}\.iso'}]
+  file: alp-{version}-{arch}.iso
+  url: https://example.invalid/{file}
+  releases:
+    3.1.0: {sha256: {amd64: $(sha256 old), arm64: $(sha256 arm)}}
+    3.2.0: {sha256: {amd64: $(sha256 new)}}
+EOF
+  printf old > "$STICK/alp-3.1.0-x86_64.iso"
+  printf arm > "$STICK/alp-3.1.0-aarch64.iso"
+  printf new > "$STICK/alp-3.2.0-x86_64.iso"
+  run "$VENTOY" copy disk: store:
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STORE/alp-3.1.0-x86_64.iso.id")" = "alp@3.1.0:amd64" ]
+  [ "$(cat "$STORE/alp-3.1.0-aarch64.iso.id")" = "alp@3.1.0:arm64" ]
+  [ "$(cat "$STORE/alp-3.1.0-x86_64.iso.sha256")" = "$(sha256 old)" ]
+  run "$VENTOY" ls store:
+  [[ "$output" == *"alp@3.1.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
+  [[ "$output" == *"alp@3.2.0"$'\t'"alp-3.2.0-x86_64.iso"* ]]
+  # the id is the newest of VENTOY_ARCH's in the store; @3.1 that one; arm64's when asked
+  rm -f "$ISOS"/*
+  run "$VENTOY" copy store:alp disk:
+  [ "$status" -eq 0 ]
+  [ -L "$ISOS/alp-3.2.0-x86_64.iso" ] && [ ! -e "$ISOS/alp-3.1.0-x86_64.iso" ]
+  run "$VENTOY" copy store:alp@3.1 disk:
+  [ -L "$ISOS/alp-3.1.0-x86_64.iso" ]
+  VENTOY_ARCH=arm64 run "$VENTOY" copy store:alp disk:
+  [ -L "$ISOS/alp-3.1.0-aarch64.iso" ]
 }

@@ -1,87 +1,111 @@
 # The ISO catalogue of this source (lib/anfs/iso.sh): what `anfs iso pull <id>` downloads (`pmm iso`
 # and `ventoy iso` are the same commands), what `ventoy cp store:<id> disk:` puts on a Ventoy disk and what a pmm
 # machine can name as media. Files land in the store every tool shares (~/.cache/anfs/isos).
+# Debian is core's (debian-netinst), with Fedora Server.
 #
+# A product finds its releases: `anfs iso update` reads the pages under find:, and the newest is
+# what the id names (<id>@<version> another; @26.04 the newest 26.04.x). The fields:
 #   id            the name to ask for
 #   name          description
-#   url           download URL, or a list tried in order
-#   filename      file name in the store (default: the URL's last part)
-#   checksum      sha256:<hex>                      -- or --
-#   checksum_url  checksum file that lists filename (sha256sum style, BSD "SHA256 (file) = hash", or a bare hash)
-#   architecture  amd64 | arm64
-#
-# Versioned URLs stop working when a newer release ships: bump the version here when a download reports a 404.
+#   arch          ours (amd64, arm64) to the publisher's word: {amd64: x86_64}, or a list
+#   find          steps: from (a checksum file or a directory listing), match (an ERE; its first
+#                 group is the value), as (default version); later steps see earlier values
+#   file          the release's file name, from the values: debian-{version}-{arch}-netinst.iso
+#   url           templates, tried in order (current, then an archive)
+#   checksum_url  the checksum file listing file (sha256sum style, BSD, or a bare hash); a list
+#                 is tried in order (current, then an archive)
+#   releases      pinned ones: {<version>: {sha256: {<arch>: <hex>}}}
+# A fixed release (no find:: a publisher with no page that lists them) has url, filename,
+# checksum or checksum_url, architecture and version; bump it by hand.
 ---
-- id: debian
-  name: Debian 13.7.0 amd64 netinst
-  url: https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso
-  checksum_url: https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS
-  filename: debian-13.7.0-amd64-netinst.iso
-  architecture: amd64
-
 - id: ubuntu
-  name: Ubuntu 26.04.1 LTS live server amd64
-  url: https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
-  checksum_url: https://releases.ubuntu.com/26.04/SHA256SUMS
-  filename: ubuntu-26.04.1-live-server-amd64.iso
-  architecture: amd64
+  name: Ubuntu LTS live server
+  arch: [amd64]
+  find:
+    - from: https://releases.ubuntu.com/
+      match: 'href="([0-9]*[02468]\.04(\.[0-9]+)?)/"'
+  file: ubuntu-{version}-live-server-{arch}.iso
+  url: https://releases.ubuntu.com/{version}/{file}
+  checksum_url: https://releases.ubuntu.com/{version}/SHA256SUMS
 
-# Arch releases monthly. The dated name, as upstream's archive has it, says which release a file
-# is (the undated archlinux-x86_64.iso is every release). latest/ first, the archive once latest/
-# has moved on; the archive's checksums never change. Bump the date to move on.
 - id: arch
-  name: Arch Linux 2026.11.01 x86_64
+  name: Arch Linux
+  arch: {amd64: x86_64}
+  find:
+    - from: https://geo.mirror.pkgbuild.com/iso/latest/sha256sums.txt
+      match: 'archlinux-([0-9.]+)-x86_64\.iso'
+  file: archlinux-{version}-{arch}.iso
   url:
-    - https://geo.mirror.pkgbuild.com/iso/latest/archlinux-2026.11.01-x86_64.iso
-    - https://archive.archlinux.org/iso/2026.11.01/archlinux-2026.11.01-x86_64.iso
-  checksum_url: https://archive.archlinux.org/iso/2026.11.01/sha256sums.txt
-  architecture: amd64
+    - https://geo.mirror.pkgbuild.com/iso/latest/{file}
+    - https://archive.archlinux.org/iso/{version}/{file}
+  checksum_url:
+    - https://geo.mirror.pkgbuild.com/iso/latest/sha256sums.txt
+    - https://archive.archlinux.org/iso/{version}/sha256sums.txt
 
 - id: alpine
-  name: Alpine Linux 3.24.1 standard x86_64
-  url: https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-standard-3.24.1-x86_64.iso
-  checksum_url: https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-standard-3.24.1-x86_64.iso.sha256
-  filename: alpine-standard-3.24.1-x86_64.iso
-  architecture: amd64
+  name: Alpine Linux standard
+  arch: {amd64: x86_64, arm64: aarch64}
+  find:
+    - from: https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/{arch}/
+      match: 'alpine-standard-([0-9.]+)-{arch}\.iso'
+  file: alpine-standard-{version}-{arch}.iso
+  url: https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/{arch}/{file}
+  checksum_url: https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/{arch}/{file}.sha256
 
 - id: truenas
-  name: TrueNAS Community Edition 25.10.7 (Goldeye)
-  url: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/25.10.7/TrueNAS-SCALE-25.10.7.iso
-  checksum_url: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/25.10.7/TrueNAS-SCALE-25.10.7.iso.sha256
-  filename: TrueNAS-SCALE-25.10.7.iso
-  architecture: amd64
+  name: TrueNAS Community Edition (Goldeye; a new codename each year is an edit of from)
+  arch: [amd64]
+  find:
+    - from: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/
+      match: '\./([0-9.]+)/'
+  file: TrueNAS-SCALE-{version}.iso
+  url: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/{version}/{file}
+  checksum_url: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/{version}/{file}.sha256
 
 - id: mint
-  name: Linux Mint 22.3 Cinnamon 64-bit
-  url: https://mirrors.edge.kernel.org/linuxmint/stable/22.3/linuxmint-22.3-cinnamon-64bit.iso
-  checksum_url: https://mirrors.edge.kernel.org/linuxmint/stable/22.3/sha256sum.txt
-  filename: linuxmint-22.3-cinnamon-64bit.iso
-  architecture: amd64
+  name: Linux Mint Cinnamon 64-bit
+  arch: [amd64]
+  find:
+    - from: https://mirrors.edge.kernel.org/linuxmint/stable/
+      match: 'href="([0-9]+(\.[0-9]+)?)/"'
+  file: linuxmint-{version}-cinnamon-64bit.iso
+  url: https://mirrors.edge.kernel.org/linuxmint/stable/{version}/{file}
+  checksum_url: https://mirrors.edge.kernel.org/linuxmint/stable/{version}/sha256sum.txt
 
 - id: fedora
-  name: Fedora Workstation 44 Live x86_64
-  url: https://download.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/x86_64/iso/Fedora-Workstation-Live-44-1.7.x86_64.iso
-  checksum_url: https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Workstation/x86_64/iso/Fedora-Workstation-44-1.7-x86_64-CHECKSUM
-  filename: Fedora-Workstation-Live-44-1.7.x86_64.iso
-  architecture: amd64
+  name: Fedora Workstation Live
+  arch: {amd64: x86_64}
+  find:
+    - from: https://dl.fedoraproject.org/pub/fedora/linux/releases/
+      match: 'href="([0-9]+)/"'
+    - from: https://dl.fedoraproject.org/pub/fedora/linux/releases/{version}/Workstation/{arch}/iso/
+      match: 'Fedora-Workstation-Live-{version}-([0-9.]+)\.{arch}\.iso'
+      as: respin
+  file: Fedora-Workstation-Live-{version}-{respin}.{arch}.iso
+  url: https://download.fedoraproject.org/pub/fedora/linux/releases/{version}/Workstation/{arch}/iso/{file}
+  checksum_url: https://dl.fedoraproject.org/pub/fedora/linux/releases/{version}/Workstation/{arch}/iso/Fedora-Workstation-{version}-{respin}-{arch}-CHECKSUM
 
 - id: proxmox
-  name: Proxmox VE 9.2-1
-  url: https://enterprise.proxmox.com/iso/proxmox-ve_9.2-1.iso
+  name: Proxmox VE
+  arch: [amd64]
+  find:
+    - from: https://enterprise.proxmox.com/iso/SHA256SUMS
+      match: 'proxmox-ve_([0-9.]+-[0-9]+)\.iso'
+  file: proxmox-ve_{version}.iso
+  url: https://enterprise.proxmox.com/iso/{file}
   checksum_url: https://enterprise.proxmox.com/iso/SHA256SUMS
-  filename: proxmox-ve_9.2-1.iso
-  architecture: amd64
 
+# No page lists their releases: fixed, bumped by hand
 - id: cachyos
   name: CachyOS Desktop 260809 x86_64
+  version: "260809"
   url: https://cdn77.cachyos.org/ISO/desktop/260809/cachyos-desktop-linux-260809.iso
   checksum_url: https://cdn77.cachyos.org/ISO/desktop/260809/cachyos-desktop-linux-260809.iso.sha256
-  filename: cachyos-desktop-linux-260809.iso
   architecture: amd64
 
 - id: omarchy
   name: Omarchy 4.0.4 (Quattro)
+  version: 4.0.4
   url: https://iso.omarchy.org/omarchy-4.0.4.iso
   checksum_url: https://iso.omarchy.org/omarchy-4.0.4.iso.sha256
-  filename: omarchy-4.0.4.iso
   architecture: amd64
