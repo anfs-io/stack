@@ -11,7 +11,7 @@ packages/<name>/     package.yml (required), optional install.sh and home/ (stow
 containers/<name>/   pcm
 machines/profiles.yml   pmm: the standard machine shapes (small, medium, large, xlarge)
 skills/<name>/       psm
-isos/isos.yml        the ISO catalogue (anfs iso, ventoy copy, pmm media)
+isos/isos.yml        the ISO catalogue (anfs iso, ventoy cp, pmm media)
 docs/<category>.md   what each category holds
 ```
 
@@ -44,7 +44,7 @@ rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log"
 is the one here.
 
 `isos/isos.yml` is this source's ISO catalogue (core's `lib/anfs/iso.sh`): what `anfs iso pull <id>`
-downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy copy <id>` puts on a stick
+downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
 and what a pmm machine names in `media:`. The `iso` group (`list`, `show`, `pull`, `add`,
 `remove`, `path`, `prune`) is core's, written once and adopted by `anfs`, `pmm` and `ventoy`
 with one call (`anfs_iso_cli`); its keys are in core's table.
@@ -55,8 +55,9 @@ On it: `ventoy`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, 
 
 | Command | Keys |
 | --- | --- |
-| `ventoy disks` | `device`, `size`, `usb_id`, `bus_addr`, `mounted`, `name` |
-| `ventoy list` | `size`, `status` (`on stick`, `only on stick`, `differs`, `not copied`), `iso` |
+| `ventoy disk list` | `device`, `size`, `ventoy` (`yes`: a VTOYEFI partition, so Ventoy is on it; `no`), `usb_id`, `bus_addr`, `mounted`, `name` |
+| `ventoy list [disk:[glob]]` | `size`, `status` (`on disk`, `only on disk`, `differs`, `not copied`: only with no place), `iso` |
+| `ventoy list store:[glob]` | `size`, `status` (`selected`, `not selected`), `id` (the catalogue's; null: none names it), `iso` |
 | `gem-local list` | `gem`, `status` (`ok`, `missing`: the link's repo dir is gone), `dir` |
 | `gem-local src list` | `path`, `status` (`ok`, `missing`) |
 | `remotefs list` | `label`, `remote`, `mountpoint`, `state` (`mounted`, `unmounted`, `stale`) |

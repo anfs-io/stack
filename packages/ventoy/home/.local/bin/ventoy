@@ -43,42 +43,61 @@ EX_UNAVAIL=69
 
 CLI_TOOL=ventoy
 
-cli_cmd disks "USB disks: DEVICE SIZE USB-ID BUS:ADDR MOUNTED NAME (macOS: the ids are what
-QEMU passthrough takes)"
-cli_cmd prepare "Install Ventoy to a USB disk, e.g. /dev/sdb, or a disk image (Linux; ERASES
-the disk). A path that does not exist yet is created as a sparse disk image:
-ventoy prepare ~/ventoy.img --size 32G. Other options go on to Ventoy2Disk.sh: -g (GPT),
--s (secure boot), -L LABEL, -r MiB" \
+cli_group disk "The disk itself: list the USB disks, install or upgrade Ventoy on one, show it"
+cli_cmd "disk list" "USB disks: DEVICE SIZE VENTOY USB-ID BUS:ADDR MOUNTED NAME (VENTOY: yes
+when Ventoy is on it; macOS: the ids are what QEMU passthrough takes)" --alias ls
+cli_cmd "disk prepare" "Install Ventoy to a USB disk, e.g. /dev/sdb, or a disk image
+(Linux; ERASES the disk). Never found for you: name it, or set VENTOY_DISK. A path
+that does not exist yet is created as a sparse disk image: ventoy disk prepare
+~/ventoy.img --size 32G. Other options go on to Ventoy2Disk.sh: -g (GPT), -s
+(secure boot), -L LABEL, -r MiB" \
   --opt "-f --force: Reinstall even if Ventoy is already on the disk" \
   --opt "--size SIZE: Size of a new image (default \$VENTOY_IMAGE_SIZE, else 64G)" \
   --passthrough --arg "[disk]"
-cli_cmd update "Upgrade Ventoy on a disk or disk image, keeping its ISOs (Linux)" --arg "[disk]"
-cli_cmd status "Show Ventoy info for a disk or disk image (Linux)" --arg "[disk]"
-cli_cmd list "ISOs on a stick and in VENTOY_ISO_DIR: SIZE STATUS ISO" --alias ls --arg "[target]"
-cli_cmd copy "Copy ISOs to a stick: everything in VENTOY_ISO_DIR, or the catalogue ISOs named.
-A named ISO is downloaded into the store when it is not there, and selected (a
-link in VENTOY_ISO_DIR), so sync keeps it on the stick. A newer version replaces
-the one selected before for that id" \
-  --opt "-t --target TARGET: The stick" \
-  --opt "-k --keep: Keep the older version selected" --arg "[iso...]"
-cli_cmd remove "Remove ISOs from a stick (paths as \`ventoy list\` shows them)" --alias rm \
-  --opt "-t --target TARGET: The stick" --opt "-y --yes: Do not ask before deleting" --arg "iso..."
-cli_cmd sync "Make the stick's ISOs match VENTOY_ISO_DIR exactly: copy missing or changed
-ISOs, remove all others (an empty dir removes every ISO)" \
-  --opt "-n --dry-run: Show what would change" --opt "-y --yes: Do not ask before applying" --arg "[target]"
-# The catalogue and the store are anfs's, and so is the group: `ventoy iso list`, `ventoy iso pull`
+cli_cmd "disk update" "Upgrade Ventoy on the disk, keeping its ISOs (Linux)" --arg "[disk]"
+cli_cmd "disk status" "Show Ventoy on the disk: its version, partition style, secure boot
+(Linux; Ventoy2Disk.sh -l)" --arg "[disk]"
+cli_cmd "disk path" "Print the disk: VENTOY_DISK, else the one Ventoy disk plugged in:
+pmm up <machine> --media \"\$(ventoy disk path)\""
+cli_cmd list "ISOs: SIZE STATUS ISO. With no place, the disk's against the selection
+(VENTOY_ISO_DIR): on disk, only on disk, differs, not copied, what sync would change.
+disk:[glob] the disk's alone; store:[glob] the store's: SIZE STATUS ID ISO, STATUS
+selected or not selected, ID the catalogue's" --alias ls --arg "[place]"
+cli_cmd copy "Copy ISOs from one place to another, the destination last, like cp:
+ventoy cp store:arch disk:, ventoy cp disk: store:, ventoy cp 'disk:deb*' ~/isos. A
+place is disk:<glob> (paths as ventoy ls disk: shows them; disk: alone, every ISO)
+or store:<id|glob> (a catalogue id, or a glob over the store's names and ids); a
+destination is disk:, store: or a directory. To disk: each is selected (a link in
+VENTOY_ISO_DIR), so sync keeps it there; a newer version of an id replaces the one
+selected before. To store: from the disk, an ISO goes in under the catalogue id
+whose file name it has, checked against its sha256, and is selected. Nothing is
+downloaded: ventoy iso pull <id> does that" --alias cp \
+  --opt "-k --keep: Keep the older version selected" \
+  --opt "-a --add: To store:, add an ISO no catalogue entry names, as ventoy iso add <file>" \
+  --arg "[place...]"
+cli_cmd remove "Delete ISOs from the disk or the store, and deselect them, so sync does not
+put them back: ventoy rm 'disk:arch*', ventoy rm store:arch ('disk:*' for every ISO)" \
+  --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..."
+cli_cmd sync "Make the disk's ISOs match VENTOY_ISO_DIR exactly: copy missing or
+changed ISOs, remove all others. Refused when nothing is selected, unless --empty" \
+  --opt "-n --dry-run: Show what would change" --opt "-y --yes: Do not ask before applying" \
+  --opt "--empty: With nothing selected, remove every ISO from the disk"
+# The catalogue and the store are anfs's, and so is the group: `ventoy iso ls [-c]`, `ventoy iso pull`
 # are `anfs iso` and `pmm iso` (lib/anfs/iso.sh)
 anfs_iso_cli
-cli_cmd info "Show paths, Ventoy version and the ISOs that would be copied"
-cli_cmd path "Print VENTOY_DISK, the default disk or disk image: pmm up <machine> --media \"\$(ventoy path)\""
+cli_cmd info "Where everything is: the Ventoy release, the disk, the selection, the store
+and the catalogue files"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
 cli_help_epilogue() {
   cat <<'EOF'
-A target is the stick's disk or data partition (Linux; mounted for you), a disk image file
-(Linux; attached with losetup and detached again), or a mounted directory (default on macOS:
-/Volumes/Ventoy). Commands without a disk use VENTOY_DISK. Only *.iso files on the stick are
+The disk is VENTOY_DISK when it is set, else found: the one USB disk with Ventoy on it (ventoy
+disk list says which; more than one, and VENTOY_DISK has to choose). VENTOY_DISK is a disk or its data
+partition (Linux), a disk image file (Linux; attached with losetup and detached again), or a
+mounted directory. A data partition that is mounted already (a desktop's automount, macOS's
+/Volumes/Ventoy) is used where it is; one that is not is mounted for the command and unmounted
+again (Linux). For one command: VENTOY_DISK=/dev/sdc ventoy list. Only *.iso files on the disk are
 ever copied or removed.
 
 A disk image can be served to a PiKVM over NFS and presented to its host as a USB flash
@@ -86,20 +105,21 @@ drive. Never change it while the PiKVM has it connected: pikvm msd with -- vento
 
 Settings (~/.config/ventoy/ventoy.env documents them; this machine's in ventoy.local.env; the
 environment wins):
-  VENTOY_DISK     Default disk, e.g. /dev/disk/by-id/usb-... (stable across replugs, unlike /dev/sdX),
-                  or a disk image, e.g. /srv/nfs/pikvm/ventoy.img
-  VENTOY_IMAGE_SIZE  Size of images created by prepare (default 64G)
-  VENTOY_ISO_DIR  The ISOs that go on the stick (default ~/.cache/ventoy/isos): links
-                  `copy <iso>` makes into the store, and any file put there by hand. Delete
-                  one to drop it.
-  ANFS_ISO_HOME   The store every tool downloads into (default ~/.cache/anfs/isos)
+  VENTOY_DISK     The disk, when it is not to be found, e.g. /dev/disk/by-id/usb-... (stable across
+                  replugs, unlike /dev/sdX), or a disk image, e.g. /srv/nfs/pikvm/ventoy.img
+  VENTOY_IMAGE_SIZE  Size of images created by disk prepare (default 64G)
+  VENTOY_ISO_DIR  The selection, what goes on the disk (default ~/.cache/ventoy/isos): links
+                  `copy` makes into the store, and any file put there by hand. Delete one to
+                  drop it.
+  ANFS_ISO_HOME   The store: the ISOs every tool downloads, once (default ~/.cache/anfs/isos)
+  VENTOY_HOME     The Ventoy release ppm installs, Ventoy2Disk.sh and what it writes to a disk
+                  (default ~/.local/share/ventoy/current)
 
 `ventoy iso` is the catalogue and the store, the same commands as `anfs iso` and `pmm iso`:
 list, show, pull, add, remove, path, prune. The catalogue is isos/isos.yml in each anfs source,
 and ~/.config/anfs/isos.yml for your own entries (`ventoy iso add`; an id there replaces a
 source's): id, name, architecture, url, filename, and checksum (a sha256) or checksum_url (the
 publisher's checksum file).
-  VENTOY_HOME     Ventoy release directory (default ~/.local/share/ventoy/current)
 EOF
 }
 
@@ -111,11 +131,13 @@ is_linux() {
 }
 
 require_linux() {
-  is_linux || anfs_fail "$EX_UNAVAIL" "'$1' needs Linux (Ventoy2Disk.sh is Linux-only); use a Linux VM with the USB stick passed through"
+  is_linux || anfs_fail "$EX_UNAVAIL" "'$1' needs Linux (Ventoy2Disk.sh is Linux-only); use a Linux VM with the USB disk passed through"
 }
 
-# Set by resolve_disk / open_stick and undone by cleanup on exit
+# Set by resolve_disk / open_stick (DISK_SPEC, DISK_FROM: pick_disk) and undone by cleanup on exit
 DISK=""
+DISK_SPEC=""
+DISK_FROM=""
 IMAGE=""
 LOOP_DEV=""
 MOUNTED_PART=""
@@ -175,7 +197,7 @@ ventoy2disk() {
 # Whole, unmounted disk only
 check_disk() {
   local disk="$1"
-  [[ -b "$disk" ]] || die "$disk is not a block device (list disks with: ventoy disks)"
+  [[ -b "$disk" ]] || die "$disk is not a block device (list disks with: ventoy disk list)"
   is_whole_disk "$disk" || die "$disk is a partition; pass the whole disk (e.g. /dev/sdb, not /dev/sdb1)"
   if lsblk -nro MOUNTPOINT "$disk" | grep -q .; then
     lsblk -o NAME,SIZE,MOUNTPOINT "$disk" >&2
@@ -198,41 +220,114 @@ confirm_erase() {
   [[ "$answer" == "$disk" ]] || die "nothing done"
 }
 
-# Sets STICK_DIR to the stick's ISO directory. A directory is used as-is; a disk, partition or
-# disk image (Linux) has Ventoy's data partition mounted ("ro" or "rw") and unmounted again on exit.
-open_stick() {
-  local target mode="$2"
-  resolve_disk "$1" "$mode"
-  target="$DISK"
-
-  if [[ -z "$target" ]]; then
-    is_linux && cli_usage_err "no disk given (pass one, or set VENTOY_DISK)"
-    target="/Volumes/Ventoy"
+# True when Ventoy is on a whole disk: Ventoy2Disk.sh's second partition is always labelled
+# VTOYEFI (the data partition's label is -L's to change)
+is_ventoy_disk() {
+  if is_linux; then
+    lsblk -lno LABEL "$1" 2>/dev/null | grep -qx VTOYEFI
+  else
+    diskutil list "$1" 2>/dev/null | grep -qw VTOYEFI
   fi
+}
 
-  if [[ -d "$target" ]]; then
-    STICK_DIR="$target"
+# The Ventoy disks plugged in, one per line (the VENTOY column of `ventoy disk list`)
+ventoy_disks() {
+  local disk ventoy
+  while IFS="$ANFS_US" read -r disk _ ventoy _; do
+    [[ "$ventoy" != yes ]] || echo "$disk"
+  done < <(usb_disks)
+}
+
+# Sets DISK_SPEC to the disk the commands use, and DISK_FROM to where it came from: VENTOY_DISK
+# when it is set, else the one Ventoy disk plugged in. More than one, and VENTOY_DISK has to choose.
+pick_disk() {
+  local -a found=()
+  DISK_SPEC="${VENTOY_DISK:-}" DISK_FROM=VENTOY_DISK
+  [[ -z "$DISK_SPEC" ]] || return 0
+  mapfile -t found < <(ventoy_disks)
+  DISK_FROM=found
+  case ${#found[@]} in
+    1) DISK_SPEC="${found[0]}" ;;
+    0)
+      # macOS: a stick mounted where it always is, though ioreg did not show it
+      if ! is_linux && [[ -d /Volumes/Ventoy ]]; then
+        DISK_SPEC=/Volumes/Ventoy
+        return 0
+      fi
+      anfs_fail "$EX_UNAVAIL" "no Ventoy disk plugged in (ventoy disk list shows the USB disks; ventoy disk prepare <disk> installs Ventoy on one), and VENTOY_DISK is not set"
+      ;;
+    *) die "${#found[@]} Ventoy disks plugged in (${found[*]}): choose one with ventoy config set VENTOY_DISK=<disk>, or for one command VENTOY_DISK=<disk> ventoy ..." ;;
+  esac
+}
+
+# Ventoy's data (exFAT) partition of a whole disk: the first one
+data_partition() {
+  if is_linux; then
+    lsblk -lnpo NAME,TYPE "$1" | awk '$2 == "part" { print $1; exit }'
+  else
+    echo "${1}s1"
+  fi
+}
+
+# Where a partition is mounted, if it is (the first mountpoint)
+mountpoint_of() {
+  if is_linux; then
+    lsblk -no MOUNTPOINT "$1" 2>/dev/null | awk 'NF { print; exit }'
+  else
+    diskutil info "$1" 2>/dev/null | awk -F': *' '/Mount Point/ { print $2; exit }'
+  fi
+}
+
+# Sets STICK_DIR to the disk's ISO directory (pick_disk's disk; "ro" or "rw"). A directory is used
+# as it is, and so is a data partition mounted already (a desktop's automount): ventoy leaves it
+# mounted. Otherwise (Linux) the data partition of a disk or disk image is mounted, and unmounted
+# again on exit.
+open_stick() {
+  local mode="$1" target part mounted
+  pick_disk
+  if [[ -d "$DISK_SPEC" ]]; then
+    STICK_DIR="$DISK_SPEC"
     return
   fi
-  is_linux && [[ -b "$target" ]] || die "$target is not a directory, block device or disk image"
+  resolve_disk "$DISK_SPEC" "$mode"
+  target="$DISK"
+  # A disk found is one lsblk (diskutil) listed
+  [[ "$DISK_FROM" == found || -b "$target" ]] || die "$target ($DISK_FROM) is not a directory, block device or disk image"
 
-  local part="$target"
-  if is_whole_disk "$target"; then
-    # Ventoy's ISO (exFAT) partition is the first one
-    part="$(lsblk -lnpo NAME,TYPE "$target" | awk '$2 == "part" { print $1; exit }')"
-    [[ -n "$part" ]] || die "$target has no partitions; run: ventoy prepare $target"
+  part="$target"
+  if ! is_linux || is_whole_disk "$target"; then
+    part="$(data_partition "$target")"
+    [[ -n "$part" ]] || die "$target has no partitions; run: ventoy disk prepare $target"
   fi
+
+  mounted="$(mountpoint_of "$part")"
+  if [[ -n "$mounted" ]]; then
+    [[ "$mode" == ro || -w "$mounted" ]] || die "$part is mounted at $mounted, but not writable by you; remount it read-write"
+    STICK_DIR="$mounted"
+    anfs_debug "using $part where it is mounted: $mounted"
+    return
+  fi
+  is_linux || die "$part is not mounted (mount it with: diskutil mount $part)"
 
   STICK_DIR="$VENTOY_MOUNT"
   mkdir -p "$STICK_DIR"
   echo "Mounting $part on $STICK_DIR ($mode)" >&2
   sudo mount -o "$mode,uid=$(id -u),gid=$(id -g)" "$part" "$STICK_DIR" \
-    || die "could not mount $part; if it is already mounted, pass its mount directory instead"
+    || die "could not mount $part"
   MOUNTED_PART="$part"
 }
 
-cmd_prepare() {
-  require_linux prepare
+# A disk command's disk: the one named, else pick_disk's (VENTOY_DISK, else the one found)
+disk_or_pick() {
+  if [[ -n "${1:-}" ]]; then
+    DISK_SPEC="$1"
+  else
+    pick_disk
+  fi
+}
+
+cmd_disk_prepare() {
+  require_linux "disk prepare"
   local target="" mode="-i" size="${CLI_OPT[size]:-}" new_image=false
   local opts=()
   ! ${CLI_OPT[force]:-false} || mode="-I"
@@ -255,7 +350,7 @@ cmd_prepare() {
 
   # A path that does not exist yet becomes a new (sparse) disk image
   if [[ ! -e "$target" ]]; then
-    [[ "$target" != /dev/* ]] || die "$target not found (list disks with: ventoy disks)"
+    [[ "$target" != /dev/* ]] || die "$target not found (list disks with: ventoy disk list)"
     truncate -s "${size:-$VENTOY_IMAGE_SIZE}" "$target" || die "could not create image $target"
     anfs_info "Created image $target (${size:-$VENTOY_IMAGE_SIZE}, sparse)"
     new_image=true
@@ -273,23 +368,28 @@ cmd_prepare() {
   fi
 }
 
-cmd_update() {
-  require_linux update
-  resolve_disk "${1:-}" rw
-  [[ -n "$DISK" ]] || cli_usage_err "no disk or image given (pass one, or set VENTOY_DISK)"
+cmd_disk_update() {
+  require_linux "disk update"
+  disk_or_pick "${1:-}"
+  resolve_disk "$DISK_SPEC" rw
   check_disk "$DISK"
   printf 'y\n' | ventoy2disk -u "$DISK"
 }
 
-cmd_status() {
-  require_linux status
-  resolve_disk "${1:-}" ro
-  [[ -n "$DISK" ]] || cli_usage_err "no disk or image given (pass one, or set VENTOY_DISK)"
+cmd_disk_status() {
+  require_linux "disk status"
+  disk_or_pick "${1:-}"
+  resolve_disk "$DISK_SPEC" ro
   [[ -b "$DISK" ]] || die "$DISK is not a block device or disk image"
   ventoy2disk -l "$DISK"
 }
 
-# Rows of USB disks: device, size, usb id, bus:addr, mount points, name
+# yes when Ventoy is on a disk
+ventoy_flag() {
+  if is_ventoy_disk "$1"; then echo yes; else echo no; fi
+}
+
+# Rows of USB disks: device, size, ventoy (yes, no), usb id, bus:addr, mount points, name
 usb_disks() {
   local line disk size mounts name words
   if is_linux; then
@@ -301,7 +401,7 @@ usb_disks() {
       read -ra words <<< "${BASH_REMATCH[4]} ${BASH_REMATCH[5]}" || true
       name="${words[*]}"
       mounts="$(lsblk -nro MOUNTPOINT "$disk" | awk 'NF { printf "%s%s", sep, $0; sep = "," }')"
-      anfs_row "$disk" "$size" "" "" "$mounts" "$name"
+      anfs_row "$disk" "$size" "$(ventoy_flag "$disk")" "" "" "$mounts" "$name"
     done < <(lsblk -dpn -P -o NAME,SIZE,TRAN,VENDOR,MODEL)
     return
   fi
@@ -312,7 +412,7 @@ usb_disks() {
     [[ -n "$disk" ]] || continue
     size="$(diskutil info "$disk" | awk -F': *' '/Disk Size/ { sub(/ \(.*/, "", $2); print $2; exit }')"
     mounts="$(mount | awk -v d="/dev/${disk}s" 'index($1, d) == 1 { printf "%s%s", sep, $3; sep = "," }')"
-    anfs_row "/dev/$disk" "$size" "$id" "$busaddr" "$mounts" "$name"
+    anfs_row "/dev/$disk" "$size" "$(ventoy_flag "/dev/$disk")" "$id" "$busaddr" "$mounts" "$name"
   done < <(ioreg -r -c IOUSBHostDevice -l -w0 | awk '
     /"USB Product Name" = / { sub(/.*= "/, ""); sub(/"$/, ""); name = $0 }
     /"idVendor" = /         { vid = $NF }
@@ -325,11 +425,11 @@ usb_disks() {
     }')
 }
 
-cmd_disks() {
+cmd_disk_list() {
   local rows
   rows="$(usb_disks)"
   [[ -z "$rows" ]] || rows+=$'\n'
-  printf '%s' "$rows" | anfs_table "DEVICE SIZE USB-ID BUS:ADDR MOUNTED NAME" "device size usb_id bus_addr mounted name"
+  printf '%s' "$rows" | anfs_table "DEVICE SIZE VENTOY USB-ID BUS:ADDR MOUNTED NAME" "device size ventoy usb_id bus_addr mounted name"
   [[ -n "$rows" ]] || anfs_json_on || warn "no USB disks found"
 }
 
@@ -341,25 +441,25 @@ human_size() {
   ls -lhL "$1" | awk '{ print $5 }'
 }
 
-# ISOs on the stick, NUL-separated (Ventoy also boots ISOs in subdirectories); skips macOS ._ files
+# ISOs on the disk, NUL-separated (Ventoy also boots ISOs in subdirectories); skips macOS ._ files
 stick_isos() {
   find "$STICK_DIR" -type f -iname '*.iso' ! -name '._*' -print0 | sort -z
 }
 
-# Status of an ISO on the stick (path relative to STICK_DIR) compared with VENTOY_ISO_DIR
+# Status of an ISO on the disk (path relative to STICK_DIR) compared with VENTOY_ISO_DIR
 stick_iso_status() {
   local rel="$1" name
   name="$(basename "$rel")"
   if [[ "$rel" == */* || ! -f "$VENTOY_ISO_DIR/$name" ]]; then
-    echo "only on stick"
+    echo "only on disk"
   elif [[ "$(file_size "$STICK_DIR/$rel")" == "$(file_size "$VENTOY_ISO_DIR/$name")" ]]; then
-    echo "on stick"
+    echo "on disk"
   else
     echo "differs"
   fi
 }
 
-# True when a local ISO is missing from the stick's top level or has a different size there
+# True when a local ISO is missing from the disk's top level or has a different size there
 needs_copy() {
   local iso="$1" dest
   dest="$STICK_DIR/$(basename "$1")"
@@ -367,7 +467,7 @@ needs_copy() {
 }
 
 copy_iso() {
-  # -L: follow symlinked ISOs; -X (macOS): skip xattrs so no ._ files land on the exFAT stick
+  # -L: follow symlinked ISOs; -X (macOS): skip xattrs so no ._ files land on the exFAT disk
   local opts=(-L)
   [[ "$(uname -s)" == "Darwin" ]] && opts+=(-X)
   cp "${opts[@]}" "$1" "$STICK_DIR/$(basename "$1")"
@@ -375,13 +475,34 @@ copy_iso() {
 
 # Remove an ISO (path relative to STICK_DIR) and any macOS ._ sidecar next to it
 remove_iso() {
-  local rel="$1"
-  rm -f "$STICK_DIR/$rel"
-  rm -f "$STICK_DIR/$(dirname "$rel")/._$(basename "$rel")"
+  local rel="$1" dir
+  rm -f "${STICK_DIR:?}/${rel:?}"
+  dir="$(dirname "$rel")"
+  rm -f "${STICK_DIR:?}/${dir:?}/._$(basename "$rel")"
 }
 
+# Dies unless <dir> has room for <bytes>
+check_space() {
+  local dir="$1" need="$2" kb
+  kb=$(df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  [[ "$kb" =~ ^[0-9]+$ ]] || return 0
+  (( need <= kb * 1024 )) || die "$(anfs_display "$dir") has $(( kb / 1048576 ))G free; the copies need $(( need / 1073741824 + 1 ))G"
+}
+
+# ventoy ls [disk:[glob] | store:[glob]]
 cmd_list() {
-  open_stick "${1:-}" ro
+  local place="${1:-}"
+  case "$place" in
+    "") list_against_selection ;;
+    disk:*) list_disk "${place#disk:}" ;;
+    store:*) list_store "${place#store:}" ;;
+    *) cli_usage_err "'$place' is no place: disk:[glob] or store:[glob] (or none: the disk against the selection)" ;;
+  esac
+}
+
+# The disk's ISOs against the selection, and what the selection would still add: what sync changes
+list_against_selection() {
+  open_stick ro
 
   local rel iso name rows=""
   while IFS= read -r -d '' iso; do
@@ -389,7 +510,7 @@ cmd_list() {
     rows+="$(anfs_row "$(human_size "$iso")" "$(stick_iso_status "$rel")" "$rel")"$'\n'
   done < <(stick_isos)
 
-  # ISOs `ventoy copy` would still add
+  # Selected ISOs sync would still copy
   shopt -s nullglob
   for iso in "$VENTOY_ISO_DIR"/*.iso; do
     name="$(basename "$iso")"
@@ -398,40 +519,231 @@ cmd_list() {
   done
 
   printf '%s' "$rows" | anfs_table "SIZE STATUS ISO" "size status iso"
-  [[ -n "$rows" ]] || anfs_json_on || warn "no ISOs on the stick or in $VENTOY_ISO_DIR"
+  [[ -n "$rows" ]] || anfs_json_on || warn "no ISOs on the disk or in $VENTOY_ISO_DIR"
 }
 
+# The disk's ISOs alone, those whose path matches <glob> (default all)
+list_disk() {
+  local pat="${1:-*}" rel iso rows=""
+  open_stick ro
+  while IFS= read -r -d '' iso; do
+    rel="${iso#"$STICK_DIR"/}"
+    # shellcheck disable=SC2053 # the pattern is a glob
+    [[ "$rel" == $pat ]] || continue
+    rows+="$(anfs_row "$(human_size "$iso")" "$(stick_iso_status "$rel")" "$rel")"$'\n'
+  done < <(stick_isos)
+  printf '%s' "$rows" | anfs_table "SIZE STATUS ISO" "size status iso"
+  [[ -n "$rows" ]] || anfs_json_on || warn "no ISOs on the disk${1:+ match $1}"
+}
+
+# The files in the store whose name matches <glob> (default all): selected for the disk or not,
+# and the catalogue id that names each (-: none)
+list_store() {
+  local pat="${1:-*}" file name rows=""
+  local -A by_name=()
+  require_iso_list
+  catalogue_by_name by_name
+  shopt -s nullglob
+  for file in "$ANFS_ISO_HOME"/*; do
+    name="${file##*/}"
+    [[ -f "$file" ]] && is_store_iso "$name" || continue
+    # shellcheck disable=SC2053 # the pattern is a glob
+    [[ "$name" == $pat ]] || continue
+    rows+="$(anfs_row "$(human_size "$file")" "$(store_status "$name")" "${by_name[$name]:-}" "$name")"$'\n'
+  done
+  printf '%s' "$rows" | anfs_table "SIZE STATUS ID ISO" "size status id iso"
+  [[ -n "$rows" ]] || anfs_json_on || warn "no ISOs in the store ($(anfs_display "$ANFS_ISO_HOME"))${1:+ match $1}"
+}
+
+# selected when the selection has a file of that name
+store_status() {
+  if [[ -e "$VENTOY_ISO_DIR/$1" ]]; then echo selected; else echo "not selected"; fi
+}
+
+# --- places: disk:<glob>, store:<id|glob>; ls, cp and rm take them --------------------------
+
+# A file in the store that is an ISO, not a sum beside one or a download under way
+is_store_iso() {
+  [[ "$1" != *.sha256 && "$1" != *.id && "$1" != *.part && "$1" != *.tmp ]]
+}
+
+# The catalogue's ids by file name, into the associative array named <var>
+catalogue_by_name() {
+  local -n _by="$1"
+  local id name
+  while IFS=$'\t' read -r id name; do
+    [[ -n "${_by[$name]:-}" ]] || _by[$name]="$id"
+  done < <(catalogue_names)
+}
+
+# Resolve store:<id|glob> arguments to files in the store: STORE_FILES, and STORE_IDS beside them
+# (the catalogue's id, "" when none names it). An id names its file, which has to be in the store:
+# nothing here downloads (ventoy iso pull <id>). A glob matches the files' names and ids.
+resolve_store() {
+  local arg pat file name id matched
+  local -A by_name=() seen=()
+  STORE_FILES=() STORE_IDS=()
+  require_iso_list
+  catalogue_by_name by_name
+  shopt -s nullglob
+  for arg in "$@"; do
+    pat="${arg#store:}"
+    [[ -n "$pat" ]] || cli_usage_err "store: alone names no ISO: store:<id>, or a glob, 'store:deb*' ('store:*' for every one)"
+    # A glob is never an id: yq's == takes * as a wildcard, so anfs_iso_known '*' is true
+    if [[ "$pat" != *[\*\?\[]* ]] && anfs_iso_known "$pat"; then
+      file=$(anfs_iso_file "$pat") || exit 1
+      [[ -f "$file" ]] || die "$pat is not in the store (download it with: ventoy iso pull $pat)"
+      [[ -n "${seen[$file]:-}" ]] || { seen[$file]=1; STORE_FILES+=("$file"); STORE_IDS+=("$pat"); }
+      continue
+    fi
+    matched=false
+    for file in "$ANFS_ISO_HOME"/*; do
+      name="${file##*/}"
+      [[ -f "$file" ]] && is_store_iso "$name" || continue
+      id="${by_name[$name]:-}"
+      # shellcheck disable=SC2053 # the pattern is a glob
+      [[ "$name" == $pat || ( -n "$id" && "$id" == $pat ) ]] || continue
+      matched=true
+      [[ -n "${seen[$file]:-}" ]] || { seen[$file]=1; STORE_FILES+=("$file"); STORE_IDS+=("$id"); }
+    done
+    $matched || die "nothing in the store matches $arg (ventoy ls store: lists it; a catalogue ISO not downloaded yet: ventoy iso pull <id>)"
+  done
+}
+
+# Resolve disk:<glob> arguments (the disk open) to paths on it, as `ventoy ls` shows them:
+# DISK_RELS. A glob nothing matches is warned of, and leaves DISK_MISSED set.
+resolve_disk_globs() {
+  local arg pat rel iso matched
+  local -A seen=()
+  DISK_RELS=() DISK_MISSED=false
+  for arg in "$@"; do
+    pat="${arg#disk:}"
+    [[ -n "$pat" ]] || pat='*'
+    matched=false
+    while IFS= read -r -d '' iso; do
+      rel="${iso#"$STICK_DIR"/}"
+      # shellcheck disable=SC2053 # the pattern is a glob
+      [[ "$rel" == $pat ]] || continue
+      matched=true
+      [[ -n "${seen[$rel]:-}" ]] || { seen[$rel]=1; DISK_RELS+=("$rel"); }
+    done < <(stick_isos)
+    $matched || { warn "no ISO on the disk matches $arg (ventoy ls disk: lists them)"; DISK_MISSED=true; }
+  done
+}
+
+# The place an argument names: disk, store, or none
+place_of() {
+  case "$1" in
+    disk:*) echo disk ;;
+    store:*) echo store ;;
+    *) echo none ;;
+  esac
+}
+
+# The disk's ISO directory when it is there without mounting anything (VENTOY_DISK a directory,
+# or a data partition mounted already): for completion, which must never mount or ask for sudo
+reachable_disk_dir() {
+  local part mounted
+  ( pick_disk ) >/dev/null 2>&1 || return 1
+  pick_disk 2>/dev/null
+  if [[ -d "$DISK_SPEC" ]]; then
+    echo "$DISK_SPEC"
+    return
+  fi
+  [[ ! -L "$DISK_SPEC" ]] || DISK_SPEC="$(readlink -f "$DISK_SPEC")"
+  [[ -b "$DISK_SPEC" || "$DISK_FROM" == found ]] || return 1
+  part="$DISK_SPEC"
+  if ! is_linux || is_whole_disk "$DISK_SPEC"; then part="$(data_partition "$DISK_SPEC")"; fi
+  [[ -n "$part" ]] || return 1
+  mounted="$(mountpoint_of "$part")"
+  [[ -n "$mounted" && -d "$mounted" ]] && echo "$mounted"
+}
+
+# What completion offers for ls, cp and rm: the places; the disk's ISOs when the disk is mounted
+# already; the store's files, and the catalogue's ids (store:<id> before it is pulled). No yq,
+# no mount: a tab press has a budget.
+complete_place() {
+  local id file dir name
+  local -A seen=()
+  printf '%s\t%s\n' "disk:" "the disk's ISOs" "store:" "the store's ISOs"
+  if dir="$(reachable_disk_dir)"; then
+    STICK_DIR="$dir"
+    while IFS= read -r -d '' file; do printf 'disk:%s\n' "${file#"$dir"/}"; done < <(stick_isos)
+  fi
+  shopt -s nullglob
+  for file in "$ANFS_ISO_HOME"/*; do
+    name="${file##*/}"
+    [[ -f "$file" ]] && is_store_iso "$name" || continue
+    seen[$name]=1
+    printf 'store:%s\n' "$name"
+  done
+  while IFS= read -r id; do
+    [[ -n "${seen[$id]:-}" ]] || printf 'store:%s\n' "$id"
+  done < <(complete_iso)
+}
+
+# --- copy: <source>... <destination>, like cp ------------------------------------------------
+
 cmd_copy() {
-  local keep="${CLI_OPT[keep]:-false}" id iso name copied=0 skipped=0
-  local -a isos=()
-  if [[ $# -gt 0 ]]; then
-    require_iso_list
-    # Check every id before downloading anything
-    for id in "$@"; do
-      anfs_iso_known "$id" || die "no ISO '$id' in the catalogue (list them with: ventoy iso list; the stick is --target)"
-    done
-    for id in "$@"; do
-      select_iso "$id" "$keep"
-      isos+=("$VENTOY_ISO_DIR/$SELECTED")
-    done
-  else
-    [[ -d "$VENTOY_ISO_DIR" ]] || die "ISO dir $VENTOY_ISO_DIR not found (select ISOs with: ventoy copy <iso>, or mkdir it and put files there)"
-    shopt -s nullglob
-    isos=("$VENTOY_ISO_DIR"/*.iso)
-    [[ ${#isos[@]} -gt 0 ]] || die "no ISOs in $VENTOY_ISO_DIR"
+  local dest from="" arg place
+  [[ $# -ge 2 ]] || cli_usage_err "say what and where to: ventoy cp store:arch disk:, ventoy cp disk: store:, ventoy cp 'disk:deb*' ~/isos (the whole selection goes on the disk with: ventoy sync)"
+  dest="${!#}"
+  local -a srcs=("${@:1:$#-1}")
+  for arg in "${srcs[@]}"; do
+    place=$(place_of "$arg")
+    [[ "$place" != none ]] || cli_usage_err "'$arg' names no place: disk:<glob>, or store:<id|glob> (ventoy cp store:$arg disk:)"
+    [[ -z "$from" || "$from" == "$place" ]] || cli_usage_err "copy from one place at a time: disk: or store:"
+    from="$place"
+  done
+  case "$dest" in
+    disk:|store:) [[ "$dest" != "$from:" ]] || cli_usage_err "from the $from to the $from is nothing to do" ;;
+    disk:*|store:*) cli_usage_err "'$dest': a destination is disk: or store: with nothing after it, or a directory" ;;
+    *) [[ -d "$dest" ]] || die "$dest is not a directory (make it first: mkdir -p $dest)" ;;
+  esac
+
+  if [[ "$from" == disk ]]; then
+    [[ "$dest" != store: ]] || require_iso_list
+    open_stick ro
+    resolve_disk_globs "${srcs[@]}"
+    [[ ${#DISK_RELS[@]} -gt 0 ]] || exit 1
+    local rc=0
+    if [[ "$dest" == store: ]]; then
+      import_to_store "${DISK_RELS[@]}" || rc=1
+    else
+      copy_to_dir "$dest" "$STICK_DIR" "${DISK_RELS[@]}" || rc=1
+    fi
+    ! $DISK_MISSED || rc=1
+    return "$rc"
   fi
 
-  open_stick "${CLI_OPT[target]:-}" rw
+  resolve_store "${srcs[@]}"
+  if [[ "$dest" == disk: ]]; then
+    store_to_disk
+  else
+    local -a names=()
+    for arg in "${STORE_FILES[@]}"; do names+=("${arg##*/}"); done
+    copy_to_dir "$dest" "$ANFS_ISO_HOME" "${names[@]}"
+  fi
+}
 
-  for iso in "${isos[@]}"; do
-    name="$(basename "$iso")"
-    if ! needs_copy "$iso"; then
-      anfs_info "Skipping $name (already on the stick)"
+# STORE_FILES onto the disk, each selected, so sync keeps it there (a newer version of an id
+# replaces the one selected before, unless --keep)
+store_to_disk() {
+  local i file name copied=0 skipped=0
+  for i in "${!STORE_FILES[@]}"; do
+    select_file "${STORE_IDS[$i]}" "${STORE_FILES[$i]}"
+  done
+
+  open_stick rw
+  for file in "${STORE_FILES[@]}"; do
+    name="${file##*/}"
+    if ! needs_copy "$file"; then
+      anfs_info "Skipping $name (on the disk already)"
       skipped=$((skipped + 1))
       continue
     fi
     anfs_info "Copying $name"
-    copy_iso "$iso"
+    copy_iso "$file"
     copied=$((copied + 1))
   done
 
@@ -439,57 +751,286 @@ cmd_copy() {
   anfs_info "Done: $copied copied, $skipped skipped"
 }
 
-cmd_remove() {
-  local name missing=0
+# Copy <src> to <dest> by way of <dest>.part, so an interrupted copy is never taken for a whole one
+copy_whole() {
+  local src="$1" dest="$2"
+  # chmod: exFAT shows every file as executable
+  if cp -L "$src" "$dest.part" && chmod 644 "$dest.part" && mv -f "$dest.part" "$dest"; then
+    return 0
+  fi
+  rm -f "${dest:?}.part"
+  return 1
+}
 
-  # Validate every name before touching the stick
-  for name in "$@"; do
-    [[ "$name" != /* && "/$name/" != */../* ]] || die "'$name': use a path relative to the stick, as shown by: ventoy list"
-    [[ "${name,,}" == *.iso ]] || die "'$name' is not an .iso file"
+# Copy files (paths under <root>: the disk's, or the store) into a directory. One of the same size
+# there already is skipped. Usage: copy_to_dir <dir> <root> <path>...
+copy_to_dir() {
+  local dir="$1" root="$2" rel name dest need=0 copied=0 skipped=0 rc=0
+  local -a todo=()
+  local -A names=()
+  shift 2
+  for rel in "$@"; do
+    name="$(basename "$rel")"
+    dest="$dir/$name"
+    if [[ -n "${names[$name]:-}" ]]; then
+      warn "$rel: skipped, $name is ${names[$name]} too"
+      rc=1
+      continue
+    fi
+    names[$name]="$rel"
+    if [[ -f "$dest" && "$(file_size "$dest")" == "$(file_size "$root/$rel")" ]]; then
+      anfs_info "Skipping $name (in $(anfs_display "$dir") already)"
+      skipped=$((skipped + 1))
+      continue
+    fi
+    todo+=("$rel")
+    need=$(( need + $(file_size "$root/$rel") ))
+  done
+  [[ ${#todo[@]} -eq 0 ]] || check_space "$dir" "$need"
+
+  for rel in "${todo[@]}"; do
+    anfs_info "Copying $rel"
+    if copy_whole "$root/$rel" "$dir/$(basename "$rel")"; then
+      copied=$((copied + 1))
+    else
+      warn "could not copy $rel"
+      rc=1
+    fi
+  done
+  anfs_info "Done: $copied copied, $skipped skipped"
+  return "$rc"
+}
+
+# The catalogue's file names, "id<TAB>name" per line, the highest priority first.
+# TODO(core): a lookup by file name belongs in lib/anfs/iso.sh (anfs_iso_id_of); this asks
+# id by id through the public functions.
+catalogue_names() {
+  local id file
+  while IFS= read -r id; do
+    [[ -n "$id" ]] || continue
+    file=$(anfs_iso_file "$id" 2>/dev/null) || continue
+    printf '%s\t%s\n' "$id" "${file##*/}"
+  done < <(anfs_iso_ids)
+}
+
+# Check a copy against the sha256 the catalogue gives <id>: its checksum, else the line for
+# <name> in its publisher's checksum file. VERIFIED_SUM is left set when it was checked; 1 when
+# the copy is not the catalogue's file. Not checked (no sum, or none to be fetched) is a warning.
+verify_copy() {
+  local id="$1" copy="$2" name="$3" want sum_url got
+  VERIFIED_SUM=""
+  want=$(anfs_iso_get "$id" checksum)
+  want="${want,,}"
+  want="${want#sha256:}"
+  if [[ -z "$want" ]]; then
+    sum_url=$(anfs_iso_get "$id" checksum_url)
+    if [[ -z "$sum_url" ]]; then
+      warn "$id: $name not verified (its entry has no checksum)"
+      return 0
+    fi
+    want=$(anfs_iso_checksum "$sum_url" "$name") || want=""
+    if [[ -z "$want" ]]; then
+      warn "$id: $name not verified (no sum for it from $sum_url); it is checked when the store next fetches $id"
+      return 0
+    fi
+  fi
+  anfs_info "Verifying $name"
+  got=$(anfs_iso_sha256 "$copy")
+  if [[ "$got" != "$want" ]]; then
+    warn "$id: $name on the disk is not the catalogue's file (sha256 $got, not $want): an older release, or damaged; not put in the store (copy it to a directory instead)"
+    return 1
+  fi
+  VERIFIED_SUM="$got"
+}
+
+# Bring ISOs (paths on the disk) into the store under the catalogue's ids, checked against their
+# sums, and select them, so sync keeps them on the disk. One the catalogue does not name is
+# skipped, or with --add becomes an entry of your own (iso add <file>).
+# TODO(core): putting a file into the store for an existing entry belongs in lib/anfs/iso.sh
+# (anfs_iso_adopt <id> <file>).
+import_to_store() {
+  local rel name id file need=0 copied=0 skipped=0 rc=0 i
+  local -a ids=() rels=()
+  local -A by_name=() taken=()
+  catalogue_by_name by_name
+
+  for rel in "$@"; do
+    name="$(basename "$rel")"
+    id="${by_name[$name]:-}"
+    if [[ -z "$id" ]]; then
+      if ${CLI_OPT[add]:-false}; then
+        add_to_store "$rel" || rc=1
+      else
+        warn "$rel: skipped, no catalogue entry names $name (--add makes it one of your own; or copy it to a directory)"
+      fi
+      continue
+    fi
+    if [[ -n "${taken[$id]:-}" ]]; then
+      warn "$rel: skipped, ${taken[$id]} is $id's file already"
+      rc=1
+      continue
+    fi
+    taken[$id]="$rel"
+    file=$(anfs_iso_file "$id") || { rc=1; continue; }
+    if [[ -f "$file" && "$(file_size "$file")" == "$(file_size "$STICK_DIR/$rel")" ]]; then
+      anfs_info "$id: $name is in the store already"
+      select_file "$id" "$file"
+      skipped=$((skipped + 1))
+      continue
+    fi
+    ids+=("$id")
+    rels+=("$rel")
+    need=$(( need + $(file_size "$STICK_DIR/$rel") ))
   done
 
-  open_stick "${CLI_OPT[target]:-}" rw
-  anfs_confirm "this deletes $* from the stick" "Remove?"
-
-  for name in "$@"; do
-    if [[ -f "$STICK_DIR/$name" ]]; then
-      remove_iso "$name"
-      anfs_info "Removed $name"
+  if [[ ${#ids[@]} -gt 0 ]]; then
+    mkdir -p "$ANFS_ISO_HOME"
+    check_space "$ANFS_ISO_HOME" "$need"
+  fi
+  for i in "${!ids[@]}"; do
+    id="${ids[$i]}" rel="${rels[$i]}"
+    file=$(anfs_iso_file "$id")
+    name="${file##*/}"
+    anfs_info "Copying $rel into the store ($id)"
+    if ! { cp "$STICK_DIR/$rel" "$file.part" && chmod 644 "$file.part"; }; then
+      rm -f "${file:?}.part"
+      warn "could not copy $rel"
+      rc=1
+      continue
+    fi
+    if ! verify_copy "$id" "$file.part" "$name"; then
+      rm -f "${file:?}.part"
+      rc=1
+      continue
+    fi
+    mv -f "$file.part" "$file"
+    if [[ -n "$VERIFIED_SUM" ]]; then
+      echo "$VERIFIED_SUM" > "$file.sha256"
     else
-      warn "not on the stick: $name"
-      missing=1
+      rm -f "${file:?}.sha256"
+    fi
+    # the id it is there for, as iso pull records it (iso ls: outdated once the entry moves on)
+    echo "$id" > "$file.id"
+    select_file "$id" "$file"
+    copied=$((copied + 1))
+  done
+  anfs_info "Done: $copied copied into the store, $skipped there already"
+  return "$rc"
+}
+
+# --add: an ISO the catalogue does not name becomes an entry of your own (iso add <file>, whose
+# id is the file's name without .iso), and is selected
+add_to_store() {
+  local rel="$1" name id
+  name="$(basename "$rel")"
+  id="${name%.*}"
+  anfs_info "Adding $rel to the store as $id"
+  # In a subshell: iso add exits when it refuses (an id or file there already)
+  ( cli_call "iso add" "$STICK_DIR/$rel" ) || return 1
+  select_file "$id" "$ANFS_ISO_HOME/$name"
+}
+
+# Drop <name> from the selection, so sync no longer puts it on the disk. Only a link is removed: a
+# file of its own there is the person's, and stays (selected) with a warning.
+deselect() {
+  local name="$1"
+  if [[ -L "$VENTOY_ISO_DIR/$name" ]]; then
+    rm -f "${VENTOY_ISO_DIR:?}/${name:?}"
+    anfs_info "Deselected $name"
+  elif [[ -e "$VENTOY_ISO_DIR/$name" ]]; then
+    warn "$name stays selected: it is a file of its own in $(anfs_display "$VENTOY_ISO_DIR") (delete it there to drop it), so sync puts it back"
+  fi
+}
+
+# ventoy rm disk:<glob>... store:<id|glob>...: delete from the disk or the store, and deselect
+cmd_remove() {
+  local arg place rel file name i what=""
+  local -a disk_args=() store_args=() lost=()
+  for arg in "$@"; do
+    place=$(place_of "$arg")
+    case "$place:$arg" in
+      none:*) cli_usage_err "'$arg' names no place: disk:<glob>, or store:<id|glob> (ventoy rm disk:$arg)" ;;
+      disk:disk:|store:store:) cli_usage_err "$arg alone would be every ISO there: say which, '$arg*' for all" ;;
+    esac
+    if [[ "$place" == disk ]]; then
+      [[ "${arg#disk:}" != /* && "/${arg#disk:}/" != */../* ]] || die "'$arg': use a path on the disk, as ventoy ls disk: shows them"
+      disk_args+=("$arg")
+    else
+      store_args+=("$arg")
     fi
   done
 
-  sync
-  [[ "$missing" -eq 0 ]] || exit 1
+  STORE_FILES=() STORE_IDS=() DISK_RELS=() DISK_MISSED=false
+  [[ ${#store_args[@]} -eq 0 ]] || resolve_store "${store_args[@]}"
+  if [[ ${#disk_args[@]} -gt 0 ]]; then
+    open_stick rw
+    resolve_disk_globs "${disk_args[@]}"
+  fi
+  [[ ${#DISK_RELS[@]} -gt 0 || ${#STORE_FILES[@]} -gt 0 ]] || exit 1
+
+  for rel in "${DISK_RELS[@]}"; do
+    printf "  disk    %-6s %s\n" "$(human_size "$STICK_DIR/$rel")" "$rel"
+  done
+  for i in "${!STORE_FILES[@]}"; do
+    file="${STORE_FILES[$i]}"
+    printf "  store   %-6s %s\n" "$(human_size "$file")" "${file##*/}"
+    # An entry with no url (iso add <file>) has no way to download it again
+    [[ -z "${STORE_IDS[$i]}" || -n "$(anfs_iso_get "${STORE_IDS[$i]}" url)" ]] || lost+=("${file##*/}")
+  done
+  [[ ${#DISK_RELS[@]} -eq 0 ]] || what="${#DISK_RELS[@]} from the disk"
+  [[ ${#STORE_FILES[@]} -eq 0 ]] || what+="${what:+ and }${#STORE_FILES[@]} from the store"
+  [[ ${#lost[@]} -eq 0 ]] || what+=" (nothing can download ${lost[*]} again: no url in the catalogue)"
+  anfs_confirm "this deletes $what" "Remove?"
+
+  for rel in "${DISK_RELS[@]}"; do
+    remove_iso "$rel"
+    anfs_info "Removed $rel from the disk"
+    # Only the disk's top level is ever selected
+    [[ "$rel" == */* ]] || deselect "$rel"
+  done
+  for file in "${STORE_FILES[@]}"; do
+    name="${file##*/}"
+    rm -f "${file:?}" "${file:?}.sha256" "${file:?}.id"
+    anfs_info "Removed $name from the store"
+    if [[ -L "$VENTOY_ISO_DIR/$name" ]]; then
+      deselect "$name"
+      anfs_info "  (a copy on the disk goes with the next ventoy sync, or now: ventoy rm disk:$name)"
+    fi
+  done
+
+  [[ ${#DISK_RELS[@]} -eq 0 ]] || sync
+  ! $DISK_MISSED || exit 1
 }
 
 cmd_sync() {
-  local target="${1:-}" dry_run="${CLI_OPT[dry-run]:-false}"
+  local dry_run="${CLI_OPT[dry-run]:-false}"
+  local -a selected=()
 
-  # A missing dir (e.g. a broken symlink) must not be mistaken for "remove everything"
-  [[ -d "$VENTOY_ISO_DIR" ]] || die "ISO dir $VENTOY_ISO_DIR not found; refusing to sync (it would remove every ISO)"
+  # Nothing selected (no dir, an empty one, a broken symlink) would remove every ISO: only on purpose
+  shopt -s nullglob
+  [[ ! -d "$VENTOY_ISO_DIR" ]] || selected=("$VENTOY_ISO_DIR"/*.iso)
+  if [[ ${#selected[@]} -eq 0 ]] && ! ${CLI_OPT[empty]:-false}; then
+    die "nothing is selected in $(anfs_display "$VENTOY_ISO_DIR"), so sync would remove every ISO from the disk; select some (ventoy cp store:<id> disk:, or from the disk: ventoy cp disk: store:), or pass --empty to clear it"
+  fi
 
   if $dry_run; then
-    open_stick "$target" ro
+    open_stick ro
   else
-    open_stick "$target" rw
+    open_stick rw
   fi
 
   local removes=() copies=() iso rel
   while IFS= read -r -d '' iso; do
     rel="${iso#"$STICK_DIR"/}"
-    [[ "$(stick_iso_status "$rel")" == "only on stick" ]] && removes+=("$rel")
+    [[ "$(stick_iso_status "$rel")" == "only on disk" ]] && removes+=("$rel")
   done < <(stick_isos)
 
-  shopt -s nullglob
-  for iso in "$VENTOY_ISO_DIR"/*.iso; do
+  for iso in "${selected[@]}"; do
     needs_copy "$iso" && copies+=("$iso")
   done
 
   if [[ ${#removes[@]} -eq 0 && ${#copies[@]} -eq 0 ]]; then
-    anfs_info "Stick already matches $VENTOY_ISO_DIR"
+    anfs_info "The disk matches $VENTOY_ISO_DIR already"
     return
   fi
 
@@ -501,7 +1042,7 @@ cmd_sync() {
   done
 
   ! $dry_run || return 0
-  anfs_confirm "this removes ${#removes[@]} and copies ${#copies[@]} ISOs on the stick" "Apply?"
+  anfs_confirm "this removes ${#removes[@]} and copies ${#copies[@]} ISOs on the disk" "Apply?"
 
   # Remove first to free space for the copies
   for rel in "${removes[@]}"; do
@@ -518,16 +1059,16 @@ cmd_sync() {
 }
 
 # --- selecting: the catalogue, the store and the downloader are anfs's (lib/anfs/iso.sh) ---
-# The store ($ANFS_ISO_HOME) is every tool's. What goes on a stick is what VENTOY_ISO_DIR holds:
-# `copy <iso>` links an ISO from the store into it, and a file put there by hand counts just the
-# same.
+# The store ($ANFS_ISO_HOME) is every tool's. What goes on the disk is what VENTOY_ISO_DIR holds:
+# `cp store:<id> disk:` links an ISO from the store into it (and `cp disk: store:` the ones it
+# brings in), `rm disk:` drops it, and a file put there by hand counts just the same.
 
 require_iso_list() {
   anfs_require yq "https://github.com/mikefarah/yq, which ppm installs"
   yq --version 2>&1 | grep -q mikefarah || anfs_fail "$EX_UNAVAIL" "yq is not mikefarah's (https://github.com/mikefarah/yq), which ppm installs"
 }
 
-# Tab-separated "id  file" records of what `copy <iso>` selected, so a newer version can replace it
+# Tab-separated "id  file" records of what `cp` selected, so a newer version can replace it
 SELECT_STATE_NAME=".ventoy-get"
 
 state_filename() {
@@ -545,13 +1086,12 @@ record_state() {
   mv "$state.tmp" "$state"
 }
 
-# Select a catalogue ISO for the stick, downloading it when the store does not have it; its name
-# in VENTOY_ISO_DIR is left in SELECTED. Usage: select_iso <id> <keep: true|false>
-select_iso() {
-  local id="$1" keep="$2" file previous
-  file=$(anfs_iso_fetch_id "$id") || die "$id: could not be downloaded and verified"
+# Select a file in the store for the disk under <id> ("" when no entry names it): a link in VENTOY_ISO_DIR, recorded so a newer
+# version replaces the one selected before (unless --keep). Its name is left in SELECTED.
+select_file() {
+  local id="$1" file="$2" keep="${CLI_OPT[keep]:-false}" previous=""
   SELECTED=$(basename "$file")
-  previous="$(state_filename "$id")"
+  [[ -z "$id" ]] || previous="$(state_filename "$id")"
 
   mkdir -p "$VENTOY_ISO_DIR"
   if [[ -e "$VENTOY_ISO_DIR/$SELECTED" && ! -L "$VENTOY_ISO_DIR/$SELECTED" ]]; then
@@ -559,6 +1099,8 @@ select_iso() {
   else
     ln -sfn "$file" "$VENTOY_ISO_DIR/$SELECTED"
   fi
+  # A file no catalogue entry names has no id: nothing to replace, nothing to record
+  [[ -n "$id" ]] || return 0
   record_state "$id" "$SELECTED"
 
   # Replace the older version selected for this id. Its file stays in the store.
@@ -566,53 +1108,92 @@ select_iso() {
     if $keep; then
       anfs_info "$id: keeping older $previous (--keep)"
     else
-      rm -f "$VENTOY_ISO_DIR/$previous"
+      rm -f "${VENTOY_ISO_DIR:?}/${previous:?}"
       anfs_info "$id: removed older $previous"
     fi
   fi
 }
 
-cmd_path() {
-  [[ -n "${VENTOY_DISK:-}" ]] || die "VENTOY_DISK is not set: it names the default disk or disk image"
-  local disk="$VENTOY_DISK"
+cmd_disk_path() {
+  pick_disk
+  local disk="$DISK_SPEC"
   [[ ! -L "$disk" ]] || disk="$(readlink -f "$disk")"
   echo "$disk"
 }
 
-cmd_info() {
-  echo "Ventoy home: $VENTOY_HOME"
-  if [[ -f "$VENTOY_HOME/ventoy/version" ]]; then
-    echo "Version:     $(cat "$VENTOY_HOME/ventoy/version")"
-  elif is_linux; then
-    echo "Version:     not installed (ppm install ventoy)"
-  else
-    echo "Version:     not installed (prepare/update/status need Linux)"
-  fi
+# A line of info: <label> <text>, the texts aligned
+info_line() {
+  printf '%-11s %s\n' "$1" "$2"
+}
 
+# The Disk: line of info: VENTOY_DISK, else what is plugged in, and where its data partition is
+info_disk() {
+  local -a found=()
+  local part mounted
   if [[ -f "${VENTOY_DISK:-}" ]]; then
-    echo "Disk:        $VENTOY_DISK (image: $(human_size "$VENTOY_DISK"), $(du -h "$VENTOY_DISK" | cut -f1) allocated)"
+    info_line Disk: "$VENTOY_DISK (VENTOY_DISK; image: $(human_size "$VENTOY_DISK"), $(du -h "$VENTOY_DISK" | cut -f1) allocated)"
+    return
   elif [[ -n "${VENTOY_DISK:-}" ]]; then
-    echo "Disk:        $VENTOY_DISK$([[ -L "$VENTOY_DISK" ]] && echo " -> $(readlink -f "$VENTOY_DISK")")"
-  else
-    echo "Disk:        (VENTOY_DISK not set)"
+    info_line Disk: "$VENTOY_DISK (VENTOY_DISK)$([[ -L "$VENTOY_DISK" ]] && echo " -> $(readlink -f "$VENTOY_DISK")")"
+    return
   fi
+  mapfile -t found < <(ventoy_disks)
+  case ${#found[@]} in
+    0) info_line Disk: "none plugged in (VENTOY_DISK not set)" ;;
+    1)
+      part="$(data_partition "${found[0]}")"
+      mounted=""
+      [[ -z "$part" ]] || mounted="$(mountpoint_of "$part")"
+      if [[ -n "$mounted" ]]; then mounted="mounted at $mounted"; else mounted="not mounted"; fi
+      info_line Disk: "${found[0]} (found; data partition ${part:-?}, $mounted)"
+      ;;
+    *) info_line Disk: "${#found[@]} plugged in (${found[*]}): set VENTOY_DISK to choose" ;;
+  esac
+}
 
-  if [[ -L "$VENTOY_ISO_DIR" ]]; then
-    echo "ISO dir:     $VENTOY_ISO_DIR -> $(readlink "$VENTOY_ISO_DIR")"
-  else
-    echo "ISO dir:     $VENTOY_ISO_DIR"
-  fi
-  echo "ISO store:   $ANFS_ISO_HOME"
-  echo "Catalogue:   $(anfs_iso_catalogs | paste -sd" " -)"
+# How many ISOs a directory holds, as "N ISOs"
+count_isos() {
+  local -a isos=()
+  [[ ! -d "$1" ]] || isos=("$1"/*.iso)
+  if [[ ${#isos[@]} -eq 1 ]]; then echo "1 ISO"; else echo "${#isos[@]} ISOs"; fi
+}
 
+cmd_info() {
+  local version label f n
   shopt -s nullglob
-  local isos=("$VENTOY_ISO_DIR"/*.iso)
-  if [[ ${#isos[@]} -eq 0 ]]; then
-    echo "ISOs:        none"
+  if [[ -f "$VENTOY_HOME/ventoy/version" ]]; then
+    version="$(cat "$VENTOY_HOME/ventoy/version")"
+  elif is_linux; then
+    version="not installed (ppm install ventoy)"
   else
-    echo "ISOs:"
-    ls -lhL "${isos[@]}" | awk '{ print "  " $5 "\t" $NF }'
+    version="not installed (ventoy disk prepare, update and status need Linux)"
   fi
+  info_line Ventoy: "$version, $(anfs_display "$VENTOY_HOME") (the release: Ventoy2Disk.sh, for ventoy disk)"
+
+  info_disk
+
+  local dir
+  dir="$(anfs_display "$VENTOY_ISO_DIR")"
+  [[ ! -L "$VENTOY_ISO_DIR" ]] || dir+=" -> $(readlink "$VENTOY_ISO_DIR")"
+  info_line Selection: "$dir: $(count_isos "$VENTOY_ISO_DIR"), what sync puts on the disk"
+  local isos=()
+  [[ ! -d "$VENTOY_ISO_DIR" ]] || isos=("$VENTOY_ISO_DIR"/*.iso)
+  [[ ${#isos[@]} -eq 0 ]] || ls -lhL "${isos[@]}" | awk '{ n = split($NF, p, "/"); printf "%-11s   %s\t%s\n", "", $5, p[n] }'
+
+  info_line Store: "$(anfs_display "$ANFS_ISO_HOME"): $(count_isos "$ANFS_ISO_HOME")$([[ ! -d "$ANFS_ISO_HOME" ]] || echo ", $(du -sh "$ANFS_ISO_HOME" 2>/dev/null | cut -f1)"), every tool's downloads (ventoy ls store:)"
+
+  # The catalogue: each file, the highest priority first; an id in one replaces it below
+  label=Catalogue:
+  while IFS= read -r f; do
+    n=$(grep -c '^[[:space:]]*-[[:space:]]*id:' "$f" 2>/dev/null || true)
+    if [[ "$f" -ef "$ANFS_ISO_LOCAL_CATALOG" ]]; then
+      info_line "$label" "$(anfs_display "$f"): ${n:-0} entries, yours"
+    else
+      info_line "$label" "$(anfs_display "$f"): ${n:-0} entries"
+    fi
+    label=""
+  done < <(anfs_iso_catalogs)
+  [[ -f "$ANFS_ISO_LOCAL_CATALOG" ]] || info_line "$label" "$(anfs_display "$ANFS_ISO_LOCAL_CATALOG"): none of yours yet (ventoy iso add)"
 }
 
 cli_dispatch "$@"

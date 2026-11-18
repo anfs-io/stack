@@ -29,8 +29,8 @@ install_linux() {
 }
 
 post_install() {
-  user_message "Choose the ISOs for a stick with: ventoy copy <iso> (list them with: ventoy iso list); they are downloaded once, into the store pmm uses too"
-  user_message "For a PiKVM, use a disk image instead of a stick: ventoy prepare /srv/nfs/pikvm/ventoy.img (see: ventoy help)"
+  user_message "Put ISOs on a Ventoy disk with: ventoy iso pull <id> (list them with: ventoy iso ls -c), then ventoy cp store:<id> disk:; they are downloaded once, into the store pmm uses too. A disk that has ISOs already: ventoy cp disk: store:"
+  user_message "For a PiKVM, use a disk image instead of a USB disk: ventoy disk prepare /srv/nfs/pikvm/ventoy.img (see: ventoy help)"
 }
 
 remove_linux() {

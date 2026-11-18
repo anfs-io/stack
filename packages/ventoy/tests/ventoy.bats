@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# ventoy — offline: a temp HOME (the ISO store with it), the stick is a directory, nothing is
-# mounted, and a download is a stubbed `curl`.
-# The Linux disk list is read from stubbed `uname` and `lsblk`.
+# ventoy — offline: a temp HOME (the ISO store with it), the disk is a directory (VENTOY_DISK),
+# nothing is mounted, and a download is a stubbed `curl`.
+# The Linux disks, and finding the Ventoy one, are read from stubbed `uname` and `lsblk`.
 #
 #   bats packages/ventoy/tests/ventoy.bats
 
@@ -25,6 +25,7 @@ setup() {
   STICK="$HOME/stick"
   STORE="$XDG_CACHE_HOME/anfs/isos"
   mkdir -p "$ISOS" "$STICK" "$STORE" "$XDG_CONFIG_HOME/anfs"
+  export VENTOY_DISK="$STICK"
   cat > "$XDG_CONFIG_HOME/anfs/isos.yml" <<'EOF'
 ---
 - id: debian
@@ -59,7 +60,7 @@ EOF
 @test "help lists the commands, and an unknown one is a usage error" {
   run "$VENTOY" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"list, ls [target]"* ]]
+  [[ "$output" == *"list, ls "* && "$output" != *"list, ls [target]"* ]]
   [[ "$output" == *"VENTOY_ISO_DIR"* ]]
   run "$VENTOY" bogus
   [ "$status" -eq 64 ]
@@ -68,28 +69,30 @@ EOF
 @test "an unknown option is refused with the command's usage line" {
   run "$VENTOY" sync --bogus
   [ "$status" -eq 64 ]
-  [[ "$output" == *"usage: ventoy sync [-n] [-y] [target]"* ]]
+  [[ "$output" == *"usage: ventoy sync [-n] [-y] [--empty]"* ]]
 }
 
-@test "list: what is on the stick, what differs, what is not copied" {
+@test "list: what is on the disk, what differs, what is not copied" {
   printf 'aaaa' > "$ISOS/same.iso";  printf 'aaaa' > "$STICK/same.iso"
   printf 'aaaa' > "$ISOS/diff.iso";  printf 'aa'   > "$STICK/diff.iso"
   printf 'aaaa' > "$ISOS/new.iso"
   printf 'aaaa' > "$STICK/extra.iso"
-  run "$VENTOY" ls "$STICK"
+  run "$VENTOY" ls
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\t'"differs"$'\t'"diff.iso"* ]]
-  [[ "$output" == *$'\t'"only on stick"$'\t'"extra.iso"* ]]
-  [[ "$output" == *$'\t'"on stick"$'\t'"same.iso"* ]]
+  [[ "$output" == *$'\t'"only on disk"$'\t'"extra.iso"* ]]
+  [[ "$output" == *$'\t'"on disk"$'\t'"same.iso"* ]]
   [[ "$output" == *$'\t'"not copied"$'\t'"new.iso"* ]]
-  run env -u ANFS_TABLE "$VENTOY" list "$STICK" --json
+  run "$VENTOY" ls "$STICK"
+  [ "$status" -eq 64 ]
+  run env -u ANFS_TABLE "$VENTOY" list --json
   [[ "$output" == *'"status":"not copied","iso":"new.iso"}'* ]]
 }
 
 @test "sync -n says what would change and changes nothing" {
   printf 'aaaa' > "$ISOS/new.iso"
   printf 'aaaa' > "$STICK/extra.iso"
-  run "$VENTOY" sync -n "$STICK"
+  run "$VENTOY" sync -n
   [ "$status" -eq 0 ]
   [[ "$output" == *"remove"*"extra.iso"* ]]
   [[ "$output" == *"copy"*"new.iso"* ]]
@@ -99,28 +102,139 @@ EOF
 @test "sync asks: refused without a terminal, done with -y" {
   printf 'aaaa' > "$ISOS/new.iso"
   printf 'aaaa' > "$STICK/extra.iso"
-  run "$VENTOY" sync "$STICK" </dev/null
+  run "$VENTOY" sync </dev/null
   [ "$status" -eq 77 ]
   [[ "$output" == *"pass -y"* ]]
   [ -f "$STICK/extra.iso" ]
-  run "$VENTOY" sync "$STICK" -y </dev/null
+  run "$VENTOY" sync -y </dev/null
   [ "$status" -eq 0 ]
   [ ! -f "$STICK/extra.iso" ] && [ -f "$STICK/new.iso" ]
 }
 
-@test "remove takes rm and --target, asks first, and refuses a path off the stick" {
+@test "sync with nothing selected removes nothing, unless --empty" {
   printf 'aaaa' > "$STICK/a.iso"
-  run "$VENTOY" rm a.iso -t "$STICK" </dev/null
-  [ "$status" -eq 77 ]
+  run "$VENTOY" sync -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nothing is selected"*"--empty"* ]]
   [ -f "$STICK/a.iso" ]
-  run "$VENTOY" rm -y a.iso -t "$STICK"
+  rmdir "$ISOS"
+  run "$VENTOY" sync -y
+  [ "$status" -eq 1 ]
+  [ -f "$STICK/a.iso" ]
+  run "$VENTOY" sync -y --empty
   [ "$status" -eq 0 ]
   [ ! -f "$STICK/a.iso" ]
-  run "$VENTOY" remove -y ../a.iso --target "$STICK"
+}
+
+@test "rm disk:<glob> asks first, deletes from the disk and deselects, so sync does not put it back" {
+  echo a > "$STORE/a.iso"; ln -s "$STORE/a.iso" "$ISOS/a.iso"
+  echo a > "$STICK/a.iso"; echo b > "$STICK/b.iso"
+  run "$VENTOY" rm disk:a.iso </dev/null
+  [ "$status" -eq 77 ]
+  [ -f "$STICK/a.iso" ] && [ -L "$ISOS/a.iso" ]
+  run "$VENTOY" rm -y 'disk:a*'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Deselected a.iso"* ]]
+  [ ! -e "$STICK/a.iso" ] && [ ! -e "$ISOS/a.iso" ] && [ -f "$STORE/a.iso" ] && [ -f "$STICK/b.iso" ]
+  run "$VENTOY" rm -y disk:gone.iso
   [ "$status" -eq 1 ]
-  run "$VENTOY" remove -y gone.iso -t "$STICK"
+  [[ "$output" == *"no ISO on the disk matches disk:gone.iso"* ]]
+}
+
+@test "rm: a file of its own in the selection stays; places are required; nothing off the disk" {
+  echo a > "$STICK/a.iso"; echo a > "$ISOS/a.iso"
+  run "$VENTOY" rm -y disk:a.iso
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"a.iso stays selected"* ]]
+  [ -f "$ISOS/a.iso" ]
+  run "$VENTOY" rm -y a.iso
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"'a.iso' names no place"* ]]
+  run "$VENTOY" rm -y disk:
+  [ "$status" -eq 64 ]
+  run "$VENTOY" rm -y disk:../a.iso
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not on the stick: gone.iso"* ]]
+  run "$VENTOY" rm -y disk:a.iso -t "$STICK"
+  [ "$status" -eq 64 ]
+}
+
+@test "rm store:<id|glob> deletes from the store with its sum, and deselects" {
+  echo debian > "$STORE/debian-13.iso"; echo sum > "$STORE/debian-13.iso.sha256"
+  echo stray > "$STORE/stray.iso"
+  ln -s "$STORE/debian-13.iso" "$ISOS/debian-13.iso"
+  run "$VENTOY" rm -y store:debian
+  [ "$status" -eq 0 ]
+  [ ! -e "$STORE/debian-13.iso" ] && [ ! -e "$STORE/debian-13.iso.sha256" ] && [ ! -L "$ISOS/debian-13.iso" ]
+  [[ "$output" == *"next ventoy sync"* ]]
+  run "$VENTOY" rm -y 'store:str*'
+  [ "$status" -eq 0 ]
+  [ ! -e "$STORE/stray.iso" ]
+  run "$VENTOY" rm -y store:arch
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"arch is not in the store"* ]]
+}
+
+@test "ls disk: and ls store: list one place, a glob taking some" {
+  mkdir -p "$STICK/sub"
+  printf aaaa > "$STICK/a.iso"; printf bbbb > "$STICK/sub/b.iso"
+  printf aaaa > "$ISOS/new.iso"
+  run "$VENTOY" ls disk:
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[0]}" == *$'\t'"only on disk"$'\t'"a.iso" && "${lines[1]}" == *$'\t'"sub/b.iso" ]]
+  run "$VENTOY" ls 'disk:sub/*'
+  [ "${#lines[@]}" -eq 1 ] && [[ "$output" == *"sub/b.iso" ]]
+  echo debian > "$STORE/debian-13.iso"; echo sum > "$STORE/debian-13.iso.sha256"
+  echo arch > "$STORE/arch.iso"; echo stray > "$STORE/stray.iso"; : > "$STORE/x.iso.part"
+  ln -s "$STORE/debian-13.iso" "$ISOS/debian-13.iso"
+  run "$VENTOY" ls store:
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 3 ]
+  [[ "$output" == *$'\t'"not selected"$'\t'"arch"$'\t'"arch.iso"* ]]
+  [[ "$output" == *$'\t'"selected"$'\t'"debian"$'\t'"debian-13.iso"* ]]
+  [[ "$output" == *$'\t'"not selected"$'\t'"-"$'\t'"stray.iso"* ]]
+  run "$VENTOY" ls 'store:deb*'
+  [ "${#lines[@]}" -eq 1 ]
+  run env -u ANFS_TABLE "$VENTOY" ls store:arch.iso --json
+  [[ "$output" == *'"status":"not selected","id":"arch","iso":"arch.iso"}'* ]]
+  run "$VENTOY" ls bogus
+  [ "$status" -eq 64 ]
+  run "$VENTOY" __complete ls ""
+  [[ "$output" == *"disk:"*"store:"* ]]
+  # the disk's ISOs (a directory: no mount), the store's files, and ids not pulled yet, once each
+  run "$VENTOY" __complete rm ""
+  [[ "$output" == *$'\n'"disk:a.iso"$'\n'"disk:sub/b.iso"$'\n'* ]]
+  [[ "$output" == *$'\n'"store:debian-13.iso"$'\n'* && "$output" != *"store:x.iso.part"* ]]
+  [[ "$output" == *$'\n'"store:debian"$'\n'* && "$output" == *$'\n'"store:arch"* ]]
+  [ "$(grep -c '^store:arch.iso$' <<<"$output")" -eq 1 ]
+}
+
+@test "cp is copy, and the disk commands are a group: disks, prepare, path are gone" {
+  echo debian > "$STORE/debian-13.iso"
+  run "$VENTOY" cp store:debian disk:
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STICK/debian-13.iso")" = debian ]
+  for old in disks prepare update status path; do
+    run "$VENTOY" "$old"
+    [ "$status" -eq 64 ]
+  done
+  run "$VENTOY" disk
+  [[ "$output" == *"Usage: ventoy disk <list|prepare|update|status|path>"* ]]
+  run "$VENTOY" disk path
+  [ "$output" = "$STICK" ]
+}
+
+@test "info: the release, the disk, the selection, the store and each catalogue file" {
+  echo debian > "$STORE/debian-13.iso"
+  ln -s "$STORE/debian-13.iso" "$ISOS/debian-13.iso"
+  run "$VENTOY" info
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Ventoy:     not installed"* ]]
+  [[ "$output" == *"Disk:       $STICK (VENTOY_DISK)"* ]]
+  [[ "$output" == *"Selection:  ~/.cache/ventoy/isos: 1 ISO, what sync puts on the disk"* ]]
+  [[ "$output" == *"debian-13.iso"* ]]
+  [[ "$output" == *"Store:      ~/.cache/anfs/isos: 1 ISO, "* ]]
+  [[ "$output" == *"Catalogue:  ~/.config/anfs/isos.yml: 2 entries, yours"* ]]
 }
 
 @test "isos and get are gone: the iso group replaces them" {
@@ -133,22 +247,28 @@ EOF
   [[ "$output" == *"Usage: ventoy iso <list|show|pull|add|remove|path|prune>"* ]]
 }
 
-@test "iso list: the catalogue and the store, the same rows as anfs iso list" {
+@test "iso ls -c is the catalogue and iso ls the store, the same rows as anfs's" {
   touch "$STORE/debian-13.iso" "$STORE/stray.iso"
   echo sum > "$STORE/debian-13.iso.sha256"
-  run "$VENTOY" iso list --all
+  run "$VENTOY" iso ls -c
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "debian"$'\t'"present"$'\t'"-"$'\t'"-"$'\t'"debian-13.iso"$'\t'"0B" ]
+  [[ "${lines[0]}" == "debian"$'\t'"present"$'\t'"-"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
   [ "${lines[1]}" = "arch"$'\t'"missing"$'\t'"-"$'\t'"-"$'\t'"arch.iso"$'\t'"-" ]
-  [ "${lines[2]}" = "-"$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"stray.iso"$'\t'"0B" ]
-  local rows="$output" anfs="$HOME/.local/lib/anfs/../../bin/anfs"
+  [ "${#lines[@]}" -eq 2 ]
+  local catalog="$output"
+  run "$VENTOY" iso ls
+  [[ "${lines[0]}" == "debian"$'\t'"verified"$'\t'"debian-13.iso"$'\t'0* ]]
+  [[ "${lines[1]}" == "-"$'\t'"unlisted"$'\t'"stray.iso"$'\t'0* ]]
+  local store="$output" anfs="$HOME/.local/lib/anfs/../../bin/anfs"
   run "$VENTOY" __complete copy ""
-  [ "$output" = "debian"$'\n'"arch" ]
+  [[ "$output" == *"store:debian"$'\n'"store:arch"* ]]
   run "$VENTOY" __complete iso pull ""
   [ "$output" = "debian"$'\n'"arch" ]
   [[ -x "$anfs" ]] || skip "no anfs beside the libraries to compare with"
-  run "$anfs" iso list --all
-  [ "$output" = "$rows" ]
+  run "$anfs" iso ls -c
+  [ "$output" = "$catalog" ]
+  run "$anfs" iso ls
+  [ "$output" = "$store" ]
 }
 
 @test "iso pull downloads into the store, and iso remove deletes from it" {
@@ -162,79 +282,232 @@ EOF
   [ ! -e "$STORE/arch.iso" ]
 }
 
-@test "copy knows its ids before it downloads, and its stick is --target" {
-  run "$VENTOY" copy nope -t "$STICK"
+@test "cp needs a place for every source and a destination last, and downloads nothing" {
+  run "$VENTOY" cp debian
+  [ "$status" -eq 64 ]
+  run "$VENTOY" cp
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"ventoy sync"* ]]
+  run "$VENTOY" cp debian disk:
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"'debian' names no place"*"ventoy cp store:debian disk:"* ]]
+  run "$VENTOY" cp store:nope disk:
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no ISO 'nope' in the catalogue"* ]]
-  run "$VENTOY" copy "$STICK"
+  [[ "$output" == *"nothing in the store matches store:nope"* ]]
+  run "$VENTOY" cp store:arch disk:
   [ "$status" -eq 1 ]
-  [[ "$output" == *"the stick is --target"* ]]
+  [[ "$output" == *"arch is not in the store (download it with: ventoy iso pull arch)"* ]]
+  [ ! -e "$STORE/arch.iso" ]
+  run "$VENTOY" cp store:debian 'disk:x*'
+  [ "$status" -eq 64 ]
+  run "$VENTOY" cp store:debian store:
+  [ "$status" -eq 64 ]
+  run "$VENTOY" cp disk: store:debian disk:
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"one place at a time"* ]]
+  run "$VENTOY" cp store:debian disk: -t "$STICK"
+  [ "$status" -eq 64 ]
 }
 
-@test "copy <iso>: an ISO in the store is selected with a link, and the file is copied" {
+@test "cp store:<id> disk: selects it with a link, and copies the file" {
   echo debian > "$STORE/debian-13.iso"
   printf 'aaaa' > "$ISOS/other.iso"
-  run "$VENTOY" copy debian -t "$STICK"
+  run "$VENTOY" cp store:debian disk:
   [ "$status" -eq 0 ]
   [ "$(readlink "$ISOS/debian-13.iso")" = "$STORE/debian-13.iso" ]
   [ ! -L "$STICK/debian-13.iso" ]
   [ "$(cat "$STICK/debian-13.iso")" = debian ]
-  # only what was named; the rest of the selection goes with a plain copy
+  # only what was named
   [ ! -e "$STICK/other.iso" ]
-  run "$VENTOY" copy --target "$STICK"
-  [ "$status" -eq 0 ]
+  run "$VENTOY" cp store:debian disk:
   [[ "$output" == *"Skipping debian-13.iso"* ]]
-  [ -f "$STICK/other.iso" ]
 }
 
-@test "copy <iso> pulls an ISO the store does not have" {
-  curl_stub
-  run "$VENTOY" copy arch -t "$STICK"
+@test "cp 'store:<glob>' disk: takes the store's files by name or id, and one no entry names too" {
+  echo debian > "$STORE/debian-13.iso"; echo stray > "$STORE/stray.iso"; : > "$STORE/x.iso.part"
+  run "$VENTOY" cp 'store:*' disk:
   [ "$status" -eq 0 ]
-  [ "$(cat "$STORE/arch.iso")" = "from https://example.invalid/arch.iso" ]
-  [ "$(cat "$STICK/arch.iso")" = "from https://example.invalid/arch.iso" ]
+  [ -f "$STICK/debian-13.iso" ] && [ -f "$STICK/stray.iso" ] && [ ! -e "$STICK/x.iso.part" ]
+  [ -L "$ISOS/stray.iso" ]
+  run "$VENTOY" cp 'store:deb*' "$HOME"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/debian-13.iso")" = debian ] && [ ! -L "$HOME/debian-13.iso" ]
 }
 
-@test "copy <iso>: a newer version replaces the one selected before, unless --keep" {
+@test "cp store:<id> disk: a newer version replaces the one selected before, unless --keep" {
   echo 13 > "$STORE/debian-13.iso"; echo 14 > "$STORE/debian-14.iso"; echo 15 > "$STORE/debian-15.iso"
-  "$VENTOY" copy debian -t "$STICK"
+  "$VENTOY" cp store:debian disk:
   sed -i.bak 's/debian-13.iso/debian-14.iso/' "$XDG_CONFIG_HOME/anfs/isos.yml"
-  run "$VENTOY" copy debian -t "$STICK"
+  run "$VENTOY" cp store:debian disk:
   [ "$status" -eq 0 ]
   [[ "$output" == *"removed older debian-13.iso"* ]]
   [ -L "$ISOS/debian-14.iso" ] && [ ! -e "$ISOS/debian-13.iso" ]
   [ -f "$STORE/debian-13.iso" ]
   sed -i.bak 's/debian-14.iso/debian-15.iso/' "$XDG_CONFIG_HOME/anfs/isos.yml"
-  run "$VENTOY" copy -k debian -t "$STICK"
+  run "$VENTOY" cp -k store:debian disk:
   [ -L "$ISOS/debian-15.iso" ] && [ -L "$ISOS/debian-14.iso" ]
 }
 
-@test "disks on Linux: usb disks only, from lsblk" {
-  printf '#!/bin/sh\necho Linux\n' > "$BATS_TEST_TMPDIR/bin/uname"
-  cat > "$BATS_TEST_TMPDIR/bin/lsblk" <<'EOF'
-#!/bin/sh
-case "$*" in
-  *MOUNTPOINT*) [ "$3" = /dev/sdb ] && printf '\n/media/Ventoy\n' ;;
-  *) echo 'NAME="/dev/sda" SIZE="1T" TRAN="sata" VENDOR="ATA     " MODEL="Disk"'
-     echo 'NAME="/dev/sdb" SIZE="57.3G" TRAN="usb" VENDOR="SanDisk " MODEL="Ultra Fit"' ;;
-esac
+sha256() {
+  if command -v sha256sum >/dev/null; then printf '%s' "$1" | sha256sum | cut -d' ' -f1
+  else printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1
+  fi
+}
+
+@test "copy disk: store: brings what the catalogue names into the store, checked, and selects it" {
+  cat > "$XDG_CONFIG_HOME/anfs/isos.yml" <<EOF
+---
+- id: debian
+  url: https://example.invalid/debian.iso
+  filename: debian-13.iso
+  checksum: sha256:$(sha256 debian)
+- id: arch
+  url: https://example.invalid/arch.iso
+  checksum: $(sha256 arch)
 EOF
-  chmod +x "$BATS_TEST_TMPDIR/bin/uname" "$BATS_TEST_TMPDIR/bin/lsblk"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$VENTOY" disks
+  printf debian > "$STICK/debian-13.iso"
+  printf 'not arch' > "$STICK/arch.iso"
+  printf other > "$STICK/other.iso"
+  run "$VENTOY" copy disk: store:
+  [ "$status" -eq 1 ]
+  [ "$(cat "$STORE/debian-13.iso")" = debian ]
+  [ "$(cat "$STORE/debian-13.iso.sha256")" = "$(sha256 debian)" ]
+  [ "$(cat "$STORE/debian-13.iso.id")" = debian ]
+  [ "$(readlink "$ISOS/debian-13.iso")" = "$STORE/debian-13.iso" ]
+  [[ "$output" == *"arch: arch.iso on the disk is not the catalogue's file"* ]]
+  [ ! -e "$STORE/arch.iso" ] && [ ! -e "$STORE/arch.iso.part" ] && [ ! -e "$ISOS/arch.iso" ]
+  [[ "$output" == *"other.iso: skipped, no catalogue entry names other.iso"* ]]
+  [ ! -e "$STORE/other.iso" ]
+  # what is on the disk and in the store already is only selected again
+  run "$VENTOY" copy 'disk:deb*' store:
   [ "$status" -eq 0 ]
-  [ "$output" = "/dev/sdb"$'\t'"57.3G"$'\t'"-"$'\t'"-"$'\t'"/media/Ventoy"$'\t'"SanDisk Ultra Fit" ]
+  [[ "$output" == *"debian: debian-13.iso is in the store already"* ]]
+  run "$VENTOY" sync -n
+  [[ "$output" != *"debian-13.iso"* ]]
+}
+
+@test "copy -a disk: store: adds what the catalogue does not name as an entry of your own" {
+  command -v yq >/dev/null && yq --version 2>&1 | grep -q mikefarah || skip "no mikefarah yq"
+  printf other > "$STICK/other.iso"
+  run "$VENTOY" copy -a 'disk:other*' store:
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STORE/other.iso")" = other ]
+  [ -L "$ISOS/other.iso" ]
+  grep -q 'id: other' "$XDG_CONFIG_HOME/anfs/isos.yml"
+}
+
+@test "copy disk: <dir> copies into a directory, selecting nothing" {
+  mkdir -p "$STICK/sub" "$HOME/out"
+  printf aaaa > "$STICK/a.iso"; printf bbbb > "$STICK/sub/b.iso"
+  run "$VENTOY" copy disk: "$HOME/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/out/a.iso")" = aaaa ] && [ "$(cat "$HOME/out/b.iso")" = bbbb ]
+  [ -z "$(ls "$ISOS")" ] && [ ! -e "$HOME/out/a.iso.part" ]
+  run "$VENTOY" copy 'disk:a*' "$HOME/out"
+  [[ "$output" == *"Skipping a.iso"* ]]
+  run "$VENTOY" copy disk:nope.iso "$HOME/out"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no ISO on the disk matches disk:nope.iso"* ]]
+  run "$VENTOY" copy disk: "$HOME/missing"
+  [ "$status" -eq 1 ]
+  run "$VENTOY" copy disk: disk:
+  [ "$status" -eq 64 ]
+  run "$VENTOY" copy disk:
+  [ "$status" -eq 64 ]
+  run "$VENTOY" copy debian disk: "$HOME/out"
+  [ "$status" -eq 64 ]
+}
+
+# Linux, with sudo running the stubs, and lsblk describing the disks $HOME/disks.txt lists, one
+# per line: <device> <transport> <ventoy: yes|no> <where partition 1 is mounted, or ->
+disk_stubs() {
+  linux_stubs
+  : > "$HOME/disks.txt"
+  cat > "$BATS_TEST_TMPDIR/bin/lsblk" <<'STUB'
+#!/usr/bin/env bash
+args="$*" dev="${!#}"
+while read -r d tran ventoy mnt; do
+  case "$args" in
+    *NAME,SIZE,TRAN,VENDOR,MODEL*)
+      echo "NAME=\"$d\" SIZE=\"57.3G\" TRAN=\"$tran\" VENDOR=\"SanDisk \" MODEL=\"Ultra Fit\"" ;;
+    *)
+      [[ "$dev" == "$d" || "$dev" == "${d}1" ]] || continue
+      case "$args" in
+        *LABEL*) [[ "$ventoy" != yes ]] || printf '\nVentoy\nVTOYEFI\n' ;;
+        *NAME,TYPE*) printf '%s disk\n%s1 part\n%s2 part\n' "$d" "$d" "$d" ;;
+        *TYPE*) echo disk ;;
+        *MOUNTPOINT*) [[ "$mnt" == - ]] || echo "$mnt" ;;
+      esac ;;
+  esac
+done < "$HOME/disks.txt"
+STUB
+  for cmd in mount umount; do
+    printf '#!/bin/sh\necho "%s $*" >> "$HOME/mount.log"\n' "$cmd" > "$BATS_TEST_TMPDIR/bin/$cmd"
+  done
+  chmod +x "$BATS_TEST_TMPDIR/bin"/*
+  unset VENTOY_DISK
+}
+
+@test "disks on Linux: usb disks only, from lsblk, and which have Ventoy on them" {
+  disk_stubs
+  printf '%s\n' "/dev/sda sata no -" "/dev/sdb usb yes /media/Ventoy" "/dev/sdc usb no -" > "$HOME/disks.txt"
+  run "$VENTOY" disk list
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "/dev/sdb"$'\t'"57.3G"$'\t'"yes"$'\t'"-"$'\t'"-"$'\t'"/media/Ventoy"$'\t'"SanDisk Ultra Fit" ]
+  [ "${lines[1]}" = "/dev/sdc"$'\t'"57.3G"$'\t'"no"$'\t'"-"$'\t'"-"$'\t'"-"$'\t'"SanDisk Ultra Fit" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "the disk is found: the one Ventoy disk, used where it is mounted already" {
+  disk_stubs
+  mkdir -p "$HOME/media/Ventoy"
+  printf 'aaaa' > "$HOME/media/Ventoy/a.iso"
+  printf '%s\n' "/dev/sdb usb yes $HOME/media/Ventoy" "/dev/sdc usb no -" > "$HOME/disks.txt"
+  run "$VENTOY" disk path
+  [ "$output" = /dev/sdb ]
+  run "$VENTOY" ls
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\t'"only on disk"$'\t'"a.iso" && "${#lines[@]}" -eq 1 ]]
+  [ ! -e "$HOME/mount.log" ]
+  run "$VENTOY" info
+  [[ "$output" == *"Disk:       /dev/sdb (found; data partition /dev/sdb1, mounted at $HOME/media/Ventoy)"* ]]
+}
+
+@test "the disk is found and mounted for the command when it is not mounted, then unmounted" {
+  disk_stubs
+  echo "/dev/sdb usb yes -" > "$HOME/disks.txt"
+  run "$VENTOY" ls
+  [ "$status" -eq 0 ]
+  grep -q "^mount -o ro,uid=$(id -u),gid=$(id -g) /dev/sdb1 " "$HOME/mount.log"
+  grep -q "^umount " "$HOME/mount.log"
+}
+
+@test "no Ventoy disk, or more than one: VENTOY_DISK has to say" {
+  disk_stubs
+  echo "/dev/sdc usb no -" > "$HOME/disks.txt"
+  run "$VENTOY" ls
+  [ "$status" -eq 69 ]
+  [[ "$output" == *"no Ventoy disk plugged in"* ]]
+  printf '%s\n' "/dev/sdb usb yes -" "/dev/sdc usb yes -" > "$HOME/disks.txt"
+  run "$VENTOY" ls
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"2 Ventoy disks plugged in (/dev/sdb /dev/sdc)"*"VENTOY_DISK"* ]]
+  VENTOY_DISK="$STICK" run "$VENTOY" ls
+  [ "$status" -eq 0 ]
+  VENTOY_DISK=/dev/sdc run "$VENTOY" disk path
+  [ "$output" = /dev/sdc ]
 }
 
 @test "the disk commands need Linux" {
   [[ "$(uname -s)" != Linux ]] || skip "this is Linux"
-  run "$VENTOY" prepare /dev/nope
+  run "$VENTOY" disk prepare /dev/nope
   [ "$status" -eq 69 ]
 }
 
 @test "a disk image as a target needs Linux" {
   [[ "$(uname -s)" != Linux ]] || skip "this is Linux"
   : > "$HOME/v.img"
-  run "$VENTOY" list "$HOME/v.img"
+  VENTOY_DISK="$HOME/v.img" run "$VENTOY" list
   [ "$status" -eq 69 ]
   [[ "$output" == *"disk images need Linux (losetup)"* ]]
 }
@@ -256,7 +529,7 @@ STUB
 @test "prepare --size only sizes a new image" {
   linux_stubs
   : > "$HOME/v.img"
-  run "$VENTOY" prepare "$HOME/v.img" --size 2G
+  run "$VENTOY" disk prepare "$HOME/v.img" --size 2G
   [ "$status" -eq 64 ]
   [[ "$output" == *"--size only sizes a new image"* ]]
   [ ! -e "$HOME/losetup.log" ]
@@ -265,7 +538,7 @@ STUB
 @test "an image that is attached already is not attached a second time" {
   linux_stubs
   : > "$HOME/v.img"
-  ATTACHED=/dev/loop7 run "$VENTOY" list "$HOME/v.img"
+  ATTACHED=/dev/loop7 VENTOY_DISK="$HOME/v.img" run "$VENTOY" list
   [ "$status" -eq 1 ]
   [[ "$output" == *"is already attached as /dev/loop7"* ]]
   [ "$(cat "$HOME/losetup.log")" = "losetup -j $HOME/v.img" ]

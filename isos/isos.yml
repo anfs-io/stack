@@ -1,5 +1,5 @@
 # The ISO catalogue of this source (lib/anfs/iso.sh): what `anfs iso pull <id>` downloads (`pmm iso`
-# and `ventoy iso` are the same commands), what `ventoy copy <id>` puts on a stick and what a pmm
+# and `ventoy iso` are the same commands), what `ventoy cp store:<id> disk:` puts on a Ventoy disk and what a pmm
 # machine can name as media. Files land in the store every tool shares (~/.cache/anfs/isos).
 #
 #   id            the name to ask for
@@ -26,12 +26,15 @@
   filename: ubuntu-26.04.1-live-server-amd64.iso
   architecture: amd64
 
-# Arch keeps this file name for every monthly release: refresh with `ventoy iso pull -f arch`
+# Arch releases monthly. The dated name, as upstream's archive has it, says which release a file
+# is (the undated archlinux-x86_64.iso is every release). latest/ first, the archive once latest/
+# has moved on; the archive's checksums never change. Bump the date to move on.
 - id: arch
-  name: Arch Linux (latest monthly) x86_64
-  url: https://geo.mirror.pkgbuild.com/iso/latest/archlinux-x86_64.iso
-  checksum_url: https://geo.mirror.pkgbuild.com/iso/latest/sha256sums.txt
-  filename: archlinux-x86_64.iso
+  name: Arch Linux 2026.11.01 x86_64
+  url:
+    - https://geo.mirror.pkgbuild.com/iso/latest/archlinux-2026.11.01-x86_64.iso
+    - https://archive.archlinux.org/iso/2026.11.01/archlinux-2026.11.01-x86_64.iso
+  checksum_url: https://archive.archlinux.org/iso/2026.11.01/sha256sums.txt
   architecture: amd64
 
 - id: alpine
