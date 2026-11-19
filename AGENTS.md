@@ -45,7 +45,7 @@ is the one here.
 
 `isos/isos.yml` is this source's ISO catalogue (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `anfs iso update`): what `anfs iso pull <id>`
 downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
-and what a pmm machine names in `media:`. The `iso` group (`list`, `update`, `show`, `pull`, `add`,
+and what a pmm machine names in `media:`. The `iso` group (`list`, `catalogs`, `update`, `show`, `pull`, `add`,
 `remove`, `path`, `prune`) is core's, written once and adopted by `anfs`, `pmm` and `ventoy`
 with one call (`anfs_iso_cli`); its keys are in core's table.
 
@@ -56,8 +56,9 @@ On it: `ventoy`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, 
 | Command | Keys |
 | --- | --- |
 | `ventoy disk list` | `device`, `size`, `ventoy` (`yes`: a VTOYEFI partition, so Ventoy is on it; `no`), `usb_id`, `bus_addr`, `mounted`, `name` |
-| `ventoy list [disk:[glob]]` | `size`, `status` (`on disk`, `only on disk`, `differs`, `not copied`: only with no place), `iso` |
-| `ventoy list store:[glob]` | `size`, `status` (`selected`, `not selected`), `id` (the release the catalogue says the file is, `<id>@<version>`; null: none names it), `iso` |
+| `ventoy list [disk:[glob]]` | `size`, `status` (`current`, `replaced`: a newer release of it is on the disk, `ventoy disk prune` deletes it, `outdated`: a newer release is known, `unchecked`: none found yet, `unlisted`: no entry names it), `release` (`<id>@<version>`, or `<id>` for an entry with no version; null: none names it), `newest` (the newest release known; null: none), `iso` (its path on the disk) |
+| `ventoy list store:[glob]` | `size`, `status` (`on disk`, `not on disk`; null: the disk is not mounted), `release` (the release the catalogue says the file is; null: none names it), `iso` |
+| `ventoy disk status [--json]` | one object: `disk`, `size`, `name`, `mounted` (null: not mounted), `ventoy` (the version `disk prepare` recorded on it, `ventoy/anfs.json`; null: none), `prepared` (its date), `pinned` (the release `pins.yml` pins, or `VENTOY_HOME`'s), `state` (`current`, `outdated`, `newer`, `unknown`) |
 | `gem-local list` | `gem`, `status` (`ok`, `missing`: the link's repo dir is gone), `dir` |
 | `gem-local src list` | `path`, `status` (`ok`, `missing`) |
 | `remotefs list` | `label`, `remote`, `mountpoint`, `state` (`mounted`, `unmounted`, `stale`) |

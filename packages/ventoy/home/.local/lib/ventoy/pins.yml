@@ -1,0 +1,15 @@
+# The Ventoy release ventoy installs on disks (lib/anfs/pins.sh): fetched the first time a disk
+# command needs it, into ~/.cache/ventoy/<version>/, checked, and unpacked whole into
+# ~/.local/share/ventoy/<version>/ventoy-<version>/. One tarball for every Linux machine (it holds
+# the tools for each architecture), so both platforms pin the same sum; Ventoy2Disk.sh is
+# Linux-only, so no darwin. A bump is the version and the sums (the release's sha256.txt), then
+# ventoy disk prepare on each disk. VENTOY_HOME, set, is a release of your own instead.
+ventoy:
+  repo: ventoy/Ventoy
+  version: v1.1.18
+  asset: ventoy-{version#v}-linux.tar.gz
+  dir: ventoy-{version#v}
+  platforms: [linux-amd64, linux-arm64]
+  sha256:
+    linux-amd64: d86ff9de63d94c8b8f1f6b14d23c55af4b88e8207bf2893890892a6a97b1ad54
+    linux-arm64: d86ff9de63d94c8b8f1f6b14d23c55af4b88e8207bf2893890892a6a97b1ad54
