@@ -1,0 +1,81 @@
+# cim host update <host>: everything after adopt (adopt.yml), in order, each play tagged, so
+# `--tags address` runs one; then the hosts' checks (host-verify.yml, tagged verify). Every host
+# converges to its declaration in hosts.yml (role, os); running it again changes nothing that is
+# right. The address plays are adopt's too: here they follow a change of target_ip.
+#
+# Plays so far: the declaration check, the backplane, address (PiKVMs, the TrueNAS), the checks.
+# To come, in this order: kvm, nas, baseline, proxmox (Debian -> Proxmox), cluster, storage, api
+# (backplane/docs/cim.md §4).
+
+# A play cim and a person running this by hand both get: before anything changes, each host's
+# declaration is checked against what it runs. Debian -> Proxmox is converted in place (by the
+# proxmox play); any other change of os is a reinstall, refused here.
+- name: Check each node's declaration against what it runs
+  hosts: node
+  gather_facts: false
+  tags: [always]
+  tasks:
+    - name: The declaration is one cim knows
+      ansible.builtin.assert:
+        that:
+          - role in ['backplane', 'kvm', 'nas', 'node', 'unmanaged']
+          - os in ['raspios', 'pikvm', 'jetkvm', 'truenas', 'debian', 'proxmox', 'unmanaged']
+          - role != 'node' or os in ['debian', 'proxmox']
+        fail_msg: >-
+          {{ inventory_hostname }} declares role {{ role | default('none') }}, os {{ os | default('none') }}:
+          a node's os is debian or proxmox (hosts.yml)
+
+    - name: Gather facts
+      ansible.builtin.setup:
+        gather_subset: [min]
+
+    - name: Find what it runs
+      ansible.builtin.stat:
+        path: /usr/bin/pveversion
+        # whether it is there, not its contents: stat's default checksum reads the whole file
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: pve
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        running_os: "{{ 'proxmox' if pve.stat.exists else (ansible_facts['distribution'] | lower) }}"
+
+    - name: Refuse an os change that needs a reinstall
+      ansible.builtin.assert:
+        that: >-
+          running_os == os or (os == 'proxmox' and running_os == 'debian')
+        fail_msg: >-
+          {{ inventory_hostname }} runs {{ running_os }}, and hosts.yml declares {{ os }}:
+          that change is a reinstall (cim device adopt {{ inventory_hostname }} --reinstall); only
+          debian -> proxmox is converted in place
+        success_msg: >-
+          {{ inventory_hostname }}: runs {{ running_os }}, declared {{ os }}{{
+          ' (converted to Proxmox by the proxmox play)' if running_os != os else '' }}
+
+# The backplane, first (everything else depends on it): the machine cim runs on, configured locally
+# (group_vars/backplane.yml: ansible_connection local) with sudo, which cim asks for when it needs
+# a password. Its address change drops sessions to the old address a few seconds after the play.
+#   address    its hostname and static address on the compute LAN (tasks/<os>.yml)
+#   backplane  its own services and what they need from the system
+- name: The backplane
+  hosts: backplane
+  become: true
+  roles:
+    - {role: address, tags: [address]}
+    - {role: backplane, tags: [backplane]}
+
+# Each host's identity and static address (the address role, tasks/<os>.yml). PiKVMs and the
+# TrueNAS so far (its storage port too); the nodes join when the role has debian.yml and proxmox.yml.
+- name: Address
+  hosts: pikvm:truenas
+  gather_facts: false
+  tags: [address]
+  roles:
+    - address
+
+# The hosts' checks: what makes a host online (cim host verify runs them alone)
+- name: The checks
+  ansible.builtin.import_playbook: host-verify.yml
+  tags: [verify]

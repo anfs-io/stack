@@ -1,0 +1,55 @@
+# bootstrap on a TrueNAS: an appliance that keeps its users in its own database (it rewrites
+# ~/.ssh/authorized_keys from it), so the account is changed through its middleware (midclt),
+# never the files. Managed as bootstrap_user (truenas_admin) with passwordless sudo; no
+# automation account. First contact was by hand in the web UI (cim printed the steps): the site
+# key, the sudo, the SSH service. Here: that account's keys become exactly the site's.
+- name: Passwordless sudo (ticked in the web UI at first contact)
+  ansible.builtin.command: sudo -n true
+  become: false
+  register: bootstrap_tn_sudo
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Require it
+  ansible.builtin.assert:
+    that: bootstrap_tn_sudo.rc == 0
+    fail_msg: >-
+      {{ ansible_user }} on {{ inventory_hostname }} cannot sudo without a password: in its web UI,
+      Credentials > Users > {{ ansible_user }} > Edit, tick "Allow all sudo commands with no
+      password", Save; then cim device adopt {{ inventory_hostname }} again
+    quiet: true
+
+- name: The account, as TrueNAS keeps it
+  ansible.builtin.command:
+    argv: [midclt, call, user.query, '[["username", "=", "{{ ansible_user }}"]]']
+  become: true
+  register: bootstrap_tn_query
+  changed_when: false
+  check_mode: false
+
+- name: Note it, and what it should be
+  ansible.builtin.set_fact:
+    bootstrap_tn_user: "{{ bootstrap_tn_query.stdout | from_json | first }}"
+    bootstrap_tn_keys: "{{ bootstrap_keys | trim }}"
+
+- name: Say what changes
+  ansible.builtin.debug:
+    msg:
+      - "keys: {{ 'already those in ssh/authorized_keys' if bootstrap_tn_keys_same else 'replaced by the ' ~ (bootstrap_tn_keys.splitlines() | length) ~ ' in ssh/authorized_keys (any others removed)' }}"
+      - "sudo without a password: {{ 'yes' if bootstrap_tn_sudo_all else 'becomes ALL' }}"
+  vars: &bootstrap_tn_cmp
+    bootstrap_tn_keys_same: "{{ (bootstrap_tn_user.sshpubkey | default('', true) | trim) == bootstrap_tn_keys }}"
+    bootstrap_tn_sudo_all: "{{ 'ALL' in (bootstrap_tn_user.sudo_commands_nopasswd | default([], true)) }}"
+
+- name: Its keys exactly the site's, its sudo without a password (user.update)
+  ansible.builtin.command:
+    argv:
+      - midclt
+      - call
+      - user.update
+      - "{{ bootstrap_tn_user.id }}"
+      - "{{ {'sshpubkey': bootstrap_tn_keys, 'sudo_commands_nopasswd': (bootstrap_tn_user.sudo_commands_nopasswd | default([], true) | union(['ALL']))} | to_json }}"
+  become: true
+  vars: *bootstrap_tn_cmp
+  when: not (bootstrap_tn_keys_same and bootstrap_tn_sudo_all)

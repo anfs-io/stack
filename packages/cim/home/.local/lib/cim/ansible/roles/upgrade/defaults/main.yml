@@ -1,0 +1,8 @@
+# upgrade: a host's packages brought up to date, the os's own way, and the host rebooted when the
+# update needs it. Its interface: these defaults.
+
+# The oses this role knows; any other os is refused before anything changes (debian and proxmox
+# join with the nodes: apt full-upgrade)
+upgrade_supported_os: [pikvm]
+# How long a reboot may take before the play gives up on the host (seconds)
+upgrade_reboot_timeout: 600

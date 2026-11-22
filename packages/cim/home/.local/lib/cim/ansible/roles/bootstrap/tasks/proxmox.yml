@@ -1,0 +1,3 @@
+# bootstrap on Proxmox VE: Debian's (Proxmox is Debian with its own packages on top)
+- name: Debian's way
+  ansible.builtin.include_tasks: debian.yml

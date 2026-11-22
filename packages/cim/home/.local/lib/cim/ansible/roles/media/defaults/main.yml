@@ -1,0 +1,51 @@
+# media: the boot media. The backplane exports one Ventoy image of the site's ISOs over NFS, and
+# each PiKVM mounts it as kvmd's storage, to present it to a node as a USB flash drive
+# (backplane/docs/cim.md §5). Its interface: these defaults; a site sets its own in
+# group_vars/backplane.yml (media_isos at least).
+
+# The site's ISOs: catalog ids (iso catalog ls), pulled into the operator's store and copied on
+media_isos: []
+# The ISO the Debian preseeds go with (Ventoy's auto_install), one of media_isos
+media_debian_iso: debian-netinst
+# The architecture the ISOs are for (the nodes'), whatever the backplane is
+media_arch: amd64
+
+# A Debian install's locale, keyboard and time zone: these are the defaults, a site sets its own
+# in group_vars/all.yml (install_locale, install_keymap, install_timezone). The language and the
+# country come from the locale: en_SG.UTF-8 is English, Singapore. The locale and keyboard are
+# the site's for every node (they are answered by the early preseed, before a node's template
+# loads); a host's install_timezone in hosts.yml wins over the site's.
+media_install_locale: en_US.UTF-8
+media_install_keymap: us
+media_install_timezone: Etc/UTC
+
+# The image, and the directory exported (the image's)
+media_image: /srv/cim/media/ventoy.img
+media_export_dir: "{{ media_image | dirname }}"
+# Who may mount the export: empty means every member address of the kvm block in the site's IP
+# plan (ip_blocks.kvm, .x1 up: .x0 is the block's shared address), so a KVM added later is
+# covered; a list of addresses or CIDRs instead overrides it. Read/write either way, every
+# client squashed to the operator (Ventoy needs a writable drive: templates/exports.j2).
+media_export_clients: []
+
+# Where the image's data partition is mounted while the play writes to it (root's, gone after)
+media_mount: /run/cim-media
+# The plugin files rendered for the image (preseeds, ventoy.json): the site's state, not its repo
+media_staging: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/cim/{{ site_slug }}/media/ventoy"
+
+# A PiKVM's side: the mount point under kvmd's storage (named ventoy, so the image is
+# ventoy/ventoy.img: pikvm's default PIKVM_MSD_IMAGE), and the NFS options PiKVM's docs give
+# (soft is mandatory)
+media_kvm_mount: /var/lib/kvmd/msd/ventoy
+media_kvm_mount_opts: vers=3,timeo=1,retrans=1,soft,nolock
+
+# The early preseed's source (the site's state); its archive goes with the plugin files
+media_inject_dir: "{{ media_staging | dirname }}/inject"
+
+# Each node's root password hash (the preseed's): made once, from a random password that is
+# thrown away, and kept here, the site's state (never its repo, never the image)
+media_root_dir: "{{ media_staging | dirname }}/root"
+
+# The oses each side knows
+media_server_supported_os: [raspios, debian]
+media_client_supported_os: [pikvm]

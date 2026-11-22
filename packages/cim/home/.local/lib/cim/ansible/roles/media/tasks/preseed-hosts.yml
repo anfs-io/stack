@@ -1,0 +1,11 @@
+# media: the nodes that get a preseed (a MAC and an install_disk in hosts.yml), and those that
+# cannot yet. Shared by image.yml and verify-server.yml.
+- name: The nodes that get a preseed, and the ones that cannot yet
+  ansible.builtin.set_fact:
+    media_preseed_hosts: "{{ media_nodes | select('in', media_ready) | list }}"
+    media_unready: "{{ media_nodes | reject('in', media_ready) | list }}"
+  vars:
+    media_nodes: "{{ groups['node'] | default([]) }}"
+    media_ready: >-
+      {{ media_nodes | map('extract', hostvars) | selectattr('mac_address', 'truthy')
+         | selectattr('install_disk', 'defined') | map(attribute='inventory_hostname') | list }}

@@ -1,0 +1,24 @@
+{
+  "auto_install": [
+{% if media_preseed_hosts %}
+    {
+      "image": "/{{ media_debian_file }}",
+      "template": [
+{% for h in media_preseed_hosts %}
+        "/ventoy/script/{{ h }}.cfg"{{ "," if not loop.last else "" }}
+{% endfor %}
+      ],
+      "autosel": 0,
+      "timeout": 0
+    }
+{% endif %}
+  ],
+  "injection": [
+{% if media_preseed_hosts %}
+    {
+      "image": "/{{ media_debian_file }}",
+      "archive": "/ventoy/conf/debian-preseed.tar.gz"
+    }
+{% endif %}
+  ]
+}

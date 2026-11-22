@@ -1,0 +1,49 @@
+# media verify on a PiKVM: the export mounted at kvmd's storage, from the backplane; kvmd lists
+# the image (pikvm msd ls, through cim's agent from the backplane); and whether it is connected.
+- name: Where the backplane is
+  ansible.builtin.set_fact:
+    media_server: "{{ hostvars[groups['backplane'][0]].target_ip }}"
+    media_v_kvm_image: "{{ media_kvm_mount | basename }}/{{ media_image | basename }}"
+
+- name: What is mounted at kvmd's storage
+  ansible.builtin.command: findmnt -n -o SOURCE,FSTYPE {{ media_kvm_mount }}
+  register: media_v_mnt
+  changed_when: false
+  failed_when: false
+
+- name: The images kvmd sees (pikvm msd ls)
+  ansible.builtin.command:
+    argv: [pikvm, msd, list, -H, "root@{{ ansible_host }}", --json]
+  delegate_to: localhost
+  become: false
+  register: media_v_msd_ls
+  changed_when: false
+
+- name: Whether one is connected (pikvm msd status)
+  ansible.builtin.command:
+    argv: [pikvm, msd, status, -H, "root@{{ ansible_host }}", --json]
+  delegate_to: localhost
+  become: false
+  register: media_v_msd
+  changed_when: false
+
+- name: Note it
+  ansible.builtin.set_fact:
+    media_v_mounted: "{{ media_v_mnt.stdout.split() == [media_server ~ ':' ~ media_export_dir, 'nfs'] }}"
+    media_v_listed: "{{ media_v_kvm_image in (media_v_msd_ls.stdout | from_json | map(attribute='image') | list) }}"
+    media_v_state: "{{ media_v_msd.stdout | from_json }}"
+
+- name: The PiKVM's side
+  ansible.builtin.debug:
+    msg:
+      - "mount {{ media_kvm_mount }}: {{ 'NFS from ' ~ media_server ~ ':' ~ media_export_dir if media_v_mounted else ('NOT MOUNTED' if not media_v_mnt.stdout else 'WRONG: ' ~ media_v_mnt.stdout) }}"
+      - "kvmd lists {{ media_v_kvm_image }}: {{ 'yes' if media_v_listed else 'NO' }}"
+      - "drive: {{ 'connected, ' ~ media_v_state.image ~ ' (' ~ ('cdrom' if media_v_state.cdrom == 'true' else 'flash') ~ ')' if media_v_state.connected == 'true' else 'not connected' }}"
+
+- name: The PiKVM's side is right
+  ansible.builtin.assert:
+    that:
+      - media_v_mounted
+      - media_v_listed
+    fail_msg: "{{ inventory_hostname }}'s side of the boot media is not right (above): cim media apply"
+    success_msg: "{{ inventory_hostname }} can present the boot media"

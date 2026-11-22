@@ -1,0 +1,3 @@
+# tofu init / tofu test in a module (its tests): never shipped
+.terraform/
+.terraform.lock.hcl

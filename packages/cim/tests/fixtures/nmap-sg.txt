@@ -1,0 +1,20 @@
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-11-17 12:28 +08
+Nmap scan report for unifi (172.31.1.1)
+Host is up (0.00040s latency).
+MAC Address: A8:9C:6C:82:BC:1D (Ubiquiti)
+Nmap scan report for 172.31.1.14
+Host is up (0.00050s latency).
+MAC Address: B0:41:6F:12:66:F1 (Shenzhen Maxtang Computer)
+Nmap scan report for pikvm (172.31.1.21)
+Host is up (0.00030s latency).
+MAC Address: D8:3A:DD:E3:E6:89 (Raspberry Pi Trading)
+Nmap scan report for c1n1 (172.31.1.41)
+Host is up (0.00030s latency).
+MAC Address: 70:70:FC:05:2D:69 (Unknown)
+Nmap scan report for 172.31.1.47
+Host is up (0.00030s latency).
+MAC Address: 6A:00:11:22:33:44 (Unknown)
+Nmap scan report for 172.31.1.161
+Host is up (0.00040s latency).
+MAC Address: E8:FF:1E:DF:94:05 (Shenzhen AZW Technology)
+Nmap done: 256 IP addresses (7 hosts up) scanned in 1.93 seconds

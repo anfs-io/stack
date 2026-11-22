@@ -1,0 +1,11 @@
+# backplane: the backplane's own services and what they need from its system. So far: the low
+# ports. To come: the NFS export of the boot media (the media role's server side), the site DNS.
+
+# The site DNS (53), and later proxy DHCP (67), TFTP (69) and PXE (4011), run as rootless pcm
+# services: unprivileged processes may bind from 53 up
+- name: Let unprivileged services bind ports from 53 up
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_unprivileged_port_start
+    value: "53"
+    sysctl_file: /etc/sysctl.d/90-cim.conf
+    reload: true

@@ -1,0 +1,13 @@
+# address: a host's identity and its static address on the compute LAN. Its interface: these
+# defaults, and the site's group_vars (target_ip, lan_cidr, lan_gateway, lan_dns, site_domain).
+
+# The OSes this role knows; any other os is refused before anything changes
+address_supported_os: [raspios, pikvm, truenas]
+# TrueNAS applies a network change with a rollback timer: unless the play checks in from the new
+# address within this many seconds, TrueNAS puts the old configuration back by itself
+address_truenas_checkin_timeout: 60
+# The host's FQDN: <name>.<site_domain>
+address_fqdn: "{{ inventory_hostname }}.{{ site_domain }}"
+# Seconds between the play's end and the switch to the new address (the session to the old
+# one drops then)
+address_apply_delay: 5

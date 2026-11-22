@@ -1,0 +1,24 @@
+# cim host verify / media verify, and the end of host update: each host's checks for its role,
+# read-only; a host that passes them is online. Every check is reported; the run fails if one
+# is wrong. So far the boot media (the media role's verify task files): the backplane exports it
+# and the image holds what media apply put there; each PiKVM has it mounted and kvmd lists it.
+# The NAS's and the nodes' checks are to come: until then their configuration alone makes them
+# online.
+- name: The boot media, the backplane's side
+  hosts: backplane
+  become: true
+  gather_facts: false
+  tasks:
+    - name: The backplane's side
+      ansible.builtin.include_role:
+        name: media
+        tasks_from: verify-server
+
+- name: The boot media, each PiKVM's side
+  hosts: pikvm
+  gather_facts: false
+  tasks:
+    - name: The PiKVM's side
+      ansible.builtin.include_role:
+        name: media
+        tasks_from: verify-client

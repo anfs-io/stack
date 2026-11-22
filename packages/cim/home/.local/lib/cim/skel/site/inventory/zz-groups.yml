@@ -1,0 +1,14 @@
+# Groups made from each host's role and os (hosts.yml), so plays and group_vars can use
+# them: `hosts: node:&proxmox`, group_vars/truenas.yml. Named zz- so Ansible reads it after
+# hosts.yml. Part of every site; `cim site new` writes it.
+plugin: ansible.builtin.constructed
+# strict: every host must declare both role and os, or the inventory does not load and no
+# play runs (a device cim never configures declares both as unmanaged). It checks that they are
+# there, not their values: cim checks those before each run.
+strict: true
+keyed_groups:
+  - {key: role, prefix: "", separator: ""}
+  - {key: os, prefix: "", separator: ""}
+groups:
+  # Hosts with a leg on the storage network, storage_cidr (storage_ip: group_vars/storage_network.yml)
+  storage_network: role in ['node', 'nas']

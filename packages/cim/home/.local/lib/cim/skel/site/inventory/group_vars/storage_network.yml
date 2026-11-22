@@ -1,0 +1,3 @@
+# Hosts on the storage network (storage_cidr): a host is .N on every network, so its storage
+# address has its target_ip's last octet.
+storage_ip: "{{ storage_cidr | ansible.utils.ipaddr('network') | ansible.utils.ipmath(target_ip.split('.')[-1] | int) }}"

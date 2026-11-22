@@ -1,0 +1,35 @@
+# cim cluster verify: the production contract, read-only. When it passes, the site is ready
+# for tenants (backplane/docs/cim.md §4). It reads the discovery (the second -i), so run
+# `cim device discover` first; cim does when the discovery is old.
+#
+# Checks so far: every declared host is on the network, at its target address, with its own
+# MAC. To come: the cluster quorate on both corosync links, NAS storage on every node, jumbo
+# frames on the storage network, the API token, the KVMs and the boot media.
+
+- name: Every declared host is where the site says
+  hosts: localhost
+  gather_facts: false
+  vars:
+    declared: "{{ groups['all'] | difference(groups['unknown'] | default([])) | difference(['localhost']) }}"
+  tasks:
+    - name: Each host's address and MAC against its declaration
+      ansible.builtin.set_fact:
+        verify_rows: >-
+          {{ verify_rows | default([]) + [{
+               'host': item,
+               'ok': (hostvars[item].ansible_host | default('') == hostvars[item].target_ip | default('-'))
+                     and ((hostvars[item].discovered_mac | default('') | upper) == (hostvars[item].mac_address | default('') | upper)),
+               'is': (hostvars[item].ansible_host | default('not on the network')),
+               'should': hostvars[item].target_ip | default('no target_ip') }] }}
+      loop: "{{ declared }}"
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "{{ verify_rows | map(attribute='host') | zip(verify_rows | map(attribute='is'), verify_rows | map(attribute='should'), verify_rows | map(attribute='ok')) | map('join', '  ') | list }}"
+
+    - name: Every host at its target address
+      ansible.builtin.assert:
+        that: verify_rows | rejectattr('ok') | list | length == 0
+        fail_msg: >-
+          not at target: {{ verify_rows | rejectattr('ok') | map(attribute='host') | join(', ') }}
+        success_msg: every declared host is at its target address, with its own MAC

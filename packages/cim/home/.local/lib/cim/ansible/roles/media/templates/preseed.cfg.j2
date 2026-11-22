@@ -1,0 +1,82 @@
+# Debian preseed for {{ media_host }}.{{ site_domain }}, made by cim (media role) from hosts.yml.
+# Ventoy offers it at boot (auto_install). Edit hosts.yml or the media role, not this.
+{% set h = hostvars[media_host] %}
+{% set keys_b64 = media_keys | trim | b64encode %}
+{% set locale = h.install_locale | default(media_install_locale) %}
+{% set keymap = h.install_keymap | default(media_install_keymap) %}
+{% set timezone = h.install_timezone | default(media_install_timezone) %}
+
+# The network: the NIC with {{ media_host }}'s MAC. netcfg takes a MAC for choose_interface and
+# matches it when it runs, once the drivers are loaded (Ventoy's preseed, file=, loads before
+# they are: no test of /sys/class/net here would see it). A second NIC with a link (a storage
+# adapter) is never taken instead.
+d-i netcfg/choose_interface select {{ h.mac_address | lower }}
+
+# Locale and keyboard: answered before this file loads, by the site's early preseed
+# (debian-early.cfg.j2, injected into the installer's RAM disk); repeated here so the installed
+# system's settings come from the same values (install_locale, install_keymap).
+d-i debian-installer/language string {{ locale.split('_')[0] }}
+d-i debian-installer/country string {{ locale.split('_')[1].split('.')[0] }}
+d-i debian-installer/locale string {{ locale }}
+d-i keyboard-configuration/xkb-keymap select {{ keymap }}
+
+# The network: static, its target address
+d-i netcfg/disable_autoconfig boolean true
+d-i netcfg/get_ipaddress string {{ h.target_ip }}
+d-i netcfg/get_netmask string {{ lan_cidr | ansible.utils.ipaddr('netmask') }}
+d-i netcfg/get_gateway string {{ lan_gateway }}
+d-i netcfg/get_nameservers string {{ lan_dns | join(' ') }}
+d-i netcfg/confirm_static boolean true
+d-i netcfg/get_hostname string {{ media_host }}
+d-i netcfg/get_domain string {{ site_domain }}
+d-i netcfg/hostname string {{ media_host }}
+
+d-i mirror/country string manual
+d-i mirror/http/hostname string deb.debian.org
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+
+# Accounts: root's password a random one nobody has (made once per host by the media role,
+# only its hash kept), and locked at the end of the install: root logs in by the site's keys
+# alone. A hash, not "!": the installer takes "!" as no password and asks for one.
+d-i passwd/root-login boolean true
+d-i passwd/root-password-crypted password {{ media_root_hashes[media_host] }}
+d-i passwd/make-user boolean false
+
+d-i clock-setup/utc boolean true
+d-i time/zone string {{ timezone }}
+d-i clock-setup/ntp boolean true
+
+# The disk: all of {{ h.install_disk }}, one partition. Before anything is written, two guards:
+# - the wrong machine is never erased: the install stops unless a NIC with {{ media_host }}'s MAC
+#   is here (checked now, not at the preseed's load: the NIC drivers are loaded by this point)
+# - a /dev/disk/by-id/ name is the safe kind (a /dev/sdX name can be the Ventoy drive on another
+#   boot): resolved here, once the disks are detected, and the install stops if it is not there
+# Then the disk is wiped of what was on it: its volume groups deactivated, its first and last
+# 16 MiB zeroed (the partition tables, GPT's backup at the end too). partman then sees an empty
+# disk: removing an old install's LVM (a Proxmox's thin pool) can fail halfway, and partman then
+# drops its automatic partitioning ("No root file system is defined"). Only after the guards.
+d-i partman/early_command string grep -qix '{{ h.mac_address | lower }}' /sys/class/net/*/address || { echo "this machine is not {{ media_host }} ({{ h.mac_address }}): wrong template, nothing erased"; exit 1; }; d="$(readlink -f '{{ h.install_disk }}')"; [ -b "$d" ] || { echo "{{ media_host }}: no disk {{ h.install_disk }}"; exit 1; }; lvm vgchange -an >/dev/null 2>&1 || true; n="${d##*/}"; s="$(cat /sys/block/$n/size)"; dd if=/dev/zero of="$d" bs=1M count=16 2>/dev/null; dd if=/dev/zero of="$d" bs=512 seek=$((s - 32768)) count=32768 2>/dev/null; sync; debconf-set partman-auto/disk "$d"; debconf-set grub-installer/bootdev "$d"
+d-i partman-auto/method string regular
+d-i partman-auto/choose_recipe select atomic
+d-i partman-lvm/device_remove_lvm boolean true
+d-i partman-lvm/confirm boolean true
+d-i partman-lvm/confirm_nooverwrite boolean true
+d-i partman-auto/purge_lvm_from_device boolean true
+d-i partman-md/device_remove_md boolean true
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+
+tasksel tasksel/first multiselect standard, ssh-server
+d-i pkgsel/include string sudo python3
+d-i pkgsel/upgrade select none
+popularity-contest popularity-contest/participate boolean false
+
+d-i grub-installer/only_debian boolean true
+d-i finish-install/reboot_in_progress note
+
+# The site's keys for root (cim device adopt's first contact) and the automation account with
+# passwordless sudo, so bootstrap finds it all done
+d-i preseed/late_command string in-target sh -c 'install -d -m 700 /root/.ssh && echo {{ keys_b64 }} | base64 -d > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && useradd -m -s /bin/bash {{ automation_user }} && install -d -m 700 -o {{ automation_user }} -g {{ automation_user }} /home/{{ automation_user }}/.ssh && echo {{ keys_b64 }} | base64 -d > /home/{{ automation_user }}/.ssh/authorized_keys && chown {{ automation_user }}: /home/{{ automation_user }}/.ssh/authorized_keys && chmod 600 /home/{{ automation_user }}/.ssh/authorized_keys && echo "{{ automation_user }} ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/90-cim-{{ automation_user }} && chmod 440 /etc/sudoers.d/90-cim-{{ automation_user }} && passwd -l root'

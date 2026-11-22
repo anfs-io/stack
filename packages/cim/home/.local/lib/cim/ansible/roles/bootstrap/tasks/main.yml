@@ -1,0 +1,21 @@
+# bootstrap: what every os shares, then the os's own tasks (tasks/<os>.yml).
+- name: The os is one this role knows
+  ansible.builtin.assert:
+    that: os in bootstrap_supported_os
+    fail_msg: "bootstrap: {{ inventory_hostname }}'s os {{ os | default('none') }} is not supported yet ({{ bootstrap_supported_os | join(', ') }})"
+    quiet: true
+
+- name: Read the site's authorized keys
+  ansible.builtin.set_fact:
+    bootstrap_keys: "{{ lookup('ansible.builtin.file', bootstrap_authorized_keys_file, errors='ignore') | default('', true) }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Require at least one key
+  ansible.builtin.assert:
+    that: bootstrap_keys | trim | length > 0
+    fail_msg: "{{ bootstrap_authorized_keys_file }} is missing or empty: the site's public keys go there (cim setup adds the site key)"
+    quiet: true
+
+- name: The {{ os }} way
+  ansible.builtin.include_tasks: "{{ os }}.yml"

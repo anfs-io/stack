@@ -1,0 +1,10 @@
+version: 0.1.0
+author: rjayroach
+description: A site's cluster services, declared with OpenTofu against its cluster (csm)
+categories: [pdt]
+# OpenTofu runs through mise (core's), pinned by CSM_TOFU_VERSION; nothing global is installed.
+# ssh: ssh-add, to check the site's agent (the provider uploads cloud-init over ssh with it).
+# cim is not a dependency: csm knows the layer below only by cim cluster verify (cm.md §3).
+depends: [ssh]
+# ~/.local/lib/csm is one link: csm's code and its tofu modules
+links: [.local/lib/csm/]

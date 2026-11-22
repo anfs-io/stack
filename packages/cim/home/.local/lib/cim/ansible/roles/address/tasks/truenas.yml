@@ -1,0 +1,242 @@
+# address on a TrueNAS: its hostname, its static address on the compute LAN (the port with
+# mac_address) and on the storage network (the port with storage_mac), all through its middleware
+# (midclt), which owns the network configuration (files are rewritten from its database).
+#
+# TrueNAS applies interface changes with a rollback timer: interface.commit with rollback, then
+# interface.checkin from the new address within address_truenas_checkin_timeout seconds, or it
+# puts the old configuration back by itself. So a change that cuts the host off undoes itself.
+#
+# storage_mac empty: the storage port is the one other physical port, if there is exactly one,
+# and its MAC is written into hosts.yml (the declaration stays the source of truth).
+
+# --- what it has --------------------------------------------------------------------------------
+- name: The ports, as TrueNAS keeps them
+  ansible.builtin.command:
+    argv: [midclt, call, interface.query]
+  become: true
+  register: address_tn_query
+  changed_when: false
+  check_mode: false
+
+- name: Note the physical ports
+  ansible.builtin.set_fact:
+    address_tn_ports: "{{ address_tn_query.stdout | from_json | selectattr('type', 'equalto', 'PHYSICAL') | list }}"
+
+- name: The compute port (mac_address)
+  ansible.builtin.set_fact:
+    address_tn_lan: "{{ address_tn_ports | selectattr('state.link_address', 'match', '(?i)^' ~ mac_address ~ '$') | list }}"
+
+- name: Require it
+  ansible.builtin.assert:
+    that: address_tn_lan | length == 1
+    fail_msg: >-
+      {{ inventory_hostname }} has no port with {{ mac_address }} (its ports:
+      {{ address_tn_ports | map(attribute='name') | zip(address_tn_ports | map(attribute='state.link_address')) | map('join', ' ') | join(', ') }})
+    quiet: true
+
+- name: The storage port's candidates (storage_mac, or every other physical port)
+  ansible.builtin.set_fact:
+    address_tn_storage_candidates: >-
+      {{ (address_tn_ports | selectattr('state.link_address', 'match', '(?i)^' ~ storage_mac ~ '$') | list)
+         if storage_mac | default('', true) else
+         (address_tn_ports | rejectattr('name', 'equalto', address_tn_lan[0].name) | list) }}
+
+- name: Refuse to guess between several
+  ansible.builtin.assert:
+    that: address_tn_storage_candidates | length <= 1
+    fail_msg: >-
+      {{ inventory_hostname }} has several ports besides the compute one; set storage_mac in
+      hosts.yml to the storage one's: {{ address_tn_storage_candidates | map(attribute='name')
+      | zip(address_tn_storage_candidates | map(attribute='state.link_address'),
+            address_tn_storage_candidates | map(attribute='state.link_state'))
+      | map('join', ' ') | join(', ') }}
+    quiet: true
+
+- name: Note the storage port
+  ansible.builtin.set_fact:
+    address_tn_storage: "{{ address_tn_storage_candidates | first | default({}) }}"
+
+- name: Say there is none
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} has no {{ 'port with storage_mac ' ~ storage_mac if storage_mac | default('', true) else 'second physical port' }}: the storage network is left out"
+  when: address_tn_storage | length == 0
+
+# Only that line changes (yq -i would re-flow the hand-written file: blank lines, aligned
+# comments): yq finds the line, sed edits it in place; without one, a line after mac_address
+- name: Write its MAC into hosts.yml (storage_mac)
+  ansible.builtin.shell: |
+    set -eu
+    f="$INV/hosts.yml"
+    export N_MAC="$(yq '.all.hosts[strenv(HOST)].storage_mac | line' "$f")"
+    export N_HW="$(yq '.all.hosts[strenv(HOST)].mac_address | line' "$f")"
+    python3 - "$f" <<'PY'
+    import os, re, sys
+    path = sys.argv[1]
+    lines = open(path).read().split("\n")
+    mac, n = os.environ["MAC"], int(os.environ["N_MAC"])
+    if n > 0:
+        # the value only; the comment stays in its column
+        m = re.match(r'^(\s*storage_mac:\s*)(""|\x27\x27)?(\s*)(#.*)?$', lines[n - 1])
+        if not m:
+            sys.exit("storage_mac on line %d is not empty: left as it is" % n)
+        lead, old, gap, comment = m.group(1), m.group(2) or "", m.group(3), m.group(4)
+        new = '"%s"' % mac
+        gap = " " * max(1, len(old) + len(gap) - len(new)) if comment else ""
+        lines[n - 1] = lead + new + gap + (comment or "")
+    else:
+        hw = int(os.environ["N_HW"])
+        indent = re.match(r"^(\s*)", lines[hw - 1]).group(1)
+        lines.insert(hw, '%sstorage_mac: "%s"' % (indent, mac))
+    open(path, "w").write("\n".join(lines))
+    PY
+    [ "$(yq '.all.hosts[strenv(HOST)].storage_mac' "$f")" = "$MAC" ]
+  environment:
+    INV: "{{ inventory_dir }}"
+    HOST: "{{ inventory_hostname }}"
+    MAC: "{{ address_tn_storage.state.link_address | upper }}"
+  delegate_to: localhost
+  become: false
+  when:
+    - address_tn_storage | length > 0
+    - not storage_mac | default('', true)
+
+- name: Say the dry run would write it
+  ansible.builtin.debug:
+    msg: "storage_mac: {{ address_tn_storage.name }}'s, {{ address_tn_storage.state.link_address | upper }}, would be written into hosts.yml"
+  when:
+    - address_tn_storage | length > 0
+    - not storage_mac | default('', true)
+    - ansible_check_mode
+
+- name: The network settings, as TrueNAS keeps them
+  ansible.builtin.command:
+    argv: [midclt, call, network.configuration.config]
+  become: true
+  register: address_tn_netcfg
+  changed_when: false
+  check_mode: false
+
+- name: Changes already pending (made in the web UI, not tested or saved)
+  ansible.builtin.command:
+    argv: [midclt, call, interface.has_pending_changes]
+  become: true
+  register: address_tn_pending
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to mix them in
+  ansible.builtin.assert:
+    # midclt prints a boolean Python's way (False), a list or object as JSON
+    that: address_tn_pending.stdout | trim | lower == 'false'
+    fail_msg: >-
+      {{ inventory_hostname }} has network changes pending from its web UI (Network: Test
+      Changes / Revert): revert or keep them there, then run cim device adopt (or cim host update) {{ inventory_hostname }} again
+    quiet: true
+
+# --- what it should have --------------------------------------------------------------------------
+- name: What each port and the settings should be, and what differs
+  ansible.builtin.set_fact:
+    # one expression each, so the netmask and MTU reach TrueNAS as numbers; IPv6 left as it is
+    address_tn_want_lan: >-
+      {{ {'ipv4_dhcp': false,
+          'aliases': [{'type': 'INET', 'address': target_ip, 'netmask': lan_cidr | ansible.utils.ipaddr('prefix') | int}]} }}
+    address_tn_want_storage: >-
+      {{ {'ipv4_dhcp': false, 'mtu': storage_mtu | int,
+          'aliases': [{'type': 'INET', 'address': storage_ip, 'netmask': storage_cidr | ansible.utils.ipaddr('prefix') | int}]} }}
+    address_tn_want_net:
+      hostname: "{{ inventory_hostname }}"
+      domain: "{{ site_domain }}"
+      ipv4gateway: "{{ lan_gateway }}"
+      nameserver1: "{{ lan_dns[0] | default('') }}"
+      nameserver2: "{{ lan_dns[1] | default('') }}"
+      nameserver3: "{{ lan_dns[2] | default('') }}"
+    address_tn_have_net: "{{ address_tn_netcfg.stdout | from_json }}"
+
+# Compared as DHCP, MTU and address/prefix lists (filter_plugins/truenas.py), and the
+# settings' own keys only
+- name: Note what differs
+  ansible.builtin.set_fact:
+    address_tn_lan_change: >-
+      {{ (address_tn_lan[0] | truenas_port).dhcp or (address_tn_lan[0] | truenas_port).addrs != address_tn_want_lan_addrs }}
+    address_tn_storage_change: >-
+      {{ (address_tn_storage | length > 0) and ((address_tn_storage | truenas_port) !=
+         {'dhcp': false, 'mtu': storage_mtu | int, 'addrs': address_tn_want_storage_addrs}) }}
+    address_tn_net_change: >-
+      {{ (address_tn_have_net | dict2items | selectattr('key', 'in', address_tn_want_net.keys() | list) | items2dict)
+         != address_tn_want_net }}
+  vars:
+    address_tn_want_lan_addrs: ["{{ target_ip }}/{{ lan_cidr | ansible.utils.ipaddr('prefix') }}"]
+    address_tn_want_storage_addrs: ["{{ storage_ip }}/{{ storage_cidr | ansible.utils.ipaddr('prefix') }}"]
+
+- name: Say what changes
+  ansible.builtin.debug:
+    msg:
+      - "compute {{ address_tn_lan[0].name }}: {{ (address_tn_lan[0] | truenas_port).addrs | join(', ') or 'no address' }}{{ ' (DHCP)' if address_tn_lan[0].ipv4_dhcp else '' }} -> {{ target_ip }}/{{ lan_cidr | ansible.utils.ipaddr('prefix') }} static{{ '' if address_tn_lan_change else ' (as it is)' }}"
+      - "storage {{ address_tn_storage.name | default('-') }}: {{ ((address_tn_storage | truenas_port).addrs | default([]) | join(', ') or 'no address') ~ ' -> ' ~ storage_ip ~ '/' ~ (storage_cidr | ansible.utils.ipaddr('prefix')) ~ ' static, mtu ' ~ storage_mtu ~ ('' if address_tn_storage_change else ' (as it is)') if address_tn_storage else 'left out' }}"
+      - "settings: {{ address_tn_want_net | dict2items | map(attribute='key') | zip(address_tn_want_net | dict2items | map(attribute='value')) | map('join', '=') | join(' ') }}{{ '' if address_tn_net_change else ' (as they are)' }}"
+
+# --- the change: staged, committed with a rollback, checked in from the new address --------------
+- name: Change the ports
+  when:
+    - address_tn_lan_change or address_tn_storage_change
+    - not ansible_check_mode
+  block:
+    - name: Stage the compute port (interface.update)
+      ansible.builtin.command:
+        argv: [midclt, call, interface.update, "{{ address_tn_lan[0].id }}", "{{ address_tn_want_lan | to_json }}"]
+      become: true
+      when: address_tn_lan_change
+
+    - name: Stage the storage port (interface.update)
+      ansible.builtin.command:
+        argv: [midclt, call, interface.update, "{{ address_tn_storage.id }}", "{{ address_tn_want_storage | to_json }}"]
+      become: true
+      when: address_tn_storage_change
+
+    # In the background, a moment after this task returns: the session to the old address may
+    # drop when the change applies
+    - name: Commit, with a rollback in {{ address_truenas_checkin_timeout }} seconds unless checked in
+      ansible.builtin.command: >-
+        systemd-run --on-active=2 --collect --description="cim: commit {{ inventory_hostname }}'s network change"
+        midclt call interface.commit
+        '{"rollback": true, "checkin_timeout": {{ address_truenas_checkin_timeout }}}'
+      become: true
+
+    - name: Reach it at {{ target_ip }} from now on
+      ansible.builtin.set_fact:
+        ansible_host: "{{ target_ip }}"
+
+    - name: Wait for it there
+      ansible.builtin.wait_for_connection:
+        delay: 5
+        timeout: "{{ address_truenas_checkin_timeout - 15 }}"
+
+    - name: Check in, so TrueNAS keeps the change (interface.checkin)
+      ansible.builtin.command:
+        argv: [midclt, call, interface.checkin]
+      become: true
+  rescue:
+    - name: Stop, saying what happens now
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }}'s network change did not check in ({{ ansible_failed_result.msg | default('') }}).
+          TrueNAS puts the old configuration back by itself within {{ address_truenas_checkin_timeout }}
+          seconds: it will be at {{ address_current }} again. cim device discover, then look at its
+          console (the KVM) before trying again.
+
+- name: The hostname, domain, gateway and DNS (network.configuration.update)
+  ansible.builtin.command:
+    argv: [midclt, call, network.configuration.update, "{{ address_tn_want_net | to_json }}"]
+  become: true
+  when:
+    - address_tn_net_change
+    - not ansible_check_mode
+
+- name: Tell the operator where to reconnect
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} is at {{ target_ip }} ({{ address_fqdn }}) now: its web UI is
+      https://{{ target_ip }}, and cim device discover updates where cim finds it
+  when:
+    - address_current != target_ip
+    - not ansible_check_mode

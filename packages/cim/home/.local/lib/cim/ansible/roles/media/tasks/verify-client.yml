@@ -1,0 +1,10 @@
+# media verify, on a KVM: it has the backplane's export mounted and kvmd sees the image
+# (tasks/verify-client-<os>.yml). Read-only.
+- name: The os is one this side knows
+  ansible.builtin.assert:
+    that: os in media_client_supported_os
+    fail_msg: "media: {{ inventory_hostname }}'s os {{ os | default('none') }} cannot mount the boot media yet ({{ media_client_supported_os | join(', ') }})"
+    quiet: true
+
+- name: The {{ os }} way
+  ansible.builtin.include_tasks: "verify-client-{{ os }}.yml"
