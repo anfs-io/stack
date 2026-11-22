@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# cm — Cluster Manager: what every layer of a site shares, and the site at a glance
+#
+# A site is a directory with a cm.yml, in CM_SITES_DIR. cm makes it (site new), keeps its key
+# and the agent that holds it (site key, site agent), and shows every layer installed at once
+# (status: chm's hosts, csm's services, ...) with the one next thing to do. The layers source
+# cm's library, ~/.local/lib/cm/sh/cm.sh, for the site, the key, the agent and the paths.
+set -euo pipefail
+# A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+
+# Paths, messages, the log and the command line come from anfs
+if [[ ! -f "$HOME/.local/lib/anfs/paths.sh" ]]; then
+  echo "cm: ~/.local/lib/anfs is missing or out of date; install core/anfs again" >&2
+  exit 69
+fi
+# The bash floor, first: re-execs under bash 5 when this is macOS's 3.2
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/bash.sh"
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/paths.sh"
+if [[ ! -f "$ANFS_LIB_DIR/table.sh" ]]; then
+  echo "cm: $ANFS_LIB_DIR is out of date; install core/anfs again" >&2
+  exit 69
+fi
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/log.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/cli.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/table.sh"
+# The config group (lib/anfs/config.sh), when core has it
+# shellcheck source=/dev/null
+if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
+# cm's directories and settings (~/.config/cm/cm.env, cm.local.env)
+anfs_tool_paths cm
+
+: "${CM_SITES_DIR:=}"
+: "${CM_SITE:=}"
+: "${CM_AGENT_LIFETIME:=8h}"
+# The library and the skeleton: beside this script, so a checkout runs its own (installed,
+# ~/.local/bin/cm is a link into the package and this is ~/.local/lib/cm)
+CM_LIB_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/cm" && pwd)"
+# Installed, it is named by its link, the path a person uses: ~/.local/lib/cm, not the source's
+if [[ -L "$HOME/.local/lib/cm" && "$(readlink -f "$HOME/.local/lib/cm")" == "$CM_LIB_DIR" ]]; then
+  CM_LIB_DIR="$HOME/.local/lib/cm"
+fi
+
+CLI_TOOL=cm
+# The version is the package's (cli.sh reads package.yml, the file the push hook bumps)
+cli_package_version
+CM_VERSION="${CLI_VERSION:-0.0.0}"
+
+EX_USAGE=64 EX_UNAVAIL=69 EX_EXISTS=73 EX_LOCKED=75
+export EX_USAGE EX_UNAVAIL EX_EXISTS EX_LOCKED
+
+# The library (functions only), then cm's own commands
+# shellcheck source=/dev/null
+source "$CM_LIB_DIR/sh/cm.sh"
+for _f in "$CM_LIB_DIR"/sh/cmd/*.sh; do
+  # shellcheck source=/dev/null
+  source "$_f"
+done
+unset _f
+
+_site=(--opt "--site SITE: The site (default: \$CM_SITE, else the one the current directory is in, else the only one)")
+
+cli_cmd status "The site at a glance: the key, the agent, every layer, what is next
+
+The site's key and agent, then each layer installed (each tool that registers in
+~/.local/lib/cm.d: chm's hosts, csm's services) as its own status --json says: its counts
+and its next command. Last, the one next thing across them all: the site's own steps first
+(no key, no agent), then the first layer's, in the layers' order." "${_site[@]}"
+cli_group site "The sites: a directory each, in \$CM_SITES_DIR"
+cli_cmd "site list" "The sites: SITE STATUS NAME LAN DIR
+
+STATUS ok, or what is missing (no inventory, no name in cm.yml). The site cm uses when none
+is named is marked in --json (current: true)." --alias ls
+cli_cmd "site show" "A site: its files, its state, its key and its agent" --arg "[site]"
+cli_cmd "site key" "The site's SSH key: where it comes from, and whether the site allows it
+
+One key pair per site. The private key is CM_SSH_PRIVATE_KEY when set (from 1Password, by
+fnox), else ~/.local/share/cm/<site>/ssh/id_ed25519. Its public half has to be in the site's
+ssh/authorized_keys, the keys chm installs on its hosts: otherwise the tools would lock
+themselves out, and this exits 1. With neither key, --generate makes the file and adds its
+public key to ssh/authorized_keys, for you to commit." \
+  --opt "--generate: Make the key file when there is no key" \
+  --opt "-n --dry-run: With --generate, say what would be made" --arg "[site]"
+cli_cmd "site agent" "The site's agent: the site key in memory, so ssh <host>.<site> works
+
+Starts the site's ssh-agent (a socket in \$XDG_RUNTIME_DIR/cm/<site>/) when it is not running
+and loads the site key into it for CM_AGENT_LIFETIME (8h): from CM_SSH_PRIVATE_KEY, so run it
+where fnox sets that (the site's directory), or from the key file. Until then ssh
+<host>.<site> works from any directory, through the host entries chm writes (included by
+~/.ssh/config.d/05-cm.conf), and every tool that reaches the hosts uses the same agent.
+Exits 1 when the key is not loaded (--status)." \
+  --opt "--status: Only say whether the key is loaded, and for how long" \
+  --opt "--stop: Stop the agent: the key leaves memory" --arg "[site]"
+cli_cmd "site new" "A new site: its directory in \$CM_SITES_DIR, from cm's skeleton
+
+The whole site: cm.yml, the inventory (hosts.yml, zz-groups.yml, group_vars with the IP
+plan's blocks), services.yml and ssh/authorized_keys. What is not given comes from this
+machine's network (the LAN and gateway of its default route; DNS the gateway; the DHCP pool
+.200-.254 on a /24) and the other sites (the next free index, their shared domain). -i asks
+for each, offering that default; -n shows them and makes nothing." \
+  --opt "--name NAME: The site's display name (default: its name)" \
+  --opt "--index INDEX: The site's index, 0-255: its tenant supernet is 10.<index>.0.0/16" \
+  --opt "--lan LAN: The compute LAN, a CIDR" \
+  --opt "--gateway GATEWAY: The LAN's gateway" \
+  --opt "--dns DNS: The LAN's DNS server" \
+  --opt "--pool POOL: The LAN's DHCP pool, first-last (empty: none)" \
+  --opt "--storage STORAGE: The storage network, a CIDR (default: none)" \
+  --opt "--domain DOMAIN: The DNS domain of the site's names: <host>.<domain>" \
+  --opt "--block BLOCK: The site's address block, a CIDR (default: none)" \
+  --opt "-n --dry-run: Show the settings, make nothing" --arg "site"
+! declare -F anfs_config_declare >/dev/null || anfs_config_declare
+cli_standard
+
+cli_help_epilogue() {
+  cat <<'EOF'
+A site is a directory with a cm.yml, in CM_SITES_DIR (a repo of its own, e.g. infra/sites/):
+cm.yml, inventory/ (chm's hosts), services.yml (csm's services), ssh/authorized_keys. What
+the tools make for a site goes in ~/.local/state/cm/<site>/; its key in ~/.local/share/cm/<site>/.
+Secrets come from the environment only (CM_SSH_PRIVATE_KEY).
+
+Settings (~/.config/cm/cm.env documents them; this machine's in cm.local.env; the environment
+wins; cm config ls shows them):
+  CM_SITES_DIR       The directory holding the sites
+  CM_SITE            The site, when neither --site nor the current directory says
+  CM_AGENT_LIFETIME  How long a site's agent keeps the key (default 8h)
+EOF
+}
+
+cli_dispatch "$@"

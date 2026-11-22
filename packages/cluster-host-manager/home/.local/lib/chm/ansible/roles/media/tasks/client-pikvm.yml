@@ -1,0 +1,72 @@
+# media on a PiKVM, as root (PiKVM's docs, "NFS storage", kvmd >= 4.230): nfs-utils, a mount
+# point in kvmd's storage, the fstab line, mounted. The root filesystem and kvmd's storage are
+# read-only but for the change.
+- name: kvmd is new enough for NFS storage
+  ansible.builtin.shell: pacman -Q kvmd | awk '{ print $2 }'
+  register: media_kvmd
+  changed_when: false
+  check_mode: false
+
+- name: Require kvmd >= 4.230
+  ansible.builtin.assert:
+    that: media_kvmd.stdout is version('4.230', '>=')
+    fail_msg: "{{ inventory_hostname }} has kvmd {{ media_kvmd.stdout }}: NFS storage needs 4.230 (pikvm update)"
+    quiet: true
+
+- name: Where the backplane is
+  ansible.builtin.set_fact:
+    media_server: "{{ hostvars[groups['backplane'][0]].target_ip }}"
+
+- name: The root filesystem and kvmd's storage read/write, for the change
+  ansible.builtin.shell: rw && kvmd-helper-otgmsd-remount rw
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: The NFS mount
+  block:
+    # From the package lists the PiKVM has. Never `pacman -Sy` here: a partial upgrade, which Arch
+    # does not support, and on an appliance kvmd could end up on libraries it was not built with.
+    # When the lists are too old for the mirror, the operator updates it: chm host upgrade (update role).
+    - name: nfs-utils
+      block:
+        - name: Install nfs-utils
+          community.general.pacman:
+            name: nfs-utils
+            state: present
+      rescue:
+        - name: Stop, saying how to update the PiKVM first
+          ansible.builtin.fail:
+            msg: >-
+              {{ inventory_hostname }} could not install nfs-utils: its package lists are older
+              than the mirror ({{ (ansible_failed_result.stderr | default('')).splitlines() | first | default('') }}).
+              Update it first (pikvm-update, then a reboot): chm host upgrade {{ inventory_hostname }}
+              then run chm media apply again.
+
+    - name: The mount point in kvmd's storage
+      ansible.builtin.file:
+        path: "{{ media_kvm_mount }}"
+        state: directory
+        mode: "0755"
+
+    - name: The backplane's export, in fstab and mounted
+      ansible.posix.mount:
+        src: "{{ media_server }}:{{ media_export_dir }}"
+        path: "{{ media_kvm_mount }}"
+        fstype: nfs
+        opts: "{{ media_kvm_mount_opts }}"
+        state: mounted
+      register: media_kvm_mounted
+  always:
+    - name: kvmd's storage and the root filesystem read-only again
+      ansible.builtin.shell: kvmd-helper-otgmsd-remount ro; ro
+      changed_when: false
+      when: not ansible_check_mode
+
+# kvmd only notices the directory being made, not the mount over it: tell it to read its storage
+# again, now, so it lists the image even if a later step fails (refused while a drive is connected)
+- name: Tell kvmd its storage changed (pikvm msd reset)
+  ansible.builtin.command:
+    argv: [pikvm, msd, reset, -H, "root@{{ ansible_host }}"]
+  delegate_to: localhost
+  become: false
+  when: media_kvm_mounted is changed

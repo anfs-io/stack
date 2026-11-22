@@ -1,0 +1,123 @@
+# media verify, on the backplane: the export is live for every PiKVM, and the image holds what
+# media apply puts on it (the site's ISOs, ventoy.json, a preseed per ready node). Read-only:
+# the image is attached and mounted read-only to look, and detached again whatever happens.
+- name: The NFS server is running
+  ansible.builtin.command: systemctl is-active nfs-server
+  register: media_v_nfsd
+  changed_when: false
+  failed_when: false
+
+- name: What is exported (the kernel's export table, a line per client)
+  ansible.builtin.command: cat /var/lib/nfs/etab
+  register: media_v_exports
+  changed_when: false
+  failed_when: false
+
+- name: The export is live for each PiKVM
+  ansible.builtin.set_fact:
+    media_v_export_missing: >-
+      {{ groups['pikvm'] | default([]) | map('extract', hostvars, 'target_ip')
+         | reject('in', media_v_export_clients) | list }}
+  vars:
+    media_v_export_clients: >-
+      {{ media_v_exports.stdout_lines | select('match', media_export_dir ~ '\s')
+         | map('regex_findall', '\s([0-9.]+)\(') | flatten | list }}
+
+- name: The image exists
+  ansible.builtin.stat:
+    path: "{{ media_image }}"
+    # whether it is there, not its contents: stat's default checksum reads the whole file
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: media_v_image
+
+- name: Whether something else has it attached (a media apply running)
+  ansible.builtin.command: losetup -j {{ media_image }}
+  register: media_v_attached
+  changed_when: false
+  when: media_v_image.stat.exists
+
+- name: The file each ISO has in the store
+  ansible.builtin.command:
+    argv: [iso, path, --arch, "{{ media_arch }}", "{{ item }}"]
+  loop: "{{ media_isos }}"
+  register: media_v_iso_paths
+  changed_when: false
+  become: false
+
+- name: The nodes that get a preseed
+  ansible.builtin.include_tasks: preseed-hosts.yml
+
+- name: Look on the image (read-only)
+  when:
+    - media_v_image.stat.exists
+    - media_v_attached.stdout | default('') | length == 0
+  block:
+    - name: Attach the image read-only
+      ansible.builtin.command: losetup -f -P -r --show {{ media_image }}
+      register: media_v_loop
+      changed_when: false
+
+    - name: Mount its data partition read-only
+      ansible.posix.mount:
+        src: "{{ media_v_loop.stdout }}p1"
+        path: "{{ media_mount }}"
+        fstype: exfat
+        opts: ro
+        state: ephemeral
+
+    - name: The files on it
+      ansible.builtin.find:
+        paths: ["{{ media_mount }}", "{{ media_mount }}/ventoy", "{{ media_mount }}/ventoy/script"]
+        file_type: file
+      register: media_v_files
+
+    - name: Note what is missing
+      ansible.builtin.set_fact:
+        media_v_on_image: "{{ media_v_on }}"
+        media_v_isos_missing: >-
+          {{ media_v_iso_paths.results | map(attribute='stdout') | map('basename')
+             | reject('in', media_v_on) | list }}
+        media_v_preseeds_missing: >-
+          {{ media_preseed_hosts | map('regex_replace', '$', '.cfg') | map('regex_replace', '^', 'ventoy/script/')
+             | reject('in', media_v_on) | list }}
+        media_v_json: "{{ 'ventoy/ventoy.json' in media_v_on }}"
+        media_v_inject: "{{ not media_preseed_hosts or 'ventoy/conf/debian-preseed.tar.gz' in media_v_on }}"
+      vars:
+        media_v_on: >-
+          {{ media_v_files.files | map(attribute='path') | map('regex_replace', '^' ~ media_mount ~ '/', '') | list }}
+  always:
+    - name: Unmount it
+      ansible.posix.mount:
+        path: "{{ media_mount }}"
+        state: unmounted
+
+    - name: Detach it
+      ansible.builtin.command: losetup -d {{ media_v_loop.stdout }}
+      changed_when: false
+      when: (media_v_loop | default({})).stdout | default('') | length > 0
+
+- name: The backplane's side
+  ansible.builtin.debug:
+    msg:
+      - "NFS server: {{ media_v_nfsd.stdout }}"
+      - "export {{ media_export_dir }}: {{ 'live for every PiKVM' if not media_v_export_missing else 'NOT live for ' ~ (media_v_export_missing | join(', ')) }}"
+      - "image {{ media_image }}: {{ 'there' if media_v_image.stat.exists else 'MISSING' }}{{ ' (attached elsewhere: its contents not checked)' if media_v_attached.stdout | default('') }}"
+      - "ISOs: {{ 'all ' ~ (media_isos | length) ~ ' on it' if not media_v_isos_missing | default([]) else 'MISSING ' ~ (media_v_isos_missing | join(', ')) }}"
+      - "ventoy.json: {{ 'there' if media_v_json | default(false) else 'MISSING' }}"
+      - "Debian's early preseed (injected): {{ 'there' if media_v_inject | default(false) else 'MISSING' }}"
+      - "preseeds: {{ (media_preseed_hosts | length) ~ ' of ' ~ (media_preseed_hosts | length) if not media_v_preseeds_missing | default([]) else 'MISSING ' ~ (media_v_preseeds_missing | join(', ')) }}{{ '; none for ' ~ (media_unready | join(', ')) ~ ' (no install_disk)' if media_unready else '' }}"
+
+- name: The backplane's side is right
+  ansible.builtin.assert:
+    that:
+      - media_v_nfsd.stdout == 'active'
+      - media_v_export_missing | length == 0
+      - media_v_image.stat.exists
+      - media_v_isos_missing | default([]) | length == 0
+      - media_v_json | default(false)
+      - media_v_inject | default(false)
+      - media_v_preseeds_missing | default([]) | length == 0
+    fail_msg: "the backplane's side of the boot media is not right (above): chm media apply"
+    success_msg: "the backplane's side of the boot media is right"

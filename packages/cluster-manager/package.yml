@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+description: Sites, their SSH key and agent, and every layer's status at a glance (cm)
+categories: [pdt]
+# ssh: ssh-keygen and ssh-agent for the site keys. chm, csm (and later ctm) depend on this
+# package and source its library.
+depends: [ssh]
+# ~/.local/lib/cm is one link: the library (sh/), cm's commands (sh/cmd/), the site skeleton (skel/)
+links: [.local/lib/cm/]

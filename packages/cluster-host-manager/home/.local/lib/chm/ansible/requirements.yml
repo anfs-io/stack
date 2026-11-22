@@ -1,0 +1,8 @@
+# Ansible collections chm's plays use, pinned. Installed into ~/.local/share/cm/chm/collections by `chm setup`.
+collections:
+  - name: ansible.utils
+    version: "6.1.1"
+  - name: ansible.posix
+    version: "2.2.2"
+  - name: community.general
+    version: "14.0.1"

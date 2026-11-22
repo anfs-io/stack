@@ -1,0 +1,15 @@
+# Made by chm (media role): the boot media, to the site's KVMs. Read/write: Ventoy's Linux side
+# maps the ISO with device-mapper, which a write-protected drive refuses, so the PiKVM presents it
+# read/write (pikvm msd connect --rw). Every client is squashed to the image's owner, the
+# operator, so kvmd can open it read/write and is nobody else on this side.
+{% if media_export_clients %}
+{%   set clients = media_export_clients %}
+{% else %}
+{%   set net = lan_cidr | ansible.utils.ipaddr('network') %}
+{%   set clients = [] %}
+{%   for n in range(ip_blocks.kvm[0] + 1, ip_blocks.kvm[1] + 1) %}
+{%     set _ = clients.append(net | ansible.utils.ipmath(n)) %}
+{%   endfor %}
+{% endif %}
+{{ media_export_dir }}{% for c in clients %} {{ c }}(rw,sync,no_subtree_check,all_squash,anonuid={{ media_operator_uid.stdout }},anongid={{ media_operator_gid.stdout }}){% endfor %}
+

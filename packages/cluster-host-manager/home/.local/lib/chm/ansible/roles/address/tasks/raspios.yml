@@ -1,0 +1,69 @@
+# address on Raspberry Pi OS: NetworkManager, and cloud-init's boot seed, which would otherwise
+# restore the old hostname on every boot.
+- name: Find the interface and NetworkManager connection carrying the LAN
+  ansible.builtin.command: nmcli -g GENERAL.CONNECTION device show {{ ansible_facts['default_ipv4']['interface'] }}
+  register: address_nm
+  changed_when: false
+  check_mode: false
+
+- name: Set the hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Map the hostname in /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ address_fqdn }} {{ inventory_hostname }}"
+
+# cloud-init re-applies hostname and /etc/hosts from the boot seed on every boot; user-data
+# outranks /etc/cloud/cloud.cfg.d, so it is fixed there
+- name: Check for cloud-init's boot seed
+  ansible.builtin.stat:
+    path: /boot/firmware/user-data
+    # whether it is there, not its contents: stat's default checksum reads the whole file
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: address_seed
+
+- name: Keep cloud-init from restoring the old hostname
+  ansible.builtin.lineinfile:
+    path: /boot/firmware/user-data
+    regexp: "^{{ item.key }}:"
+    line: "{{ item.key }}: {{ item.value }}"
+    insertafter: "^hostname:"
+  loop:
+    - { key: hostname, value: "{{ inventory_hostname }}" }
+    - { key: fqdn, value: "{{ address_fqdn }}" }
+  when: address_seed.stat.exists
+
+- name: Configure the LAN connection with the static address
+  community.general.nmcli:
+    conn_name: "{{ address_nm.stdout }}"
+    type: ethernet
+    ifname: "{{ ansible_facts['default_ipv4']['interface'] }}"
+    method4: manual
+    ip4: "{{ target_ip }}/{{ lan_cidr | ansible.utils.ipaddr('prefix') }}"
+    gw4: "{{ lan_gateway }}"
+    dns4: "{{ lan_dns }}"
+    dns4_search: ["{{ site_domain }}"]
+    autoconnect: true
+    state: present
+  register: address_nm_config
+
+# Applied a few seconds after the play, so the play and chm's log finish first
+- name: Switch to the new address in {{ address_apply_delay }} seconds
+  ansible.builtin.command: >-
+    systemd-run --on-active={{ address_apply_delay }} --collect
+    --description="chm: apply {{ inventory_hostname }}'s network config"
+    nmcli connection up "{{ address_nm.stdout }}"
+  when: address_nm_config is changed or address_current != target_ip
+
+- name: Tell the operator where to reconnect
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} moves from {{ address_current }} to {{ target_ip }} in
+      {{ address_apply_delay }} seconds; sessions to the old address drop: reconnect to
+      {{ target_ip }} ({{ address_fqdn }})
+  when: address_current != target_ip

@@ -1,0 +1,12 @@
+version: 0.2.0
+author: rjayroach
+description: A site's hosts, discovered, declared and built with Ansible (chm)
+categories: [pdt]
+# cluster-manager: cm's library (the site, its key and agent, the shared paths), which chm
+# sources; network-tools: nmap for discovery; ventoy and pikvm: the boot media; ssh: ssh-keygen
+# and ssh-agent. chm's Ansible venv is made with a pinned uv run through mise (core's), and uv
+# fetches the Python. No sshpass: first contact is by the site's key too, never a password.
+depends: [cluster-manager, network-tools, ssh, ventoy, pikvm]
+# ~/.local/lib/chm is one link: chm's code and its Ansible (playbooks, roles); cm.d's is its
+# registration as a layer of cm's (cm status reads it)
+links: [.local/lib/chm/, .local/lib/cm.d/cluster-host-manager/]

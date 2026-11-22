@@ -1,5 +1,0 @@
-# TrueNAS SCALE (current release) initial admin account. Root login is disabled.
-bootstrap_user: truenas_admin
-# Managed as that account, with the site's key and passwordless sudo (cim device adopt sets
-# both, after the first contact in the web UI): no automation account on an appliance.
-ansible_user: "{{ bootstrap_user }}"

@@ -1,0 +1,4 @@
+# PiKVM: an appliance with a read-only root filesystem, managed as root with the site's key
+# (chm device adopt puts the key on it); no automation account.
+ansible_user: root
+bootstrap_user: root

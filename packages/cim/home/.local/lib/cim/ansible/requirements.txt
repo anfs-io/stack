@@ -1,3 +1,0 @@
-# cim's Ansible and what its plays need, pinned. Installed into $CIM_DATA_HOME/venv by `cim setup`.
-ansible-core==2.22.0
-netaddr==1.3.0          # ansible.utils ipaddr/ipmath filters (storage_ip)

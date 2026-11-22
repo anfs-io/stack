@@ -1,0 +1,4 @@
+# csm registers with cm (stack/cluster-manager): cm status runs `csm status --json --site <site>`
+CM_LAYER_TOOL=csm
+CM_LAYER_ORDER=20
+CM_LAYER_TITLE=services

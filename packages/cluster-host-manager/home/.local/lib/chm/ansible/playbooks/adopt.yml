@@ -1,0 +1,28 @@
+# chm device adopt: a device becomes a host. First contact by the site's key (the bootstrap role:
+# the automation account, the site's keys, sudo), then its identity and static address (the
+# address role), so that once this passes chm reaches it at its target, by its name, with the
+# site key alone. No password is ever used: the site's key is on the host already, put there by
+# its installer (a node's Debian preseed, which also gave it its address) or by the operator once
+# (for a PiKVM chm runs pikvm copy-id, and the operator types root's password into it; for a
+# TrueNAS chm prints the steps in its web UI). The backplane is the machine chm runs on: only
+# its address, with sudo.
+
+- name: The backplane's address
+  hosts: backplane
+  become: true
+  roles:
+    - address
+
+- name: Bootstrap
+  hosts: node:pikvm:truenas
+  gather_facts: false
+  roles:
+    - bootstrap
+
+# The nodes have their address from the preseed; the address role does them when it has
+# debian.yml and proxmox.yml
+- name: Address
+  hosts: pikvm:truenas
+  gather_facts: false
+  roles:
+    - address

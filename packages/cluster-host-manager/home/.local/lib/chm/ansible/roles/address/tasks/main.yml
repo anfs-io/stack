@@ -1,0 +1,29 @@
+# address: what every os shares, then the os's own tasks (tasks/<os>.yml).
+- name: The os is one this role knows
+  ansible.builtin.assert:
+    that: os in address_supported_os
+    fail_msg: "address: {{ inventory_hostname }}'s os {{ os | default('none') }} is not supported yet ({{ address_supported_os | join(', ') }})"
+    quiet: true
+
+# Where the host is now: the discovery's address (the second -i; chm runs it again first when it
+# is old)
+- name: Note where the host is now
+  ansible.builtin.set_fact:
+    address_current: "{{ ansible_host }}"
+
+# The discovery saw every device on the LAN, by MAC: anything else at the target, a known host or
+# an unknown device, is a conflict. No scan and no root needed here.
+- name: Refuse to take an address another device has
+  ansible.builtin.assert:
+    that: address_others | length == 0
+    fail_msg: "{{ target_ip }} is in use by {{ address_others | join(', ') }} (chm device ls): fix the IP plan or that device first"
+    quiet: true
+  vars:
+    address_others: >-
+      {{ groups['all'] | difference([inventory_hostname])
+         | map('extract', hostvars) | selectattr('ansible_host', 'defined')
+         | selectattr('ansible_host', 'equalto', target_ip)
+         | map(attribute='inventory_hostname') | list }}
+
+- name: The {{ os }} way
+  ansible.builtin.include_tasks: "{{ os }}.yml"
