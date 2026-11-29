@@ -1,16 +1,20 @@
-# netboot.xyz for pcs: TFTP for the PXE boot loaders and menus, and HTTP for
-# the installers and each host's preseed.
+# netboot.xyz for cim: TFTP for the PXE boot loaders and menus, and HTTP for the
+# installers and each host's preseed.
 #
-# pcm service, installed by the pcs ppm package. pcs writes into its volumes
-# (`pcs reconcile`): per-host boot menus (MAC-<mac>.ipxe, which netboot.xyz runs
-# before its own menu) into config/menus, and installers and preseeds into
-# assets. nginx serves new files without a restart.
+# pcm service, run by cim on the site's backplane when PXE is used. cim writes into its
+# volumes: per-host boot menus (MAC-<mac>.ipxe, which netboot.xyz runs before its own
+# menu) into config/menus, and installers and preseeds into assets. nginx serves new
+# files without a restart. Proxy DHCP, which points PXE clients here, is the dnsmasq
+# service.
 #
-# The host's network, because TFTP answers from ephemeral ports (which port
-# mapping breaks); TFTP's port 69/udp needs net.ipv4.ip_unprivileged_port_start
-# at or below 69 under rootless podman. NETBOOT_HTTP_PORT must match pcs's
-# netboot.http_port setting. Every variable, with its default, lives in .env.schema.
-name: netboot
+# The host's network, because TFTP answers from ephemeral ports (which port mapping
+# breaks); TFTP's port 69/udp needs net.ipv4.ip_unprivileged_port_start at or below 69
+# under rootless podman. NETBOOT_HTTP_PORT is the port cim's boot menus and preseeds point
+# at. Every variable, with its default, lives in .env.schema.
+x-pcm:
+  privileges:
+    network_mode: "TFTP answers from ephemeral ports, which port mapping breaks"
+    cap_add: "NET_BIND_SERVICE for TFTP's port 69"
 
 services:
   netboot:
@@ -27,7 +31,9 @@ services:
       - ${PCM_VOLUMES_HOME}/netboot/config:/config
       - ${PCM_VOLUMES_HOME}/netboot/assets:/assets
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:${NETBOOT_HTTP_PORT}/ || exit 1"]
+      # HTTP answers, and TFTP is listening on 69/udp (0045 in /proc/net/udp): TFTP is what
+      # fails when the unprivileged-port sysctl is missing.
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:${NETBOOT_HTTP_PORT}/ && grep -q ':0045 ' /proc/net/udp"]
       interval: 30s
       timeout: 5s
       retries: 3

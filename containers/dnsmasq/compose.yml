@@ -1,14 +1,20 @@
-# dnsmasq for pcs: proxy DHCP, so PXE clients at the site boot from this
-# machine while the site's DHCP server keeps handing out addresses.
+# dnsmasq for cim: the site's DNS names and, for PXE, proxy DHCP (clients at the site
+# boot from this machine while the site's DHCP server keeps handing out addresses).
 #
-# pcm service, installed by the pcs ppm package. pcs writes the config
-# (`pcs reconcile` renders pcs.conf into ${PCM_VOLUMES_HOME}/dnsmasq/dnsmasq.d)
-# and restarts this service when it changes. TFTP is served by the netboot service.
+# pcm service, run by cim on the site's backplane. cim writes the config into
+# ${PCM_VOLUMES_HOME}/dnsmasq/dnsmasq.d (host records from the inventory, forwarders,
+# proxy-DHCP settings) and restarts this service when it changes. TFTP for PXE is served
+# by the netboot service.
 #
-# DHCP needs the host's network (broadcasts) and ports 67/udp and 4011/udp:
-# rootless podman needs net.ipv4.ip_unprivileged_port_start=67 (the package's
-# install.sh sets it). Every variable, with its default, lives in .env.schema.
-name: dnsmasq
+# DNS is off unless DNSMASQ_DNS_PORT is set (53 for a site resolver). DHCP needs the
+# host's network (broadcasts) and ports 67/udp and 4011/udp. Under rootless podman, binding
+# a port below 1024 needs net.ipv4.ip_unprivileged_port_start at or below it (53 for DNS,
+# 67 for DHCP). Every variable, with its default, lives in .env.schema.
+
+x-pcm:
+  privileges:
+    network_mode: "DHCP broadcasts and DNS on the site's LAN address need the host's network"
+    cap_add: "NET_ADMIN and NET_RAW for proxy DHCP, NET_BIND_SERVICE for ports 53 and 67"
 
 services:
   dnsmasq:
@@ -19,13 +25,13 @@ services:
       - NET_ADMIN
       - NET_RAW
       - NET_BIND_SERVICE
-    # Run dnsmasq directly (not the image's entrypoint, which writes its own
-    # DNS config): DNS off, config only from pcs's directory, logs to stdout.
+    # Run dnsmasq directly (not the image's entrypoint, which writes its own DNS config):
+    # config only from cim's directory, logs to stdout. --port=0 turns DNS off.
     entrypoint: ["dnsmasq"]
     command:
       - --keep-in-foreground
       - --log-facility=-
-      - --port=0
+      - --port=${DNSMASQ_DNS_PORT}
       - --conf-file=/dev/null
       - --conf-dir=/etc/dnsmasq.d/,*.conf
     volumes:
