@@ -1,9 +1,0 @@
-# The site's settings for @NAME@: cm's marker file (a directory with a cm.yml is a site). Each
-# tool's version constraint and settings under its name. Host facts belong in inventory/
-# (chm), the services in services.yml (csm); secrets in the environment, never here.
-name: "@NAME@"
-cm: ">=@CM_VERSION@"            # the cm version this site is written for
-chm: ">=0.2.0"                  # the chm version
-
-discover:
-  max_age_minutes: 10           # chm: host commands re-run discovery first when it is older than this

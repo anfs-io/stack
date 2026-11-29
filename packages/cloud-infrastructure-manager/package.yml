@@ -1,0 +1,12 @@
+version: 0.3.0
+author: rjayroach
+description: A site's cloud, from its metal to its services, converged in layers (cim)
+categories: [pdt]
+# network-tools: nmap for discovery; ssh: ssh-keygen and ssh-agent for the site keys; ventoy and
+# pikvm: the boot media. cim's Ansible venv is made with a pinned uv run through mise (core's),
+# and uv fetches the Python; OpenTofu runs through mise too, pinned. No sshpass: first contact is
+# by the site's key too, never a password. ctm (later) depends on this package for the library.
+depends: [network-tools, ssh, ventoy, pikvm]
+# ~/.local/lib/cim is one link: the library and the commands (sh/), the Ansible, the kinds, the
+# site skeleton
+links: [.local/lib/cim/]

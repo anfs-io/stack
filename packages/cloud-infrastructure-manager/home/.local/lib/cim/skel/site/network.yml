@@ -1,0 +1,9 @@
+# The site's network (cim's network layer: cim network plan). One entry each, naming its kind
+# (cim kinds lists them, with what each takes). Applied only while the cluster is ok (the gate).
+# Each entry is fingerprinted on its own: editing one changes only its STATUS. For example:
+#
+#   router:
+#     kind: vyos
+#     image: {file_id: "local:import/vyos.qcow2"}
+#     members: {vyos1: {node: node2}, vyos2: {node: node3}}
+{}

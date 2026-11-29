@@ -1,0 +1,565 @@
+#!/usr/bin/env bash
+# cim — Cloud Infrastructure Manager: what a site's cloud is, from its metal to its services
+#
+# A site is a directory with a site.yml, in CIM_SITES_DIR. cim converges it in layers, in order,
+# each declared in one file and each a noun with its own verbs: host (inventory/hosts.yml),
+# cluster (cluster.yml), network (network.yml), service (services.yml): plan, apply and verify
+# take the noun's entries by name (cim host apply node2); cim plan, apply and verify are every
+# layer, in order. A layer is applied only while the layer below is ok. Bringing metal into
+# being (device), the site itself (site) and the boot media (media) keep their verbs. Every
+# action prints the command it runs, so each step can also be driven by hand.
+set -euo pipefail
+# A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
+# shellcheck source=/dev/null
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+
+# Paths, messages, the log and the command line come from anfs
+if [[ ! -f "$HOME/.local/lib/anfs/paths.sh" ]]; then
+  echo "cim: ~/.local/lib/anfs is missing or out of date; install core/anfs again" >&2
+  exit 69
+fi
+# The bash floor, first: re-execs under bash 5 when this is macOS's 3.2
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/bash.sh"
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/paths.sh"
+if [[ ! -f "$ANFS_LIB_DIR/table.sh" ]]; then
+  echo "cim: $ANFS_LIB_DIR is out of date; install core/anfs again" >&2
+  exit 69
+fi
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/log.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/cli.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/table.sh"
+# The config group (lib/anfs/config.sh), when core has it
+# shellcheck source=/dev/null
+if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
+# cim's directories and settings (~/.config/cim/cim.env, cim.local.env)
+anfs_tool_paths cim
+
+# The library, the commands, the Ansible, the kinds and the site skeleton: beside this script, so
+# a checkout runs its own (installed, ~/.local/bin/cim is a link into the package and this is
+# ~/.local/lib/cim)
+CIM_LIB_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/cim" && pwd)"
+# Installed, it is named by its link, the path a person uses: ~/.local/lib/cim, not the source's
+if [[ -L "$HOME/.local/lib/cim" && "$(readlink -f "$HOME/.local/lib/cim")" == "$CIM_LIB_DIR" ]]; then
+  CIM_LIB_DIR="$HOME/.local/lib/cim"
+fi
+
+# shellcheck disable=SC2034 # read by cli.sh and the commands
+CLI_TOOL=cim
+# Help in sections, coloured on a terminal (cli.sh's HELP STYLES)
+# shellcheck disable=SC2034 # read by cli.sh
+CLI_HELP_STYLE=sections
+# The version is the package's (cli.sh reads package.yml, the file the push hook bumps)
+cli_package_version
+# shellcheck disable=SC2034 # read by the commands (cim site new, the logs)
+CIM_VERSION="${CLI_VERSION:-0.0.0}"
+
+# The library (functions only), then cim's own commands
+# shellcheck source=/dev/null
+source "$CIM_LIB_DIR/sh/cim.sh"
+cim_paths
+for _f in "$CIM_LIB_DIR"/sh/cmd/*.sh; do
+  # shellcheck source=/dev/null
+  source "$_f"
+done
+unset _f
+# The command as typed, for the hosts' logs (logs.sh)
+# shellcheck disable=SC2034 # read by logs.sh
+CIM_COMMAND_LINE="cim $(cim_cmdline "$@")"
+
+_site=(--opt "--site SITE: The site (default: the directory's, CIM_SITE, the only one)")
+
+cli_cmd status "Every layer, and the one next thing to do
+
+First the site's line, on stderr: the site, its discovery, its key and agent. Then each layer
+(devices, hosts, cluster, network, services): its STATUS, a summary, its NEXT, the command that
+takes it on. A layer whose layer below is not ok is blocked. Then the one next thing: the
+site's own steps first (the key, the agent, a stale discovery), then the lowest layer's NEXT,
+then the devices'. From the records and an ssh probe of the hosts: nothing is planned or run.
+Exits 0 whatever the site's state." "${_site[@]}" \
+  --example "cim status" \
+  --example "cim status --json  # the layers, their entries, next and reason"
+cli_cmd plan "What apply would change, for every layer in order
+
+One line per entry it would touch (+ create, ~ change, - destroy), then the counts: the hosts,
+the cluster, the network, the services. For the network and the services the plan is exact,
+and kept: apply uses it while nothing it was made from has changed. For the hosts and the
+cluster it is a check run, a best guess, and says so. A layer above one that is not ok is
+said to be blocked. Changes nothing. One layer: cim host plan, cim network plan, ..." "${_site[@]}" \
+  --example "cim plan" \
+  --example "cim plan --json  # one row per line: layer, entry, action, what"
+cli_cmd apply "Make the whole site so: every layer in order, behind the gate
+
+The hosts, then the cluster, the network, the services, stopping at the first that is blocked
+or fails. A layer is applied only while every entry of the layer below is ok by its record,
+else 75 with what blocks it and their NEXT: fix the layer below, there is no override. Without
+a fresh plan, each layer's plan is shown and apply asks; -y does not ask. With no terminal, a
+plan with no - line goes ahead, and one with any is refused (64) without -y." \
+  --opt "-y --yes: Do not ask" "${_site[@]}" \
+  --example "cim apply" \
+  --example "cim apply -y  # unasked; a plan that takes away goes ahead too"
+cli_cmd verify "The checks of every layer, read-only, recorded
+
+hosts: each host's checks (the boot media's, so far); cluster: every declared host on the LAN,
+at its target, with its own MAC (here, no key needed); network and services: each kind's
+checks (a kind with none: its last apply). Every layer is checked, whatever the one before
+says. Recorded: a failed check is the entry's STATUS until an apply or a verify passes." "${_site[@]}" \
+  --example "cim verify"
+cli_cmd kinds "What network.yml and services.yml entries can be
+
+Each kind is a directory of cim's (lib/cim/kinds/<kind>/): its variables.tf says what an entry
+of it holds. --json adds the directory." \
+  --table "KIND:kind DESCRIPTION:description :dir" \
+  --example "cim kinds"
+cli_cmd setup "This machine's toolchain, made or checked
+
+The tools cim runs (uv and OpenTofu through mise, nmap, yq, ssh-keygen, ssh-agent); cim's own
+Ansible venv and collections in ~/.local/share/cim/ (pinned: made again when the pins change);
+the providers' cache. Nothing of any site's, and never a key." \
+  --opt "-n --dry-run: Say what would be done, do nothing" \
+  --table "ITEM:item STATUS:status DETAIL:detail" \
+  --example "cim setup -n  # what it would do"
+
+cli_group site "The sites: a new one, the one cim uses, its key and agent
+
+A site is a directory with a site.yml, in CIM_SITES_DIR. The one a command works on: --site,
+else the site directory you are in, else CIM_SITE (\`cim site use\` sets it), else the only
+one there. Every list and \`cim status\` name it first, on stderr."
+cli_cmd "site new" "A new site's files and its key
+
+The whole site in \$CIM_SITES_DIR, from cim's skeleton: site.yml, the inventory (hosts.yml,
+zz-groups.yml, group_vars with the IP plan's blocks), cluster.yml, network.yml, services.yml,
+ssh/authorized_keys; then its key (unless CIM_SSH_PRIVATE_KEY has one), its public half added
+to ssh/authorized_keys. What is not given comes from this machine's network (the LAN and
+gateway of its default route; DNS the gateway; the DHCP pool .200-.254 on a /24) and the other
+sites (the next free index, their shared domain). -i asks for each, offering that default; -n
+shows them and makes nothing." \
+  --opt "--name NAME: The site's display name (default: its name)" \
+  --opt "--index INDEX: The site's index, 0-255: its tenant supernet is 10.<index>.0.0/16" \
+  --opt "--lan LAN: The compute LAN, a CIDR" \
+  --opt "--gateway GATEWAY: The LAN's gateway" \
+  --opt "--dns DNS: The LAN's DNS server" \
+  --opt "--pool POOL: The LAN's DHCP pool, first-last (empty: none)" \
+  --opt "--storage STORAGE: The storage network, a CIDR (default: none)" \
+  --opt "--domain DOMAIN: The DNS domain of the site's names: <host>.<domain>" \
+  --opt "--block BLOCK: The site's address block, a CIDR (default: none)" \
+  --opt "-n --dry-run: Show the settings, make nothing" \
+  --arg "name: The site's name, a DNS label: its directory in CIM_SITES_DIR" \
+  --example "cim site new roc --name 'RJ - US - ROC' --lan 172.31.9.0/24 --gateway 172.31.9.1" \
+  --example "cim site new lab -i -n  # asked for each setting, nothing made"
+cli_cmd "site list" "The sites, the one cim uses marked
+
+STATUS ok, or what is missing (no inventory, no name in site.yml). CURRENT is true for the
+site a command here works on when none is named (cim site use says why)." --alias ls \
+  --table "SITE:site STATUS:status CURRENT:current NAME:name LAN:lan DIR:dir" \
+  --example "cim site list"
+cli_cmd "site show" "The site: its files, state, discovery, key, agent, outputs
+
+Where it is and why it is the one (From), its files and how many entries each declares, its
+state and data directories, its discovery's age, its key and agent; then what its applied
+network and service entries publish (--json: outputs.network, outputs.services)." "${_site[@]}" \
+  --example "cim site show" \
+  --example "cim site show --site roc --json"
+cli_cmd "site use" "The site cim uses when none is named; none: which, and why
+
+Sets CIM_SITE in cim's settings (~/.config/cim/cim.local.env, as cim config set does). A site
+directory you are in still wins, and --site over both. With no name, the site a command here
+works on and where that comes from: --site, the directory, CIM_SITE, the only site." \
+  --arg "[site]: A site in CIM_SITES_DIR" \
+  --example "cim site use sg" \
+  --example "cim site use  # sg (from CIM_SITE in ~/.config/cim/cim.local.env)"
+cli_cmd "site key" "The site key: where it comes from, whether it's authorized
+
+One key pair per site. The private key is CIM_SSH_PRIVATE_KEY when set (from 1Password, by
+fnox), else ~/.local/share/cim/sites/<site>/ssh/id_ed25519. Its public half has to be in the
+site's ssh/authorized_keys, the keys cim installs on its hosts: otherwise cim would lock itself
+out, and this exits 1. With neither, --generate makes the file and adds its public key to
+ssh/authorized_keys, for you to commit. Nothing else makes a key." \
+  --opt "--generate: Make the key file when there is no key" \
+  --opt "-n --dry-run: With --generate, say what would be made" "${_site[@]}" \
+  --example "cim site key" \
+  --example "cim site key --generate  # a site with none"
+cli_cmd "site agent" "The site's agent, for ssh by hand
+
+Starts the site's ssh-agent (a socket in \$XDG_RUNTIME_DIR/cim/sites/<site>/) when it is not
+running and loads the site key into it for CIM_AGENT_LIFETIME (8h): from CIM_SSH_PRIVATE_KEY,
+so run it where fnox sets that (the site's directory), or from the key file. Until then ssh
+<host>.<site> works from any directory, through the host entries cim writes (included by
+~/.ssh/config.d/05-cim.conf). No key is 77. --status exits 1 when the key is not loaded." \
+  --opt "--status: Only say whether the key is loaded, and for how long" \
+  --opt "--stop: Stop the agent: the key leaves memory" "${_site[@]}" \
+  --example "cim site agent" \
+  --example "cim site agent --status"
+
+cli_group device "The devices: the metal, on its way to being hosts
+
+Add, in the order they are used: \`discover\` (what is on the LAN), \`define\` (into
+hosts.yml), \`prepare\` (a node's OS, from the boot media; nodes only), \`enroll\` (first
+contact, its address; then it is a host). Remove: \`remove\` (out of hosts.yml).
+
+STATUS is named for the command that reached it: discovered (on the LAN, not in hosts.yml),
+defined (in hosts.yml, not on the LAN), present (in hosts.yml and on the LAN), prepared (a
+node at its target, running its OS), enrolled (a host now: \`cim host list\`). NEXT is the
+command that takes it on, as you type it: \`cim device define <MAC> node1\`, \`cim device
+prepare node3\`, \`cim device enroll kvm1\`, \`cim device discover\`; - for one cim does not
+manage, or a host."
+cli_cmd "device list" "Every device, and the command that takes it on
+
+STATUS discovered (on the LAN, not in hosts.yml: DEVICE is its address), defined (in
+hosts.yml, not on the LAN), present (in hosts.yml and on the LAN), prepared (a node at its
+target, running its OS) or enrolled (a host now: cim host list). NEXT, the command that takes
+it on, in full (cim device define 172.31.1.47 --role <kind>, cim device prepare node3, cim
+device enroll kvm1, cim device discover); - for a device cim does not manage (unmanaged,
+JetKVM) and for a host. A device a network or service entry put on the LAN is present, its
+ROLE that entry, NEXT -. --json adds the vendor and the entry." --alias ls \
+  --table "DEVICE:device STATUS:status NEXT:next ROLE:role OS:os MAC:mac IP:ip TARGET:target :vendor :entry" \
+  "${_site[@]}" \
+  --example "cim device list --status=^enrolled  # what is still on its way" \
+  --example "cim device list --status=discovered --json  # what nobody declares" \
+  --example "cim device list 'node*' --sort=target"
+cli_cmd "device show" "A device: its STATUS and NEXT in full, its definition, where it is" \
+  "${_site[@]}" --arg "device: Its name, address or MAC" \
+  --example "cim device show node3"
+cli_section Add --steps
+cli_cmd "device discover" "What is on the LAN
+
+nmap -sn -PR under sudo, on the site's lan_cidr (this machine has to have an address in it).
+Each MAC found is matched against the site's hosts.yml; the result is the site's
+discovered.yml (~/.local/state/cim/sites/<site>/), which Ansible reads beside the inventory. A
+MAC a network or service entry put on the LAN is that entry's, not unknown." \
+  --opt "--from FILE: Read saved nmap -sn -PR output instead of scanning" "${_site[@]}" \
+  --example "cim device discover" \
+  --example "cim device discover --from scan.txt  # a scan saved with nmap -sn -PR"
+cli_cmd "device define" "A device into hosts.yml, its address from the IP plan
+
+The device is a discovered address or MAC (a MAC alone for a device that is off). --role is
+its kind: node (os debian, or --os proxmox), backplane, pikvm, jetkvm, truenas, unmanaged.
+The name defaults to the kind's next free one, the target to its role's block in the
+site's ip_blocks (group_vars/all.yml) + the name's index. Refused: a target outside the LAN,
+in the DHCP pool, or another device's. A defined device, by its name: its MAC and install
+disk are filled in. --install-disk is the disk a node's unattended install takes, all of it:
+its /dev/disk/by-id/ name (with -i, its disks are listed when cim can log in to it; a node
+being prepared: ls -l /dev/disk/by-id in its installer's shell, Ctrl+Alt+F2). Only the
+lines that change are written: the rest of hosts.yml stays as you wrote it. A line in the
+device's log says what was defined (cim host log <device>)." \
+  --opt "--role KIND: The kind of device (a new one needs it)" \
+  --opt "--os OS: A node's os: debian (default) or proxmox" \
+  --opt "--target-ip IP: Its address, instead of the IP plan's" \
+  --opt "--install-disk DISK: A node's install disk: /dev/disk/by-id/..." \
+  --opt "-n --dry-run: Show what would be defined, change nothing" \
+  --opt "-y --yes: Do not ask" "${_site[@]}" \
+  --arg "device: A discovered address or MAC, or a defined device's name" \
+  --arg "[host]: Its name (default: the kind's next free one)" \
+  --example "cim device define 172.31.1.230 --role node  # node4, at the node block's .104" \
+  --example "cim device define 172.31.1.161 nas1 --role truenas  # nas1, at .31" \
+  --example "cim device define 70:70:FC:05:2D:01 node1  # the MAC of a device defined without one" \
+  --example "cim device define node3 --install-disk /dev/disk/by-id/...  # the disk node3's install takes" \
+  --example "cim device define node3 -i  # asked for what is not given"
+cli_cmd "device prepare" "A node's OS, unattended, through the KVM and the boot media
+
+A node's Debian, unattended, onto its install_disk (hosts.yml), all of it: its preseed is
+written to the boot media (media.yml), then cim says how to boot it from the PiKVM's drive.
+The install erases the disk: you confirm it by typing the node's name, -y or not. A node that
+is prepared already, or is a host, is prepared again only with --erase. Next, once it runs
+Debian at its target: cim device enroll." \
+  --opt "--erase: Prepare a node that is prepared already, erasing it" \
+  --opt "-y --yes: Do not ask (the erase is confirmed by name all the same)" "${_site[@]}" \
+  --arg "device: A node in hosts.yml, with its install_disk" \
+  --example "cim device prepare node3" \
+  --example "cim device prepare node2 --erase  # node2 runs already: prepare it again"
+cli_cmd "device enroll" "First contact: the site key, the automation account, its address
+
+Once it passes, each one is a host (cim host), at its target, by its name, taking the site's
+key alone, its record started afresh (STATUS enrolled); next, cim host apply <host>. Runs
+enroll.yml: the automation account, the site's keys and sudo (a node: as bootstrap_user,
+root; a PiKVM is managed as root), then the identity and static address (a PiKVM, a TrueNAS
+and its storage port; the backplane, here, with sudo). cim never handles a password: a PiKVM
+that does not take the key yet gets it from pikvm copy-id, you typing root's password into it;
+a TrueNAS's first contact is in its web UI, and enroll prints the steps (75). A node has to be
+prepared already (cim device prepare)." \
+  --opt "-y --yes: Do not ask" "${_site[@]}" --arg "device...: Devices in hosts.yml, on the LAN" \
+  --example "cim device enroll node3" \
+  --example "cim device enroll kvm1 nas1"
+cli_section Remove
+cli_cmd "device remove" "Out of hosts.yml (only once it is out of the cluster)
+
+Its block in hosts.yml (the rest as you wrote it), its record and its host key; its log stays,
+its history (cim host log <device>). Refused while it is in cluster.yml's members, or in the
+cluster its last apply made: take it out there, plan and apply the cluster, then remove it." \
+  --opt "-y --yes: Do not ask" "${_site[@]}" --arg "device: A device in hosts.yml" \
+  --example "cim device remove node3"
+
+cli_group host "The hosts: the devices cim has enrolled, and their layer
+
+List and show them, read a host's log, ssh to one, update its packages; and the hosts layer:
+plan, apply and verify, of the hosts named or every host. STATUS enrolled (no apply has passed
+since its enroll), ok, changed (its entry edited since), failed (its last apply, verify or
+update failed, it is not at its target, or the site key no longer logs in to it), missing
+(not on the LAN). NEXT is the command that takes it on: \`cim host apply kvm1\`."
+cli_cmd "host list" "The enrolled devices, and the command that takes each on
+
+STATUS enrolled (no apply has passed since its enroll), ok (its last apply passed, its checks
+too, and its entry in hosts.yml is unchanged since), changed (its entry edited since), failed
+(its last apply, verify or update failed, it is not at its target, or the site key no longer
+logs in to it: an ssh probe, now) or missing (not on the LAN). NEXT, the command that takes
+it on: cim host apply, plan or update, cim device enroll, ssh-keygen -R (its key changed),
+cim device discover. UPDATED, its last passing update (local time; --json: ISO 8601, UTC).
+--json adds the MAC, the current and the storage address. The probe asks only the hosts the
+patterns and the filters on other columns leave." --alias ls \
+  --table "HOST:host STATUS:status NEXT:next ROLE:role OS:os TARGET:target UPDATED:updated :mac :current :storage" \
+  "${_site[@]}" \
+  --example "cim host list --status=^ok  # the hosts that need something" \
+  --example "cim host list --role=pikvm" \
+  --example "cim host list --columns=host,mac"
+cli_cmd "host show" "A host: its STATUS and NEXT in full, its definition and record
+
+A failed one: the task that failed, in which run, and the command for its section of the
+log." "${_site[@]}" --arg "host: An enrolled host" \
+  --example "cim host show node2" \
+  --example "cim host show node2 --json"
+cli_cmd "host log" "A host's log: every run that touched it, and its steps
+
+Every Ansible run on it (enroll, apply, verify, update, the boot media, the cluster; a plan's
+check run marked as one): a line for the run (when, the command, its whole log), its tasks
+with its results only, then whether it passed and its counts. And a line for each step of its
+life: defined, prepared, enrolled afresh, removed. A device's too, before it is a host; a
+removed one's is kept. Printed, no pager." \
+  --opt "-f --follow: Print it, then what is added, until interrupted" \
+  --opt "--failed: Only its last failed run" \
+  --opt "-n --last N: Only the last N runs" "${_site[@]}" \
+  --arg "host: A host, or a device with a log" \
+  --example "cim host log kvm1 --failed  # what went wrong" \
+  --example "cim host log node2 -n 1  # its last run" \
+  --example "cim host log node2 -f"
+cli_cmd "host ssh" "ssh to a host, through the site's agent: cim host ssh node2
+
+The same as ssh node2.<site> (the site's host entries), with the agent loaded first when it
+has to be, so it works where the key is (the site's directory). Everything after the host
+goes on to ssh: cim host ssh node2 -- uptime." "${_site[@]}" --passthrough \
+  --arg "host: A host in hosts.yml" --arg "[word...]: ssh's options and command" \
+  --example "cim host ssh node2" \
+  --example "cim host ssh kvm1 -- uptime"
+cli_cmd "host update" "Packages up to date, the OS's own way
+
+Runs update.yml for them, one host at a time, recorded from its PLAY RECAP: a pass is the
+host's UPDATED; a failure is its STATUS (failed, NEXT cim host update) until an update passes.
+A PiKVM: pikvm-update (the whole system together, never one package); with --reboot, a reboot
+and a wait when it needs one, else it says so. Refused while it has an image connected to a
+node, and stopped, with what to do, if kvmd's config is no longer valid. PiKVMs so far; the
+nodes come with their apt way." \
+  --opt "--reboot: Reboot a host the update needs it of, and wait for it" \
+  --opt "-y --yes: Do not ask" "${_site[@]}" --arg "host...: Enrolled hosts" \
+  --example "cim host update kvm1" \
+  --example "cim host update kvm1 --reboot -y"
+cli_cmd "host plan" "What host apply would change: a check run of site.yml
+
+site.yml --check --diff for the hosts named, else every host: a ~ line for each host a task
+would change on, then the counts. Approximate: a check run cannot know all a task will
+change. Changes nothing (each host's log has the run, marked a plan)." \
+  --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
+  --example "cim host plan" \
+  --example "cim host plan node2 kvm1"
+cli_cmd "host apply" "Converge hosts: site.yml for them, recorded host by host
+
+The hosts named, else every host, in one run of site.yml (it ends with their checks), each
+recorded from the PLAY RECAP: passed, ok; else failed, its log has why (cim host log <host>
+--failed). The hosts stand on nothing but the devices: no gate. On a terminal without -y, the
+plan first, and it asks." \
+  --opt "-y --yes: Do not ask" --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
+  --example "cim host apply node2" \
+  --example "cim host apply -y  # every host"
+cli_cmd "host verify" "The hosts' checks alone, read-only, recorded
+
+host-verify.yml for the hosts named, else every host: each host's checks for its role. A
+failure is its STATUS until an apply or a verify passes." \
+  --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
+  --example "cim host verify" \
+  --example "cim host verify kvm1"
+
+cli_group cluster "The cluster: one entry, cluster.yml, standing on the hosts
+
+Its members, corosync links, qdevice and storage. Applied only while every host is ok by its
+record (the gate). Taking a member out of cluster.yml is a - plan line, and apply asks."
+cli_cmd "cluster show" "The cluster: its STATUS and NEXT, members, record, playbook
+
+What its fingerprint is made from (cluster.yml, each member's entry in hosts.yml), the members
+its last apply made, its record and the command to run its play by hand." "${_site[@]}" \
+  --example "cim cluster show" \
+  --example "cim cluster show --json"
+cli_cmd "cluster plan" "What cluster apply would change
+
+The members against the ones the last apply made (a member taken out is a - line), then a
+check run of cluster.yml (approximate). Says so when the hosts below are not all ok. Changes
+nothing." "${_site[@]}" \
+  --example "cim cluster plan"
+cli_cmd "cluster apply" "Make the cluster so: cluster.yml, behind the gate
+
+Only while every host is ok by its record, else 75 with the hosts that block it and their
+NEXT. The plan first unless -y; with no terminal, a plan with a - line is refused (64) without
+-y. Recorded with its members." \
+  --opt "-y --yes: Do not ask" "${_site[@]}" \
+  --example "cim cluster apply"
+cli_cmd "cluster verify" "The site's checks, here and read-only: verify.yml
+
+Every declared host on the LAN, at its target, with its own MAC; no key needed, so it runs on
+a site not bootstrapped yet too. Recorded when the site declares a cluster." "${_site[@]}" \
+  --example "cim cluster verify"
+
+cli_group network "The network: network.yml's entries, standing on the cluster
+
+One entry per top-level key, naming its kind (cim kinds): the router, ... Each is planned,
+applied and recorded on its own, in its run directory; the layer is applied only while the
+cluster is ok (the gate). STATUS pending (never applied), ok, changed, failed, invalid."
+cli_cmd "network list" "The network's entries, and the command that takes each on
+
+STATUS pending (never applied), ok (its last apply passed, and nothing it is made from has
+changed), changed, failed (its last apply or its checks failed), invalid (cim cannot make it:
+cim network show says why). NEXT, the command that takes it on. APPLIED, its last passing
+apply. --json adds the detail and its run directory." --alias ls \
+  --table "ENTRY:entry STATUS:status NEXT:next KIND:kind APPLIED:applied :detail :dir" "${_site[@]}" \
+  --example "cim network list" \
+  --example "cim network list --status=^ok"
+cli_cmd "network show" "An entry in full: STATUS, NEXT, fingerprint, run, hand-run line
+
+Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its
+last run's log and the command to run it by hand; --json adds what it publishes (outputs)." \
+  --arg "entry: An entry of network.yml" "${_site[@]}" \
+  --example "cim network show router" \
+  --example "cim network show router --json  # its outputs too"
+cli_cmd "network plan" "What network apply would change, exact and kept
+
+Each entry named, else every one: its run directory's tofu plan -out, kept, which apply uses
+while nothing it was made from has changed. Says so when the cluster below is not ok.
+Changes nothing." \
+  --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
+  --example "cim network plan" \
+  --example "cim network plan router"
+cli_cmd "network apply" "Make entries so, behind the gate
+
+Each entry named, else every one, only while the cluster is ok by its record (else 75). Its
+fresh plan, else a new one, shown, and asked about unless -y; with no terminal, a plan with a
+- line is refused (64) without -y. An entry of several members is applied one member at a time,
+the backups first." \
+  --opt "-y --yes: Do not ask" --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
+  --example "cim network apply router" \
+  --example "cim network apply -y"
+cli_cmd "network verify" "The entries' checks: each kind's verify.sh
+
+Each entry named, else every one. A kind with no checks of its own answers by its last apply.
+Recorded: a failure is its STATUS until an apply or a verify passes." \
+  --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
+  --example "cim network verify"
+cli_cmd "network destroy" "Everything an entry made, confirmed by typing its name
+
+Its VMs and their disks, its settings in the cluster. You confirm by typing the entry's name,
+-y or not. Its entry stays in network.yml: apply makes it again." \
+  --arg "entry: An entry of network.yml" "${_site[@]}" \
+  --example "cim network destroy router"
+
+cli_group service "The services: services.yml's entries, standing on the network
+
+One entry per top-level key, naming its kind (cim kinds): telemetry, ... Each is planned,
+applied and recorded on its own, in its run directory; the layer is applied only while the
+network is ok (the gate). STATUS pending (never applied), ok, changed, failed, invalid."
+cli_cmd "service list" "The services, and the command that takes each on
+
+STATUS pending (never applied), ok (its last apply passed, and nothing it is made from has
+changed), changed, failed (its last apply or its checks failed), invalid (cim cannot make it:
+cim service show says why). NEXT, the command that takes it on. APPLIED, its last passing
+apply. --json adds the detail and its run directory." --alias ls \
+  --table "ENTRY:entry STATUS:status NEXT:next KIND:kind APPLIED:applied :detail :dir" "${_site[@]}" \
+  --example "cim service list" \
+  --example "cim service list --kind=telemetry"
+cli_cmd "service show" "A service in full: STATUS, NEXT, fingerprint, run, hand-run line
+
+Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its
+last run's log and the command to run it by hand; --json adds what it publishes (outputs)." \
+  --arg "entry: An entry of services.yml" "${_site[@]}" \
+  --example "cim service show telemetry" \
+  --example "cim service show telemetry --json  # its outputs too"
+cli_cmd "service plan" "What service apply would change, exact and kept
+
+Each service named, else every one: its run directory's tofu plan -out, kept, which apply uses
+while nothing it was made from has changed. Says so when the network below is not ok.
+Changes nothing." \
+  --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
+  --example "cim service plan" \
+  --example "cim service plan telemetry"
+cli_cmd "service apply" "Make services so, behind the gate
+
+Each service named, else every one, only while the network is ok by its record (else 75). Its
+fresh plan, else a new one, shown, and asked about unless -y; with no terminal, a plan with a
+- line is refused (64) without -y." \
+  --opt "-y --yes: Do not ask" --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
+  --example "cim service apply telemetry" \
+  --example "cim service apply -y"
+cli_cmd "service verify" "The services' checks: each kind's verify.sh
+
+Each service named, else every one. A kind with no checks of its own answers by its last
+apply. Recorded: a failure is its STATUS until an apply or a verify passes." \
+  --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
+  --example "cim service verify"
+cli_cmd "service destroy" "Everything a service made, confirmed by typing its name
+
+Its VMs and their disks, its settings in the cluster. You confirm by typing the entry's name,
+-y or not. Its entry stays in services.yml: apply makes it again." \
+  --arg "entry: An entry of services.yml" "${_site[@]}" \
+  --example "cim service destroy telemetry"
+
+cli_group media "The boot media: a Ventoy image of the site's ISOs, for the KVM"
+cli_cmd "media list" "The ISOs on the boot image, and its state
+
+The site's media list (media_isos, group_vars/backplane.yml), each with whether the last
+media apply put it there (on image), or not yet (not applied, listed since)." --alias ls \
+  --table "ISO:iso STATUS:status" "${_site[@]}"
+cli_cmd "media add" "Put ISOs on the site's media list (iso catalog list)" "${_site[@]}" --arg "iso..."
+cli_cmd "media rm" "Take ISOs off the site's media list" "${_site[@]}" --arg "iso..."
+cli_cmd "media apply" "The boot media end to end: NFS on both ends, the image
+
+Runs media.yml: the backplane exports the image's directory (to the site's kvm block), each
+PiKVM mounts it as kvmd's storage, and the image gets the site's ISOs (media_isos: iso pull,
+ventoy cp) and plugin files (a Debian preseed per node with an install_disk, ventoy.json:
+ventoy plugin sync); then each PiKVM is told (pikvm msd reset). --boot-config writes the boot
+configuration alone, which is quick. The image is made once by hand: the play says how.
+Ansible asks for your sudo password when sudo needs one." \
+  --opt "--boot-config: Only the boot configuration: the preseeds, the boot menu, ventoy.json" \
+  --opt "-y --yes: Do not ask" "${_site[@]}"
+cli_cmd "media verify" "Check the boot media end to end, changing nothing
+
+Runs host-verify.yml for the site: the backplane's NFS server runs and exports the image's
+directory to every PiKVM; the image holds the site's ISOs, ventoy.json and a preseed per node
+with an install_disk; each PiKVM has the export mounted, kvmd lists ventoy/ventoy.img, and
+whether it is connected to a node." "${_site[@]}"
+cli_cmd "media attach" "Present the image to a device, through the site's PiKVM
+
+pikvm msd connect --rw: read/write, or Ventoy's Linux side finds no CD." "${_site[@]}" --arg "device"
+cli_cmd "media detach" "Take the image away from the device it is presented to" "${_site[@]}"
+! declare -F anfs_config_declare >/dev/null || anfs_config_declare
+cli_standard
+
+cli_help_epilogue() {
+  cat <<'EOF2'
+A site is a directory with a site.yml, in CIM_SITES_DIR (a repo of its own, e.g. infra/sites/):
+site.yml, inventory/ (hosts.yml, group_vars/), cluster.yml, network.yml, services.yml,
+ssh/authorized_keys. What cim records for a site is in ~/.local/state/cim/sites/<site>/
+(discovered.yml, entries/, ssh/, logs/runs/, logs/hosts/, media/, tofu/); its key in
+~/.local/share/cim/sites/<site>/; the toolchain in ~/.local/share/cim/{venv,collections,plugins}.
+The layers, in order: host, cluster, network, service; each takes plan, apply and verify, and
+cim plan, apply and verify take every layer.
+
+Settings (~/.config/cim/cim.env documents them; this machine's in cim.local.env; the
+environment wins; cim config ls shows them):
+  CIM_SITES_DIR       The directory holding the sites
+  CIM_SITE            The site, when neither --site nor the current directory says (cim site use)
+  CIM_AGENT_LIFETIME  How long a site's agent keeps the key (default 8h)
+  CIM_PYTHON          The Python cim's venv is made with (default 3.13; uv fetches it)
+  CIM_UV_VERSION      The uv cim runs through mise to make it (default 0.13.8)
+Secrets, from the environment only: CIM_SSH_PRIVATE_KEY, CIM_PROXMOX_API_TOKEN.
+EOF2
+}
+
+cli_dispatch "$@"

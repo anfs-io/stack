@@ -1,0 +1,62 @@
+# cim cluster apply (and cim cluster plan: --check --diff): the cluster as the site's
+# cluster.yml declares it, the file given as cluster_file (-e cluster_file=<site>/cluster.yml).
+# cim applies it only while every host is ok by its record (the gate), so every member is an
+# applied, verified host already; this play checks what it stands on before anything changes.
+#
+# So far: its prerequisites, as asserts, then the site's checks (verify.yml). To come, in this
+# order: Debian -> Proxmox on the members, corosync on two links, the members create and join,
+# the QDevice, the NAS's pool and shared datasets, storage attached to Proxmox, SDN's packages,
+# the API tokens for cim and ctm (backplane/docs/cim-plan.md §1, round 2).
+
+- name: The cluster's prerequisites
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster: "{{ lookup('ansible.builtin.file', cluster_file) | from_yaml | default({}, true) }}"
+    cluster_members: "{{ cluster.members | default([], true) }}"
+    declared: "{{ groups['all'] | difference(groups['unknown'] | default([])) }}"
+  tasks:
+    - name: cluster.yml names its members
+      ansible.builtin.assert:
+        that: cluster_members | length > 0
+        fail_msg: "{{ cluster_file }} names no members: members: [<node>, ...], each a node in hosts.yml"
+        quiet: true
+
+    - name: Every member is a node in hosts.yml
+      ansible.builtin.assert:
+        that:
+          - item in declared
+          - hostvars[item].role | default('') == 'node'
+        fail_msg: "{{ item }} is not a node in hosts.yml (cluster.yml's members are nodes)"
+        quiet: true
+      loop: "{{ cluster_members }}"
+
+    - name: Every member is on the LAN at its target, with its own MAC
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].ansible_host | default('') == hostvars[item].target_ip | default('-')
+          - (hostvars[item].discovered_mac | default('') | upper) == (hostvars[item].mac_address | default('') | upper)
+        fail_msg: >-
+          {{ item }} is at {{ hostvars[item].ansible_host | default('no address: not on the LAN') }},
+          not its target {{ hostvars[item].target_ip | default('(none)') }} (cim device discover; cim host apply {{ item }})
+        quiet: true
+      loop: "{{ cluster_members }}"
+
+    - name: The qdevice, when there is one, is a host in hosts.yml and not a member
+      ansible.builtin.assert:
+        that:
+          - cluster.qdevice in declared
+          - cluster.qdevice not in cluster_members
+        fail_msg: "qdevice {{ cluster.qdevice }} is not a host in hosts.yml, or is a member (a third vote is another machine)"
+        quiet: true
+      when: (cluster.qdevice | default('', true) | string | length) > 0
+
+    - name: The storage's NAS, when there is one, is a nas in hosts.yml
+      ansible.builtin.assert:
+        that: cluster.storage.nas in declared and hostvars[cluster.storage.nas].role | default('') == 'nas'
+        fail_msg: "storage.nas {{ cluster.storage.nas }} is not a nas in hosts.yml"
+        quiet: true
+      when: (cluster.storage.nas | default('', true) | string | length) > 0
+
+- name: The site's checks
+  ansible.builtin.import_playbook: verify.yml

@@ -1,0 +1,8 @@
+# The site's cluster (cim's cluster layer: cim cluster plan). Applied only while every host is
+# ok (the gate). Taking a member out is a plan line, and apply asks.
+#
+#   members  the Proxmox nodes, by their names in hosts.yml
+#   links    corosync's links: [compute, storage]
+#   qdevice  a third vote while there are two members (a host); omit it to have none
+#   storage  the NAS's pool, the shared datasets and what Proxmox mounts from them
+members: []

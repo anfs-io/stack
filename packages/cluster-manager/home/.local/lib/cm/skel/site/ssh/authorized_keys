@@ -1,2 +1,0 @@
-# The public keys this site allows: chm installs them on every host it adopts. cm site key
-# --generate adds the site key's public half here; commit the file. One key per line.

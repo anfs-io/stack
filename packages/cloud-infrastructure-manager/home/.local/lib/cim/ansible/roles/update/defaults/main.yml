@@ -1,0 +1,10 @@
+# update: a host's packages brought up to date, the os's own way, and the host rebooted when the
+# update needs it. Its interface: these defaults.
+
+# The oses this role knows; any other os is refused before anything changes (debian and proxmox
+# join with the nodes: apt full-upgrade)
+update_supported_os: [pikvm]
+# Reboot a host the update needs it of (cim host update --reboot); else it only says so
+update_reboot: false
+# How long a reboot may take before the play gives up on the host (seconds)
+update_reboot_timeout: 600

@@ -1,0 +1,20 @@
+# The site @NAME@: cim's marker file (a directory with a site.yml is a site). The layers are
+# declared in their own files: inventory/ (hosts), cluster.yml, network.yml, services.yml.
+# Secrets in the environment, never here.
+name: "@NAME@"
+cim: ">=@VERSION@"              # the cim version this site is written for
+
+discover:
+  max_age_minutes: 10           # host commands re-run discovery first when it is older than this
+
+# Where the network's and the services' state is kept: local (under ~/.local/state/cim/sites/<site>/
+# tofu/: it holds secrets, and is the only record of what exists), s3, pg or http, e.g.
+#   tofu:
+#     backend: {type: s3, config: {bucket: "cim-{site}", region: us-east-1}}
+# ({site}, {layer} and {entry} are filled in; credentials come from the environment)
+tofu:
+  backend: local
+
+# The cluster's API, for the network and the services (default: the node block's .x0)
+# proxmox:
+#   endpoint: https://172.31.1.100:8006/

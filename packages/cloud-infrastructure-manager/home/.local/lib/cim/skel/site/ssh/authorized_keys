@@ -1,0 +1,2 @@
+# The public keys this site allows: cim installs them on every host it enrolls. cim site new and
+# cim site key --generate add the site key's public half here; commit the file. One key per line.

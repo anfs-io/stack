@@ -1,0 +1,9 @@
+# cim host update: each host's packages brought up to date the os's own way, rebooting it when
+# the update needs it (the update role, tasks/<os>.yml). PiKVMs so far; the nodes join with
+# debian.yml (apt full-upgrade). One host at a time: a KVM or a node rebooting is enough.
+- name: Update
+  hosts: pikvm
+  gather_facts: false
+  serial: 1
+  roles:
+    - update

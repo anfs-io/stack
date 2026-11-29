@@ -1,5 +1,0 @@
-# chm registers with cm (stack/cluster-manager) as the site's hosts layer: cm status runs
-# `chm status --json --site <site>` and shows its counts and next command. Read, never sourced.
-CM_LAYER_TOOL=chm
-CM_LAYER_ORDER=10
-CM_LAYER_TITLE=hosts

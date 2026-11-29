@@ -1,0 +1,59 @@
+PLAY [The hosts] ***************************************************************
+
+TASK [Say something] ***********************************************************
+ok: [node2] => {
+    "msg": "hello node2"
+}
+ok: [kvm1] => {
+    "msg": "hello kvm1"
+}
+
+TASK [A loop] ******************************************************************
+ok: [node2] => (item=a)
+ok: [kvm1] => (item=a)
+changed: [node2] => (item=b)
+changed: [kvm1] => (item=b)
+
+TASK [Include] *****************************************************************
+included: /home/operator/lab/inc.yml for node2, kvm1
+
+TASK [An included task] ********************************************************
+ok: [node2]
+ok: [kvm1]
+
+TASK [Assert on kvm1] **********************************************************
+ok: [node2] => {
+    "changed": false,
+    "msg": "All assertions passed"
+}
+[ERROR]: Task failed: Action failed: kvm1 is not allowed
+Origin: /home/operator/lab/p2.yml:5:7
+
+3   gather_facts: false
+4   tasks:
+5     - name: Assert on kvm1
+        ^ column 7
+
+fatal: [kvm1]: FAILED! => {
+    "assertion": "inventory_hostname != 'kvm1'",
+    "changed": false,
+    "evaluated_to": false,
+    "msg": "kvm1 is not allowed"
+}
+
+TASK [Ignored failure] *********************************************************
+[ERROR]: Task failed: Module failed: The command exited with a non-zero return code.
+Origin: /home/operator/lab/p2.yml:9:7
+
+7         that: inventory_hostname != 'kvm1'
+8         fail_msg: "kvm1 is not allowed"
+9     - name: Ignored failure
+        ^ column 7
+
+fatal: [node2]: FAILED! => {"changed": true, "cmd": ["false"], "delta": "0:00:00.002658", "end": "2026-11-28 18:18:28.856690", "msg": "The command exited with a non-zero return code.", "rc": 1, "start": "2026-11-28 18:18:28.854032", "stderr": "", "stderr_lines": [], "stdout": "", "stdout_lines": []}
+...ignoring
+
+PLAY RECAP *********************************************************************
+kvm1                       : ok=4    changed=1    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+node2                      : ok=5    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=1   
+

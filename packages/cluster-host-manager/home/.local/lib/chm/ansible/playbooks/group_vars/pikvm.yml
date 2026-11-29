@@ -1,7 +1,0 @@
-# What chm knows about every PiKVM, whatever the site (a site's own group_vars/pikvm.yml holds
-# what is the site's). Ansible reads this directory because it sits beside the playbooks.
-#
-# The root filesystem is read-only except while a task has run `rw`, so Ansible's temporary files
-# (a copy or template's content) go to /tmp, a tmpfs, not ~root/.ansible. Pipelining covers the
-# modules themselves; a file-transfer task needs this.
-ansible_remote_tmp: /tmp/.ansible-chm

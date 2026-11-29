@@ -1,0 +1,15 @@
+# Made by cim (media role): the Debian installer's early preseed, the site's, injected into its
+# RAM disk as /preseed.cfg (Ventoy's injection plugin, ventoy.json). The installer reads it before
+# its first question, so the language, country and keyboard are never asked, and with the
+# priority critical nothing the node's template answers is asked either. The node's own answers
+# come after, from its template (Ventoy's auto_install: the node chosen in Ventoy's menu).
+#
+# The site's values (group_vars/all.yml: install_locale, install_keymap), not a host's: this file
+# is the same for every node, and loads before a node's template can.
+{% set locale = install_locale | default(media_install_locale) %}
+{% set keymap = install_keymap | default(media_install_keymap) %}
+d-i debconf/priority select critical
+d-i debian-installer/language string {{ locale.split('_')[0] }}
+d-i debian-installer/country string {{ locale.split('_')[1].split('.')[0] }}
+d-i debian-installer/locale string {{ locale }}
+d-i keyboard-configuration/xkb-keymap select {{ keymap }}

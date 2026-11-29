@@ -1,8 +1,0 @@
-# The site's services, csm's file: one entry per service, each of a kind csm knows
-# (csm service kinds lists them, with their settings). For example:
-#
-#   services:
-#     router: {kind: vyos}
-#
-# Each entry is fingerprinted on its own: editing one changes only that service's STATUS.
-services: {}

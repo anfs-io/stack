@@ -1,9 +1,0 @@
-# upgrade: the os's own tasks (tasks/<os>.yml).
-- name: The os is one this role knows
-  ansible.builtin.assert:
-    that: os in upgrade_supported_os
-    fail_msg: "upgrade: {{ inventory_hostname }}'s os {{ os | default('none') }} is not supported yet ({{ upgrade_supported_os | join(', ') }})"
-    quiet: true
-
-- name: The {{ os }} way
-  ansible.builtin.include_tasks: "{{ os }}.yml"

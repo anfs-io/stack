@@ -1,0 +1,60 @@
+# address on a PiKVM: systemd-networkd (/etc/systemd/network/eth0.network) and the hostname, on a
+# root filesystem that is read-only but for the change. Applied a few seconds after the play
+# (systemd-run), so the play and cim's log finish first; sessions to the old address drop then.
+- name: The root filesystem read/write, for the change
+  ansible.builtin.command: rw
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Hostname and static address
+  block:
+    # Not the hostname module: it goes through systemd-hostnamed, whose sandbox (ProtectSystem=
+    # strict) can keep its own read-only view of /etc after `rw`. The file, then the kernel's name.
+    - name: The hostname
+      ansible.builtin.copy:
+        dest: /etc/hostname
+        mode: "0644"
+        content: "{{ inventory_hostname }}\n"
+      register: address_hostname
+
+    - name: The running hostname
+      ansible.builtin.command: hostname {{ inventory_hostname }}
+      when: address_hostname is changed
+
+    - name: The static address on the LAN
+      ansible.builtin.copy:
+        dest: /etc/systemd/network/eth0.network
+        mode: "0644"
+        content: |
+          # Made by cim (address role): {{ address_fqdn }} at {{ target_ip }}. Edit hosts.yml, not this.
+          [Match]
+          Name=eth0
+
+          [Network]
+          Address={{ target_ip }}/{{ lan_cidr | ansible.utils.ipaddr('prefix') }}
+          Gateway={{ lan_gateway }}
+          {% for dns in lan_dns %}
+          DNS={{ dns }}
+          {% endfor %}
+          Domains={{ site_domain }}
+          DNSSEC=no
+      register: address_networkd
+  always:
+    - name: The root filesystem read-only again
+      ansible.builtin.command: ro
+      changed_when: false
+      when: not ansible_check_mode
+
+- name: Switch to the new address in {{ address_apply_delay }} seconds
+  ansible.builtin.command: >-
+    systemd-run --on-active={{ address_apply_delay }} --collect
+    --description="cim: apply {{ inventory_hostname }}'s network config"
+    systemctl restart systemd-networkd
+  when: address_networkd is changed
+
+- name: Tell the operator where to reconnect
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} moves from {{ address_current }} to {{ target_ip }} in
+      {{ address_apply_delay }} seconds: its web UI and ssh are at {{ target_ip }} ({{ address_fqdn }}) then
+  when: address_current != target_ip

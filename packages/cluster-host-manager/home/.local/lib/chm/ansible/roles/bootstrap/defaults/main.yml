@@ -1,8 +1,0 @@
-# bootstrap: first contact, by the site's key. Its interface: these defaults, and the site's
-# group_vars (automation_user, bootstrap_user) and ssh/authorized_keys.
-
-# The oses this role knows; any other os is refused before anything changes
-bootstrap_supported_os: [debian, proxmox, pikvm, truenas]
-# The site's public keys: ssh/authorized_keys beside its inventory (inventory_dir is the site's
-# inventory directory: chm passes it as the first -i)
-bootstrap_authorized_keys_file: "{{ inventory_dir }}/../ssh/authorized_keys"

@@ -1,0 +1,89 @@
+# update on a PiKVM: PiKVM's own pikvm-update, which upgrades the whole system together (never a
+# partial `pacman -Sy <pkg>`). It runs `rw` itself, prompts for nothing, and with --no-reboot
+# leaves the reboot to the play: exit 100 is "updated, reboot needed", 101 "kvmd's config is no
+# longer valid: do not reboot", 0 "already up to date".
+#
+# What would be upgraded is found first, against package lists refreshed into /tmp (a tmpfs),
+# so the PiKVM's own lists are untouched and the dry run can say it too.
+
+# The reboot takes the console and the virtual drive from the node the PiKVM is cabled to
+- name: Whether the PiKVM has an image connected to a node
+  ansible.builtin.command:
+    argv: [pikvm, msd, status, -H, "root@{{ ansible_host }}", --json]
+  delegate_to: localhost
+  become: false
+  register: update_msd
+  changed_when: false
+  check_mode: false
+
+- name: Refuse while it is connected
+  ansible.builtin.assert:
+    that: (update_msd.stdout | from_json).connected | default('false') != 'true'
+    fail_msg: >-
+      {{ inventory_hostname }} has {{ (update_msd.stdout | from_json).image | default('an image') }} connected
+      to a node, and the update reboots it: disconnect first (pikvm msd disconnect -H root@{{ ansible_host }})
+    quiet: true
+
+- name: What would be upgraded (package lists refreshed into /tmp, the PiKVM's own untouched)
+  ansible.builtin.shell: |
+    set -e
+    db=/tmp/.cim-update-db
+    mkdir -p "$db"
+    ln -sfn /var/lib/pacman/local "$db/local"
+    pacman -Sy --dbpath "$db" --logfile /dev/null >/dev/null
+    pacman -Qu --dbpath "$db" || [ $? -eq 1 ]
+  register: update_pending
+  changed_when: false
+  check_mode: false
+
+- name: kvmd before
+  ansible.builtin.shell: pacman -Q kvmd | awk '{ print $2 }'
+  register: update_kvmd_before
+  changed_when: false
+  check_mode: false
+
+- name: Say what would be upgraded
+  ansible.builtin.debug:
+    msg: >-
+      {{ update_pending.stdout_lines | length }} package(s){{ ':' if update_pending.stdout_lines else ': up to date' }}
+      {{ update_pending.stdout_lines | join('; ') }}
+
+- name: Update (pikvm-update --no-reboot; this takes a while)
+  ansible.builtin.command: pikvm-update --no-reboot
+  register: update_run
+  changed_when: update_run.rc in [0, 100]
+  # 101 is answered by the next task, with what to do; anything else fails here, with its output
+  failed_when: update_run.rc not in [0, 100, 101]
+  when:
+    - update_pending.stdout_lines | length > 0
+    - not ansible_check_mode
+
+- name: Stop, saying what to do (kvmd's config is not valid after the update)
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }}: pikvm-update says kvmd's configuration is no longer valid.
+      DO NOT REBOOT it. ssh {{ inventory_hostname }}.{{ site_slug }} and run kvmd -m to see the
+      error; fix it, run kvmd -m again until it prints the configuration, then reboot.
+  when: (update_run.rc | default(0)) == 101
+
+- name: Reboot it, and wait for it to come back (cim host update --reboot)
+  ansible.builtin.reboot:
+    reboot_timeout: "{{ update_reboot_timeout }}"
+    msg: "cim host update: rebooting after pikvm-update"
+  when: (update_run.rc | default(0)) == 100 and update_reboot | bool
+
+- name: Say it needs a reboot (without --reboot)
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} needs a reboot to finish the update: cim host update {{ inventory_hostname }} --reboot, or reboot it by hand"
+  when: (update_run.rc | default(0)) == 100 and not (update_reboot | bool)
+
+- name: kvmd after
+  ansible.builtin.shell: pacman -Q kvmd | awk '{ print $2 }'
+  register: update_kvmd_after
+  changed_when: false
+  when: update_run is changed
+
+- name: Say what changed
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: kvmd {{ update_kvmd_before.stdout }} -> {{ update_kvmd_after.stdout }}{{ (', rebooted' if update_reboot | bool else ', needs a reboot') if update_run.rc == 100 else '' }}"
+  when: update_run is changed

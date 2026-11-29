@@ -1,0 +1,2894 @@
+#!/usr/bin/env bats
+# cim — offline: a temp HOME, sites in a temp CIM_SITES_DIR, keys made with the real ssh-keygen,
+# the sites' agents in the test's own CIM_RUNTIME_DIR, and stand-ins for what reaches a machine:
+# ssh, the Ansible venv's ansible-playbook, OpenTofu (through a mise stand-in), pikvm, sudo. The
+# kinds' own tests are tofu test (lib/cim/kinds/*/tests).
+#
+#   bats packages/cloud-infrastructure-manager/tests </dev/null
+
+bats_require_minimum_version 1.5.0
+unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
+
+setup() {
+  CIM="$BATS_TEST_DIRNAME/../home/.local/bin/cim"
+  CIM_LIB="$(cd "$BATS_TEST_DIRNAME/../home/.local/lib/cim" && pwd -P)"
+  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  [[ -f "$lib/bash.sh" && -f "$lib/table.sh" && -f "$lib/cli.sh" ]] || skip "anfs's libraries are not installed at $lib"
+  mkdir -p "$BATS_TEST_TMPDIR/home/.local/lib"
+  ln -s "$(cd "$lib" && pwd -P)" "$BATS_TEST_TMPDIR/home/.local/lib/anfs"
+  HOME=$(cd "$BATS_TEST_TMPDIR/home" && pwd -P)
+  XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+  XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
+  unset CIM_SITE CIM_SITES_DIR CIM_SSH_PRIVATE_KEY CIM_AGENT_LIFETIME CIM_PROXMOX_API_TOKEN CIM_PYTHON CIM_UV_VERSION
+  unset CIM_CONFIG_HOME CIM_DATA_HOME CIM_STATE_HOME CIM_CACHE_HOME CIM_STATE CIM_LIB_DIR ANFS_DEBUG ANFS_JSON SSH_AUTH_SOCK
+  export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+  export ANFS_LOG=off ANFS_TABLE=tsv CIM_WAIT=0
+  # the sites' agents: the test's own runtime dir, never the operator's
+  export CIM_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  STUBS="$BATS_TEST_TMPDIR/stubs"
+  mkdir -p "$STUBS"
+  # ssh never leaves the test: a stand-in that logs in to the addresses in STUB_SSH_OK alone
+  cat > "$STUBS/ssh" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do
+  for ok in ${STUB_SSH_OK:-}; do [[ "$a" != *"@$ok" ]] || exit 0; done
+done
+echo "ssh: connect: no route to host (test stand-in)" >&2
+exit 255
+SH
+  # mise: `mise x opentofu@<v> -- tofu ...` is the tofu stand-in; anything else runs as itself
+  cat > "$STUBS/mise" <<'SH'
+#!/usr/bin/env bash
+[[ "$1" == x ]] || exit 1
+while [[ $# -gt 0 && "$1" != -- ]]; do shift; done
+shift
+[[ "${1:-}" != tofu ]] || { shift; exec "$STUBS/tofu" "$@"; }
+exec "$@"
+SH
+  # tofu: logs its arguments; STUB_TOFU_FAIL fails a verb; a plan says STUB_PLAN's counts
+  # ("<add> <change> <destroy>", default 1 0 0; a destroy plan destroys 2); output -json gives a
+  # router (its run directory ends /router) its pair's addresses and lan_hosts, any other entry
+  # an object without lan_hosts (telemetry's)
+  cat > "$STUBS/tofu" <<'SH'
+#!/usr/bin/env bash
+args=("$@"); wd=""; [[ "${args[0]}" == -chdir=* ]] && { wd="${args[0]#-chdir=}"; args=("${args[@]:1}"); }
+echo "${args[*]}" >> "$STUB_LOG"
+[[ "${args[0]}" != "${STUB_TOFU_FAIL:-none}" ]] || { echo "Error: stand-in failure" >&2; exit 1; }
+case "${args[0]}" in
+  plan)
+    if [[ " ${args[*]} " == *" -destroy "* ]]; then echo "Plan: 0 to add, 0 to change, 2 to destroy."
+    else read -r a c d <<< "${STUB_PLAN:-1 0 0}"; echo "Plan: $a to add, $c to change, $d to destroy."
+    fi
+    [[ " ${args[*]} " != *" -out=tfplan "* ]] || echo plan > "$wd/tfplan" ;;
+  output)
+    if [[ "$wd" == */router ]]; then
+      echo '{"members":{"vyos1":{"address":"127.0.0.1","vm_id":1041},"vyos2":{"address":"127.0.0.1","vm_id":1042}},"lan_hosts":{"vyos1":{"address":"172.31.1.41","mac":"02:AA:BB:CC:DD:01"},"vyos2":{"address":"172.31.1.42","mac":"02:AA:BB:CC:DD:02"}}}'
+    else
+      echo '{"otlp_http":"http://172.31.1.11:4318"}'
+    fi ;;
+  version) echo "OpenTofu v1.13.9 (stand-in)" ;;
+esac
+exit 0
+SH
+  chmod +x "$STUBS"/*
+  export PATH="$STUBS:$PATH" STUBS STUB_LOG="$BATS_TEST_TMPDIR/calls.log"
+  : > "$STUB_LOG"
+  SITES="$HOME/sites"
+  mkdir -p "$SITES"
+  export CIM_SITES_DIR="$SITES"
+  cd "$HOME"
+}
+
+# The site agents a test started are stopped
+teardown() {
+  local f
+  for f in "${CIM_RUNTIME_DIR:-/nonexistent}"/*/agent.pid; do
+    [[ -f "$f" ]] && kill "$(cat "$f")" 2>/dev/null || true
+  done
+}
+
+STATE_SG() { printf '%s\n' "$XDG_STATE_HOME/cim/sites/sg"; }
+
+# A site: <name> [display name] [lan] [index]
+site() {
+  local d="$SITES/$1"
+  mkdir -p "$d/inventory/group_vars"
+  printf 'name: "%s"\ncim: ">=0.3"\n' "${2:-Site $1}" > "$d/site.yml"
+  printf 'all:\n  hosts:\n    bp1: {mac_address: "88:A2:9E:A1:59:2A", target_ip: 10.9.1.11, role: backplane, os: raspios}\n' > "$d/inventory/hosts.yml"
+  printf 'lan_cidr: %s\nsite_index: %s\nsite_domain: %s.rws.internal\n' "${3:-10.9.1.0/24}" "${4:-0}" "$1" > "$d/inventory/group_vars/all.yml"
+}
+
+# A site with its key made
+keyed_site() {
+  site "$@"
+  run "$CIM" site key --generate --site "$1"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+# The library, sourced into a bash of its own after anfs's, running <script>
+lib() {
+  run bash -c 'set -euo pipefail
+    source "$HOME/.local/lib/anfs/bash.sh"; source "$HOME/.local/lib/anfs/paths.sh"
+    source "$ANFS_LIB_DIR/log.sh"; source "$ANFS_LIB_DIR/cli.sh"; source "$ANFS_LIB_DIR/table.sh"
+    CLI_TOOL=xm
+    CIM_LIB_DIR="'"$CIM_LIB"'"
+    source "$CIM_LIB_DIR/sh/cim.sh"
+    '"$1"
+}
+
+# A site like SG, with hosts declared, an IP plan, and the saved scan of tests/fixtures
+sg_site() {
+  local d="$SITES/sg"
+  mkdir -p "$d/inventory/group_vars"
+  printf 'name: "RJ - SG"\ncim: ">=0.3"\n' > "$d/site.yml"
+  cat > "$d/inventory/hosts.yml" <<'YAML'
+# hand-written: this comment stays
+all:
+  hosts:
+    gw1:
+      mac_address: "A8:9C:6C:82:BC:1D"
+      target_ip: 172.31.1.1
+      role: unmanaged
+      os: unmanaged
+    node1:                   # off at discovery
+      mac_address: ""
+      target_ip: 172.31.1.101
+      role: node
+      os: debian
+    node2:
+      mac_address: "70:70:FC:05:2D:69"
+      target_ip: 172.31.1.102
+      role: node
+      os: debian
+    node3:
+      mac_address: "B0:41:6F:12:66:F1"
+      target_ip: 172.31.1.103
+      role: node
+      os: debian
+    nas1:
+      mac_address: "E8:FF:1E:DF:94:05"
+      target_ip: 172.31.1.31
+      role: nas
+      os: truenas
+    kvm1:
+      mac_address: "D8:3A:DD:E3:E6:89"
+      target_ip: 172.31.1.21
+      role: kvm
+      os: pikvm
+YAML
+  cat > "$d/inventory/group_vars/all.yml" <<'YAML'
+site_index: 0
+site_domain: sg.rws.internal
+lan_cidr: 172.31.1.0/24
+lan_dhcp_pool: 172.31.1.200-172.31.1.254
+storage_cidr: 172.31.2.0/24
+ip_blocks:
+  backplane: [10, 19]
+  kvm: [20, 29]
+  nas: [30, 39]
+  node: [100, 119]
+YAML
+}
+
+discover() {
+  run "$CIM" device discover --from "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt" --site sg
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+# A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
+# and the keys in the agent it sees, then exits with $STUB_RC (default 0)
+stub_venv() {
+  local bin="$XDG_DATA_HOME/cim/venv/bin"
+  mkdir -p "$bin"
+  cat > "$bin/ansible-playbook" <<'SH'
+#!/usr/bin/env bash
+out="$HOME/ansible-run"
+{ printf 'ARG %s\n' "$@"
+  printf 'ENV ANSIBLE_CONFIG=%s\nENV ANSIBLE_COLLECTIONS_PATH=%s\n' "$ANSIBLE_CONFIG" "$ANSIBLE_COLLECTIONS_PATH"
+  printf 'ENV ANSIBLE_PRIVATE_KEY_FILE=%s\nENV ANSIBLE_SSH_COMMON_ARGS=%s\n' "${ANSIBLE_PRIVATE_KEY_FILE:-}" "${ANSIBLE_SSH_COMMON_ARGS:-}"
+  printf 'AGENT_PID %s\n' "${SSH_AGENT_PID:-}"
+  printf 'ENV PIKVM_SSH_OPTS=%s\n' "${PIKVM_SSH_OPTS:-}"
+  printf 'ENV CIM_STATE=%s\n' "${CIM_STATE:-}"
+  ssh-add -l 2>&1 | sed 's/^/KEY /'
+} > "$out"
+cat "$out" >> "$HOME/ansible-runs"
+# a whole run's output, as Ansible prints it (tests/fixtures/ansible-*.txt)
+[ -z "${STUB_OUTPUT:-}" ] || { cat "$STUB_OUTPUT"; exit "${STUB_RC:-0}"; }
+echo "PLAY RECAP stub"
+exit "${STUB_RC:-0}"
+SH
+  chmod +x "$bin/ansible-playbook"
+}
+
+# The stand-in ansible-playbook's PLAY RECAP: one line per argument
+stub_recap() {
+  local bin="$XDG_DATA_HOME/cim/venv/bin" line
+  sed -i '/^echo "PLAY RECAP stub"$/,/^exit/{/^exit/!d}' "$bin/ansible-playbook"
+  { echo 'echo "PLAY RECAP stub"'
+    for line in "$@"; do printf 'echo %q\n' "$line"; done
+  } > "$BATS_TEST_TMPDIR/recap"
+  sed -i "/^exit/e cat $BATS_TEST_TMPDIR/recap" "$bin/ansible-playbook"
+}
+
+# Hosts the site has enrolled (what a passing cim device enroll records)
+enrolled() {
+  local h d="$XDG_STATE_HOME/cim/sites/sg/entries/hosts"
+  mkdir -p "$d"
+  for h in "$@"; do echo "enrolled 1 test" > "$d/$h.state"; done
+}
+
+# An entry recorded as applied, from what it is made of now: <layer> <name>
+ok_record() {
+  lib "cim_site sg
+    case $1 in
+      hosts) fp=\$(cim_host_fp $2) ;;
+      cluster) fp=\$(cim_cluster_fp) ;;
+      *) cim_tofu_render $1 $2; fp=\$FP ;;
+    esac
+    cim_record_apply $1 $2 passed \$fp"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+# The site like SG, discovered, with its key made and allowed
+ready_site() {
+  sg_site
+  discover
+  run "$CIM" site key --generate --site sg
+  [ "$status" -eq 0 ] || { echo "cim key: $output"; false; }
+  stub_venv
+}
+
+# SG with its layers declared: a cluster of node2, the router, telemetry; its key made
+layered_site() {
+  local d="$SITES/sg"
+  sg_site
+  cat >> "$d/inventory/group_vars/all.yml" <<'YAML'
+automation_user: ansible
+lan_gateway: 172.31.1.1
+lan_dns: [172.31.1.1]
+tenant_supernet: 10.0.0.0/16
+YAML
+  yq -i '.ip_blocks.routing = [40, 49]' "$d/inventory/group_vars/all.yml"
+  printf 'members: [node2]\nqdevice: bp1\n' > "$d/cluster.yml"
+  cat > "$d/network.yml" <<'YML'
+# the site's network
+router:
+  kind: vyos
+  image: {file_id: "local:import/v.qcow2"}
+  members:
+    vyos2: {node: node2}
+    vyos1: {node: node1}
+YML
+  cat > "$d/services.yml" <<'YML'
+# the site's services
+telemetry:
+  kind: telemetry
+  receiver: bp1
+YML
+  run "$CIM" site key --generate --site sg
+  [ "$status" -eq 0 ] || { echo "cim key: $output"; false; }
+}
+
+# The plan's lines in a command's output (its messages are on the same stream under run): PL
+plan_lines() {
+  mapfile -t PL < <(grep -E '^[-+~] [a-z]' <<< "$output")
+}
+
+# kvm and sudo stand-ins: ssh exits $SSH_RC (0: root takes the site key), pikvm records its args
+kvm_stubs() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho "ssh $*" >> "$HOME/ssh-run"\nexit "${SSH_RC:-0}"\n' > "$BATS_TEST_TMPDIR/bin/ssh"
+  # like the real one: -H is an option of each command, after it
+  printf '#!/bin/sh\n[ "$1" = -H ] && { echo "pikvm: unknown command -H" >&2; exit 64; }\necho "pikvm $*" >> "$HOME/pikvm-run"\n' > "$BATS_TEST_TMPDIR/bin/pikvm"
+  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/sudo"
+  chmod +x "$BATS_TEST_TMPDIR/bin"/*
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
+
+# --- The command line ------------------------------------------------------------------------
+
+@test "help is in sections: -h short, --help with the details; a group lists its commands" {
+  run "$CIM" device -h
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == "The devices: the metal, on its way to being hosts" ]]
+  [[ "$output" == *"Usage: cim device <COMMAND>"* && "$output" == *"Commands:"* ]]
+  [[ "$output" == *"Global flags:"* ]]
+  # Commands, then Add in the order they are used (numbered), then Remove
+  [[ "$output" == *"Commands:"*"list, ls"*"show"*"Add:"*"1. discover"*"2. define"*"3. prepare"*"A node's OS, unattended"*"4. enroll"*"Remove:"*"  remove "*"Out of hosts.yml"*"Global flags:"* ]]
+  [[ "$output" != *"5."* ]]
+  [[ "$output" != *"STATUS is named"* && "$output" == *"more with \`--help\`"* ]]
+  [[ "$output" != *$'\033'* ]]
+  run "$CIM" device --help
+  [[ "$output" == *"STATUS is named for the command that reached it"* ]]
+  run "$CIM" device define -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: cim device define [FLAGS] <DEVICE> [HOST]"* ]]
+  [[ "$output" == *"Arguments:"*"<DEVICE>"*"A discovered address or MAC"* ]]
+  [[ "$output" == *"Flags:"*"--role <KIND>"* && "$output" == *"Examples:"*"$ cim device define 172.31.1.230 --role node"* ]]
+  [[ "$output" != *"The device is a discovered"* ]]
+  run "$CIM" help device define
+  [[ "$output" == *"The device is a discovered"* ]]
+  ANFS_COLOR=1 run "$CIM" device enroll -h
+  [[ "$output" == *$'\033[1;33mUsage:'* && "$output" == *$'\033[35m<DEVICE>'* ]]
+  # a list: its patterns and the list flags, its keys named; no flag of its own for them
+  run "$CIM" device list -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: cim device list [FLAGS] [PATTERN]"* && "$output" == *"List flags:"* ]]
+  [[ "$output" == *"<key> matches: device, status, next,"* && "$output" == *"target, vendor, entry"* ]]
+  [[ "$output" == *"--sort=<KEYS>"* && "$output" == *"--columns=<KEYS>"* ]]
+  [[ "$output" != *"--pending"* && "$output" != *"--unknown"* ]]
+  run "$CIM" help device list
+  [[ "$output" == *"$ cim device list --status=^enrolled"* ]]
+  run "$CIM" host list -h
+  [[ "$output" == *"<key> matches: host, status, next, role,"*"os, target, updated, mac, current, storage"* ]]
+}
+
+@test "help lists the commands; an unknown one is a usage error; --version is the package's" {
+  run "$CIM" help
+  [ "$status" -eq 0 ]
+  for c in "status " "plan " "apply " "verify " "kinds " "setup " "site " "device " "host " "cluster " "network " \
+      "service " "media " CIM_SITES_DIR CIM_PYTHON CIM_UV_VERSION CIM_AGENT_LIFETIME config; do
+    [[ "$output" == *"$c"* ]] || { echo "no $c"; false; }
+  done
+  run "$CIM" bogus
+  [ "$status" -eq 64 ]
+  run "$CIM" --version
+  [ "$status" -eq 0 ]
+  [[ "$output" == "cim $(sed -n 's/^version: *//p' "$BATS_TEST_DIRNAME/../package.yml")" ]]
+}
+
+@test "every summary is a line that stands alone, under 72, the details after a blank line (core's rule)" {
+  local name summary first bad=""
+  while IFS=$'\t' read -r -d '' name summary; do
+    first="${summary%%$'\n'*}"
+    (( ${#first} < 72 )) || bad+="$name: ${#first} characters"$'\n'
+    [[ "$summary" != *$'\n'* || "${summary#*$'\n'}" == $'\n'* ]] || bad+="$name: no blank line"$'\n'
+  done < <("$CIM" __summaries)
+  [ -z "$bad" ] || { printf '%s' "$bad"; false; }
+}
+
+@test "every new or moved command has an example, and each argument its help; sections in device alone" {
+  local c bad=""
+  for c in "site new" "site list" "site show" "site use" "site key" "site agent" "host list" "host show" "host log" \
+      "host ssh" "host update" "host plan" "host apply" "host verify" "cluster show" "cluster plan" "cluster apply" \
+      "cluster verify" "network list" "network show" "network plan" "network apply" "network verify" "network destroy" \
+      "service list" "service show" "service plan" "service apply" "service verify" "service destroy" plan apply verify status; do
+    run "$CIM" help $c
+    [[ "$output" == *"Examples:"* ]] || bad+="$c: no example"$'\n'
+    if [[ "$output" == *"Arguments:"* ]]; then
+      ! sed -n '/^Arguments:/,/^$/p' <<< "$output" | grep -qE '^  [<[][A-Z.]+[]>.]*\s*$' || bad+="$c: an argument without help"$'\n'
+    fi
+  done
+  for c in site host cluster network service; do
+    run "$CIM" $c -h
+    [[ "$output" != *"1. "* && "$output" != *"Add:"* ]] || bad+="$c has sections"$'\n'
+  done
+  [ -z "$bad" ] || { printf '%s' "$bad"; false; }
+}
+
+@test "every list is a declared table (cli_cmd --table); anfs_table with columns only where no list is" {
+  local name decl c bad=""
+  local -A tables=()
+  while IFS=$'\t' read -r -d '' name decl; do tables[$name]="$decl"; done < <("$CIM" __tables)
+  # the lists, and the commands whose output is one table
+  for c in "site list" "device list" "host list" "network list" "service list" "media list" "config list" kinds setup; do
+    [[ -n "${tables[$c]:-}" ]] || bad+="$c declares no --table"$'\n'
+  done
+  # every command named list is one
+  while IFS=$'\t' read -r -d '' name _; do
+    [[ "$name" != list && "$name" != *" list" ]] || [[ -n "${tables[$name]:-}" ]] || bad+="$name declares no --table"$'\n'
+  done < <("$CIM" __summaries)
+  # columns named at the call: status's screen of tables, plan's --json
+  while IFS= read -r c; do
+    case "$c" in
+      */cmd/status.sh:*'"LAYER STATUS SUMMARY NEXT"'*|*/cmd/layered.sh:*'"LAYER ENTRY ACTION WHAT"'*) ;;
+      *) bad+="anfs_table with its own columns: $c"$'\n' ;;
+    esac
+  done < <(grep -rn 'anfs_table "' "$CIM_LIB/sh" "$CIM" | grep -v '^[^:]*:[0-9]*:[[:space:]]*#')
+  [ -z "$bad" ] || { printf '%s' "$bad"; false; }
+}
+
+@test "the old commands are gone: show, destroy, new, list, key, agent, host upgrade, addresses" {
+  ready_site
+  enrolled node2
+  for c in "show" "show hosts/node2" "destroy network/router" "new roc" "list" "ls" "key" "agent" "host upgrade kvm1" \
+      "apply hosts/node2" "plan hosts" "verify cluster" "host apply hosts/node2" "network discover" "ssh node2" "backplane apply"; do
+    run "$CIM" $c
+    [ "$status" -eq 64 ] || { echo "cim $c: $status"; false; }
+  done
+  run "$CIM" host apply node2 -n
+  [ "$status" -eq 64 ]
+  [ ! -e "$HOME/ansible-run" ]
+}
+
+@test "completion: the commands, each group's, the hosts, the entries, the sites, --role and --os" {
+  layered_site
+  discover
+  enrolled node2
+  run "$CIM" __complete ""
+  for c in status plan apply verify kinds setup site device host cluster network service media config; do
+    [[ "$output" == *"$c"* ]] || { echo "no $c"; false; }
+  done
+  [[ "$(cut -f1 <<< "$output")" != *show* && "$(cut -f1 <<< "$output")" != *destroy* ]]
+  run "$CIM" __complete device ""
+  [[ "$output" == *define* && "$output" == *prepare* && "$output" == *enroll* && "$output" == *discover* && "$output" == *remove* ]]
+  run "$CIM" __complete host ""
+  for c in list show log ssh update plan apply verify; do [[ "$output" == *"$c"* ]] || { echo "no host $c"; false; }; done
+  [[ "$output" != *upgrade* ]]
+  run "$CIM" __complete site ""
+  for c in new list show use key agent; do [[ "$output" == *"$c"* ]] || { echo "no site $c"; false; }; done
+  run "$CIM" __complete host log ""
+  [[ "$output" == *node2* && "$output" == *kvm1* ]]
+  run "$CIM" __complete host apply ""
+  [[ "$output" == *node2* ]]
+  run "$CIM" __complete network apply ""
+  [ "$output" = router ]
+  run "$CIM" __complete service show ""
+  [ "$output" = telemetry ]
+  run "$CIM" __complete site use ""
+  [ "$output" = sg ]
+  run "$CIM" __complete device define --role ""
+  [[ "$output" == *node* && "$output" == *truenas* && "$output" == *unmanaged* ]]
+  run "$CIM" __complete device define --os ""
+  [ "$output" = $'debian\nproxmox' ]
+}
+
+@test "package.yml is valid YAML that ppm can read: a description under 80, one link, its depends, no sshpass" {
+  pkg="$BATS_TEST_DIRNAME/../package.yml"
+  yq -e '.version and .description and .author' "$pkg" >/dev/null
+  (( $(yq .description "$pkg" | wc -c) <= 80 ))
+  [ "$(yq -o json -I0 '.links' "$pkg")" = '[".local/lib/cim/"]' ]
+  [ "$(yq -o json -I0 '.depends' "$pkg")" = '["network-tools","ssh","ventoy","pikvm"]' ]
+  ! grep -q sshpass <(yq '.system, .brew, .depends' "$pkg")
+  grep -qx 'Include ~/.local/state/cim/sites/\*/ssh/config' "$BATS_TEST_DIRNAME/../home/.ssh/config.d/05-cim.conf"
+  grep -qx 'zcomp cim' "$BATS_TEST_DIRNAME/../home/.config/zsh/cim.zsh"
+  # one tool: nothing registers in another's directory, no published hosts
+  [ ! -e "$BATS_TEST_DIRNAME/../home/.local/lib/cm.d" ] && [ ! -e "$BATS_TEST_DIRNAME/../home/.local/lib/cim.d" ]
+}
+
+@test "no cm, chm or csm anywhere: the names, the settings, the functions, the files" {
+  local pkg="$BATS_TEST_DIRNAME/.." bad
+  bad="$(grep -rnIE '\b(cm|chm|csm)\b|\b(CM|CHM|CSM)_|\b(cm|chm|csm)_[a-z]|cm\.(yml|d|env|sh)|hosts\.d|/cm/' \
+    "$pkg/home" "$pkg/package.yml" "$pkg/README.md" | grep -v '/.terraform/' || true)"
+  [ -z "$bad" ] || { echo "$bad"; false; }
+  [ -z "$(find "$pkg" -name '*cm*' -o -name '*chm*' -o -name '*csm*' | grep -v '/.terraform/' | grep -v cim)" ]
+}
+
+@test "config: the settings, from cim.env (core's lib/anfs/config.sh); the secrets are named, never settings" {
+  [[ -f "$HOME/.local/lib/anfs/config.sh" ]] || skip "core has no config.sh"
+  mkdir -p "$XDG_CONFIG_HOME/cim"
+  cp "$BATS_TEST_DIRNAME/../home/.config/cim/cim.env" "$XDG_CONFIG_HOME/cim/cim.env"
+  run "$CIM" config set CIM_SITE=sg
+  [ "$status" -eq 0 ]
+  run "$CIM" config get CIM_SITE
+  [ "$output" = sg ]
+  run "$CIM" config set CIM_PYTHON=3.12
+  run "$CIM" config get CIM_PYTHON
+  [ "$output" = 3.12 ]
+  run "$CIM" config list
+  for s in CIM_SITES_DIR CIM_SITE CIM_AGENT_LIFETIME CIM_PYTHON CIM_UV_VERSION; do [[ "$output" == *$s* ]]; done
+  [ "$(grep -c '^#\?CIM_[A-Z_]*=' "$XDG_CONFIG_HOME/cim/cim.env")" -eq 5 ]
+  ! grep -q '^#\?CIM_SSH_PRIVATE_KEY=\|^#\?CIM_PROXMOX_API_TOKEN=' "$XDG_CONFIG_HOME/cim/cim.env"
+  grep -q 'CIM_SSH_PRIVATE_KEY' "$XDG_CONFIG_HOME/cim/cim.env"
+  grep -q 'CIM_PROXMOX_API_TOKEN' "$XDG_CONFIG_HOME/cim/cim.env"
+}
+
+@test "a command is printed as a person would type it: quoted only where it has to be; ~/ for HOME" {
+  source "$CIM_LIB/sh/util.sh"
+  [ "$(cim_cmdline ansible-playbook -l node2,node3 --check)" = "ansible-playbook -l node2,node3 --check" ]
+  [ "$(cim_cmdline echo "a b" "it's")" = "echo 'a b' 'it'\\''s'" ]
+  [ "$(cim_cmdline ansible-playbook -i "$HOME/sites/sg/inventory")" = "ansible-playbook -i ~/sites/sg/inventory" ]
+  [ "$(cim_cmdline ls "$HOME/a b")" = "ls '$HOME/a b'" ]
+  eval "[ $(cim_cmdline "$HOME/x") = $HOME/x ]"
+}
+
+# --- Sites -----------------------------------------------------------------------------------
+
+@test "site list: each site with its status, name and LAN; the one cim uses marked CURRENT" {
+  site sg "RJ - SG" 172.31.1.0/24
+  site roc "RJ - US - ROC" 172.31.9.0/24
+  rm "$SITES/roc/inventory/hosts.yml"
+  run "$CIM" site list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'roc\tno inventory\t-\tRJ - US - ROC\t172.31.9.0/24'* ]]
+  [[ "$output" == *$'sg\tok\t-\tRJ - SG\t172.31.1.0/24'* ]]
+  cd "$SITES/sg/inventory"
+  run "$CIM" site ls
+  [[ "$output" == *$'sg\tok\ttrue\tRJ - SG'* && "$output" == *$'roc\tno inventory\t-'* ]]
+  run env -u ANFS_TABLE "$CIM" site list --json
+  [ "$(echo "$output" | yq -p json '.[] | select(.site == "sg") | .current')" = true ]
+  [ "$(echo "$output" | yq -p json '.[] | select(.site == "roc") | .current')" = null ]
+  run "$CIM" site list --current=true
+  [ "${#lines[@]}" -eq 1 ] && [[ "${lines[0]}" == sg$'\t'* ]]
+  unset CIM_SITES_DIR
+  cd "$HOME"
+  run "$CIM" site list
+  [[ "$output" == *"CIM_SITES_DIR is not set"* ]]
+}
+
+@test "the site: --site, else the directory it is run in, else CIM_SITE, else the only one" {
+  site sg
+  run "$CIM" site show --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .site)" = sg ]          # the only one
+  [[ "$(echo "$output" | yq -p json .from)" == "the only site in ~/sites" ]]
+  site roc
+  run "$CIM" site show
+  [ "$status" -eq 2 ]                                        # several, none chosen
+  [[ "$output" == *"several sites (roc, sg)"* && "$output" == *"cim site use <site>"* && "$output" == *"run cim inside a site's directory"* ]]
+  run "$CIM" site show --site roc --json
+  [ "$(echo "$output" | yq -p json .site)" = roc ]         # --site
+  run "$CIM" status --site roc --json
+  [ "$(echo "$output" | yq -p json .site)" = roc ]
+  CIM_SITE=sg run "$CIM" site show --json
+  [ "$(echo "$output" | yq -p json .site)" = sg ]          # CIM_SITE
+  [ "$(echo "$output" | yq -p json .from)" = "CIM_SITE in the environment" ]
+  cd "$SITES/roc/inventory/group_vars"
+  run "$CIM" site show --json
+  [ "$(echo "$output" | yq -p json .site)" = roc ]         # the directory
+  CIM_SITE=sg run "$CIM" site show --json
+  [ "$(echo "$output" | yq -p json .site)" = roc ]         # the directory before CIM_SITE
+  [[ "$(echo "$output" | yq -p json .from)" == "the directory: ~/sites/roc" ]]
+  CIM_SITE=roc run "$CIM" status --site sg --json
+  [ "$(echo "$output" | yq -p json .site)" = sg ]          # --site before both
+  run "$CIM" site show --site sg --json
+  [ "$(echo "$output" | yq -p json .site)" = sg ]          # --site before the directory
+  cd "$HOME"
+  run "$CIM" site show --site nope
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"(--site; cim site list)"* ]]
+  run "$CIM" site show --site NOPE
+  [ "$status" -eq 64 ]
+  # the toolchain's names are a site's like any other: the sites are a level of their own
+  site venv
+  run "$CIM" site show --site venv --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .state)" = "$XDG_STATE_HOME/cim/sites/venv" ]
+}
+
+@test "site use: CIM_SITE in cim.local.env, as config set writes it; no name: which, and why; the directory still wins" {
+  [[ -f "$HOME/.local/lib/anfs/config.sh" ]] || skip "core has no config.sh"
+  mkdir -p "$XDG_CONFIG_HOME/cim"
+  cp "$BATS_TEST_DIRNAME/../home/.config/cim/cim.env" "$XDG_CONFIG_HOME/cim/cim.env"
+  site sg "RJ - SG"
+  site roc
+  run "$CIM" site use
+  [ "$status" -eq 2 ]
+  run "$CIM" site use roc
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cim uses roc when no site is named (~/.config/cim/cim.local.env: CIM_SITE=roc)"* ]]
+  grep -qx 'CIM_SITE=roc' "$XDG_CONFIG_HOME/cim/cim.local.env"
+  run "$CIM" config get CIM_SITE
+  [ "$output" = roc ]
+  run "$CIM" site use
+  [ "$status" -eq 0 ]
+  [ "$output" = "roc (from CIM_SITE in ~/.config/cim/cim.local.env (cim site use))" ]
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json .site)" = roc ]
+  run "$CIM" site list
+  [[ "$output" == *$'roc\tok\ttrue'* && "$output" == *$'sg\tok\t-'* ]]
+  # the directory you are in wins over it, and says so when you set it there
+  cd "$SITES/sg"
+  run "$CIM" site use
+  [ "$output" = "sg (from the directory: ~/sites/sg)" ]
+  run "$CIM" site use roc
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"here, the directory wins: ~/sites/sg is sg's"* ]]
+  cd "$HOME"
+  # the environment wins over the file; --site over both
+  CIM_SITE=sg run "$CIM" site use
+  [ "$output" = "sg (from CIM_SITE in the environment)" ]
+  # an unknown site, a bad name: 64, nothing written
+  run "$CIM" site use nope
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"no site nope in ~/sites; the sites: roc sg"* ]]
+  run "$CIM" site use Bad
+  [ "$status" -eq 64 ]
+  grep -qx 'CIM_SITE=roc' "$XDG_CONFIG_HOME/cim/cim.local.env"
+}
+
+@test "the site's line: every list and status name it first, on stderr; never in --json, the rows or completion" {
+  layered_site
+  discover
+  enrolled node2
+  for c in "device list" "host list" "network list" "service list" status; do
+    run --separate-stderr "$CIM" $c
+    [ "$status" -eq 0 ] || { echo "cim $c: $output $stderr"; false; }
+    [[ "${stderr_lines[0]}" == "site sg · RJ - SG"* ]] || { echo "cim $c: $stderr"; false; }
+    [[ "$output" != *"site sg"* ]] || { echo "cim $c: $output"; false; }
+    run --separate-stderr env -u ANFS_TABLE "$CIM" $c --json
+    [[ "$stderr" != *"site sg"* ]] || { echo "cim $c --json: $stderr"; false; }
+    ANFS_LIST_COMPLETING=1 run --separate-stderr "$CIM" $c
+    [[ "$stderr" != *"site sg"* ]] || { echo "cim $c, completing: $stderr"; false; }
+  done
+  run --separate-stderr "$CIM" status
+  [[ "${stderr_lines[0]}" == "site sg · RJ - SG · discovered 0 min ago · key authorized · agent "* ]]
+  # a site.yml with no name: the site alone
+  printf 'cim: ">=0.3"\n' > "$SITES/sg/site.yml"
+  run --separate-stderr "$CIM" device list
+  [ "${stderr_lines[0]}" = "site sg" ]
+}
+
+@test "CIM_SITE from cim.local.env; no CIM_SITES_DIR: the site is still found from the directory" {
+  site sg
+  site roc
+  mkdir -p "$XDG_CONFIG_HOME/cim"
+  echo "CIM_SITE=roc" > "$XDG_CONFIG_HOME/cim/cim.local.env"
+  run "$CIM" site show --json
+  [ "$(echo "$output" | yq -p json .site)" = roc ]
+  rm "$XDG_CONFIG_HOME/cim/cim.local.env"
+  unset CIM_SITES_DIR
+  cd "$SITES/sg"
+  run "$CIM" site show --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .site)" = sg ]
+  cd "$HOME"
+  run "$CIM" site show
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"CIM_SITES_DIR is not set (cim config set CIM_SITES_DIR="* ]]
+}
+
+@test "a site is a directory with a site.yml: cm.yml is not one, CM_SITES_DIR is not read" {
+  site sg
+  mkdir -p "$SITES/old/inventory"
+  cp "$SITES/sg/inventory/hosts.yml" "$SITES/old/inventory/"
+  printf 'name: old\n' > "$SITES/old/cm.yml"
+  run "$CIM" status --site old
+  [ "$status" -eq 1 ]
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json .site)" = sg ]
+  run "$CIM" device ls --site Bad
+  [ "$status" -eq 64 ]
+  unset CIM_SITES_DIR
+  CM_SITES_DIR="$SITES" run "$CIM" site list
+  [[ "$output" == *"CIM_SITES_DIR is not set"* ]]
+}
+
+@test "site show: the site, why it is the one, its files, state, discovery, key and agent" {
+  site sg "RJ - SG"
+  run "$CIM" site show
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"sg (RJ - SG)"* && "$output" == *"(1 hosts)"* && "$output" == *"none yet (cim device discover)"* ]]
+  [[ "$output" == *"From:       the only site in ~/sites"* ]]
+  [[ "$output" == *"Services:   ~/sites/sg/services.yml (0 entries)"* && "$output" == *"Cluster:    ~/sites/sg/cluster.yml (none yet)"* ]]
+  [[ "$output" == *"State:      ~/.local/state/cim/sites/sg"* && "$output" == *"Data:       ~/.local/share/cim/sites/sg"* ]]
+  [[ "$output" == *"Agent:      not running"* ]]
+  mkdir -p "$XDG_STATE_HOME/cim/sites/sg"
+  echo "all: {}" > "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  run "$CIM" site show --json
+  [ "$(echo "$output" | yq -p json .discovered_age)" = "0 min" ]
+  [ "$(echo "$output" | yq -p json .key_source)" = none ]
+  [ "$(echo "$output" | yq -p json -o json -I0 .outputs)" = '{"network":{},"services":{}}' ]
+}
+
+@test "site new: the whole site from the skeleton and the options, and its key; refused when it exists; -n makes nothing" {
+  site sg "RJ - SG" 172.31.1.0/24
+  run "$CIM" site new roc -n --lan 172.31.9.0/24 --gateway 172.31.9.1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"index    1"* && "$output" == *"domain   roc.rws.internal"* && "$output" == *"pool     172.31.9.200-172.31.9.254"* ]]
+  [ ! -e "$SITES/roc" ]
+  [ ! -e "$XDG_DATA_HOME/cim/sites/roc" ]
+  run "$CIM" site new roc --name "RJ - US - ROC" --lan 172.31.9.0/24 --gateway 172.31.9.1 --storage 172.31.10.0/24
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Next: cim site use roc, cim site agent, then the devices: cim device discover."* ]]
+  gv="$SITES/roc/inventory/group_vars/all.yml"
+  [ "$(yq .tenant_supernet "$gv")" = 10.1.0.0/16 ]
+  [ "$(yq .storage_cidr "$gv")" = 172.31.10.0/24 ]
+  [ "$(yq .lan_dns[0] "$gv")" = 172.31.9.1 ]
+  [ "$(yq .ip_blocks.node[0] "$gv")" = 100 ]
+  [ "$(yq '.ansible_user' "$gv")" = '{{ automation_user }}' ]
+  [ "$(yq .name "$SITES/roc/site.yml")" = "RJ - US - ROC" ]
+  [ "$(yq .cim "$SITES/roc/site.yml")" = ">=$(sed -n 's/^version: *//p' "$BATS_TEST_DIRNAME/../package.yml")" ]
+  [ "$(yq .discover.max_age_minutes "$SITES/roc/site.yml")" = 10 ]
+  [ "$(yq .tofu.backend "$SITES/roc/site.yml")" = local ]
+  [ ! -e "$SITES/roc/cm.yml" ]
+  [ "$(yq '. | length' "$SITES/roc/services.yml")" = 0 ]
+  [ "$(yq '. | length' "$SITES/roc/network.yml")" = 0 ]
+  grep -q 'cim kinds' "$SITES/roc/services.yml"
+  [ "$(yq -o json -I0 '.members' "$SITES/roc/cluster.yml")" = '[]' ]
+  [ "$(yq '.all.hosts' "$SITES/roc/inventory/hosts.yml")" = "{}" ]
+  [ "$(yq .plugin "$SITES/roc/inventory/zz-groups.yml")" = ansible.builtin.constructed ]
+  [ -f "$SITES/roc/inventory/group_vars/truenas.yml" ]
+  # its key, made with it and authorized
+  [ -f "$XDG_DATA_HOME/cim/sites/roc/ssh/id_ed25519" ]
+  [ "$(grep -cv '^#' "$SITES/roc/ssh/authorized_keys")" -eq 1 ]
+  grep -q " cim@roc$" "$SITES/roc/ssh/authorized_keys"
+  run "$CIM" site key --site roc
+  [ "$status" -eq 0 ]
+  run "$CIM" site list
+  [[ "$output" == *$'roc\tok\t-\tRJ - US - ROC\t172.31.9.0/24'* ]]
+  run "$CIM" site new roc --lan 172.31.9.0/24 --gateway 172.31.9.1
+  [ "$status" -eq 73 ]
+}
+
+@test "site new refuses a bad name, a gateway outside the LAN, and no domain to default to" {
+  run "$CIM" site new Bad --lan 10.0.0.0/24 --gateway 10.0.0.1 --domain x.internal
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"'Bad' is not a site name (lowercase letters, digits and -)"* ]]
+  run "$CIM" site new lab --lan 10.0.0.0/24 --gateway 10.9.9.1 --domain x.internal
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--gateway is needed, an address in 10.0.0.0/24"* ]]
+  run "$CIM" site new lab --lan 10.0.0.0/24 --gateway 10.0.0.1
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--domain is needed"* ]]
+  unset CIM_SITES_DIR
+  run "$CIM" site new lab --lan 10.0.0.0/24 --gateway 10.0.0.1 --domain x.internal
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"CIM_SITES_DIR is not set"* ]]
+}
+
+@test "site new -i offers each default, and Enter takes it" {
+  site sg "RJ - SG" 172.31.1.0/24
+  run bash -c "printf '\n\n\n\n\n\n\n\n\n\n' | ANFS_TEST_TERMINAL=1 '$CIM' site new lab -i -n --lan 10.7.0.0/24 --gateway 10.7.0.1"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"(INDEX) [1]"* && "$output" == *"(DOMAIN) [lab.rws.internal]"* ]]
+  [[ "$output" == *"pool     10.7.0.200-10.7.0.254"* ]]
+}
+
+@test "a new site goes end to end: site new, discover, define, list" {
+  run "$CIM" site new lab --lan 172.31.1.0/24 --gateway 172.31.1.1 --domain lab.example.internal
+  [ "$status" -eq 0 ]
+  run "$CIM" device discover --site lab --from "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt"
+  [ "$status" -eq 0 ]
+  run "$CIM" device define 172.31.1.41 --role node --site lab -y
+  [ "$status" -eq 0 ]
+  run "$CIM" device define 172.31.1.161 --role truenas --site lab -y
+  [ "$status" -eq 0 ]
+  run "$CIM" device ls --site lab
+  [[ "$output" == *$'node1\tpresent\tcim device define node1 -i\tnode\tdebian\t70:70:FC:05:2D:69\t172.31.1.41\t172.31.1.101'* ]]
+  [[ "$output" == *$'nas1\tpresent\tcim device enroll nas1\tnas\ttruenas\tE8:FF:1E:DF:94:05\t172.31.1.161\t172.31.1.31'* ]]
+  # and the site's hosts: none yet, not a blank row; its ssh config is there
+  run --separate-stderr "$CIM" host ls --site lab
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -f "$XDG_STATE_HOME/cim/sites/lab/ssh/config" ]
+}
+
+@test "a site cim site new made has what the hosts need: the IP plan, the groups, the automation account" {
+  sg_site
+  run "$CIM" site new roc --name "RJ - US - ROC" --lan 172.31.9.0/24 --gateway 172.31.9.1 --storage 172.31.10.0/24
+  [ "$status" -eq 0 ]
+  run "$CIM" status --site roc
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"site roc · RJ - US - ROC · not discovered yet"* ]]
+  run --separate-stderr "$CIM" device ls --site roc
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+# --- The key and the agent -------------------------------------------------------------------
+
+@test "key: none; --generate -n makes nothing; --generate makes the file and authorizes it; never twice" {
+  site sg
+  run "$CIM" site key
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"none: cim site key --generate makes ~/.local/share/cim/sites/sg/ssh/id_ed25519"* ]]
+  run "$CIM" site key --generate -n
+  [ "$status" -eq 0 ]
+  [ ! -e "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519" ]
+  [ ! -e "$SITES/sg/ssh/authorized_keys" ]
+  run "$CIM" site key --generate
+  [ "$status" -eq 0 ]
+  [ -f "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519" ]
+  [ "$(stat -c %a "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519")" = 600 ]
+  [ "$(stat -c %a "$XDG_DATA_HOME/cim/sites/sg/ssh")" = 700 ]
+  grep -q "cim@sg" "$SITES/sg/ssh/authorized_keys"
+  [[ "$output" == *"in the site's ssh/authorized_keys (1 keys)"* ]]
+  run "$CIM" site key --generate
+  [ "$status" -eq 0 ]
+  [ "$(grep -c . "$SITES/sg/ssh/authorized_keys")" -eq 1 ]
+}
+
+@test "key: a key the site does not allow is refused, so cim cannot lock itself out; status says so" {
+  site sg
+  mkdir -p "$SITES/sg/ssh" "$XDG_DATA_HOME/cim/sites/sg/ssh"
+  ssh-keygen -q -t ed25519 -N "" -C other -f "$HOME/other"
+  cat "$HOME/other.pub" > "$SITES/sg/ssh/authorized_keys"
+  ssh-keygen -q -t ed25519 -N "" -C mine -f "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519"
+  run "$CIM" site key
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"NOT in the site's ssh/authorized_keys"* ]]
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .next)" = "cim site key" ]
+  [[ "$(echo "$output" | yq -p json .reason)" == "its public half is not in the site's ssh/authorized_keys"* ]]
+  # with options before the key on its line, and a comment line, it is found
+  { echo "# operators"; echo "from=\"10.0.0.0/8\" $(cat "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub")"; } >> "$SITES/sg/ssh/authorized_keys"
+  run "$CIM" site key --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .authorized)" = true ]
+  [ "$(echo "$output" | yq -p json .keys)" = 2 ]
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json .next)" = "cim device discover" ]
+}
+
+@test "key: CIM_SSH_PRIVATE_KEY wins over the file, and never reaches the output" {
+  site sg
+  mkdir -p "$SITES/sg/ssh"
+  ssh-keygen -q -t ed25519 -N "" -C env -f "$HOME/envkey"
+  cat "$HOME/envkey.pub" > "$SITES/sg/ssh/authorized_keys"
+  CIM_SSH_PRIVATE_KEY="$(cat "$HOME/envkey")" run "$CIM" site key --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .source)" = env ]
+  [[ "$output" != *"PRIVATE KEY"* ]]
+  CIM_SSH_PRIVATE_KEY="$(cat "$HOME/envkey")" run "$CIM" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"key authorized"* && "$output" != *"PRIVATE KEY-"* ]]
+  CIM_SSH_PRIVATE_KEY="not a key" run "$CIM" site key
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"CIM_SSH_PRIVATE_KEY is not a private key"* ]]
+}
+
+@test "the key is never made as a side effect: only new and key --generate make one; anything else is 77" {
+  sg_site
+  discover
+  stub_venv
+  kvm_stubs
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  enrolled node2
+  printf 'router: {kind: vyos, image: {file_id: x}, members: {vyos1: {node: node2}}}\n' > "$SITES/sg/network.yml"
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  enrolled kvm1
+  for c in "site agent" "host apply node2 -y" "host verify node2" "host plan" "device enroll kvm1 -y" "host ssh node2 -- true" \
+      "host update kvm1 -y" "media attach node2"; do
+    run "$CIM" $c
+    [ "$status" -eq 77 ] || { echo "cim $c: $status: $output"; false; }
+    [[ "$output" == *"sg has no key: cim site key --generate makes one"* ]] || { echo "cim $c: $output"; false; }
+  done
+  # the gate first for an entry: the cluster below it is not there
+  run "$CIM" network apply router -y
+  [ "$status" -eq 75 ]
+  # status, show, setup and the lists say there is none, and make none
+  for c in status "site show" "setup -n" setup "device ls" "host ls" "site key"; do
+    run "$CIM" $c
+  done
+  [ ! -e "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519" ]
+  [ ! -e "$SITES/sg/ssh/authorized_keys" ]
+  [ ! -e "$HOME/ansible-run" ]
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json .next)" = "cim site key --generate" ]
+  [ "$(echo "$output" | yq -p json .reason)" = "the site has no key" ]
+  # key --generate makes it, and then they run
+  run "$CIM" site key --generate
+  [ "$status" -eq 0 ]
+  STUB_SSH_OK=172.31.1.21 run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 0 ]
+}
+
+@test "agent: loads the site key for its lifetime, says how long is left, --stop takes it out" {
+  keyed_site sg
+  run "$CIM" site agent --status
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not running"* ]]
+  CIM_AGENT_LIFETIME=2h run "$CIM" site agent
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the site key loaded, 1h 59m left"* || "$output" == *"the site key loaded, 2h 00m left"* ]]
+  sock="$CIM_RUNTIME_DIR/sites/sg/agent.sock"
+  [ -S "$sock" ]
+  [ "$(SSH_AUTH_SOCK="$sock" ssh-add -l | grep -c .)" -eq 1 ]
+  [ "$(stat -c %a "$XDG_STATE_HOME/cim/sites/sg/ssh")" = 700 ]
+  [ "$(stat -c %a "$CIM_RUNTIME_DIR/sites/sg")" = 700 ]
+  grep -q " cim@sg$" "$XDG_STATE_HOME/cim/sites/sg/ssh/site.pub"
+  run "$CIM" site agent --status --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json .agent)" = running ]
+  run "$CIM" site agent
+  [ "$(SSH_AUTH_SOCK="$sock" ssh-add -l | grep -c .)" -eq 1 ]   # loaded once
+  run "$CIM" site agent --stop
+  [ "$status" -eq 0 ]
+  [ ! -e "$sock" ]
+  run "$CIM" site agent --status
+  [ "$status" -eq 1 ]
+}
+
+@test "agent: another key in it is replaced by the site's; no key is 77; the live runtime dir is refused" {
+  site sg
+  run "$CIM" site agent
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"sg has no key: cim site key --generate makes one"* ]]
+  run "$CIM" site key --generate
+  run "$CIM" site agent
+  sock="$CIM_RUNTIME_DIR/sites/sg/agent.sock"
+  ssh-keygen -q -t ed25519 -N "" -f "$HOME/stray"
+  SSH_AUTH_SOCK="$sock" ssh-add -D >/dev/null 2>&1
+  SSH_AUTH_SOCK="$sock" ssh-add -q "$HOME/stray"
+  run "$CIM" site agent
+  [ "$(SSH_AUTH_SOCK="$sock" ssh-add -l | grep -c .)" -eq 1 ]
+  SSH_AUTH_SOCK="$sock" ssh-add -l | grep -q "$(ssh-keygen -lf "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub" | awk '{ print $2 }')"
+  CIM_RUNTIME_DIR="/tmp/cim-$(id -u)" run "$CIM" site agent
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refusing /tmp/cim-$(id -u) under a test"* ]]
+  [ -n "${XDG_RUNTIME_DIR:-}" ] || return 0
+  CIM_RUNTIME_DIR="$XDG_RUNTIME_DIR/cim" run "$CIM" site agent --status
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refusing"* ]]
+}
+
+# --- The library -----------------------------------------------------------------------------
+
+@test "the library: sourcing it defines functions only, the names of the contract, and no command" {
+  lib 'declare -F | awk "{ print \$3 }"'
+  [ "$status" -eq 0 ]
+  local f missing=""
+  for f in cim_paths cim_site cim_site_dirs cim_site_default cim_yq cim_require_yq cim_conf \
+      cim_key_resolve cim_key_require cim_key_file cim_key_generate cim_key_summary \
+      cim_agent_paths cim_agent_state cim_agent_ensure cim_agent_stop cim_agent_summary cim_agent_left \
+      cim_record_get cim_record_put cim_record_apply cim_record_verify cim_record_stage cim_entry_stage \
+      cim_record_update cim_layer_names cim_layer_cmd cim_gate cim_layer_ok cim_layer_entries cim_kinds cim_site_json \
+      cim_lan_hosts cim_age cim_site_say cim_log_new cim_host_log_file cim_host_log_event cim_host_logs_split; do
+    grep -qx "$f" <<< "$output" || missing+=" $f"
+  done
+  [ -z "$missing" ] || { echo "missing:$missing"; false; }
+  ! grep -q '^cmd_' <<< "$output"
+  ! grep -q '^complete_' <<< "$output"
+  # nothing printed, nothing made, no command declared
+  lib 'echo "commands: ${#CLI_NAMES[@]}"'
+  [ "$output" = "commands: 0" ]
+  [ ! -e "$XDG_STATE_HOME/cim" ]
+}
+
+@test "the library: cim_site's variables, cim_conf, the paths; several sites is 2" {
+  site sg "RJ - SG"
+  lib 'cim_site sg; printf "%s\n" "$SITE_NAME" "$SITE_DIR" "$SITE_CONF" "$SITE_INV" "$SITE_CLUSTER" "$SITE_NETWORK" "$SITE_SERVICES" \
+       "$SITE_STATE" "$SITE_DATA" "$SITE_DISCOVERED" "$SITE_LOGS" "$CIM_VENV" "$CIM_COLLECTIONS" "$CIM_PLUGINS"; cim_conf .name; echo "$CIM_RUNTIME"'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = sg ]
+  [ "${lines[1]}" = "$SITES/sg" ]
+  [ "${lines[2]}" = "$SITES/sg/site.yml" ]
+  [ "${lines[3]}" = "$SITES/sg/inventory" ]
+  [ "${lines[4]}" = "$SITES/sg/cluster.yml" ]
+  [ "${lines[5]}" = "$SITES/sg/network.yml" ]
+  [ "${lines[6]}" = "$SITES/sg/services.yml" ]
+  [ "${lines[7]}" = "$XDG_STATE_HOME/cim/sites/sg" ]
+  [ "${lines[8]}" = "$XDG_DATA_HOME/cim/sites/sg" ]
+  [ "${lines[9]}" = "$XDG_STATE_HOME/cim/sites/sg/discovered.yml" ]
+  [ "${lines[10]}" = "$XDG_STATE_HOME/cim/sites/sg/logs" ]
+  [ "${lines[11]}" = "$XDG_DATA_HOME/cim/venv" ]
+  [ "${lines[12]}" = "$XDG_DATA_HOME/cim/collections" ]
+  [ "${lines[13]}" = "$XDG_DATA_HOME/cim/plugins" ]
+  [ "${lines[14]}" = "RJ - SG" ]
+  [ "${lines[15]}" = "$CIM_RUNTIME_DIR" ]
+  site roc
+  lib 'cim_site'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"run xm inside a site's directory"* ]]
+  # cim's settings reach a tool that sources the library: from cim.local.env
+  mkdir -p "$XDG_CONFIG_HOME/cim"
+  printf 'CIM_SITE=roc\nCIM_AGENT_LIFETIME=30m\n' > "$XDG_CONFIG_HOME/cim/cim.local.env"
+  lib 'cim_site; echo "$SITE_NAME $CIM_AGENT_LIFETIME"'
+  [ "$output" = "roc 30m" ]
+}
+
+@test "the library: cim_key_require is 77 with no key, saying how; cim_agent_ensure loads the key" {
+  site sg
+  lib 'cim_site sg; cim_key_require'
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"cim site key --generate"* ]]
+  run "$CIM" site key --generate
+  lib 'cim_site sg; cim_agent_ensure; echo "$SSH_AUTH_SOCK"; ssh-add -l | grep -c .'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "$CIM_RUNTIME_DIR/sites/sg/agent.sock" ]
+  [ "${lines[1]}" = 1 ]
+}
+
+@test "installed, the library is named by its link (~/.local/lib/cim) in what cim prints" {
+  sg_site
+  discover
+  enrolled node2
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$CIM_LIB" "$HOME/.local/lib/cim"
+  ln -s "$(cd "$(dirname "$CIM")" && pwd -P)/cim" "$HOME/.local/bin/cim"
+  run "$HOME/.local/bin/cim" host show node2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ANSIBLE_CONFIG=~/.local/lib/cim/ansible/ansible.cfg"* ]]
+}
+
+# --- Devices ---------------------------------------------------------------------------------
+
+@test "device discover --from: the site's discovered.yml in its state directory, known MACs by name" {
+  sg_site
+  discover
+  [[ "$output" == *"Reading saved nmap output"* && "$output" == *"Found 5 known and 1 unknown device(s)"* ]]
+  f="$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  [ "$(yq '.all.hosts.node2.ansible_host' "$f")" = 172.31.1.41 ]
+  [ "$(yq '.all.children.unknown.hosts.host_172_31_1_47.discovered_mac' "$f")" = "6A:00:11:22:33:44" ]
+  [ "$(yq '.all.hosts.nas1.discovered_vendor' "$f")" = "Shenzhen AZW Technology" ]
+}
+
+@test "device ls: every device, defined or discovered, its STATUS and NEXT; the list flags take some" {
+  sg_site
+  # before any discovery: what hosts.yml defines
+  run --separate-stderr "$CIM" device ls
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'kvm1\tdefined\tcim device discover\tkvm\tpikvm'* ]]
+  discover
+  run --separate-stderr "$CIM" device ls
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == gw1$'\t'present$'\t'-$'\t'unmanaged* ]]
+  [[ "$output" == *$'kvm1\tpresent\tcim device enroll kvm1\tkvm\tpikvm\tD8:3A:DD:E3:E6:89\t172.31.1.21\t172.31.1.21'* ]]
+  [[ "$output" == *$'nas1\tpresent\tcim device enroll nas1\tnas\ttruenas\tE8:FF:1E:DF:94:05\t172.31.1.161\t172.31.1.31'* ]]
+  # a node is filled in first (its install disk); one with no MAC too
+  [[ "$output" == *$'node2\tpresent\tcim device define node2 -i\tnode\tdebian\t70:70:FC:05:2D:69\t172.31.1.41\t172.31.1.102'* ]]
+  [[ "$output" == *$'node1\tdefined\tcim device define <MAC> node1\tnode\tdebian\t-\t-\t172.31.1.101'* ]]
+  [[ "$output" == *$'172.31.1.47\tdiscovered\tcim device define 172.31.1.47 --role <kind>\t-\t-\t6A:00:11:22:33:44\t172.31.1.47'* ]]
+  # in a list the cell is the bare command: never the reason
+  [[ "$output" != *"("* ]]
+  # with its disk, a node away from its target is to be prepared; at its target, prepared: enroll next
+  yq -i '.all.hosts.node2.install_disk = "/dev/disk/by-id/x" | .all.hosts.node3.install_disk = "/dev/disk/by-id/y" | .all.hosts.node3.target_ip = "172.31.1.14"' "$SITES/sg/inventory/hosts.yml"
+  run --separate-stderr "$CIM" device ls
+  [[ "$output" == *$'node2\tpresent\tcim device prepare node2\tnode'* && "$output" == *$'node3\tprepared\tcim device enroll node3\tnode'* ]]
+  run env -u ANFS_TABLE "$CIM" device ls --json
+  [ "$(echo "$output" | yq -p json '.[] | select(.device == "nas1") | .vendor')" = "Shenzhen AZW Technology" ]
+  [ "$(echo "$output" | yq -p json '.[] | select(.device == "node2") | .next')" = "cim device prepare node2" ]
+  [ "$(echo "$output" | yq -p json '.[] | select(.device == "gw1") | .next')" = null ]
+  [ "$(echo "$output" | yq -p json '[.[] | has("next_command")] | any')" = false ]
+  # what nobody declares: discovered
+  run --separate-stderr "$CIM" device ls --status=discovered
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "${lines[0]}" == 172.31.1.47$'\t'discovered* ]]
+  enrolled kvm1
+  run "$CIM" device ls
+  [[ "$output" == *$'kvm1\tenrolled\t-'* ]]
+  # what is on its way: all but the enrolled
+  run --separate-stderr "$CIM" device ls --status=^enrolled
+  [ "$status" -eq 0 ]
+  [[ "$output" != *kvm1* && "$output" == *node2* ]]
+  # a pattern over DEVICE, a filter on another column, a sort, the columns
+  run --separate-stderr "$CIM" device ls 'node*' --role=node --sort=-target --columns=device,target
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[0]}" = $'node2\t172.31.1.102' ]
+  [ "${lines[1]}" = $'node1\t172.31.1.101' ]
+  [ "${lines[2]}" = $'node3\t172.31.1.14' ]
+  [[ "$output" != *kvm1* && "$output" != *nas1* ]]
+  # discover --json is the device list, every device
+  run --separate-stderr env -u ANFS_TABLE "$CIM" device discover --from "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt" --site sg --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json '.[] | select(.device == "kvm1") | .status')" = enrolled ]
+  # the flags they were are gone
+  run "$CIM" device ls --pending
+  [ "$status" -eq 64 ]
+  run "$CIM" device ls --unknown
+  [ "$status" -eq 64 ]
+}
+
+@test "device show: a defined device's STATUS and NEXT in full and its definition; a discovered one by address" {
+  sg_site
+  discover
+  run "$CIM" device show node2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Status:   present"* && "$output" == *"Next:     cim device define node2 -i (its install disk)"* ]]
+  [[ "$output" == *'mac_address: "70:70:FC:05:2D:69"'* ]]
+  run "$CIM" device show 172.31.1.47
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Status:   discovered"* && "$output" == *"cim device define 172.31.1.47 --role <kind>"* ]]
+  run env -u ANFS_TABLE "$CIM" device show kvm1 --json
+  [ "$(echo "$output" | yq -p json .next)" = "cim device enroll kvm1" ]
+  enrolled kvm1
+  run "$CIM" device show kvm1
+  [[ "$output" == *"Next:     - (a host now: cim host show kvm1)"* ]]
+  run "$CIM" device show nope
+  [ "$status" -eq 1 ]
+}
+
+@test "device define: a new node gets the kind's next name and its block's address; -n changes nothing" {
+  sg_site
+  discover
+  before="$(cat "$SITES/sg/inventory/hosts.yml")"
+  run "$CIM" device define 172.31.1.47 --role node -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"node4:"* && "$output" == *"target_ip: 172.31.1.104"* && "$output" == *"os: debian"* ]]
+  [ "$(cat "$SITES/sg/inventory/hosts.yml")" = "$before" ]
+  run "$CIM" device define 172.31.1.47 --role node --os proxmox -y
+  [ "$status" -eq 0 ]
+  h="$SITES/sg/inventory/hosts.yml"
+  grep -q '# hand-written: this comment stays' "$h"
+  grep -q 'mac_address: "6A:00:11:22:33:44"' "$h"          # quoted: never a base-60 integer
+  [ "$(yq '.all.hosts.node4.target_ip' "$h")" = 172.31.1.104 ]
+  [ "$(yq '.all.hosts.node4.os' "$h")" = proxmox ]
+  # its discovery entry moved to its name: ls shows it at once
+  run "$CIM" device ls
+  [[ "$output" == *$'node4\tpresent\tcim device define node4 -i\tnode\tproxmox\t6A:00:11:22:33:44\t172.31.1.47\t172.31.1.104'* ]]
+  # a line in its log says what was defined
+  grep -q '^-- .* · cim device define 172.31.1.47 --role node --os proxmox -y · defined: mac_address 6A:00:11:22:33:44, target_ip 172.31.1.104, role node, os proxmox$' "$(STATE_SG)/logs/hosts/node4.log"
+  run --separate-stderr "$CIM" device ls --status=discovered
+  [ -z "$output" ]
+}
+
+@test "device define refuses: no kind, a bad kind or os, the DHCP pool, another's target, a known device" {
+  sg_site
+  discover
+  run "$CIM" device define 172.31.1.47 -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--role is needed"* ]]
+  run "$CIM" device define 172.31.1.47 --role server -y
+  [ "$status" -eq 64 ]
+  run "$CIM" device define 172.31.1.47 --role truenas --os debian -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--os is a node's"* ]]
+  run "$CIM" device define 172.31.1.47 --role node --target-ip 172.31.1.210 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DHCP pool"* ]]
+  run "$CIM" device define 172.31.1.47 --role node --target-ip 172.31.1.102 -y
+  [ "$status" -eq 73 ]
+  [[ "$output" == *"already the target of node2"* ]]
+  run "$CIM" device define 172.31.1.41 --role node -y
+  [ "$status" -eq 73 ]
+  [[ "$output" == *"is node2 already"* ]]
+  run "$CIM" device define 172.31.1.99 --role node -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no discovered device at 172.31.1.99"* ]]
+  run "$CIM" device define 172.31.1.47 pve_9 --role node -y
+  [ "$status" -eq 64 ]
+}
+
+@test "device define <mac> <host>: fills in the MAC of a host declared without one, nothing else" {
+  sg_site
+  discover
+  run "$CIM" device define 70:70:fc:00:00:01 node1 --role node -y
+  [ "$status" -eq 64 ]
+  run "$CIM" device define 70:70:fc:00:00:01 node1 -y
+  [ "$status" -eq 0 ]
+  h="$SITES/sg/inventory/hosts.yml"
+  grep -q 'mac_address: "70:70:FC:00:00:01"' "$h"
+  grep -q 'node1: *# off at discovery' "$h"                 # its comment kept (yq: alignment not)
+  run "$CIM" device define 70:70:fc:00:00:02 node1 -y
+  [ "$status" -eq 73 ]
+}
+
+@test "device define asks first, and without a terminal or -y it needs one" {
+  sg_site
+  discover
+  run "$CIM" device define 172.31.1.47 --role node
+  [ "$status" -eq 77 ]
+  [ "$(yq '.all.hosts | has("node4")' "$SITES/sg/inventory/hosts.yml")" = false ]
+}
+
+@test "device define takes the address from the site's own ip_blocks; a role with no block keeps its address" {
+  sg_site
+  discover
+  # the site's plan, not cim's: nodes moved to .60-.69
+  yq -i '.ip_blocks.node = [60, 69]' "$SITES/sg/inventory/group_vars/all.yml"
+  run "$CIM" device define 172.31.1.47 --role node -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"target_ip: 172.31.1.64"* ]]
+  # unmanaged has no block: the device keeps the address it has
+  run "$CIM" device define 172.31.1.47 sw1 --role unmanaged -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"target_ip: 172.31.1.47"* ]]
+  [[ "$output" == *"os: unmanaged"* ]]
+  # a role whose block was removed: the same, and one that is off needs --target-ip
+  yq -i 'del(.ip_blocks.nas)' "$SITES/sg/inventory/group_vars/all.yml"
+  run "$CIM" device define 70:70:fc:00:00:07 nas2 --role truenas -n
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"no block for nas"* ]]
+}
+
+@test "device define fills in a declared host: its install disk, only that line, the rest of hosts.yml as written" {
+  sg_site
+  discover
+  # hand formatting: a blank line and an aligned comment
+  yq -i '.all.hosts.node3.storage_mac = ""' "$SITES/sg/inventory/hosts.yml"
+  sed -i 's/^    node3:$/\n    node3:                  # Maxtang mini PC/; s/^      storage_mac: ""$/      storage_mac: ""                    # USB, later/' "$SITES/sg/inventory/hosts.yml"
+  cp "$SITES/sg/inventory/hosts.yml" "$HOME/before.yml"
+  run "$CIM" device define node3 --install-disk /dev/disk/by-id/nvme-TEST_SSD_1TB_S123 -y
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Fill in node3's definition"* && "$output" == *"install_disk: /dev/disk/by-id/nvme-TEST_SSD_1TB_S123"* ]]
+  [ "$(yq '.all.hosts.node3.install_disk' "$SITES/sg/inventory/hosts.yml")" = /dev/disk/by-id/nvme-TEST_SSD_1TB_S123 ]
+  # one line added, nothing else touched
+  [ "$(diff "$HOME/before.yml" "$SITES/sg/inventory/hosts.yml" | grep -c '^[<>]')" -eq 1 ]
+  # a set one is changed on its line, the comment in its column
+  run "$CIM" device define node3 --install-disk /dev/disk/by-id/nvme-OTHER -y
+  [ "$status" -eq 0 ]
+  [ "$(diff "$HOME/before.yml" "$SITES/sg/inventory/hosts.yml" | grep -c '^[<>]')" -eq 1 ]
+  # nothing to fill in, a non-node's disk, a /dev/sdX name warned about
+  run "$CIM" device define node3 -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"nothing to fill in"* ]]
+  run "$CIM" device define nas1 --install-disk /dev/disk/by-id/x -y
+  [ "$status" -eq 64 ]
+  run "$CIM" device define node3 --install-disk /dev/sda -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not a /dev/disk/by-id/ name"* ]]
+}
+
+@test "device define -i asks for what is not given, the install disk too" {
+  sg_site
+  discover
+  printf '\n\n\n\n/dev/disk/by-id/nvme-ASKED\n\n' > "$HOME/answers"
+  ANFS_TEST_TERMINAL=1 run "$CIM" device define node3 -i -n < "$HOME/answers"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"install disk"* ]]
+  [[ "$output" == *"install_disk: /dev/disk/by-id/nvme-ASKED"* ]]
+}
+
+@test "device define of a new device: a block after the last host, in the file's indentation, the rest as written" {
+  sg_site
+  discover
+  printf '\n    # the last host\n' >> "$SITES/sg/inventory/hosts.yml"
+  cp "$SITES/sg/inventory/hosts.yml" "$HOME/before.yml"
+  run "$CIM" device define 172.31.1.47 --role node --install-disk /dev/disk/by-id/nvme-NEW -y
+  [ "$status" -eq 0 ]
+  [ "$(yq '.all.hosts.node4.target_ip' "$SITES/sg/inventory/hosts.yml")" = 172.31.1.104 ]
+  [ "$(yq '.all.hosts.node4.install_disk' "$SITES/sg/inventory/hosts.yml")" = /dev/disk/by-id/nvme-NEW ]
+  [ "$(yq '.all.hosts.node4.mac_address | style' "$SITES/sg/inventory/hosts.yml")" = double ]
+  # only added lines
+  ! diff "$HOME/before.yml" "$SITES/sg/inventory/hosts.yml" | grep -q '^<'
+  grep -q '^    # the last host$' "$SITES/sg/inventory/hosts.yml"
+}
+
+@test "device enroll refuses: no venv (69), no key (77), a key the site does not allow, an unknown host, a JetKVM" {
+  sg_site
+  discover
+  run "$CIM" device enroll node2 -y
+  [ "$status" -eq 69 ]
+  [[ "$output" == *"cim setup"* ]]
+  stub_venv
+  run "$CIM" device enroll node2 -y
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"has no key"* ]]
+  mkdir -p "$XDG_DATA_HOME/cim/sites/sg/ssh" "$SITES/sg/ssh"
+  ssh-keygen -q -t ed25519 -N "" -f "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519"
+  echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtheroperatorkeyonlyxxxxxxxxxxxxxxxxxxxxxx other" > "$SITES/sg/ssh/authorized_keys"
+  run "$CIM" device enroll node2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lock itself out"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  cat "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub" >> "$SITES/sg/ssh/authorized_keys"
+  run "$CIM" device enroll node9 -y
+  [ "$status" -eq 1 ]
+  yq -i '.all.hosts.kvm2 = {"mac_address": "30:52:53:0E:90:B6", "target_ip": "172.31.1.22", "role": "kvm", "os": "jetkvm"}' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" device enroll kvm2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kvm2 is a kvm (jetkvm): enroll is for node, pikvm, truenas, backplane hosts only"* ]]
+}
+
+@test "device enroll: enroll.yml for the devices, the site's inventory then its discovery; recorded from the recap" {
+  ready_site
+  export STUB_SSH_OK="172.31.1.21 172.31.1.161"
+  stub_recap "kvm1 : ok=3 changed=1 unreachable=0 failed=0" "nas1 : ok=1 changed=0 unreachable=1 failed=0"
+  run "$CIM" device enroll kvm1 nas1 -y
+  [[ "$output" == *'$ ansible-playbook -i '* && "$output" == *"enroll.yml -l kvm1,nas1"* ]]
+  args="$(grep '^ARG ' "$HOME/ansible-run" | cut -c5- | paste -sd' ')"
+  [[ "$args" == "-i $SITES/sg/inventory -i $XDG_STATE_HOME/cim/sites/sg/discovered.yml "*"/ansible/playbooks/enroll.yml -l kvm1,nas1" ]]
+  grep -q "^ENV ANSIBLE_CONFIG=.*/lib/cim/ansible/ansible.cfg" "$HOME/ansible-run"
+  grep -q "^ENV ANSIBLE_COLLECTIONS_PATH=$XDG_DATA_HOME/cim/collections" "$HOME/ansible-run"
+  # kvm1 passed: a host; nas1 did not: still a device
+  grep -q '^enrolled [0-9]* [0-9a-f]\{16\}$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  [ ! -e "$(STATE_SG)/entries/hosts/nas1.state" ]
+  run "$CIM" device ls
+  [[ "$output" == *$'kvm1\tenrolled\t-'* && "$output" == *$'nas1\tpresent\tcim device enroll nas1'* ]]
+}
+
+@test "device enroll asks first; with no terminal and no -y it needs one" {
+  ready_site
+  STUB_SSH_OK=172.31.1.21 run "$CIM" device enroll kvm1
+  [ "$status" -eq 77 ]
+  [ ! -e "$HOME/ansible-run" ]
+}
+
+@test "device enroll of a PiKVM: the site key tried as root first, only the play when it works" {
+  ready_site
+  kvm_stubs
+  SSH_RC=0 run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 0 ]
+  grep -q 'IdentitiesOnly=yes' "$HOME/ssh-run"
+  grep -q 'root@172.31.1.21 true' "$HOME/ssh-run"
+  [ ! -e "$HOME/pikvm-run" ]
+  grep -q 'enroll.yml' "$HOME/ansible-run"
+  grep -q '^ARG kvm1$' "$HOME/ansible-run"
+}
+
+@test "device enroll of a PiKVM that does not take the key: copy-id needs a terminal" {
+  ready_site
+  kvm_stubs
+  SSH_RC=255 run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"pikvm copy-id asks for root's password"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+}
+
+@test "device enroll of a TrueNAS that does not take the key: the web UI's first-contact steps and the site's key, 75" {
+  ready_site
+  kvm_stubs
+  printf 'bootstrap_user: truenas_admin\n' > "$SITES/sg/inventory/group_vars/truenas.yml"
+  SSH_RC=255 run "$CIM" device enroll nas1 -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"First contact is by hand, once, in its web UI"* ]]
+  [[ "$output" == *"https://172.31.1.161 (log in as truenas_admin)"* ]]
+  [[ "$output" == *"Allow all sudo commands with no password"* ]]
+  [[ "$output" == *"$(awk '{ print $2 }' "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub")"* ]]
+  [[ "$output" == *"Then run cim device enroll nas1 again"* ]]
+  grep -q 'truenas_admin@172.31.1.161 true' "$HOME/ssh-run"
+  [ ! -e "$HOME/ansible-run" ]
+  SSH_RC=0 run "$CIM" device enroll nas1 -y
+  [ "$status" -eq 0 ]
+  grep -q 'enroll.yml' "$HOME/ansible-run"
+}
+
+@test "device enroll never prepares: a node not at its target with the key is cim device prepare's (75); prepared, the play" {
+  ready_site
+  run "$CIM" device enroll node2 -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"node2 is not prepared yet"*"cim device prepare node2 first"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  # prepared: at its target, taking the site key as root; enroll is the play, and records it
+  yq -i '.all.hosts.node2.target_ip = "172.31.1.41"' "$SITES/sg/inventory/hosts.yml"
+  stub_recap "node2 : ok=4 changed=2 unreachable=0 failed=0"
+  STUB_SSH_OK=172.31.1.41 run "$CIM" device enroll node2 -y
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/enroll.yml' "$HOME/ansible-run"
+  [[ "$output" == *"Next: cim host apply node2"* ]]
+  STUB_SSH_OK=172.31.1.41 run "$CIM" host ls
+  [[ "$output" == *$'node2\tenrolled\tcim host apply node2'* ]]
+  run "$CIM" device ls
+  [[ "$output" == *$'node2\tenrolled\t-'* ]]
+  # a host the key no longer reaches at its target: prepare --erase, says enroll
+  run "$CIM" device enroll node2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cim device prepare node2 --erase"* ]]
+}
+
+@test "device prepare: a node's, its disk first, the erase confirmed by name on a terminal; --erase for one prepared" {
+  ready_site
+  kvm_stubs
+  run "$CIM" device prepare kvm1 -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"prepare is a node's"* ]]
+  SSH_RC=255 run "$CIM" device prepare node2 -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"cim device define node2 -i"* ]]
+  yq -i '.all.hosts.node2.install_disk = "/dev/disk/by-id/nvme-X"' "$SITES/sg/inventory/hosts.yml"
+  # the erase is confirmed by name, -y or not: that needs a terminal
+  SSH_RC=255 run "$CIM" device prepare node2 -y
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"ALL OF /dev/disk/by-id/nvme-X IS ERASED"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  # on a terminal, typed: the boot media's preseed, then the steps
+  command -v script >/dev/null || skip "no script(1) for a terminal"
+  run script -qec "SSH_RC=255 '$CIM' device prepare node2" /dev/null <<< "node2"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q 'playbooks/media.yml' "$HOME/ansible-run"
+  [[ "$output" == *"cim media attach node2"* && "$output" == *"cim device enroll node2"* ]]
+  rm "$HOME/ansible-run"
+  run script -qec "SSH_RC=255 '$CIM' device prepare node2" /dev/null <<< "nope"
+  [ "$status" -ne 0 ]
+  [ ! -e "$HOME/ansible-run" ]
+  # a host already (or one prepared already): only with --erase, which forgets its record
+  enrolled node2
+  run "$CIM" device prepare node2 -y
+  [ "$status" -eq 73 ]
+  [[ "$output" == *"--erase prepares it again"* ]]
+  run script -qec "SSH_RC=255 '$CIM' device prepare node2 --erase" /dev/null <<< "node2"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$(STATE_SG)/entries/hosts/node2.state" ]
+}
+
+@test "device remove: out of hosts.yml, its record and host key; refused while it is in the cluster" {
+  ready_site
+  enrolled node3
+  printf 'members: [node2, node3]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" device remove node3 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node3 is a member of the cluster (cluster.yml)"* ]]
+  # out of cluster.yml, but still in the cluster the last apply made
+  lib 'cim_site sg; cim_record_apply cluster cluster passed x; cim_record_put cluster cluster members "node2 node3"'
+  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" device remove node3 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cim cluster apply takes it out first"* ]]
+  lib 'cim_site sg; cim_record_put cluster cluster members "node2"'
+  cp "$SITES/sg/inventory/hosts.yml" "$HOME/before.yml"
+  run "$CIM" device remove node3
+  [ "$status" -eq 77 ]
+  run "$CIM" device remove node3 -y
+  [ "$status" -eq 0 ]
+  [ "$(yq '.all.hosts | has("node3")' "$SITES/sg/inventory/hosts.yml")" = false ]
+  grep -q '# hand-written: this comment stays' "$SITES/sg/inventory/hosts.yml"
+  ! diff "$HOME/before.yml" "$SITES/sg/inventory/hosts.yml" | grep -q '^>'
+  [ ! -e "$(STATE_SG)/entries/hosts/node3.state" ]
+  ! grep -q '^Host node3' "$(STATE_SG)/ssh/config"
+  run "$CIM" device remove node3 -y
+  [ "$status" -eq 1 ]
+}
+
+# A MAC a network entry put on the LAN: its run directory's lan_hosts.yml
+put_on_lan() {
+  mkdir -p "$(STATE_SG)/tofu/network/router"
+  cat > "$(STATE_SG)/tofu/network/router/lan_hosts.yml" <<'YAML'
+hosts:
+  vyos1:
+    address: 172.31.1.41
+    mac: "6a:00:11:22:33:44"
+YAML
+}
+
+@test "a MAC an entry put on the LAN is that entry's: device ls shows it present, its ROLE the entry, NEXT -; never unknown" {
+  sg_site
+  discover
+  put_on_lan
+  run "$CIM" device ls
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'vyos1\tpresent\t-\tnetwork router\t-\t6A:00:11:22:33:44\t172.31.1.47\t172.31.1.41'* ]]
+  [[ "$output" != *$'172.31.1.47\tdiscovered'* ]]
+  run --separate-stderr "$CIM" device ls --status=discovered
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run env -u ANFS_TABLE "$CIM" device ls --json
+  [ "$(echo "$output" | yq -p json '.[] | select(.device == "vyos1") | .entry')" = "network router" ]
+  [ "$(echo "$output" | yq -p json '.[] | select(.device == "node2") | .entry // ""')" = "" ]
+  run "$CIM" device show vyos1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Put on the LAN by network router (cim network show router)"* ]]
+  # not a device for hosts.yml, and not one on its way
+  run "$CIM" device define 172.31.1.47 --role node -y
+  [ "$status" -eq 73 ]
+  [[ "$output" == *"vyos1, put on the LAN by network router"* ]]
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json '.layers[0].counts.unknown')" -eq 0 ]
+}
+
+@test "the site's ssh config: <host>.<site> and the FQDN, where the discovery saw it, the right user" {
+  sg_site
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  discover
+  c="$XDG_STATE_HOME/cim/sites/sg/ssh/config"
+  [ -f "$c" ]
+  grep -q '^Host node2.sg node2.sg.rws.internal$' "$c"
+  grep -A2 '^Host node2.sg ' "$c" | grep -q 'HostName 172.31.1.41'      # where it is now
+  grep -A2 '^Host node2.sg ' "$c" | grep -q 'User ansible'
+  grep -A2 '^Host kvm1.sg ' "$c" | grep -q 'User root'
+  grep -A2 '^Host node1.sg ' "$c" | grep -q 'HostName 172.31.1.101'     # not seen: its target
+  ! grep -q '^Host gw1' "$c"                                            # unmanaged: no entry
+  ! grep -q '^Host node2 ' "$c"                                          # never a bare name
+  grep -A5 '^Host \*.sg \*.sg.rws.internal' "$c" | grep -q "IdentityAgent $CIM_RUNTIME_DIR/sites/sg/agent.sock"
+  grep -A5 '^Host \*.sg ' "$c" | grep -q 'IdentitiesOnly yes'
+  [ "$(stat -c %a "$c")" = 600 ]
+  # adding a host puts it in
+  run "$CIM" device define 172.31.1.47 --role node -y
+  grep -q '^Host node4.sg ' "$c"
+  # where 05-cim.conf's include reads it
+  inc="$(sed -n 's/^Include //p' "$BATS_TEST_DIRNAME/../home/.ssh/config.d/05-cim.conf")"
+  [ "$inc" = "~/.local/state/cim/sites/*/ssh/config" ]
+  compgen -G "$HOME/${inc#\~/}" | grep -qx "$c"
+  grep -q "Included by ~/.ssh/config.d/05-cim.conf" "$c"
+  grep -q "(cim site agent)" "$c"
+}
+
+@test "an old discovery is run again first; live, that is sudo nmap, which needs a terminal" {
+  ready_site
+  touch -d '2 hours ago' "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\n[ "$1" = -n ] && exit 1\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/sudo"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sudo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"discovering again first"* && "$output" == *"nmap under sudo"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+}
+
+# --- Hosts -----------------------------------------------------------------------------------
+
+@test "host ls: the enrolled alone; enrolled, then ok by an apply, changed, failed, missing; NEXT the command" {
+  ready_site
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  h="$SITES/sg/inventory/hosts.yml"
+  run --separate-stderr "$CIM" host ls
+  [ -z "$output" ]
+  enrolled kvm1 node2
+  export STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  run --separate-stderr "$CIM" host ls
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "$output" == *$'kvm1\tenrolled\tcim host apply kvm1\tkvm\tpikvm\t172.31.1.21\t-'* ]]
+  # a plan records nothing; an apply each host its recap says passed
+  stub_recap "kvm1 : ok=3 changed=1 unreachable=0 failed=0" "node2 : ok=2 changed=0 unreachable=0 failed=0"
+  run "$CIM" host plan kvm1 node2
+  [ "$status" -eq 0 ]
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tenrolled\tcim host apply kvm1'* ]]
+  run "$CIM" host apply kvm1 node2 -y
+  [ "$status" -eq 0 ]
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tok\t-'* ]]
+  # applied, but not at its target
+  [[ "$output" == *$'node2\tfailed\tcim host apply node2\t'* ]]
+  run "$CIM" host show node2
+  [[ "$output" == *"Next:     cim host apply node2 (it is at 172.31.1.41, not 172.31.1.102)"* ]]
+  # a verify that fails makes it failed; one that passes, ok again
+  stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=1"
+  STUB_RC=2 run "$CIM" host verify kvm1
+  [ "$status" -eq 1 ]
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tfailed\tcim host apply kvm1'* ]]
+  run "$CIM" host show kvm1
+  [[ "$output" == *"its last verify failed"* && "$output" == *"cim host log kvm1 --failed"* ]]
+  [[ "$output" != *"the log is in"* ]]
+  stub_recap "kvm1 : ok=3 changed=0 unreachable=0 failed=0"
+  run "$CIM" host verify kvm1
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
+  grep -q '^ARG kvm1$' "$HOME/ansible-run"
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tok\t-'* ]]
+  # its entry edited since: changed, and its NEXT is a plan
+  yq -i '.all.hosts.kvm1.atx = true' "$h"
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tchanged\tcim host plan kvm1'* ]]
+  run env -u ANFS_TABLE "$CIM" host show kvm1 --json
+  [ "$(echo "$output" | yq -p json .next)" = "cim host plan kvm1" ]
+  [ "$(echo "$output" | yq -p json .reason)" = "its entry in hosts.yml changed since" ]
+  [ "$(echo "$output" | yq -p json 'has("next_command")')" = false ]
+  run env -u ANFS_TABLE "$CIM" host ls --json
+  [ "$(echo "$output" | yq -p json '.[] | select(.host == "kvm1") | .next')" = "cim host plan kvm1" ]
+  # the site key no longer logs in: failed, enroll
+  export STUB_SSH_OK="172.31.1.41"
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tfailed\tcim device enroll kvm1'* ]]
+  # not on the LAN: missing
+  yq -i 'del(.all.hosts.kvm1)' "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  run "$CIM" host ls
+  [[ "$output" == *$'kvm1\tmissing\tcim device discover'* ]]
+}
+
+@test "host ls: HOST STATUS NEXT ROLE OS TARGET UPDATED; the MAC, current and storage in --json and --columns" {
+  ready_site
+  enrolled kvm1 node2
+  export STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  run --separate-stderr "$CIM" host ls --columns=host,mac
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = $'kvm1\tD8:3A:DD:E3:E6:89' ]
+  [ "${lines[1]}" = $'node2\t70:70:FC:05:2D:69' ]
+  run --separate-stderr "$CIM" host ls
+  # the default columns: no MAC, no current address
+  [ "${lines[0]}" = $'kvm1\tenrolled\tcim host apply kvm1\tkvm\tpikvm\t172.31.1.21\t-' ]
+  [[ "$output" != *"D8:3A:DD"* ]]
+  # still filterable and sortable by them
+  run --separate-stderr "$CIM" host ls --mac='70:*'
+  [ "${#lines[@]}" -eq 1 ] && [[ "${lines[0]}" == node2$'\t'* ]]
+  run --separate-stderr "$CIM" host ls --sort=-mac --columns=host
+  [ "${lines[0]}" = kvm1 ]
+  run env -u ANFS_TABLE "$CIM" host ls --json
+  [ "$(echo "$output" | yq -p json '.[0] | keys | join(" ")')" = "host status next role os target updated mac current storage" ]
+  [ "$(echo "$output" | yq -p json '.[1].storage')" = 172.31.2.102 ]
+  # headed, on a terminal
+  command -v script >/dev/null || skip "no script(1) for a terminal"
+  run script -qec "env -u ANFS_TABLE '$CIM' host ls" /dev/null
+  [[ "$output" == *"HOST"*"STATUS"*"NEXT"*"ROLE"*"OS"*"TARGET"*"UPDATED"* ]]
+  [[ "$output" != *"MAC"* && "$output" != *"CURRENT"* ]]
+}
+
+@test "host ls: the probe asks only the hosts a pattern or a filter leaves; completion asks none" {
+  ready_site
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  enrolled kvm1 node2
+  printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *@*) echo "$a" >> "$HOME/ssh-asked" ;; esac; done\nexit 0\n' > "$STUBS/ssh"
+  run "$CIM" host ls
+  [ "$(sort "$HOME/ssh-asked" | tr '\n' ' ')" = "ansible@172.31.1.41 root@172.31.1.21 " ]
+  rm -f "$HOME/ssh-asked"
+  run --separate-stderr "$CIM" host ls 'node*'
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ] && [[ "${lines[0]}" == node2$'\t'* ]]
+  [ "$(cat "$HOME/ssh-asked")" = "ansible@172.31.1.41" ]
+  rm -f "$HOME/ssh-asked"
+  run "$CIM" host ls --role=kvm
+  [ "$(cat "$HOME/ssh-asked")" = "root@172.31.1.21" ]
+  rm -f "$HOME/ssh-asked"
+  # a filter on what the probe decides still probes: STATUS is the probe's
+  run --separate-stderr "$CIM" host ls --status=enrolled
+  [ "${#lines[@]}" -eq 2 ]
+  [ "$(grep -c . "$HOME/ssh-asked")" -eq 2 ]
+  rm -f "$HOME/ssh-asked"
+  # a filter on the MAC (in --json alone) leaves one: one asked
+  run --separate-stderr "$CIM" host ls --mac='D8:*'
+  [ "${#lines[@]}" -eq 1 ] && [ "$(cat "$HOME/ssh-asked")" = "root@172.31.1.21" ]
+  rm -f "$HOME/ssh-asked"
+  # nothing left: nothing asked, and no warning of a missing key
+  run --separate-stderr "$CIM" host ls --role=nope
+  [ "$status" -eq 0 ] && [ -z "$output" ] && [ ! -e "$HOME/ssh-asked" ]
+  ANFS_LIST_COMPLETING=1 run "$CIM" host ls
+  [ "$status" -eq 0 ] && [ "${#lines[@]}" -eq 2 ] && [ ! -e "$HOME/ssh-asked" ]
+}
+
+@test "host ls: a reinstalled host's changed key says so; a device is not a host" {
+  ready_site
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  enrolled node2
+  printf '#!/bin/sh\necho "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!" >&2\nexit 255\n' > "$STUBS/ssh"
+  run "$CIM" host ls
+  [[ "$output" == *$'node2\tfailed\tssh-keygen -f ~/.local/state/cim/sites/sg/ssh/known_hosts -R 172.31.1.41\t'* ]]
+  run "$CIM" host show node2
+  [[ "$output" == *"Next:     ssh-keygen -f"*"-R 172.31.1.41 (its host key changed: reinstalled? then cim device enroll node2)"* ]]
+  run "$CIM" host show kvm1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kvm1 is not a host yet: cim device show kvm1"* ]]
+  run "$CIM" host apply kvm1 -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"kvm1 is not a host yet (cim device show kvm1"* ]]
+}
+
+@test "host show: the definition, where it is, its FQDN, its record and playbook line; an unknown host fails" {
+  sg_site
+  discover
+  enrolled node2
+  mkdir -p "$XDG_STATE_HOME/cim/sites/sg"
+  run "$CIM" host show node2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"node2 (node2.sg.rws.internal)"* && "$output" == *"Current:  172.31.1.41"* && "$output" == *"-l node2"* ]]
+  [[ "$output" == *"Status:   enrolled (enrolled; no apply has passed since)"* && "$output" == *"Next:     cim host apply node2"* ]]
+  [[ "$output" == *"Updated:  -"* ]]
+  [[ "$output" == *"Record (~/.local/state/cim/sites/sg/entries/hosts/node2.state)"* && "$output" == *"enrolled"* ]]
+  [[ "$output" == *"Log: ~/.local/state/cim/sites/sg/logs/hosts/node2.log (cim host log node2)"* ]]
+  [[ "$output" == *"CIM_STATE=~/.local/state/cim/sites/sg ANSIBLE_CONFIG="*"/lib/cim/ansible/ansible.cfg"* ]]
+  [[ "$output" == *"ANSIBLE_COLLECTIONS_PATH=~/.local/share/cim/collections ~/.local/share/cim/venv/bin/ansible-playbook"* ]]
+  [[ "$output" == *"-i ~/sites/sg/inventory -i ~/.local/state/cim/sites/sg/discovered.yml "*"/playbooks/site.yml -l node2"* ]]
+  run env -u ANFS_TABLE "$CIM" host show node2 --json
+  [ "$(echo "$output" | yq -p json .storage)" = 172.31.2.102 ]
+  [ "$(echo "$output" | yq -p json .host)" = node2 ]
+  [ "$(echo "$output" | yq -p json 'has("address")')" = false ]
+  run "$CIM" host show nope
+  [ "$status" -eq 1 ]
+}
+
+@test "host ssh <host>: through the site's agent, the site key alone, words after it go on to ssh" {
+  ready_site
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$HOME/ssh-args"\n' > "$BATS_TEST_TMPDIR/bin/ssh"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ssh"
+  CIM_AGENT_LIFETIME=2h PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$CIM" host ssh node2 -- uptime
+  [ "$status" -eq 0 ]
+  grep -qx "IdentityAgent=$CIM_RUNTIME_DIR/sites/sg/agent.sock" "$HOME/ssh-args"
+  grep -qx 'IdentitiesOnly=yes' "$HOME/ssh-args"
+  grep -qx 'ansible@172.31.1.41' "$HOME/ssh-args"
+  [ "$(tail -1 "$HOME/ssh-args")" = uptime ]
+  # the agent it started is the site's, for CIM_AGENT_LIFETIME: cim agent sees it and stops it
+  run "$CIM" site agent --status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the site key loaded, 1h 59m left"* || "$output" == *"the site key loaded, 2h 00m left"* ]]
+  run "$CIM" site agent --stop
+  [ ! -e "$CIM_RUNTIME_DIR/sites/sg/agent.sock" ]
+  run "$CIM" host ssh gw1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cim does not ssh to it"* ]]
+}
+
+@test "host update: update.yml for the hosts, --reboot passed on; it asks first; PiKVMs only, for now" {
+  ready_site
+  kvm_stubs
+  enrolled kvm1 node2
+  run "$CIM" host update kvm1 -y
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"update.yml -l kvm1 -e update_reboot=false"* ]]
+  run "$CIM" host update kvm1 --reboot -y
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG update_reboot=true' "$HOME/ansible-run"
+  rm "$HOME/ansible-run"
+  run "$CIM" host update kvm1
+  [ "$status" -eq 77 ]
+  [ ! -e "$HOME/ansible-run" ]
+  run "$CIM" host update node2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node2 is a node (debian): update is for pikvm hosts only, for now"* ]]
+  [ -e "$CIM_LIB/ansible/playbooks/update.yml" ] && [ -d "$CIM_LIB/ansible/roles/update" ]
+  [ ! -e "$CIM_LIB/ansible/playbooks/upgrade.yml" ] && [ ! -e "$CIM_LIB/ansible/roles/upgrade" ]
+}
+
+@test "host update: a pass is UPDATED; a failure is the host's STATUS, NEXT host update, until one passes" {
+  ready_site
+  kvm_stubs
+  enrolled kvm1
+  ok_record hosts kvm1
+  export STUB_SSH_OK=172.31.1.21
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tok\t-\tkvm\tpikvm\t172.31.1.21\t-' ]]
+  stub_recap "kvm1 : ok=5 changed=1 unreachable=0 failed=0"
+  run "$CIM" host update kvm1 -y
+  [ "$status" -eq 0 ]
+  grep -q '^updated [0-9]* -$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" =~ ^kvm1$'\t'ok$'\t'-$'\t'kvm$'\t'pikvm$'\t'172.31.1.21$'\t'[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]
+  [[ "${lines[0]}" == *"$(date '+%F')"* ]]
+  run env -u ANFS_TABLE "$CIM" host ls --json
+  [[ "$(echo "$output" | yq -p json '.[0].updated')" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+  # a failed update: failed, and its NEXT is the update again
+  stub_recap "kvm1 : ok=2 changed=0 unreachable=0 failed=1"
+  STUB_RC=2 run "$CIM" host update kvm1 -y
+  [ "$status" -eq 2 ]
+  grep -q '^failed [0-9]* update$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tfailed\tcim host update kvm1\t'* ]]
+  run "$CIM" host show kvm1
+  [[ "$output" == *"Status:   failed (its last update failed"* && "$output" == *"Next:     cim host update kvm1 (its last update failed"* ]]
+  # a failed apply too: apply wins NEXT; a passing update leaves the apply's failure
+  lib 'cim_site sg; cim_record_apply hosts kvm1 failed'
+  grep -q '^failed [0-9]* apply update$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tfailed\tcim host apply kvm1\t'* ]]
+  stub_recap "kvm1 : ok=5 changed=0 unreachable=0 failed=0"
+  run "$CIM" host update kvm1 -y
+  [ "$status" -eq 0 ]
+  grep -q '^failed [0-9]* apply$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  ok_record hosts kvm1
+  ! grep -q '^failed' "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tok\t-\t'* ]]
+}
+
+@test "enroll starts the host's record afresh: STATUS enrolled, nothing of its past runs; its log keeps them" {
+  ready_site
+  export STUB_SSH_OK=172.31.1.21
+  enrolled kvm1
+  lib 'cim_site sg; cim_record_apply hosts kvm1 passed x; cim_record_update kvm1 passed; cim_record_verify hosts kvm1 failed'
+  grep -q '^applied' "$(STATE_SG)/entries/hosts/kvm1.state"
+  stub_recap "kvm1 : ok=3 changed=1 unreachable=0 failed=0"
+  run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 0 ]
+  [ "$(cut -d' ' -f1 "$(STATE_SG)/entries/hosts/kvm1.state")" = enrolled ]
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tenrolled\tcim host apply kvm1\tkvm\tpikvm\t172.31.1.21\t-' ]]
+  grep -q '^-- .* · cim device enroll kvm1 -y · enrolled: its record starts afresh (a host now)$' "$(STATE_SG)/logs/hosts/kvm1.log"
+  # a failed enroll keeps the record as it was
+  stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=1"
+  ok_record hosts kvm1
+  STUB_RC=2 run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 2 ]
+  grep -q '^applied' "$(STATE_SG)/entries/hosts/kvm1.state"
+}
+
+# --- Logs ------------------------------------------------------------------------------------
+
+@test "logs: a run's whole output in logs/runs/; each host's part of it in logs/hosts/<host>.log" {
+  ready_site
+  enrolled kvm1 node2
+  export STUB_SSH_OK="172.31.1.21 172.31.1.41" STUB_OUTPUT="$BATS_TEST_DIRNAME/fixtures/ansible-two-hosts.txt"
+  STUB_RC=2 run "$CIM" host apply kvm1 node2 -y
+  [ "$status" -eq 2 ]
+  run_log="$(ls "$(STATE_SG)"/logs/runs/*-apply-hosts-kvm1-node2.log)"
+  grep -q 'TASK \[Ignored failure\]' "$run_log"
+  k="$(STATE_SG)/logs/hosts/kvm1.log" n="$(STATE_SG)/logs/hosts/node2.log"
+  # a header, the host's tasks and results only, its result line
+  head -1 "$k" | grep -q "^== [0-9-]* [0-9:]* · cim host apply kvm1 node2 -y · run ~/.local/state/cim/sites/sg/logs/runs/[0-9-]*-apply-hosts-kvm1-node2.log$"
+  [ "$(tail -1 "$k")" = "== failed · ok=4 changed=1 unreachable=0 failed=1 skipped=0 rescued=0 ignored=0" ]
+  [ "$(tail -1 "$n")" = "== passed · ok=5 changed=1 unreachable=0 failed=0 skipped=0 rescued=0 ignored=1" ]
+  ! grep -q 'node2' <(sed 1d "$k" | grep -v '^included: ')
+  ! grep -q '\[kvm1\]' "$n"
+  grep -qx 'TASK \[Say something\]' "$k"
+  grep -qx '    "msg": "hello kvm1"' "$k"
+  ! grep -q 'hello node2' "$k"
+  grep -qx 'changed: \[kvm1\] => (item=b)' "$k"
+  grep -q '^included: .* for node2, kvm1$' "$k"
+  # the failure: Ansible's [ERROR] block, then the whole {...} block, through its brace
+  diff <(sed -n '/^TASK \[Assert on kvm1\]/,/^}/p' "$k") - <<'EOF'
+TASK [Assert on kvm1]
+[ERROR]: Task failed: Action failed: kvm1 is not allowed
+Origin: /home/operator/lab/p2.yml:5:7
+
+3   gather_facts: false
+4   tasks:
+5     - name: Assert on kvm1
+        ^ column 7
+fatal: [kvm1]: FAILED! => {
+    "assertion": "inventory_hostname != 'kvm1'",
+    "changed": false,
+    "evaluated_to": false,
+    "msg": "kvm1 is not allowed"
+}
+EOF
+  # node2's: its ok result in that task, and an ignored failure with its ...ignoring
+  grep -qx 'ok: \[node2\] => {' "$n"
+  grep -qx '\.\.\.ignoring' "$n"
+  ! grep -q '^TASK \[Ignored failure\]' "$k"
+  # recorded from the recap: kvm1 failed, node2 applied
+  grep -q '^failed [0-9]* apply$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  grep -q '^applied' "$(STATE_SG)/entries/hosts/node2.state"
+  # a plan's check run goes in too, marked as one; recorded nowhere
+  STUB_OUTPUT= stub_recap "node2 : ok=2 changed=1 unreachable=0 failed=0"
+  STUB_OUTPUT= run "$CIM" host plan node2
+  [ "$status" -eq 0 ]
+  grep -q '^== .* · cim host plan node2 · plan, a check run (nothing changed) · run .*-plan-hosts-node2.log$' "$n"
+  [ "$(grep -c '^== [0-9]' "$k")" -eq 1 ]
+}
+
+@test "host show of a failed host names the failed task and its run; host log --failed and -n" {
+  ready_site
+  enrolled kvm1 node2
+  export STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  stub_recap "kvm1 : ok=3 changed=0 unreachable=0 failed=0" "node2 : ok=3 changed=0 unreachable=0 failed=0"
+  run "$CIM" host apply kvm1 node2 -y
+  [ "$status" -eq 0 ]
+  STUB_OUTPUT="$BATS_TEST_DIRNAME/fixtures/ansible-two-hosts.txt" STUB_RC=2 run "$CIM" host apply kvm1 node2 -y
+  [ "$status" -eq 2 ]
+  run "$CIM" host verify kvm1
+  run "$CIM" host show kvm1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Failed: its last apply"*"  at TASK [Assert on kvm1]"*"  run ~/.local/state/cim/sites/sg/logs/runs/"*"-apply-hosts-kvm1-node2.log"*"  cim host log kvm1 --failed"* ]]
+  [[ "$output" != *"TASK [Ignored failure]"* ]]
+  run env -u ANFS_TABLE "$CIM" host show kvm1 --json
+  [ "$(echo "$output" | yq -p json .failed_tasks)" = "TASK [Assert on kvm1]" ]
+  # --failed: that run's section alone, whatever came after it
+  run "$CIM" host log kvm1 --failed
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == "== "*"· cim host apply kvm1 node2 -y · run "* ]]
+  [[ "${lines[-1]}" == "== failed · "* ]]
+  [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 1 ]
+  [[ "$output" == *"kvm1 is not allowed"* ]]
+  # -n: the last N runs
+  run "$CIM" host log kvm1
+  [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 3 ]
+  run "$CIM" host log kvm1 -n 1
+  [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 1 ]
+  [[ "${lines[0]}" == *"· cim host verify kvm1 · "* ]]
+  run "$CIM" host log kvm1 -n 2
+  [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 2 ]
+  [[ "${lines[0]}" == *"· cim host apply kvm1 node2 -y · "* ]]
+  run "$CIM" host log kvm1 -n 9
+  [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 3 ]
+  run "$CIM" host log node2 --failed
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node2's log has no failed run"* ]]
+  run "$CIM" host log kvm1 -n 0
+  [ "$status" -eq 64 ]
+  run "$CIM" host log kvm1 --failed -f
+  [ "$status" -eq 64 ]
+}
+
+@test "host log: a device's steps before it is a host, and a removed one's, kept; an unknown name is 64" {
+  ready_site
+  kvm_stubs
+  run "$CIM" host log node3
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node3 has no log yet"* ]]
+  run "$CIM" device define node3 --install-disk /dev/disk/by-id/nvme-X -y
+  [ "$status" -eq 0 ]
+  run "$CIM" host log node3
+  [ "$status" -eq 0 ]
+  [[ "$output" == "-- "*" · cim device define node3 --install-disk /dev/disk/by-id/nvme-X -y · filled in: install_disk /dev/disk/by-id/nvme-X" ]]
+  command -v script >/dev/null || skip "no script(1) for a terminal"
+  run script -qec "SSH_RC=255 '$CIM' device prepare node3" /dev/null <<< "node3"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^-- .* · cim device prepare node3 · prepared: its preseed is on the boot media, for /dev/disk/by-id/nvme-X at 172.31.1.103; the boot steps printed$' "$(STATE_SG)/logs/hosts/node3.log"
+  run "$CIM" device remove node3 -y
+  [ "$status" -eq 0 ]
+  run "$CIM" host log node3
+  [ "$status" -eq 0 ]
+  [[ "${lines[-1]}" == *"· cim device remove node3 -y · removed: out of hosts.yml, its record and its host key forgotten (this log is kept)" ]]
+  run "$CIM" host log nope
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"sg has no host nope, and no log for one"* ]]
+}
+
+# --- Runs ------------------------------------------------------------------------------------
+
+@test "a run uses the site's agent: only the site's key in it, ssh pinned to it, kept for its lifetime" {
+  ready_site
+  export STUB_SSH_OK=172.31.1.21
+  run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^KEY ' "$HOME/ansible-run")" -eq 1 ]
+  fp="$(ssh-keygen -lf "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub" | awk '{ print $2 }')"
+  grep -q "^KEY .*$fp" "$HOME/ansible-run"
+  grep -q "^ENV ANSIBLE_SSH_COMMON_ARGS=-o IdentitiesOnly=yes -o UserKnownHostsFile=$XDG_STATE_HOME/cim/sites/sg/ssh/known_hosts$" "$HOME/ansible-run"
+  pub="$(sed -n 's/^ENV ANSIBLE_PRIVATE_KEY_FILE=//p' "$HOME/ansible-run")"
+  [ "$(awk '{ print $2 }' "$pub")" = "$(awk '{ print $2 }' "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub")" ]
+  ! grep -q 'PRIVATE KEY' "$pub"
+  # the site's agent, still there after the run, with the key, its files runtime
+  [ -S "$CIM_RUNTIME_DIR/sites/sg/agent.sock" ]
+  SSH_AUTH_SOCK="$CIM_RUNTIME_DIR/sites/sg/agent.sock" ssh-add -l | grep -q "$fp"
+  [ ! -e "$XDG_STATE_HOME/cim/sites/sg/ssh/agent.sock" ]
+  [ "$(stat -c %a "$CIM_RUNTIME_DIR/sites/sg")" = 700 ]
+  grep -q "IdentityAgent $CIM_RUNTIME_DIR/sites/sg/agent.sock" "$XDG_STATE_HOME/cim/sites/sg/ssh/config"
+  CIM_RUNTIME_DIR="/tmp/cim-$(id -u)" run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refusing /tmp/cim-$(id -u) under a test"* ]]
+}
+
+@test "a run with CIM_SSH_PRIVATE_KEY puts that key in the agent, and the key is in no file cim wrote" {
+  sg_site
+  discover
+  stub_venv
+  mkdir -p "$SITES/sg/ssh"
+  ssh-keygen -q -t ed25519 -N "" -C env -f "$HOME/envkey"
+  cat "$HOME/envkey.pub" > "$SITES/sg/ssh/authorized_keys"
+  export CIM_SSH_PRIVATE_KEY="$(cat "$HOME/envkey")"
+  rm "$HOME/envkey"
+  STUB_SSH_OK=172.31.1.21 run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 0 ]
+  grep -q "^KEY .*$(ssh-keygen -lf "$HOME/envkey.pub" | awk '{ print $2 }')" "$HOME/ansible-run"
+  ! grep -rq 'PRIVATE KEY' "$XDG_STATE_HOME/cim"
+}
+
+@test "a run's agent: another key in it (the site key changed) is replaced by the site's" {
+  ready_site
+  run "$CIM" site agent
+  sock="$CIM_RUNTIME_DIR/sites/sg/agent.sock"
+  ssh-keygen -q -t ed25519 -N "" -f "$HOME/stray"
+  SSH_AUTH_SOCK="$sock" ssh-add -D >/dev/null 2>&1
+  SSH_AUTH_SOCK="$sock" ssh-add -q "$HOME/stray"
+  STUB_SSH_OK=172.31.1.21 run "$CIM" device enroll kvm1 -y
+  [ "$status" -eq 0 ]
+  [ "$(SSH_AUTH_SOCK="$sock" ssh-add -l | grep -c .)" -eq 1 ]
+  SSH_AUTH_SOCK="$sock" ssh-add -l | grep -q "$(ssh-keygen -lf "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub" | awk '{ print $2 }')"
+}
+
+@test "the run is logged in the site's run logs with its command and exit, and ansible-playbook's status is cim's" {
+  ready_site
+  enrolled node2
+  STUB_RC=2 run "$CIM" host apply node2 -y
+  [ "$status" -eq 2 ]
+  [ "$(grep '^ARG ' "$HOME/ansible-run" | tail -2 | cut -c5- | paste -sd' ')" = "-l node2" ]
+  log="$(ls "$XDG_STATE_HOME"/cim/sites/sg/logs/runs/*-apply-hosts-node2.log)"
+  grep -q '^\$ ansible-playbook ' "$log"
+  grep -q 'PLAY RECAP stub' "$log"
+  grep -q '^# exit 2$' "$log"
+}
+
+@test "apply hosts of the backplane: site.yml, here, with sudo, which needs a terminal when it asks; enroll too" {
+  ready_site
+  yq -i '.all.hosts.bp1 = {"mac_address": "88:A2:9E:A1:59:2A", "target_ip": "172.31.1.11", "role": "backplane", "os": "raspios"}' "$SITES/sg/inventory/hosts.yml"
+  enrolled bp1 node2
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\n[ "$1" = -n ] && exit 1\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/sudo"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sudo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$CIM" host apply bp1 -y
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"needs sudo"* ]]
+  # a run without the backplane does not ask
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$CIM" host apply node2 -y
+  [ "$status" -eq 0 ]
+  ! grep -q -- '--ask-become-pass' "$HOME/ansible-run"
+  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/sudo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$CIM" host plan bp1
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/site.yml' "$HOME/ansible-run"
+  grep -qx 'ARG --check' "$HOME/ansible-run"
+  grep -q '^ARG bp1$' "$HOME/ansible-run"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run "$CIM" device enroll bp1 -y
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/enroll.yml' "$HOME/ansible-run"
+  grep -q '^ARG bp1$' "$HOME/ansible-run"
+}
+
+@test "apply hosts takes a PiKVM and a TrueNAS in one run; every host declares a role and an os cim knows" {
+  ready_site
+  kvm_stubs
+  enrolled kvm1 nas1 node2
+  run "$CIM" host apply kvm1 nas1 -y
+  [ "$status" -eq 0 ]
+  grep -q 'site.yml' "$HOME/ansible-run"
+  grep -q '^ARG kvm1,nas1$' "$HOME/ansible-run"
+  rm "$HOME/ansible-run"
+  yq -i 'del(.all.hosts.gw1.os)' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" host apply node2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"gw1 declares no os"* && "$output" == *"role and os unmanaged"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  yq -i '.all.hosts.gw1.os = "unmanaged" | .all.hosts.node3.os = "debain"' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" host apply node2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node3: os debain is not one cim knows"* ]]
+  yq -i '.all.hosts.node3.os = "debian" | .all.hosts.node3.role = "nodes"' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" cluster verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node3: role nodes is not one cim knows"* ]]
+}
+
+# --- The boot media --------------------------------------------------------------------------
+
+@test "media apply: media.yml for the site, CIM_STATE its state; it needs a backplane; --boot-config its tag" {
+  ready_site
+  kvm_stubs
+  run "$CIM" media apply -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"defines no backplane"* ]]
+  yq -i '.all.hosts.bp1 = {"mac_address": "88:A2:9E:A1:59:2A", "target_ip": "172.31.1.11", "role": "backplane", "os": "raspios"}' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" media apply
+  [ "$status" -eq 77 ]
+  run "$CIM" media apply -y
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/media.yml' "$HOME/ansible-run"
+  ! grep -q -- '--check' "$HOME/ansible-run"
+  # the stack tools the play runs (pikvm) get the site key only
+  grep -q '^ENV PIKVM_SSH_OPTS=-o IdentitiesOnly=yes -o IdentityFile=.*/site.pub' "$HOME/ansible-run"
+  # the media role's staging is the site's state, not its repo
+  grep -qx "ENV CIM_STATE=$XDG_STATE_HOME/cim/sites/sg" "$HOME/ansible-run"
+  ! grep -qx 'ARG --tags' "$HOME/ansible-run"
+  run "$CIM" media apply --boot-config -y
+  [ "$status" -eq 0 ]
+  [ "$(grep '^ARG ' "$HOME/ansible-run" | grep -A1 -x 'ARG --tags' | tail -1)" = "ARG boot-config" ]
+}
+
+@test "media verify: host-verify.yml for the site, with sudo; it needs a backplane" {
+  ready_site
+  kvm_stubs
+  run "$CIM" media verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"defines no backplane"* ]]
+  yq -i '.all.hosts.bp1 = {"mac_address": "88:A2:9E:A1:59:2A", "target_ip": "172.31.1.11", "role": "backplane", "os": "raspios"}' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" media verify
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
+  ! grep -q -- '--check' "$HOME/ansible-run"
+}
+
+@test "media list, add, rm: the site's media list in group_vars/backplane.yml, and whether it is on the image" {
+  ready_site
+  kvm_stubs
+  f="$SITES/sg/inventory/group_vars/backplane.yml"
+  printf '# the backplane\nansible_connection: local\n' > "$f"
+  run "$CIM" media list
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run "$CIM" media add debian-netinst proxmox-ve
+  [ "$status" -eq 0 ]
+  [ "$(yq -o json -I0 .media_isos "$f")" = '["debian-netinst","proxmox-ve"]' ]
+  grep -q '^# the backplane$' "$f"
+  [ "$(yq .ansible_connection "$f")" = local ]
+  run "$CIM" media ls
+  [[ "$output" == *$'debian-netinst\tnot applied'* ]]
+  yq -i '.all.hosts.bp1 = {"mac_address": "88:A2:9E:A1:59:2A", "target_ip": "172.31.1.11", "role": "backplane", "os": "raspios"}' "$SITES/sg/inventory/hosts.yml"
+  sleep 1
+  run "$CIM" media apply -y
+  [ "$status" -eq 0 ]
+  run "$CIM" media list
+  [[ "$output" == *$'debian-netinst\ton image'* && "$output" == *$'proxmox-ve\ton image'* ]]
+  run "$CIM" media rm proxmox-ve
+  [ "$status" -eq 0 ]
+  [ "$(yq -o json -I0 .media_isos "$f")" = '["debian-netinst"]' ]
+  run "$CIM" media rm nope
+  [ "$status" -eq 1 ]
+  run "$CIM" media add 'bad id'
+  [ "$status" -eq 64 ]
+}
+
+@test "media attach and detach: the site's PiKVM presents the image, through the site's key" {
+  ready_site
+  kvm_stubs
+  run "$CIM" media attach node2
+  [ "$status" -eq 0 ]
+  grep -qx 'pikvm msd connect --rw -H root@172.31.1.21' "$HOME/pikvm-run"
+  run "$CIM" media detach
+  [ "$status" -eq 0 ]
+  grep -qx 'pikvm msd disconnect -H root@172.31.1.21' "$HOME/pikvm-run"
+  run "$CIM" media attach nope
+  [ "$status" -eq 1 ]
+}
+
+# --- Addresses, records, the gate ------------------------------------------------------------
+
+@test "names: a noun's entries by name; an unknown one is 64, listing what exists; the whole site takes none" {
+  layered_site
+  discover
+  stub_venv
+  enrolled node2
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  run "$CIM" plan network
+  [ "$status" -eq 64 ]
+  run "$CIM" apply hosts -y
+  [ "$status" -eq 64 ]
+  run "$CIM" network plan nope
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"sg has no network nope; its networks: router"* ]]
+  run "$CIM" host verify node9
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"sg has no host node9; its hosts: node2"* ]]
+  run "$CIM" host apply node2 node9 -y
+  [ "$status" -eq 64 ]
+  run "$CIM" host plan node3
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"node3 is not a host yet (cim device show node3"* ]]
+  run "$CIM" service apply nope -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"sg has no service nope; its services: telemetry"* ]]
+  run "$CIM" service show nope
+  [ "$status" -eq 64 ]
+  run "$CIM" network destroy nope
+  [ "$status" -eq 64 ]
+  run "$CIM" cluster apply x -y
+  [ "$status" -eq 64 ]
+  run "$CIM" network destroy
+  [ "$status" -eq 64 ]
+  [ ! -e "$HOME/ansible-run" ]
+  ! grep -q . "$STUB_LOG"
+  # several: each one, given twice is once
+  yq -i '.other = {"kind": "telemetry", "receiver": "bp1"}' "$SITES/sg/services.yml"
+  run "$CIM" service plan other telemetry other
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^plan ' "$STUB_LOG")" -eq 2 ]
+  plan_lines
+  [[ "${PL[0]}" == "+ service other"* && "${PL[1]}" == "+ service telemetry"* ]]
+}
+
+@test "records: each entry's in entries/<layer>/<name>.state; STATUS pending, ok, changed, failed from it" {
+  layered_site
+  lib 'cim_site sg
+    cim_record_stage cluster cluster abc; echo "$STATUS"
+    cim_record_apply cluster cluster passed abc; cim_record_stage cluster cluster abc; echo "$STATUS"
+    cim_record_stage cluster cluster def; echo "$STATUS"
+    cim_record_verify cluster cluster failed; cim_record_stage cluster cluster abc; echo "$STATUS $DETAIL"
+    cim_record_verify cluster cluster passed; cim_record_stage cluster cluster abc; echo "$STATUS"
+    cim_record_apply cluster cluster failed; cim_record_verify cluster cluster passed; cim_record_stage cluster cluster abc; echo "$STATUS"
+    cim_record_apply cluster cluster passed abc; cim_record_stage cluster cluster abc; echo "$STATUS"'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = pending ]                 # a cluster, network or service entry never applied
+  [ "${lines[1]}" = ok ]
+  [ "${lines[2]}" = changed ]
+  [[ "${lines[3]}" == "failed its last verify failed"* ]]
+  [ "${lines[4]}" = ok ]                      # a verify that passes clears a failed verify
+  [ "${lines[5]}" = failed ]                  # but never a failed apply
+  [ "${lines[6]}" = ok ]
+  f="$(STATE_SG)/entries/cluster/cluster.state"
+  grep -q '^applied [0-9]* abc$' "$f"
+  grep -q '^verified [0-9]* -$' "$f"
+  ! grep -q '^failed' "$f"
+  # a host never applied is enrolled
+  lib 'cim_site sg; cim_record_stage hosts kvm1 abc; echo "$STATUS"'
+  [ "$output" = enrolled ]
+  # a host's record: enrolled, then its apply with its entry's fingerprint (what hosts.yml says of it)
+  discover
+  stub_venv
+  enrolled kvm1
+  stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=0"
+  STUB_SSH_OK=172.31.1.21 run "$CIM" host apply kvm1 -y
+  [ "$status" -eq 0 ]
+  fp="$(cd "$SITES/sg" && H=kvm1 yq -o=json -I=0 '.all.hosts[strenv(H)]' inventory/hosts.yml | sha256sum | cut -c1-16)"
+  grep -q "^applied [0-9]* $fp$" "$(STATE_SG)/entries/hosts/kvm1.state"
+  grep -q '^enrolled 1 test$' "$(STATE_SG)/entries/hosts/kvm1.state"
+}
+
+@test "the gate: a layer is applied only while every entry below is ok by its record; else 75 with them" {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1 node2
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x' STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  # hosts enrolled: the cluster is not applied, and says which and their next
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"cluster is not applied: hosts, below it, is not all ok"* ]]
+  [[ "$output" == *"host kvm1 enrolled: cim host apply kvm1"* && "$output" == *"host node2 enrolled: cim host apply node2"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  ok_record hosts kvm1
+  ok_record hosts node2
+  # one changed since: still blocked, its next a plan
+  yq -i '.all.hosts.kvm1.atx = true' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"host kvm1 changed: cim host plan kvm1"* && "$output" != *"host node2"* ]]
+  ok_record hosts kvm1
+  # no override; the checks are not run by the gate
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/cluster.yml' "$HOME/ansible-run"
+  grep -qx "ARG cluster_file=$SITES/sg/cluster.yml" "$HOME/ansible-run"
+  ! grep -q 'host-verify' "$HOME/ansible-runs"
+  # the network stands on the cluster, the services on the network
+  rm -f "$(STATE_SG)/entries/cluster/cluster.state"
+  run "$CIM" network apply router -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"cluster pending: cim cluster apply"* ]]
+  ! grep -q '^apply' "$STUB_LOG"
+  ok_record cluster cluster
+  run "$CIM" service apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"network router pending: cim network apply router"* ]]
+  run "$CIM" service apply telemetry -y
+  [ "$status" -eq 75 ]
+  ok_record network router
+  run "$CIM" service apply -y
+  [ "$status" -eq 0 ]
+  grep -q '^apply -input=false tfplan' "$STUB_LOG"
+}
+
+@test "the gate: an empty layer below blocks; hosts stand on nothing but the devices" {
+  layered_site
+  discover
+  stub_venv
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"no hosts yet: enroll the devices first"* ]]
+  rm "$SITES/sg/cluster.yml"
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  run "$CIM" network apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"cluster: nothing declared"* ]]
+  # a noun with nothing declared has nothing to apply
+  printf '{}\n' > "$SITES/sg/services.yml"
+  run "$CIM" service apply -y
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"services: nothing declared, nothing to apply"* ]]
+}
+
+@test "each noun's plan, apply and verify: host, cluster, network, service, each its own layer's" {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1 node2
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x' STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  stub_recap "kvm1 : ok=3 changed=1 unreachable=0 failed=0" "node2 : ok=3 changed=0 unreachable=0 failed=0"
+  # host: no name is every host
+  run "$CIM" host plan
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG node2,kvm1' "$HOME/ansible-run" && grep -qx 'ARG --check' "$HOME/ansible-run"
+  run "$CIM" host apply node2 -y
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG node2' "$HOME/ansible-run" && grep -q 'playbooks/site.yml' "$HOME/ansible-run"
+  run "$CIM" host apply -y
+  grep -qx 'ARG node2,kvm1' "$HOME/ansible-run"
+  run "$CIM" host verify
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
+  # a host not ok by its record: the cluster above it is blocked
+  enrolled node2
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"host node2 enrolled: cim host apply node2"* ]]
+  ok_record hosts node2
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+ cluster"*"the cluster: node2"* ]]
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/cluster.yml' "$HOME/ansible-run"
+  run "$CIM" cluster verify
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/verify.yml' "$HOME/ansible-run"
+  # network: its plan and apply in the router's run directory; verify answers by the apply
+  : > "$STUB_LOG"
+  run "$CIM" network plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+ network router"* ]]
+  run "$CIM" network apply router -y
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"network router: applied (cim network show router --json has what it publishes)"* ]]
+  run "$CIM" network verify
+  [ "$status" -eq 0 ]
+  # service, on the network
+  : > "$STUB_LOG"
+  run "$CIM" service plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+ service telemetry"* ]]
+  run "$CIM" service apply -y
+  [ "$status" -eq 0 ]
+  grep -q '^apply -input=false tfplan' "$STUB_LOG"
+  run "$CIM" service verify telemetry
+  [ "$status" -eq 0 ]
+  run --separate-stderr "$CIM" service list
+  [[ "$output" == *$'telemetry\tok\t-\ttelemetry\t'* ]]
+}
+
+@test "apply: the whole site, every layer in order, stopping at the first blocked or failed" {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x' STUB_SSH_OK="172.31.1.21"
+  stub_recap "kvm1 : ok=3 changed=1 unreachable=0 failed=0"
+  # the hosts apply, recorded ok; the cluster's member node2 is no host: the cluster is applied
+  # (its play asserts that), then the network
+  run "$CIM" apply -y
+  grep -q 'playbooks/site.yml' "$HOME/ansible-runs"
+  grep -q 'playbooks/cluster.yml' "$HOME/ansible-runs"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^apply' "$STUB_LOG")" -eq 4 ]       # the router's members, the router, telemetry
+  # a host's apply failing stops it there
+  : > "$STUB_LOG"; rm "$HOME/ansible-runs"
+  stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=1"
+  STUB_RC=2 run "$CIM" apply -y
+  [ "$status" -eq 2 ]
+  ! grep -q 'cluster.yml' "$HOME/ansible-runs"
+  ! grep -q . "$STUB_LOG"
+  # and the layer above is blocked by it
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 75 ]
+  # blocked: the hosts apply, and it stops at the cluster, 75, the network untouched
+  stub_recap "kvm1 : ok=3 changed=1 unreachable=0 failed=0"
+  rm -f "$(STATE_SG)/entries/cluster/cluster.state"
+  enrolled node2
+  : > "$STUB_LOG"
+  run "$CIM" apply -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"cluster is not applied"*"host node2 enrolled: cim host apply node2"* ]]
+  ! grep -q '^apply' "$STUB_LOG"
+  # verify and plan go over every layer too
+  run "$CIM" verify
+  grep -q 'playbooks/verify.yml' "$HOME/ansible-runs"
+  run "$CIM" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cluster is blocked"* && "$output" == *"network is blocked"* ]]
+}
+
+# --- Plan and apply --------------------------------------------------------------------------
+
+@test "plan: one line per entry it would touch and the counts; the hosts' marked approximate; nothing changes" {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1 node2
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x' STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  stub_recap "kvm1 : ok=3 changed=2 unreachable=0 failed=0" "node2 : ok=3 changed=0 unreachable=0 failed=0"
+  ok_record cluster cluster
+  run "$CIM" plan
+  [ "$status" -eq 0 ]
+  plan_lines
+  [[ "${PL[0]}" == "~ host kvm1"*"2 task(s) would change (approximate)" ]]
+  [[ "${PL[1]}" == "~ cluster"*"add node2 to the cluster" ]]
+  [[ "${PL[2]}" == "+ network router"*"1 to add, 0 to change, 0 to destroy" ]]
+  [[ "${PL[3]}" == "+ service telemetry"*"1 to add, 0 to change, 0 to destroy" ]]
+  [ "${#PL[@]}" -eq 4 ]
+  [[ "$output" == *"Plan: 2 to create, 2 to change, 0 to destroy. (approximate"* ]]
+  [[ "$output" != *"host node2"* ]]
+  grep -qx 'ARG --check' "$HOME/ansible-run"
+  ! grep -q '^apply' "$STUB_LOG"
+  [ ! -e "$(STATE_SG)/entries/network" ]
+  # the plan is kept beside the run, with what it was made from
+  [ -f "$(STATE_SG)/tofu/network/router/tfplan" ]
+  [ "$(cut -d' ' -f2- "$(STATE_SG)/tofu/network/router/tfplan.fp")" = "1 0 0" ]
+  # a plan that takes away is a - line; nothing at all is "No changes."
+  STUB_PLAN="0 1 1" run "$CIM" network plan router
+  plan_lines
+  [[ "${PL[0]}" == "- network router"* ]]
+  STUB_PLAN="0 0 0" run "$CIM" service plan
+  [[ "$output" == *"No changes."* ]]
+  run --separate-stderr env -u ANFS_TABLE "$CIM" network plan --json
+  [ "$(echo "$output" | yq -p json '.[0].layer')" = network ]
+  [ "$(echo "$output" | yq -p json '.[0].entry')" = router ]
+  [ "$(echo "$output" | yq -p json '.[0].action')" = + ]
+  # the cluster's plan: what is above a layer that is not ok says so
+  rm "$(STATE_SG)/entries/cluster/cluster.state"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"+ cluster"*"node2"* && "$output" == *"cluster is blocked"* ]]
+}
+
+@test "apply: a fresh plan is applied as it is, unasked; a stale one is made again" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  ok_record cluster cluster
+  run "$CIM" network plan router
+  [ "$status" -eq 0 ]
+  : > "$STUB_LOG"
+  # no -y, no terminal: the fresh plan has no - line, so it goes; no new plan made
+  run "$CIM" network apply router
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"network router: the plan cim network plan router saved"* ]]
+  ! grep -q '^plan' "$STUB_LOG"
+  [ ! -e "$(STATE_SG)/tofu/network/router/tfplan" ]
+  # a plan made, then the entry edited: stale, so apply plans again
+  run "$CIM" service plan telemetry
+  yq -i '.telemetry.otlp_http_port = 4319' "$SITES/sg/services.yml"
+  ok_record network router
+  : > "$STUB_LOG"
+  run "$CIM" service apply telemetry
+  [ "$status" -eq 0 ]
+  grep -q '^plan -input=false -out=tfplan' "$STUB_LOG"
+  grep -q '^apply -input=false tfplan' "$STUB_LOG"
+}
+
+@test "apply's confirmation: -y skips it; no terminal goes ahead without a - line, and is 64 with one" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  ok_record cluster cluster
+  STUB_PLAN="1 0 1" run "$CIM" network apply router </dev/null
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"takes something away"*"pass -y"* ]]
+  ! grep -q '^apply' "$STUB_LOG"
+  # a fresh plan with a - line is asked about too
+  STUB_PLAN="1 0 1" run "$CIM" network plan router
+  STUB_PLAN="1 0 1" run "$CIM" network apply router </dev/null
+  [ "$status" -eq 64 ]
+  STUB_PLAN="1 0 1" run "$CIM" network apply router -y
+  [ "$status" -eq 0 ]
+  grep -q '^apply' "$STUB_LOG"
+  # on a terminal, it asks; anything but y is nothing done
+  command -v script >/dev/null || skip "no script(1) for a terminal"
+  ok_record network router
+  : > "$STUB_LOG"
+  run script -qec "CIM_PROXMOX_API_TOKEN=x '$CIM' service apply telemetry" /dev/null <<< "n"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Apply service telemetry? [y/N]"* ]]
+  ! grep -q '^apply' "$STUB_LOG"
+  run script -qec "CIM_PROXMOX_API_TOKEN=x '$CIM' service apply telemetry" /dev/null <<< "y"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^apply -input=false tfplan' "$STUB_LOG"
+}
+
+@test "the cluster: a member taken out of cluster.yml is a - plan line, and apply asks (64 with no terminal)" {
+  layered_site
+  discover
+  stub_venv
+  enrolled node2
+  ok_record hosts node2
+  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 0 ]
+  grep -q '^members [0-9]* node2$' "$(STATE_SG)/entries/cluster/cluster.state"
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json '.layers[] | select(.layer == "cluster") | .status')" = ok ]
+  printf 'members: []\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"- cluster"*"remove node2 from the cluster"* && "$output" == *"1 to destroy"* ]]
+  rm "$HOME/ansible-run"
+  run "$CIM" cluster apply </dev/null
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"takes something away"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  # the cluster's own STATUS: changed
+  run "$CIM" cluster show
+  [[ "$output" == *"status       changed"* && "$output" == *"next         cim cluster plan ("* ]]
+}
+
+@test "apply of hosts with no terminal and no -y: a hosts plan has no - line, so it goes ahead" {
+  ready_site
+  enrolled node2
+  run "$CIM" host apply node2 </dev/null
+  [ "$status" -eq 0 ]
+  grep -q 'playbooks/site.yml' "$HOME/ansible-run"
+  ! grep -qx 'ARG --check' "$HOME/ansible-run"
+}
+
+# --- Network and services --------------------------------------------------------------------
+
+@test "kinds: the kinds cim ships, each with its variables.tf's description" {
+  run "$CIM" kinds
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'telemetry\tProxmox'* && "$output" == *$'vyos\tthe site'* ]]
+  [[ "$output" != *modules* ]]
+}
+
+@test "network list: its entries, pending until applied; an entry naming no known kind is invalid" {
+  layered_site
+  yq -i '.bad = {"kind": "nope"}' "$SITES/sg/network.yml"
+  run "$CIM" network list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'router\tpending\tcim network apply router'* ]]
+  [[ "$output" == *$'bad\tinvalid\tcim network show bad'* ]]
+  run "$CIM" service list
+  [[ "$output" == *$'telemetry\tpending\tcim service apply telemetry'* ]]
+  # ENTRY STATUS NEXT KIND APPLIED; patterns over ENTRY, the list flags
+  run --separate-stderr "$CIM" network ls 'r*'
+  [ "${#lines[@]}" -eq 1 ]
+  [ "${lines[0]}" = $'router\tpending\tcim network apply router\tvyos\t-' ]
+  run --separate-stderr "$CIM" network ls --status=invalid --columns=entry,next
+  [ "${lines[0]}" = $'bad\tcim network show bad' ]
+  ok_record network router
+  run env -u ANFS_TABLE "$CIM" network list --json
+  [[ "$(yq -p=json -r '.[] | select(.entry == "router") | .applied' <<< "$output")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
+  [ "$(yq -p=json -r '.[] | select(.entry == "router") | .dir' <<< "$output")" = "$(STATE_SG)/tofu/network/router" ]
+  [ "$(yq -p=json -r '.[] | select(.entry == "router") | .next' <<< "$output")" = null ]
+}
+
+@test "the run directory: the root module, the site's facts, the entry, a local state" {
+  layered_site
+  run "$CIM" network show router
+  [ "$status" -eq 0 ]
+  local wd="$(STATE_SG)/tofu/network/router"
+  grep -q 'backend "local" {}' "$wd/main.tf"
+  grep -q 'source = ".*lib/cim/kinds/vyos"' "$wd/main.tf"
+  grep -q "path = \"$wd/terraform.tfstate\"" "$wd/backend.hcl"
+  [ "$(yq -r '.site.hosts.kvm1' "$wd/site.auto.tfvars.json")" = 172.31.1.21 ]
+  [ "$(yq -r '.site.authorized_keys[0]' "$wd/site.auto.tfvars.json")" = "$(cat "$SITES/sg/ssh/authorized_keys" | grep -v '^#' | head -1)" ]
+  [ "$(yq -r '.entry.name' "$wd/entry.auto.tfvars.json")" = router ]
+  [ "$(yq -r '.entry.kind' "$wd/entry.auto.tfvars.json")" = vyos ]
+  [ "$(yq -r '.proxmox.ssh_user' "$wd/proxmox.auto.tfvars.json")" = ansible ]
+  [[ "$output" == *"definition  ~/sites/sg/network.yml (router)"* ]]
+  [[ "$output" == *"PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN mise x opentofu@"*"-chdir=~/.local/state/cim/sites/sg/tofu/network/router plan"* ]]
+  run env -u ANFS_TABLE "$CIM" service show telemetry --json
+  [ "$(yq -p=json -r .entry <<< "$output")" = telemetry ]
+  [ "$(yq -p=json -r .definition <<< "$output")" = "$SITES/sg/services.yml" ]
+  [ "$(yq -p=json -r .layer <<< "$output")" = services ]
+  grep -q "Its entry: telemetry in" "$(STATE_SG)/tofu/services/telemetry/main.tf"
+}
+
+@test "a backend from site.yml: s3 gets a key per entry, placeholders filled in" {
+  layered_site
+  printf 'name: sg\ntofu:\n  backend:\n    type: s3\n    config: {bucket: "cim-{site}-{layer}", region: us-east-1}\n' > "$SITES/sg/site.yml"
+  run "$CIM" service show telemetry
+  [ "$status" -eq 0 ]
+  local b="$(STATE_SG)/tofu/services/telemetry/backend.hcl"
+  grep -q 'key = "cim/sg/services/telemetry.tfstate"' "$b"
+  grep -q 'bucket = "cim-sg-services"' "$b"
+  grep -q 'backend "s3" {}' "$(STATE_SG)/tofu/services/telemetry/main.tf"
+  printf 'name: sg\ntofu: {backend: http}\n' > "$SITES/sg/site.yml"
+  run "$CIM" service show telemetry
+  grep -q 'backend "http" {}' "$(STATE_SG)/tofu/services/telemetry/main.tf"
+  printf 'name: sg\ntofu: {backend: ftp}\n' > "$SITES/sg/site.yml"
+  run "$CIM" service show telemetry --json
+  [ "$status" -eq 1 ]
+}
+
+@test "plan needs the API token from the environment; a local state is warned about" {
+  layered_site
+  run "$CIM" service plan telemetry
+  [ "$status" -eq 69 ]
+  [[ "$output" == *"CIM_PROXMOX_API_TOKEN is not set"* ]]
+  CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" service plan telemetry
+  [ "$status" -eq 0 ]
+  grep -q '^init -input=false -backend-config=backend.hcl' "$STUB_LOG"
+  grep -q '^plan -input=false -out=tfplan' "$STUB_LOG"
+  [[ "$output" == *"the state is local"*"the only record of what exists"* ]]
+}
+
+@test "apply of an entry: ok; an edited entry is changed; a failed apply is failed" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  ok_record cluster cluster
+  ok_record network router
+  run "$CIM" service apply telemetry -y
+  [ "$status" -eq 0 ]
+  grep -q '^apply -input=false tfplan' "$STUB_LOG"
+  run "$CIM" service list
+  [[ "$output" == *$'telemetry\tok\t-'* ]]
+  yq -i '.telemetry.otlp_http_port = 4319' "$SITES/sg/services.yml"
+  run "$CIM" service list
+  [[ "$output" == *$'telemetry\tchanged\tcim service plan telemetry'* ]]
+  STUB_TOFU_FAIL=apply run "$CIM" service apply telemetry -y
+  [ "$status" -ne 0 ]
+  run "$CIM" service list
+  [[ "$output" == *$'telemetry\tfailed\tcim service apply telemetry'* ]]
+}
+
+@test "a pair is applied one member at a time, the backup before the master, then the rest" {
+  layered_site
+  ok_record cluster cluster
+  CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" network apply router -y
+  [ "$status" -eq 0 ]
+  run grep "^apply" "$STUB_LOG"
+  [ "${lines[0]}" = 'apply -input=false -auto-approve -target=module.entry.module.member["vyos2"]' ]
+  [ "${lines[1]}" = 'apply -input=false -auto-approve -target=module.entry.module.member["vyos1"]' ]
+  [ "${lines[2]}" = 'apply -input=false -auto-approve' ]
+}
+
+@test "network.yml and services.yml: their entries, in the file's order; none, or no file, is none" {
+  layered_site
+  yq -i '.zebra = {"kind": "telemetry", "receiver": "bp1"} | .alpha = {"kind": "telemetry", "receiver": "bp1"}' "$SITES/sg/services.yml"
+  run env -u ANFS_TABLE "$CIM" service list --json
+  [ "$status" -eq 0 ]
+  [ "$(yq -p=json -r '[.[].entry] | join(" ")' <<< "$output")" = "telemetry zebra alpha" ]
+  [ "$(yq -p=json -r '.[0].next' <<< "$output")" = "cim service apply telemetry" ]
+  printf '# none yet\n{}\n' > "$SITES/sg/services.yml"
+  run "$CIM" service list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"services: nothing declared"* ]]
+  rm "$SITES/sg/services.yml"
+  run "$CIM" service list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"services: nothing declared"* ]]
+  run "$CIM" service show telemetry
+  [ "$status" -eq 64 ]
+}
+
+@test "an invalid entry: no kind, not a map, a bad name; a file that does not read" {
+  layered_site
+  yq -i '.nokind = {"receiver": "bp1"} | .scalar = "vyos" | .Bad = {"kind": "vyos"}' "$SITES/sg/services.yml"
+  run "$CIM" service list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'nokind\tinvalid\tcim service show nokind'* ]]
+  [[ "$output" == *$'scalar\tinvalid\tcim service show scalar'* ]]
+  [[ "$output" == *$'Bad\tinvalid\tcim service show Bad'* ]]
+  [[ "$output" == *$'telemetry\tpending\tcim service apply telemetry'* ]]
+  run "$CIM" service show nokind
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"services.yml: nokind names no kind"* ]]
+  CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" service plan scalar
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scalar is not a map"* ]]
+  ! grep -q '^plan' "$STUB_LOG"
+  printf 'router: {kind: vyos\n' > "$SITES/sg/network.yml"
+  run "$CIM" network list
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"network.yml does not read as YAML"* ]]
+}
+
+@test "each entry is fingerprinted on its own: editing one changes only it; the site's facts are every entry's" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  yq -i '.other = {"kind": "telemetry", "receiver": "bp1"}' "$SITES/sg/services.yml"
+  ok_record cluster cluster
+  ok_record network router
+  run "$CIM" service apply -y
+  [ "$status" -eq 0 ]
+  run "$CIM" service list
+  [[ "$output" == *$'telemetry\tok\t-'* && "$output" == *$'other\tok\t-'* ]]
+  # a comment, the order of the entries, another entry: none of them is telemetry's
+  yq -i '.other.syslog_port = 1514 | . = (to_entries | reverse | from_entries)' "$SITES/sg/services.yml"
+  echo '# a comment' >> "$SITES/sg/services.yml"
+  run "$CIM" service list
+  [[ "$output" == *$'other\tchanged\tcim service plan other'* ]]
+  [[ "$output" == *$'telemetry\tok\t-'* ]]
+  echo 'lan_mtu: 9000' >> "$SITES/sg/inventory/group_vars/all.yml"
+  run "$CIM" service list
+  [[ "$output" == *$'telemetry\tchanged\tcim service plan telemetry'* ]]
+}
+
+@test "an apply keeps what the entry put on the LAN, for discovery; a destroy takes it out" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  ok_record cluster cluster
+  local pub="$(STATE_SG)/tofu/network/router/lan_hosts.yml"
+  run "$CIM" network apply router -y
+  [ "$status" -eq 0 ]
+  [ "$(yq -r '.hosts.vyos1.address' "$pub")" = 172.31.1.41 ]
+  [ "$(yq -r '.hosts.vyos2.mac' "$pub")" = 02:AA:BB:CC:DD:02 ]
+  ok_record network router
+  run "$CIM" service apply telemetry -y
+  [ "$(yq -o=json -I=0 '.hosts' "$(STATE_SG)/tofu/services/telemetry/lan_hosts.yml")" = '{}' ]
+  lib 'cim_site sg; cim_lan_hosts'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"vyos1 172.31.1.41 02:AA:BB:CC:DD:01 network/router"* ]]
+  # what it publishes: site show --json's outputs, and the entry's show
+  run env -u ANFS_TABLE "$CIM" site show --json
+  [ "$(yq -p=json -r '.outputs.network.router.lan_hosts.vyos1.address' <<< "$output")" = 172.31.1.41 ]
+  [ "$(yq -p=json -r '.outputs.services.telemetry.otlp_http' <<< "$output")" = "http://172.31.1.11:4318" ]
+  run "$CIM" site show
+  [[ "$output" == *"network router"*"172.31.1.41"* ]]
+  # a destroy, confirmed by typing the entry's name, on a terminal
+  command -v script >/dev/null || skip "no script(1) for a terminal"
+  run script -qec "'$CIM' network destroy router" /dev/null <<< "router"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^plan -destroy -input=false -out=tfplan' "$STUB_LOG"
+  grep -q '^apply -input=false tfplan' "$STUB_LOG"
+  [ ! -f "$pub" ]
+  [ ! -e "$(STATE_SG)/entries/network/router.state" ]
+  run "$CIM" network list
+  [[ "$output" == *$'router\tpending\tcim network apply router'* ]]
+}
+
+@test "destroy without a terminal is refused (77), and what it put on the LAN stays" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  ok_record cluster cluster
+  run "$CIM" network apply router -y
+  [ "$status" -eq 0 ]
+  run "$CIM" network destroy router </dev/null
+  [ "$status" -eq 77 ]
+  [ "$(yq -r '.hosts | keys | join(" ")' "$(STATE_SG)/tofu/network/router/lan_hosts.yml")" = "vyos1 vyos2" ]
+  [ ! -e "$(STATE_SG)/tofu/network/router/tfplan" ]
+}
+
+@test "verify of an entry: its kind's checks; a kind with none answers by its last apply" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  run "$CIM" service verify telemetry
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no checks of its own (a telemetry): pending, never applied"* ]]
+  ok_record cluster cluster
+  ok_record network router
+  run "$CIM" service apply telemetry -y
+  run "$CIM" service verify
+  [ "$status" -eq 0 ]
+  ! grep -q '^apply.*verify\|^plan' <(sed -n '/verify/p' "$STUB_LOG")
+}
+
+# --- Status ----------------------------------------------------------------------------------
+
+@test "status: the site's own steps first: the key, then the discovery; then the lowest layer's, then the devices'" {
+  sg_site
+  run "$CIM" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"site sg · RJ - SG · not discovered yet · no key · agent not running"* ]]
+  [[ "$output" == *"next: cim site key --generate (the site has no key)"* ]]
+  run "$CIM" site key --generate
+  run "$CIM" status
+  [[ "$output" == *"key authorized · agent 8h 00m left"* || "$output" == *"key authorized · agent 7h 59m left"* ]]
+  [[ "$output" == *"next: cim device discover"* ]]
+  discover
+  run "$CIM" status
+  [[ "$output" == *$'devices\tpending\t0 enrolled · 1 unmanaged · 5 on their way · 1 unknown\tcim device define node3 -i'* ]]
+  [[ "$output" == *$'hosts\tnone\tno hosts yet'* ]]
+  [[ "$output" == *"next: cim device define node3 -i (its install disk)"* ]]
+  enrolled kvm1
+  STUB_SSH_OK=172.31.1.21 run "$CIM" status
+  [[ "$output" == *$'hosts\tenrolled\t1 hosts: 1 enrolled (kvm1)\tcim host apply kvm1'* ]]
+  [[ "$output" == *"next: cim host apply kvm1"* ]]
+  # an old discovery comes before the layers
+  touch -d '2 hours ago' "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  STUB_SSH_OK=172.31.1.21 run "$CIM" status
+  [[ "$output" == *"next: cim device discover (the discovery is 2 h old)"* ]]
+}
+
+@test "status: each layer's STATUS from its entries; one above a layer that is not ok is blocked" {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1 node2
+  export STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  run "$CIM" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'hosts\tenrolled\t2 hosts: 2 enrolled (kvm1, node2)\tcim host apply kvm1'* ]]
+  [[ "$output" == *$'cluster\tblocked\t1 members (node2) · qdevice bp1\t-'* ]]
+  [[ "$output" == *$'network\tblocked\trouter\t-'* ]]
+  [[ "$output" == *$'services\tblocked\ttelemetry\t-'* ]]
+  ok_record hosts kvm1
+  ok_record hosts node2
+  run "$CIM" status
+  # node2 is not at its target (the probe and the discovery): failed
+  [[ "$output" == *$'hosts\tfailed\t2 hosts: 1 ok · 1 failed (node2)\tcim host apply node2'* ]]
+  [[ "$output" == *"next: cim host apply node2 (it is at 172.31.1.41, not 172.31.1.102)"* ]]
+  yq -i '.all.hosts.node2.target_ip = "172.31.1.41"' "$SITES/sg/inventory/hosts.yml"
+  ok_record hosts node2
+  run "$CIM" status
+  [[ "$output" == *$'hosts\tok\t2 hosts: 2 ok\t-'* ]]
+  [[ "$output" == *$'cluster\tpending\t1 members (node2) · qdevice bp1\tcim cluster apply'* ]]
+  [[ "$output" == *$'network\tblocked'* ]]
+  [[ "$output" == *"next: cim cluster apply"* ]]
+  ok_record cluster cluster
+  run "$CIM" status
+  [[ "$output" == *$'network\tpending\trouter\tcim network apply router'* && "$output" == *$'services\tblocked'* ]]
+  ok_record network router
+  run "$CIM" status
+  [[ "$output" == *$'services\tpending\ttelemetry\tcim service apply telemetry'* ]]
+  yq -i '.bad = {"kind": "nope"}' "$SITES/sg/network.yml"
+  run "$CIM" status
+  [[ "$output" == *$'network\tinvalid\trouter · bad\tcim network show bad'* ]]
+}
+
+@test "status --json: one object, the site's own state, each layer with its counts, entries and next" {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1 node2
+  export STUB_SSH_OK="172.31.1.21 172.31.1.41"
+  run --separate-stderr env -u ANFS_TABLE "$CIM" status --json </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | grep -c .)" -eq 1 ]
+  [ "$(echo "$output" | yq -p json -o json -I0 '[.site, .name, .discovered, .key_source, .key_authorized, .agent]')" = '["sg","RJ - SG",true,"file",true,"running"]' ]
+  [ "$(echo "$output" | yq -p json -o json -I0 '[.layers[].layer]')" = '["devices","hosts","cluster","network","services"]' ]
+  [ "$(echo "$output" | yq -p json -o json -I0 '[.layers[].status]')" = '["pending","enrolled","blocked","blocked","blocked"]' ]
+  [ "$(echo "$output" | yq -p json '.layers[1].counts.enrolled | tag')" = '!!int' ]
+  [ "$(echo "$output" | yq -p json '.layers[1].counts.enrolled')" -eq 2 ]
+  [ "$(echo "$output" | yq -p json -o json -I0 '.layers[0].counts')" = '{"enrolled":2,"unmanaged":1,"pending":3,"unknown":1}' ]
+  [ "$(echo "$output" | yq -p json -o json -I0 '.layers[1].entries[0]')" = '{"entry":"kvm1","status":"enrolled","next":"cim host apply kvm1"}' ]
+  [ "$(echo "$output" | yq -p json '.layers[3].entries[0].entry')" = router ]
+  [ "$(echo "$output" | yq -p json '.layers[3].entries[0].next')" = "cim network apply router" ]
+  [ "$(echo "$output" | yq -p json .next)" = "cim host apply kvm1" ]
+  [ "$(echo "$output" | yq -p json 'has("next_command")')" = false ]
+  [ "$(echo "$output" | yq -p json '[.layers[] | has("next_command")] | any')" = false ]
+  [ "$(echo "$output" | yq -p json '.agent_left | tag')" = '!!int' ]
+  # a site with nothing: still one object, exit 0
+  rm -rf "$SITES/sg"
+  site sg "RJ - SG"
+  : > "$SITES/sg/inventory/hosts.yml"
+  run --separate-stderr env -u ANFS_TABLE "$CIM" status --json --site sg </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json -o json -I0 '[.site, .layers[1].status]')" = '["sg","none"]' ]
+}
+
+@test "status --json: next is the command in full, a placeholder and all; the reason beside it" {
+  sg_site
+  run "$CIM" site key --generate
+  discover
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json .next)" = "cim device define node3 -i" ]
+  [ "$(echo "$output" | yq -p json .reason)" = "its install disk" ]
+  [ "$(echo "$output" | yq -p json '.layers[0].next')" = "cim device define node3 -i" ]
+  # node1 alone, with no MAC: its next has a placeholder, the command all the same
+  yq -i 'del(.all.hosts.gw1) | del(.all.hosts.kvm1) | del(.all.hosts.nas1) | del(.all.hosts.node2) | del(.all.hosts.node3)' "$SITES/sg/inventory/hosts.yml"
+  yq -i 'del(.all.children)' "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  run env -u ANFS_TABLE "$CIM" status --json
+  [ "$(echo "$output" | yq -p json .next)" = "cim device define <MAC> node1" ]
+  run "$CIM" status
+  [[ "$output" == *$'devices\tpending\t'*$'\tcim device define <MAC> node1'* ]]
+  [[ "$output" == *"next: cim device define <MAC> node1 (its MAC is not in hosts.yml yet)"* ]]
+}
+
+# --- The toolchain, and the Ansible ----------------------------------------------------------
+
+@test "setup -n: the tools, the venv and collections to make, the providers' cache; nothing made, no key" {
+  site sg
+  cd "$SITES/sg"
+  run "$CIM" setup -n
+  [[ "$output" == *$'venv\twould be made'* && "$output" == *$'collections\twould be installed'* ]]
+  [[ "$output" == *$'tofu\tok\tOpenTofu v1.13.9 (stand-in)'* && "$output" == *$'plugins\twould be made'* ]]
+  [[ "$output" != *$'\nkey\t'* ]]
+  [ ! -e "$XDG_DATA_HOME/cim/venv" ]
+  [ ! -e "$XDG_DATA_HOME/cim/plugins" ]
+  [ ! -e "$XDG_DATA_HOME/cim/sites/sg" ]
+}
+
+# The venv the Ansible checks run with: CIM_TEST_VENV (and CIM_TEST_COLLECTIONS), else the one
+# cim setup made in the operator's HOME, read-only. Into REPLY and TEST_COLLECTIONS.
+test_venv() {
+  local home
+  home="$(getent passwd "$(id -un)" | cut -d: -f6)"
+  REPLY="${CIM_TEST_VENV:-$home/.local/share/cim/venv}"
+  TEST_COLLECTIONS="${CIM_TEST_COLLECTIONS:-$(dirname "$REPLY")/collections}"
+}
+
+# Every task file, imported statically so Ansible parses it (a playbook's --syntax-check does not
+# load what a role includes at run time). With the operator's real venv, when there is one.
+@test "every playbook and role task file parses as Ansible" {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  for f in "$ans"/roles/*/tasks/*.yml; do
+    printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.import_tasks: %s\n' "$f" > "$HOME/p.yml"
+    ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 \
+      run "$venv/bin/ansible-playbook" --syntax-check -i localhost, "$HOME/p.yml"
+    [ "$status" -eq 0 ] || { echo "$f: $output"; false; }
+  done
+  for f in "$ans"/playbooks/*.yml; do
+    ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 \
+      run "$venv/bin/ansible-playbook" --syntax-check -i localhost, -e cluster_file=/dev/null "$f"
+    [ "$status" -eq 0 ] || { echo "$f: $output"; false; }
+  done
+}
+
+# Ansible itself refuses a host missing role or os: the skeleton's zz-groups.yml is strict, and
+# cim's ansible.cfg makes a source that will not parse an error (by default only a warning)
+@test "the site skeleton's groups are strict: Ansible will not load a host without os" {
+  local venv
+  test_venv
+  venv="$REPLY"
+  [[ -x "$venv/bin/ansible-inventory" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  mkdir -p "$HOME/inv"
+  cp "$CIM_LIB/skel/site/inventory/zz-groups.yml" "$HOME/inv/"
+  printf 'all:\n  hosts:\n    gw1: {role: unmanaged, os: unmanaged}\n    node2: {role: node, os: debian}\n' > "$HOME/inv/hosts.yml"
+  export ANSIBLE_CONFIG="$CIM_LIB/ansible/ansible.cfg" PYTHONDONTWRITEBYTECODE=1
+  run "$venv/bin/ansible-inventory" -i "$HOME/inv" --graph
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"@unmanaged"* && "$output" == *"@debian"* && "$output" == *"@storage_network"* ]]
+  printf 'all:\n  hosts:\n    gw1: {role: unmanaged}\n' > "$HOME/inv/hosts.yml"
+  run "$venv/bin/ansible-inventory" -i "$HOME/inv" --graph
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"'os' is undefined"* ]]
+}
+
+@test "the names on the hosts are cim's: the media, its mount, the export, the sudoers and sysctl files" {
+  local a="$CIM_LIB/ansible"
+  grep -q '^media_image: /srv/cim/media/ventoy.img$' "$a/roles/media/defaults/main.yml"
+  grep -q '^media_mount: /run/cim-media$' "$a/roles/media/defaults/main.yml"
+  grep -q "lookup('ansible.builtin.env', 'CIM_STATE')" "$a/roles/media/defaults/main.yml"
+  grep -q '/etc/sudoers.d/90-cim-{{ automation_user }}' "$a/roles/media/templates/preseed.cfg.j2"
+  grep -q 'dest: /etc/sudoers.d/90-cim-{{ automation_user }}' "$a/roles/bootstrap/tasks/debian.yml"
+  grep -q 'sysctl_file: /etc/sysctl.d/90-cim.conf' "$a/roles/backplane/tasks/main.yml"
+  grep -q 'dest: /etc/exports.d/cim-media.exports' "$a/roles/media/tasks/server.yml"
+  grep -q 'ansible_remote_tmp: /tmp/.ansible-cim' "$a/playbooks/group_vars/pikvm.yml"
+  # nothing renames or removes another tool's files on a host
+  ! grep -rq 'state: absent' "$a/roles/bootstrap/tasks/debian.yml" "$a/roles/backplane/tasks/main.yml"
+  ! grep -rqi 'old name' "$a"
+}
+
+@test "the cluster's play: its prerequisites as asserts, then the site's checks" {
+  local p="$CIM_LIB/ansible/playbooks/cluster.yml"
+  [ "$(yq '.[0].hosts' "$p")" = localhost ]
+  [ "$(yq '[.[0].tasks[] | keys | .[] | select(. == "ansible.builtin.assert")] | length' "$p")" -eq 5 ]
+  [ "$(yq '.[1]["ansible.builtin.import_playbook"]' "$p")" = verify.yml ]
+  ! yq -e '.[0].tasks[] | select(has("ansible.builtin.assert") | not)' "$p" >/dev/null
+}
+
+@test "the cluster's play runs: its asserts pass for members at their targets, and say which is not" {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  sg_site
+  discover
+  yq -i '.all.hosts.node2.target_ip = "172.31.1.41" | .all.hosts.nas1.target_ip = "172.31.1.161" | .all.hosts.node3.target_ip = "172.31.1.14" | .all.hosts.node1.target_ip = "172.31.1.47" | .all.hosts.node1.mac_address = "6A:00:11:22:33:44"' "$SITES/sg/inventory/hosts.yml"
+  discover
+  printf 'members: [node2, node3]\nqdevice: kvm1\nstorage: {nas: nas1}\n' > "$SITES/sg/cluster.yml"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1
+  local -a argv=("$venv/bin/ansible-playbook" -i "$SITES/sg/inventory" -i "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+    "$ans/playbooks/cluster.yml" -e "cluster_file=$SITES/sg/cluster.yml")
+  run "${argv[@]}"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"every declared host is at its target address"* ]]
+  run "${argv[@]}" --check --diff
+  [ "$status" -eq 0 ]
+  printf 'members: [node2, nas1]\n' > "$SITES/sg/cluster.yml"
+  run "${argv[@]}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"nas1 is not a node in hosts.yml"* ]]
+  printf 'members: [node2]\nqdevice: node2\n' > "$SITES/sg/cluster.yml"
+  run "${argv[@]}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"qdevice node2 is not a host in hosts.yml, or is a member"* ]]
+  yq -i '.all.hosts.node2.target_ip = "172.31.1.102"' "$SITES/sg/inventory/hosts.yml"
+  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "${argv[@]}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"node2 is at 172.31.1.41"* ]]
+}

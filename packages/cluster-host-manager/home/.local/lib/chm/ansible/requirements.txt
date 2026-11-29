@@ -1,3 +1,0 @@
-# chm's Ansible and what its plays need, pinned. Installed into ~/.local/share/cm/chm/venv by `chm setup`.
-ansible-core==2.22.0
-netaddr==1.3.0          # ansible.utils ipaddr/ipmath filters (storage_ip)

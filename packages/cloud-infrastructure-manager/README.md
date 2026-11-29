@@ -1,0 +1,130 @@
+# cloud-infrastructure-manager (cim)
+
+What a site's cloud *is*: its metal, its hosts, its cluster, its network and its services,
+converged in layers from one site directory. The design is backplane's `docs/cim.md`; the build
+plan `docs/cim-plan.md`; the Ansible and boot-media detail `docs/cim-hosts.md`, the router and
+telemetry `docs/cim-network.md` and `docs/cim-services.md`.
+
+## A site
+
+A directory with a `site.yml`, in `$CIM_SITES_DIR` (`cim site new <site>` makes one, from
+`~/.local/lib/cim/skel/site/`, with its key):
+
+| File | Declares | Layer (noun) |
+|---|---|---|
+| `site.yml` | the site: its name, cim's version, discovery's max age, the tofu backend, the API endpoint | |
+| `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
+| `cluster.yml` | members, corosync links, qdevice, storage | `cluster` (`cim cluster`) |
+| `network.yml` | one entry per top-level key, naming its kind (`router: {kind: vyos, ...}`) | `network` (`cim network`) |
+| `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`) | `services` (`cim service`) |
+| `ssh/authorized_keys` | the public keys the site's hosts allow | |
+
+The site a command works on: `--site`, else the site directory you are in, else `CIM_SITE`
+(the environment, or `cim site use <site>`, which writes it to `~/.config/cim/cim.local.env`),
+else the only site in `CIM_SITES_DIR`. Every list and `cim status` name it first, on stderr
+(`site sg · RJ - SG`; not in `--json`).
+
+## Commands
+
+| Command | What |
+|---|---|
+| `cim status [--json]` | every layer's STATUS, a summary, its NEXT; the one next thing to do |
+| `cim plan`, `cim apply [-y]`, `cim verify` | the whole site: every layer in order (apply: behind the gate, stopping at the first blocked or failed) |
+| `cim site new\|list\|show\|use\|key\|agent` | the sites, the one cim uses, its key and agent |
+| `cim device list\|show\|discover\|define\|prepare\|enroll\|remove` | the metal, on its way to hosts |
+| `cim host list\|show\|log\|ssh\|update` | the enrolled |
+| `cim host plan\|apply\|verify [HOST…]` | the hosts layer: the hosts named, else every host |
+| `cim cluster show\|plan\|apply\|verify` | the cluster |
+| `cim network list\|show\|plan\|apply\|verify\|destroy [ENTRY…]` | network.yml's entries |
+| `cim service list\|show\|plan\|apply\|verify\|destroy [ENTRY…]` | services.yml's entries |
+| `cim media list\|add\|rm\|apply\|verify\|attach\|detach` | the boot media |
+| `cim kinds`, `cim setup` | the kinds network and service entries can be; this machine's toolchain |
+
+A noun's `plan`, `apply` and `verify` take its entries by name (`cim host apply node2 node3`,
+`cim network apply router`); none is every entry. An unknown name is 64, listing what exists.
+`show` and `destroy` take one entry (destroy: a network or service entry, confirmed by typing
+its name).
+
+The lists (`site list`, `device list`, `host list`, `network list`, `service list`, `media
+list`, `kinds`, `setup`) take anfs's list flags and nothing of their own: patterns over the
+first column (`cim device ls 'node*'`), a filter per column (`--status=^enrolled`, what is on
+its way; `--status=discovered`, what nobody declares), `--sort=`, `--columns=`. `host list` is
+`HOST STATUS NEXT ROLE OS TARGET UPDATED`, with the MAC, the current and the storage address in
+`--json` (and `--columns=host,mac`); it probes only the hosts the patterns and filters leave.
+
+**NEXT** is the command to type, in full: `cim host apply bp1`, `cim device enroll kvm1`, `cim
+device define <MAC> node1`, `cim cluster apply`, `cim network apply router`, `ssh-keygen -f …
+-R …` (a host key that changed); `-` when nothing. A list's cell is the bare command; `show`
+adds why after it, in brackets (`--json`: `next`, and `reason`).
+
+**STATUS** of a host: `enrolled` (no apply has passed since its enroll), `ok`, `changed`,
+`failed` (its last apply, verify or update failed, it is not at its target, or the key no longer
+logs in), `missing`. A cluster, network or service entry: `pending` (never applied), `ok`,
+`changed`, `failed`, `invalid`. A passing enroll starts the host's record afresh.
+
+What each layer runs:
+
+| Layer | plan | apply | verify |
+|---|---|---|---|
+| hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
+| cluster | the members against the last apply's, `cluster.yml --check --diff` | `cluster.yml` | `verify.yml` |
+| network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one | the kind's `verify.sh`, if any |
+
+`cim host update H…` runs `update.yml` (PiKVMs: `pikvm-update`), recorded: a pass is the host's
+UPDATED, a failure its STATUS (NEXT `cim host update H`) until one passes.
+
+**The gate:** a layer is applied only while every entry of the layer below is `ok` by its
+record (applied, fingerprint unchanged, no failed run since); else 75, with the entries that
+block it and their NEXT. **Confirmation:** without a fresh plan, apply shows the plan and asks;
+`-y` does not ask; with no terminal a plan with no `-` line goes ahead, one with any is 64.
+**The key** is made only by `cim site new` and `cim site key --generate`; anything else finding
+none is 77.
+
+## Logs
+
+Every run's whole output is a run log, `~/.local/state/cim/sites/<site>/logs/runs/<stamp>-<action>.log`.
+Each host has its own, `logs/hosts/<host>.log`: every Ansible run that touched it (a line with
+when, the command as typed and the run log; its tasks with its results only, a failure's
+`[ERROR]` and `{...}` blocks with it; then `passed` or `failed` and its PLAY RECAP counts; a
+plan's check run marked as one), and a line for each step of its life that is not a play
+(defined, prepared, enrolled afresh, removed; kept after its removal). `cim host log H` prints
+it (`-f` follows, `--failed` the last failed run, `-n N` the last N runs); `cim host show H` of
+a failed host names the failed task and its run.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| The library, the commands, the Ansible, the kinds, the skeleton | `~/.local/lib/cim/` (`sh/`, `sh/cmd/`, `ansible/`, `kinds/`, `skel/`) |
+| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/` |
+| The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
+| The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
+| The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |
+| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment: `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` |
+
+A record is one line per fact, `<fact> <epoch> <detail>`: `enrolled <fp>` (a host), `applied
+<fp>`, `failed <run>…` (apply, verify, update: the runs whose last one failed), `verified -`,
+`updated -` (a host), `members <host>...` (the cluster).
+
+## The library, for another tool (ctm)
+
+```bash
+CIM_LIB_DIR="${CIM_LIB_DIR:-$HOME/.local/lib/cim}"
+[[ -f "$CIM_LIB_DIR/sh/cim.sh" ]] || { echo "ctm: stack/cloud-infrastructure-manager is not installed" >&2; exit 69; }
+source "$CIM_LIB_DIR/sh/cim.sh"
+```
+
+After anfs's `paths.sh log.sh cli.sh table.sh`. Functions only, prefixed `cim_`; `sh/cim.sh`'s
+header lists the files. cim's own commands are in `sh/cmd/`, which the library does not source.
+
+## Tests
+
+```
+bats packages/cloud-infrastructure-manager/tests </dev/null
+cd packages/cloud-infrastructure-manager/home/.local/lib/cim/kinds/<kind> && tofu init -backend=false && tofu test
+```
+
+A temp HOME with a link to anfs's libraries (`ANFS_TEST_LIB`, else `~/.local/lib/anfs`), the
+agents in the test's `CIM_RUNTIME_DIR` (the live one is refused under bats), stand-ins for ssh,
+ansible-playbook, OpenTofu (through a mise stand-in), pikvm and sudo. The Ansible syntax checks
+use `CIM_TEST_VENV`, else `~/.local/share/cim/venv`, when there is one.

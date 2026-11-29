@@ -1,7 +1,0 @@
-#cloud-config
-# Made by csm: the router's whole configuration. VyOS applies these at first boot, then commits
-# and saves them; only write_files and vyos_config_commands are read, so the login is set here too.
-vyos_config_commands:
-%{ for c in commands ~}
-  - ${jsonencode(c)}
-%{ endfor ~}
