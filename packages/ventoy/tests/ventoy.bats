@@ -94,27 +94,33 @@ EOF
   file: fed-{version}-{arch}.iso
   url: https://example.invalid/{file}
 EOF
-  # what iso update found: alp's newest is 3.2.0; fed has not been looked up
+  # what iso catalog update found: alp's newest is 3.2.0; fed has not been looked up
   mkdir -p "$XDG_CACHE_HOME/anfs"
   printf 'alp\tamd64\t3.2.0\talp-3.2.0-x86_64.iso\t\t\t2026-11-19\n' > "$XDG_CACHE_HOME/anfs/iso-releases.tsv"
   mkdir -p "$STICK/sub"
   printf a > "$STICK/debian-13.iso"; printf b > "$STICK/alp-3.1.0-x86_64.iso"
   printf c > "$STICK/sub/alp-3.2.0-x86_64.iso"; printf d > "$STICK/fed-44-x86_64.iso"; printf e > "$STICK/mine.iso"
-  run "$VENTOY" ls
+  run "$VENTOY" ls disk:
   [ "$status" -eq 0 ]
   # 3.2.0 is on the disk too: 3.1.0 is replaced (disk prune's), not merely outdated
-  [[ "$output" == *$'\t'"replaced"$'\t'"alp@3.1.0"$'\t'"3.2.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
-  [[ "$output" == *$'\t'"current"$'\t'"debian"$'\t'"-"$'\t'"debian-13.iso"* ]]
-  [[ "$output" == *$'\t'"unchecked"$'\t'"fed@44"$'\t'"-"$'\t'"fed-44-x86_64.iso"* ]]
-  [[ "$output" == *$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"mine.iso"* ]]
-  [[ "$output" == *$'\t'"current"$'\t'"alp@3.2.0"$'\t'"3.2.0"$'\t'"sub/alp-3.2.0-x86_64.iso"* ]]
-  run "$VENTOY" ls 'disk:sub/*'
+  [[ "$output" == *"alp"$'\t'"replaced"$'\t'"amd64"$'\t'"3.1.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
+  [[ "$output" == *"debian"$'\t'"current"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"* ]]
+  [[ "$output" == *"fed"$'\t'"unchecked"$'\t'"amd64"$'\t'"44"$'\t'"fed-44-x86_64.iso"* ]]
+  [[ "$output" == *"-"$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"mine.iso"* ]]
+  [[ "$output" == *"alp"$'\t'"current"$'\t'"amd64"$'\t'"3.2.0"$'\t'"sub/alp-3.2.0-x86_64.iso"* ]]
+  # some of them: the list flags (a place takes no glob)
+  run "$VENTOY" ls disk: --file='sub/*'
   [ "${#lines[@]}" -eq 1 ]
+  run "$VENTOY" ls disk: --iso=alp --status=^replaced --columns=file
+  [ "$output" = "sub/alp-3.2.0-x86_64.iso" ]
   rm "$STICK/sub/alp-3.2.0-x86_64.iso"
+  run "$VENTOY" ls disk: --file='alp*'
+  [[ "$output" == *"alp"$'\t'"outdated"$'\t'"amd64"$'\t'"3.1.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
+  run env -u ANFS_TABLE "$VENTOY" ls disk: --file=mine.iso --json
+  [[ "$output" == *'"iso":null,"status":"unlisted","architecture":null,"version":null,"file":"mine.iso","size":"1","newest":null}'* ]]
   run "$VENTOY" ls 'disk:alp*'
-  [[ "$output" == *$'\t'"outdated"$'\t'"alp@3.1.0"$'\t'"3.2.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
-  run env -u ANFS_TABLE "$VENTOY" ls disk:mine.iso --json
-  [[ "$output" == *'"status":"unlisted","release":null,"newest":null,"iso":"mine.iso"}'* ]]
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--file='alp*'"* ]]
   run "$VENTOY" ls "$STICK"
   [ "$status" -eq 64 ]
 }
@@ -126,13 +132,15 @@ EOF
   run "$VENTOY" ls store:
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 3 ]
-  [[ "$output" == *$'\t'"not on disk"$'\t'"arch"$'\t'"arch.iso"* ]]
-  [[ "$output" == *$'\t'"on disk"$'\t'"debian"$'\t'"debian-13.iso"* ]]
-  [[ "$output" == *$'\t'"not on disk"$'\t'"-"$'\t'"stray.iso"* ]]
-  run "$VENTOY" ls 'store:deb*'
+  [[ "$output" == *"arch"$'\t'"not on disk"$'\t'"amd64"$'\t'"-"$'\t'"arch.iso"* ]]
+  [[ "$output" == *"debian"$'\t'"on disk"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"* ]]
+  [[ "$output" == *"-"$'\t'"not on disk"$'\t'"-"$'\t'"-"$'\t'"stray.iso"* ]]
+  run "$VENTOY" ls store: --iso='deb*'
   [ "${#lines[@]}" -eq 1 ]
-  run env -u ANFS_TABLE "$VENTOY" ls store:arch.iso --json
-  [[ "$output" == *'"status":"not on disk","release":"arch","iso":"arch.iso"}'* ]]
+  run "$VENTOY" ls --status='not on disk' --sort=file --columns=file
+  [ "$output" = $'arch.iso\nstray.iso' ]
+  run env -u ANFS_TABLE "$VENTOY" ls store: --file=arch.iso --json
+  [[ "$output" == *'"iso":"local/arch","status":"not on disk","architecture":"amd64","version":null,"file":"arch.iso","size":"5","newest":null}'* ]]
   # completion: the places, the disk's ISOs (a directory: no mount), the store's files, the ids
   run "$VENTOY" __complete ls ""
   [[ "$output" == *"disk:"*"store:"* ]]
@@ -193,50 +201,28 @@ EOF
   [ "$output" = "$STICK" ]
 }
 
-@test "isos and get are gone: the iso group replaces them, with iso catalogs" {
+@test "isos, get and the iso group are gone: the catalog and the store are the iso tool's" {
   run "$VENTOY" isos
   [ "$status" -eq 64 ]
   run "$VENTOY" get debian
   [ "$status" -eq 64 ]
-  run "$VENTOY" iso
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Usage: ventoy iso <list|catalogs|update|show|pull|add|remove|path|prune>"* ]]
-  run "$VENTOY" iso catalogs
-  [[ "${lines[0]}" == "local"$'\t'*"isos.yml"$'\t'"2"$'\t'"ok" ]]
-}
-
-@test "iso ls -c is the catalogue and iso ls the store, the same rows as anfs's" {
+  run "$VENTOY" iso ls
+  [ "$status" -eq 64 ]
+  run "$VENTOY" __complete copy ""
+  [[ "$output" == *$'\n'"store:debian"$'\n'* && "$output" == *$'\n'"store:arch"* ]]
+  local iso="$HOME/.local/lib/anfs/../../bin/iso"
+  [[ -x "$iso" ]] || skip "no iso beside the libraries"
   touch "$STORE/debian-13.iso" "$STORE/stray.iso"
   echo sum > "$STORE/debian-13.iso.sha256"
-  run "$VENTOY" iso ls -c
+  run "$iso" catalog ls
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "debian"$'\t'"present"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
-  [ "${lines[1]}" = "arch"$'\t'"missing"$'\t'"amd64"$'\t'"-"$'\t'"arch.iso"$'\t'"-" ]
-  [ "${#lines[@]}" -eq 2 ]
-  local catalog="$output"
-  run "$VENTOY" iso ls
-  [[ "${lines[0]}" == "debian"$'\t'"verified"$'\t'"debian-13.iso"$'\t'0* ]]
-  [[ "${lines[1]}" == "-"$'\t'"unlisted"$'\t'"stray.iso"$'\t'0* ]]
-  local store="$output" anfs="$HOME/.local/lib/anfs/../../bin/anfs"
-  run "$VENTOY" __complete copy ""
-  [[ "$output" == *"store:debian"$'\n'"store:arch"* ]]
-  run "$VENTOY" __complete iso pull ""
-  [ "$output" = "debian"$'\n'"arch" ]
-  [[ -x "$anfs" ]] || skip "no anfs beside the libraries to compare with"
-  run "$anfs" iso ls -c
-  [ "$output" = "$catalog" ]
-  run "$anfs" iso ls
-  [ "$output" = "$store" ]
-}
-
-@test "iso pull downloads into the store, and iso remove deletes from it" {
-  curl_stub
-  run "$VENTOY" iso pull arch
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STORE/arch.iso")" = "from https://example.invalid/arch.iso" ]
-  run "$VENTOY" iso rm -y arch
-  [ "$status" -eq 0 ]
-  [ ! -e "$STORE/arch.iso" ]
+  [[ "${lines[0]}" == "local/debian"$'\t'"present"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
+  [ "${lines[1]}" = "local/arch"$'\t'"missing"$'\t'"amd64"$'\t'"-"$'\t'"arch.iso"$'\t'"-" ]
+  run "$iso" ls
+  [[ "${lines[0]}" == "local/debian"$'\t'"verified"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
+  [[ "${lines[1]}" == "-"$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"stray.iso"$'\t'0* ]]
+  run "$iso" src ls
+  [[ "${lines[0]}" == "local"$'\t'*"isos.yml"$'\t'"2"$'\t'"ok" ]]
 }
 
 @test "cp needs a place for every source and a destination last, and downloads nothing" {
@@ -252,7 +238,7 @@ EOF
   [[ "$output" == *"nothing in the store matches store:nope"* ]]
   run "$VENTOY" cp store:arch disk:
   [ "$status" -eq 1 ]
-  [[ "$output" == *"arch is not in the store (download it with: ventoy iso pull arch)"* ]]
+  [[ "$output" == *"arch is not in the store (download it with: iso pull arch)"* ]]
   [ ! -e "$STORE/arch.iso" ]
   run "$VENTOY" cp store:debian 'disk:x*'
   [ "$status" -eq 64 ]
@@ -291,7 +277,7 @@ sha256() {
   fi
 }
 
-@test "copy disk: store: brings what the catalogue names into the store, checked" {
+@test "copy disk: store: brings what the catalog names into the store, checked" {
   cat > "$XDG_CONFIG_HOME/anfs/isos.yml" <<EOF
 ---
 - id: debian
@@ -312,14 +298,14 @@ EOF
   [ "$(cat "$STORE/debian-13.iso.id")" = debian:amd64 ]
   [[ "$output" == *"arch: arch.iso is not its file"* ]]
   [ ! -e "$STORE/arch.iso" ] && [ ! -e "$STORE/arch.iso.part" ]
-  [[ "$output" == *"other.iso: skipped, no catalogue entry names other.iso"* ]]
+  [[ "$output" == *"other.iso: skipped, no catalog entry names other.iso"* ]]
   [ ! -e "$STORE/other.iso" ]
   run "$VENTOY" copy 'disk:deb*' store:
   [ "$status" -eq 0 ]
   [[ "$output" == *"debian: debian-13.iso is in the store already"* ]]
 }
 
-@test "copy -a disk: store: adds what the catalogue does not name as an entry of your own" {
+@test "copy -a disk: store: adds what the catalog does not name as an entry of your own" {
   command -v yq >/dev/null && yq --version 2>&1 | grep -q mikefarah || skip "no mikefarah yq"
   printf other > "$STICK/other.iso"
   run "$VENTOY" copy -a 'disk:other*' store:
@@ -399,9 +385,9 @@ STUB
   printf '%s\n' "/dev/sdb usb yes $HOME/media/Ventoy" "/dev/sdc usb no -" > "$HOME/disks.txt"
   run "$VENTOY" disk path
   [ "$output" = /dev/sdb ]
-  run "$VENTOY" ls
+  run "$VENTOY" ls disk:
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"a.iso" && "${#lines[@]}" -eq 1 ]]
+  [[ "$output" == "-"$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"a.iso"* && "${#lines[@]}" -eq 1 ]]
   [ ! -e "$HOME/mount.log" ]
   run "$VENTOY" disk status
   [ "$status" -eq 0 ]
@@ -412,7 +398,7 @@ STUB
 @test "the disk is found and mounted for the command when it is not mounted, then unmounted" {
   disk_stubs
   echo "/dev/sdb usb yes -" > "$HOME/disks.txt"
-  run "$VENTOY" ls
+  run "$VENTOY" ls disk:
   [ "$status" -eq 0 ]
   grep -q "^mount -o ro,uid=$(id -u),gid=$(id -g) /dev/sdb1 " "$HOME/mount.log"
   grep -q "^umount " "$HOME/mount.log"
@@ -421,14 +407,14 @@ STUB
 @test "no Ventoy disk, or more than one: VENTOY_DISK has to say" {
   disk_stubs
   echo "/dev/sdc usb no -" > "$HOME/disks.txt"
-  run "$VENTOY" ls
+  run "$VENTOY" ls disk:
   [ "$status" -eq 69 ]
   [[ "$output" == *"no Ventoy disk plugged in"* ]]
   printf '%s\n' "/dev/sdb usb yes -" "/dev/sdc usb yes -" > "$HOME/disks.txt"
-  run "$VENTOY" ls
+  run "$VENTOY" ls disk:
   [ "$status" -eq 1 ]
   [[ "$output" == *"2 Ventoy disks plugged in (/dev/sdb /dev/sdc)"*"VENTOY_DISK"* ]]
-  VENTOY_DISK="$STICK" run "$VENTOY" ls
+  VENTOY_DISK="$STICK" run "$VENTOY" ls disk:
   [ "$status" -eq 0 ]
   VENTOY_DISK=/dev/sdc run "$VENTOY" disk path
   [ "$output" = /dev/sdc ]
@@ -443,7 +429,7 @@ STUB
 @test "a disk image as a target needs Linux" {
   [[ "$(uname -s)" != Linux ]] || skip "this is Linux"
   : > "$HOME/v.img"
-  VENTOY_DISK="$HOME/v.img" run "$VENTOY" list
+  VENTOY_DISK="$HOME/v.img" run "$VENTOY" list disk:
   [ "$status" -eq 69 ]
   [[ "$output" == *"disk images need Linux (losetup)"* ]]
 }
@@ -474,7 +460,7 @@ STUB
 @test "an image that is attached already is not attached a second time" {
   linux_stubs
   : > "$HOME/v.img"
-  ATTACHED=/dev/loop7 VENTOY_DISK="$HOME/v.img" run "$VENTOY" list
+  ATTACHED=/dev/loop7 VENTOY_DISK="$HOME/v.img" run "$VENTOY" list disk:
   [ "$status" -eq 1 ]
   [[ "$output" == *"is already attached as /dev/loop7"* ]]
   [ "$(cat "$HOME/losetup.log")" = "losetup -j $HOME/v.img" ]
@@ -525,8 +511,8 @@ EOF
   [ "$(cat "$STORE/alp-3.1.0-aarch64.iso.id")" = "alp@3.1.0:arm64" ]
   [ "$(cat "$STORE/alp-3.1.0-x86_64.iso.sha256")" = "$(sha256 old)" ]
   run "$VENTOY" ls store:
-  [[ "$output" == *"alp@3.1.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
-  [[ "$output" == *"alp@3.2.0"$'\t'"alp-3.2.0-x86_64.iso"* ]]
+  [[ "$output" == *"alp"$'\t'*$'\t'"amd64"$'\t'"3.1.0"$'\t'"alp-3.1.0-x86_64.iso"* ]]
+  [[ "$output" == *"alp"$'\t'*$'\t'"amd64"$'\t'"3.2.0"$'\t'"alp-3.2.0-x86_64.iso"* ]]
   # the id is the newest of VENTOY_ARCH's in the store; cp keeps the disk's older one beside it,
   # and says disk prune deletes it; which deletes only that one (never arm64's, the only one of it)
   rm -f "$STICK"/*.iso
@@ -663,4 +649,78 @@ udisksctl mount -b ${d}1" ]
   ON_DISK=1.1.18 run "$VENTOY" disk prepare
   [[ "$output" != *"Fetching"* ]]
   [ "$(wc -l < "$HOME/fetched")" -eq 1 ]
+}
+
+@test "plugin sync: adds and updates what differs, leaves what is the same, and lists each" {
+  mkdir -p "$HOME/build/script" "$STICK/ventoy/script"
+  echo '{"auto_install": []}' > "$HOME/build/ventoy.json"
+  echo "new" > "$HOME/build/script/pve2.cfg"
+  echo "same" > "$HOME/build/script/pve3.cfg"
+  echo "old" > "$STICK/ventoy/script/pve2.cfg"
+  echo "same" > "$STICK/ventoy/script/pve3.cfg"
+  run "$VENTOY" plugin sync "$HOME/build"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'script/pve2.cfg\tupdated'* ]]
+  [[ "$output" == *$'script/pve3.cfg\tsame'* ]]
+  [[ "$output" == *$'ventoy.json\tadded'* ]]
+  [ "$(cat "$STICK/ventoy/script/pve2.cfg")" = new ]
+  [ "$(cat "$STICK/ventoy/ventoy.json")" = '{"auto_install": []}' ]
+}
+
+@test "plugin sync: removes what the directory does not have, asking first; -y does not ask; the record is never touched" {
+  mkdir -p "$HOME/build" "$STICK/ventoy/script"
+  echo '{}' > "$HOME/build/ventoy.json"
+  echo "gone" > "$STICK/ventoy/script/old.cfg"
+  echo '{"ventoy": "1.1.0"}' > "$STICK/ventoy/anfs.json"
+  # no terminal and no -y: refused, nothing changed
+  run "$VENTOY" plugin sync "$HOME/build"
+  [ "$status" -eq 77 ]
+  [ -f "$STICK/ventoy/script/old.cfg" ] && [ ! -f "$STICK/ventoy/ventoy.json" ]
+  run "$VENTOY" plugin sync -y "$HOME/build"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'script/old.cfg\tremoved'* ]]
+  [ ! -e "$STICK/ventoy/script" ]                      # emptied, so gone
+  [ -f "$STICK/ventoy/anfs.json" ] && [ -f "$STICK/ventoy/ventoy.json" ]
+  [[ "$output" != *anfs.json* ]]
+}
+
+@test "plugin sync -n says what would change and changes nothing; --json is the rows" {
+  mkdir -p "$HOME/build" "$STICK/ventoy"
+  echo '{}' > "$HOME/build/ventoy.json"
+  echo "x" > "$STICK/ventoy/stale.cfg"
+  run "$VENTOY" plugin sync -n "$HOME/build"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'ventoy.json\twould add'* && "$output" == *$'stale.cfg\twould remove'* ]]
+  [ -f "$STICK/ventoy/stale.cfg" ] && [ ! -f "$STICK/ventoy/ventoy.json" ]
+  run env -u ANFS_TABLE "$VENTOY" plugin sync -n --json "$HOME/build"
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json '.[] | select(.file == "ventoy.json") | .status')" = "would add" ]
+}
+
+@test "plugin sync refuses an invalid ventoy.json, the record in the source, and a missing directory" {
+  mkdir -p "$HOME/build"
+  echo '{"auto_install": [' > "$HOME/build/ventoy.json"
+  run "$VENTOY" plugin sync -y "$HOME/build"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not valid JSON; nothing changed"* ]]
+  [ ! -e "$STICK/ventoy/ventoy.json" ]
+  echo '{}' > "$HOME/build/ventoy.json"
+  echo '{}' > "$HOME/build/anfs.json"
+  run "$VENTOY" plugin sync -y "$HOME/build"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"disk prepare's record"* ]]
+  run "$VENTOY" plugin sync -y "$HOME/nowhere"
+  [ "$status" -eq 1 ]
+}
+
+@test "plugin list: the files under ventoy/, without the record" {
+  mkdir -p "$STICK/ventoy/script"
+  echo '{}' > "$STICK/ventoy/ventoy.json"
+  echo x > "$STICK/ventoy/script/pve2.cfg"
+  echo '{}' > "$STICK/ventoy/anfs.json"
+  run "$VENTOY" plugin ls
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"script/pve2.cfg"* && "$output" == *"ventoy.json"* && "$output" != *anfs.json* ]]
+  run "$VENTOY" plugin ls 'script/*' --columns=file
+  [ "$output" = script/pve2.cfg ]
 }
