@@ -52,7 +52,7 @@ either. `4M` is the only portable spelling.
 
 **`sha256sum` on Linux, `shasum -a 256` on macOS** — `sha256_stdin` picks.
 
-**`image.yml`'s `sha256` is the catalogue's `extract_sha256`** — the hash of the
+**`image.yml`'s `sha256` is the catalog's `extract_sha256`** — the hash of the
 *decompressed* `.img`, not of the `.img.xz`. Verification therefore streams the image
 through the decompressor before writing.
 

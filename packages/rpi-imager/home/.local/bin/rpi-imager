@@ -116,7 +116,7 @@ variable is a hard error: a silently blank password hash makes a Pi you cannot l
 
 The image is written with dd, not by the Raspberry Pi Imager CLI: as of Imager
 2.0.11.1 every `--cli` write deadlocks on macOS before transferring a byte. The
-Imager app is still used for its catalogue and GUI. Writing .img.xz needs xz.
+Imager app is still used for its catalog and GUI. Writing .img.xz needs xz.
 
 Environment:
   RPI_IMAGER_CONFIG_HOME  Profile directory (default ~/.config/rpi-imager)
@@ -508,7 +508,7 @@ image_stream() {
   esac
 }
 
-# image.yml's sha256 is the catalogue's extract_sha256 — the hash of the DECOMPRESSED
+# image.yml's sha256 is the catalog's extract_sha256 — the hash of the DECOMPRESSED
 # .img, not of the .img.xz. Checking before writing costs one extra decompression pass
 # but needs no scratch space and never leaves a corrupt card behind.
 verify_image() {
@@ -520,7 +520,7 @@ verify_image() {
   echo "Verify:   checking image checksum..." >&2
   got="$(image_stream "$file" | sha256_stdin | awk '{ print $1 }')"
   [[ "$got" == "$want" ]] || die \
-    "image checksum mismatch\n  expected %s\n  got      %s\n  image.yml's sha256 must be the catalogue's extract_sha256 (the DECOMPRESSED .img)" \
+    "image checksum mismatch\n  expected %s\n  got      %s\n  image.yml's sha256 must be the catalog's extract_sha256 (the DECOMPRESSED .img)" \
     "$want" "$got"
 }
 

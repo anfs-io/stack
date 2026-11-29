@@ -8,7 +8,7 @@ psm itself is part of anfs.
 ## Usage
 
 ```bash
-ppm list @ai
+ppm list --categories=ai
 ppm install [PACKAGE]
 ```
 

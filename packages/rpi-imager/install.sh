@@ -17,7 +17,7 @@ _rpi_version_ge() {
 post_install() {
   [[ "$(os)" == "macos" ]] || return 0
 
-  # The app is a convenience (GUI + image catalogue), not a requirement: rpi-imager
+  # The app is a convenience (GUI + image catalog), not a requirement: rpi-imager
   # writes cards with dd because Imager's own --cli deadlocks on macOS. So a missing or
   # old app is worth mentioning, never worth failing the install over.
   if [[ ! -x "$RPI_IMAGER_APP" ]]; then

@@ -11,7 +11,7 @@ packages/<name>/     package.yml (required), optional install.sh and home/ (stow
 containers/<name>/   pcm
 machines/profiles.yml   pmm: the standard machine shapes (small, medium, large, xlarge)
 skills/<name>/       psm
-isos/isos.yml        the ISO catalogue (anfs iso, ventoy cp, pmm media)
+isos/isos.yml        the ISO catalog (anfs iso, ventoy cp, pmm media)
 docs/<category>.md   what each category holds
 ```
 
@@ -43,26 +43,37 @@ rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log"
 `home/.config/sh/<tool>.sh` through `_anfs_cd` (core's AGENTS.md, "Shell Integration"); `ovm cd`
 is the one here.
 
-`isos/isos.yml` is this source's ISO catalogue (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `anfs iso update`): what `anfs iso pull <id>`
+`isos/isos.yml` is this source's ISO catalog (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`
 downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
 and what a pmm machine names in `media:`. The `iso` group (`list`, `catalogs`, `update`, `show`, `pull`, `add`,
 `remove`, `path`, `prune`) is core's, written once and adopted by `anfs`, `pmm` and `ventoy`
 with one call (`anfs_iso_cli`); its keys are in core's table.
 
-On it: `ventoy`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, `pikvm`, `ssh-key`
+On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, `pikvm`, `ssh-key`
 (ssh), `git-account` (git: run as `git account`), `ovm` and `chorus` (obsidian). Not yet:
 `rpi-imager`, `firstmate`.
 
 | Command | Keys |
 | --- | --- |
 | `ventoy disk list` | `device`, `size`, `ventoy` (`yes`: a VTOYEFI partition, so Ventoy is on it; `no`), `usb_id`, `bus_addr`, `mounted`, `name` |
-| `ventoy list [disk:[glob]]` | `size`, `status` (`current`, `replaced`: a newer release of it is on the disk, `ventoy disk prune` deletes it, `outdated`: a newer release is known, `unchecked`: none found yet, `unlisted`: no entry names it), `release` (`<id>@<version>`, or `<id>` for an entry with no version; null: none names it), `newest` (the newest release known; null: none), `iso` (its path on the disk) |
-| `ventoy list store:[glob]` | `size`, `status` (`on disk`, `not on disk`; null: the disk is not mounted), `release` (the release the catalogue says the file is; null: none names it), `iso` |
+| `ventoy list disk:` | `iso` (`<source>/<id>`, as `iso list`'s; null: none names it), `status` (`current`, `replaced`: a newer release of it is on the disk, `ventoy disk prune` deletes it, `outdated`: a newer release is known, `unchecked`: none found yet, `unlisted`: no entry names it), `architecture`, `version` (null: an entry with none), `file` (its path on the disk), `size`, `newest` (the newest release known; null: none; `--json` only) |
+| `ventoy list [store:]` (the default) | `iso`, `status` (`on disk`, `not on disk`; null: the disk is not mounted), `architecture`, `version`, `file`, `size`: `iso list`'s columns; `newest` (null) |
+| `ventoy plugin list` | `file` (its path under the disk's `ventoy/`; the record `anfs.json` is left out), `size` |
+| `ventoy plugin sync <dir>` | `file`, `status` (`added`, `updated`, `removed`, `same`; with `-n`: `would add`, `would update`, `would remove`) |
 | `ventoy disk status [--json]` | one object: `disk`, `size`, `name`, `mounted` (null: not mounted), `ventoy` (the version `disk prepare` recorded on it, `ventoy/anfs.json`; null: none), `prepared` (its date), `pinned` (the release `pins.yml` pins, or `VENTOY_HOME`'s), `state` (`current`, `outdated`, `newer`, `unknown`) |
+| `cim site list` | `site`, `status` (`ok`, `no inventory`, `no name in site.yml`), `current` (`true` for the site a command works on when none is named), `name`, `lan`, `dir` |
+| `cim device list` | `device` (a defined device's name; a discovered one's address), `status` (`discovered`, `defined`, `present`, `prepared`, `enrolled`), `next` (the command that takes it on, in full; `-`: unmanaged, or a host), `role`, `os`, `mac`, `ip`, `target`, `vendor`, `entry` (the network or service entry that put it on the LAN; `--json` only, with `vendor`) |
+| `cim network list`, `cim service list` | `entry`, `status` (`pending`, `ok`, `changed`, `failed`, `invalid`), `next`, `kind`, `applied` (its last passing apply), `detail`, `dir` (its run directory; `--json` only, with `detail`) |
+| `cim host list` | `host`, `status` (`enrolled`, `ok`, `changed`, `failed`, `missing`), `next` (the command, in full), `role`, `os`, `target`, `updated` (its last passing update; ISO 8601, UTC), `mac`, `current`, `storage` (`--json` only, the last three) |
+| `cim setup` | `item` (`uv`, `tofu`, `nmap`, `yq`, `ssh-keygen`, `ssh-agent`, `venv`, `collections`, `plugins`), `status` (`ok`, `missing`, `wrong`, `made`, `updated`, `installed`, `not made`; with `-n`: `would be made`, `would be updated`, `would be installed`), `detail` |
+| `cim site show --json`, `cim site key --json` | one object: `site show`: `site`, `name`, `from` (why it is the site, in words: `--site`, the directory, `CIM_SITE`, the only site), `dir`, `conf`, `inventory`, `hosts`, `state`, `data`, `discovered` (null: none yet), `discovered_age`, `key_source` (`env`, `file`, `none`), `key` (the fingerprint), `key_authorized`, `agent`, `playbook` (the line to run one by hand), `outputs` (`network`, `services`: what each applied entry publishes); `site key`: `site`, `source`, `file`, `key`, `authorized`, `keys` (how many the site allows) |
 | `gem-local list` | `gem`, `status` (`ok`, `missing`: the link's repo dir is gone), `dir` |
 | `gem-local src list` | `path`, `status` (`ok`, `missing`) |
 | `remotefs list` | `label`, `remote`, `mountpoint`, `state` (`mounted`, `unmounted`, `stale`) |
-| `pikvm msd list` | `size`, `image` |
+| `pikvm msd list` | `image`, `size` |
+| `pikvm msd reset --json` | one object: `host`, `reset` (`true`); refused (exit 1) while an image is connected |
+| `pikvm update --check` | `package`, `from`, `to` (the installed and the newer version) |
+| `pikvm status --json` | one object: `host`, `hostname`, `model`, `platform`, `kvmd`, `kvmd_state`, `ustreamer`, `updater`, `msd_auth` (`root`, `no root`: `msd setup` adds it, `unsupported`: kvmd too old, `unknown`: `kvmd -m` failed), `uptime`, `temp` (°C), `root` (`ro`, `rw`), `root_used`, `root_free`, `msd_used`, `msd_free` (empty: no msd storage mounted), `address` |
 | `ssh-key list` | `key` (the fingerprint), `status` (`local`, `agent`), `file`, `type`, `comment`, `public` |
 | `git account list` | `account` (`<host>/<user>`), `status` (`key on account`, `no key here`, `key not on account`, `unreachable`), `keys` (how many the account has), `host`, `user` |
 | `ovm list` | `name`, `id`, `status` (`ok`, `unreachable`, `not a vault`), `path` (the entries of `~/vaults`) |

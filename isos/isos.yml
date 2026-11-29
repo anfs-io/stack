@@ -1,9 +1,8 @@
-# The ISO catalogue of this source (lib/anfs/iso.sh): what `anfs iso pull <id>` downloads (`pmm iso`
-# and `ventoy iso` are the same commands), what `ventoy cp store:<id> disk:` puts on a Ventoy disk and what a pmm
+# The ISO catalog of this source (lib/anfs/iso.sh): what `iso pull <id>` downloads, what `ventoy cp store:<id> disk:` puts on a Ventoy disk and what a pmm
 # machine can name as media. Files land in the store every tool shares (~/.cache/anfs/isos).
 # Debian is core's (debian-netinst), with Fedora Server.
 #
-# A product finds its releases: `anfs iso update` reads the pages under find:, and the newest is
+# A product finds its releases: `iso catalog update` reads the pages under find:, and the newest is
 # what the id names (<id>@<version> another; @26.04 the newest 26.04.x). The fields:
 #   id            the name to ask for
 #   name          description

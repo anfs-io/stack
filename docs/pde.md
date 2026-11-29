@@ -7,7 +7,7 @@ The `pde` category of [stack](../README.md), an anfs default source: the package
 `categories: [pde]`. wsm, which used to live here, is part of anfs now.
 
 ```bash
-ppm list @pde
+ppm list --categories=pde
 ppm install [PACKAGE]
 ```
 

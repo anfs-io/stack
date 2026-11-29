@@ -5,7 +5,7 @@ categories: [utils]
 
 # macOS and Linux. Disk operations live in ~/.local/lib/rpi-imager/<os>.sh.
 #
-# The Raspberry Pi Imager cask is a convenience on macOS (GUI + image catalogue), not a
+# The Raspberry Pi Imager cask is a convenience on macOS (GUI + image catalog), not a
 # requirement: images are written with dd because Imager's own --cli deadlocks on macOS
 # (PlatformQuirks::unmountDisk dispatch_syncs onto a queue CLI mode never services).
 cask:

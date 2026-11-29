@@ -14,8 +14,8 @@ metadata: `ppm install git` finds `packages/git`, and your own repo's `git` pack
 over it.
 
 ```bash
-ppm list @                 # the categories
-ppm list @ai               # the packages in one
+ppm category list          # the categories
+ppm list --categories=ai   # the packages in one
 ppm install @ai            # all of them (skipping what this platform can't run)
 ppm install git            # one package; every layer of git in source order
 pcm install postgres
