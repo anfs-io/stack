@@ -6,7 +6,7 @@ Mounts a remote directory over ssh (sshfs) under a name, at `~/mnt/<label>`:
 remotefs add web1                      # web1: (your home there) at ~/mnt/web1
 remotefs add web1-logs web1:/var/log   # a second path on the same host
 remotefs mount web1                    # or: remotefs up web1, remotefs mount --all
-remotefs list                          # LABEL REMOTE MOUNTPOINT STATE
+remotefs list 'web*' --state=mounted   # LABEL REMOTE MOUNTPOINT STATE
 remotefs cd web1                       # mount it if it is not, and go there
 remotefs umount web1                   # -f when it is busy or not answering
 ```

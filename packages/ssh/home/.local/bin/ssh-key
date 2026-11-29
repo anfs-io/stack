@@ -28,8 +28,11 @@ source "$ANFS_LIB_DIR/table.sh"
 
 CLI_TOOL=ssh-key
 
-cli_cmd list "Each key this machine can use: KEY STATUS FILE. local: in ~/.ssh, its private key
-beside it; agent: held by ssh-agent" --alias ls
+cli_cmd list "Each key this machine can use
+
+STATUS local: in ~/.ssh, its private key beside it; agent: held by ssh-agent. KEY is its
+fingerprint; --json adds its type, comment and public key." --alias ls \
+  --table "KEY:key STATUS:status FILE:file :type :comment :public"
 cli_cmd add "Make a key in ~/.ssh, unless there is one already (any of list): then nothing is done.
 At a terminal ssh-keygen asks for a passphrase; without one (or with -y) it has none" \
   --opt "-t --type TYPE: The key type (default: ed25519)" \
@@ -81,7 +84,7 @@ complete_key() {
 complete_type() { printf '%s\n' ed25519 ecdsa rsa; }
 
 cmd_list() {
-  _ssh_keys | anfs_table "KEY STATUS FILE" "key status file type comment public"
+  _ssh_keys | anfs_table
 }
 
 cmd_add() {

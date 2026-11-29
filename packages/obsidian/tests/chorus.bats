@@ -68,16 +68,23 @@ setup() {
   [ "$output" = "[]" ]
 }
 
-@test "list --status: a substring of the status, any case; given twice, either" {
-  run chorus ls units --status merged
+@test "list takes the list flags: --status= globs, any case, a comma list either; --json and the cut too" {
+  run chorus ls units --status='merged*'
   [ "$output" = "beta"$'\t'"Merged 2026-10-23"$'\t'"-"$'\t'"The second: quoted" ]
-  run chorus ls units -s WRITTEN
+  run chorus ls units --status='*WRITTEN*'
   [[ "$output" == alpha$'\t'* && "${#lines[@]}" -eq 1 ]]
-  run chorus ls units -s merged -s written
+  run chorus ls units --status='merged*,*written*'
   [ "${#lines[@]}" -eq 2 ]
-  run chorus ls -r units -s nothing
+  run chorus ls -r units --status=nothing
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+  run chorus ls units --status='merged*' --json
+  [[ "$output" == '[{"name":"beta",'* && "$output" != *alpha* ]]
+  run chorus ls units --sort=-name --columns=name
+  [ "$output" = $'beta\nalpha' ]
+  # the flag it was is gone
+  run chorus ls units -s merged
+  [ "$status" -eq 64 ]
 }
 
 @test "list --json: every frontmatter key, and name, path (the whole path) and plans" {
@@ -198,7 +205,7 @@ status: Merged 2026-10-23" ]
 @test "the options every tool takes: help, --version, an unknown option or command" {
   run chorus help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"list, ls [-r] [-s TEXT] [path]"* ]]
+  [[ "$output" == *"list, ls [-r] [path]"* || "$output" == *"list, ls [-r]"*"[path]"* ]]
   [[ "$output" == *"show <path>"* ]]
   [[ "$output" == *"-d, --debug"* ]]
   [[ "$output" == *"A chorus document is"* ]]

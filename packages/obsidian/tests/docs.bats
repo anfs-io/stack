@@ -114,7 +114,7 @@ setup() {
   [ "$status" -eq 64 ]
 }
 
-@test "a document's space is the deepest linked vault space holding it; --space takes a path and what is below it" {
+@test "a document's space is the deepest linked vault space holding it; --space= filters by it" {
   vault other
   mkdir -p vaults/notes/spaces/anfs/product/deep vaults/notes/spaces/anfs/inbox vaults/notes/spaces/ops vaults/other/spaces/anfs
   doc vaults/notes/spaces/anfs/product/p.md pppppppppp Note
@@ -136,25 +136,23 @@ setup() {
   run ovm show qqqqqqqqqq --json
   run yq -p json -r .space <<< "$output"
   [ "$output" = "anfs/product/deep" ]
-  # --space: the path and everything below it, by whole parts
-  [ "$(sp notes --space anfs)" = "iiiiiiiiii anfs kkkkkkkkkk anfs pppppppppp anfs/product qqqqqqqqqq anfs/product/deep " ]
-  [ "$(sp notes --space anfs/product/)" = "pppppppppp anfs/product qqqqqqqqqq anfs/product/deep " ]
-  [ "$(sp notes --space anfs/prod)" = "" ]
+  # --space= is the list flag: a space and what is below it is <path>,<path>/*
+  [ "$(sp notes --space=anfs,'anfs/*')" = "iiiiiiiiii anfs kkkkkkkkkk anfs pppppppppp anfs/product qqqqqqqqqq anfs/product/deep " ]
+  [ "$(sp notes --space='anfs/product*')" = "pppppppppp anfs/product qqqqqqqqqq anfs/product/deep " ]
+  [ "$(sp notes --space=anfs/prod)" = "" ]
   # Across vaults outside one; in the vault you are in; with a DIR
-  [ "$(sp --space anfs --type Note | wc -w | tr -d ' ')" = 10 ]
+  [ "$(sp --space=anfs,'anfs/*' --type=Note | wc -w | tr -d ' ')" = 10 ]
   cd vaults/notes
   [ "$(sp --space ops)" = "oooooooooo ops " ]
-  [ "$(sp ./spaces/anfs/product/deep --space anfs)" = "qqqqqqqqqq anfs/product/deep " ]
-  [ "$(sp ./spaces/ops --space anfs)" = "" ]
-  run ovm docs --space ../x
-  [ "$status" -eq 64 ]
-  run ovm docs --space .hidden
+  [ "$(sp ./spaces/anfs/product/deep --space=anfs,'anfs/*')" = "qqqqqqqqqq anfs/product/deep " ]
+  [ "$(sp ./spaces/ops --space=anfs,'anfs/*')" = "" ]
+  run ovm docs --bogus=x
   [ "$status" -eq 64 ]
   # A vault space by its path as the argument
   [ "$(sp notes/anfs/product)" = "pppppppppp anfs/product qqqqqqqqqq anfs/product/deep " ]
-  # --to and --space together: the linked spaces, narrowed
+  # --to and --space= together: the linked spaces, filtered
   links "- vault: notes\n  space: anfs\n  to: [acme]\n- vault: notes\n  space: anfs/product\n  to: [acme]\n  as: apex\n"
-  [ "$(sp --to acme --space anfs/product)" = "pppppppppp anfs/product qqqqqqqqqq anfs/product " ]
+  [ "$(sp --to acme --space=anfs/product)" = "pppppppppp anfs/product qqqqqqqqqq anfs/product " ]
   [ "$(sp --to acme | wc -w | tr -d ' ')" = 8 ]
 }
 

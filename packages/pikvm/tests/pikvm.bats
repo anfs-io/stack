@@ -252,9 +252,14 @@ EOF
   run "$PIKVM" msd status --json
   [ "$output" = '{"host":"root@pikvm","online":"true","busy":"false","image":"ventoy/ventoy.img","connected":"true","cdrom":"false","rw":"false"}' ]
   run "$PIKVM" msd ls
-  [ "${lines[0]}" = "64.0G"$'\t'"ventoy/ventoy.img" ]
+  [ "${lines[0]}" = "ventoy/ventoy.img"$'\t'"64.0G" ]
   run env -u ANFS_TABLE "$PIKVM" msd list --json
-  [ "$output" = '[{"size":"64.0G","image":"ventoy/ventoy.img"},{"size":"1.2G","image":"debian.iso"}]' ]
+  [ "$output" = '[{"image":"ventoy/ventoy.img","size":"64.0G"},{"image":"debian.iso","size":"1.2G"}]' ]
+  # the list flags: a pattern over IMAGE, --sort, --columns
+  run "$PIKVM" msd ls 'ventoy*'
+  [ "$output" = "ventoy/ventoy.img"$'\t'"64.0G" ]
+  run "$PIKVM" msd ls --sort=size --columns=image
+  [ "$output" = $'debian.iso\nventoy/ventoy.img' ]
 }
 
 @test "msd connect: the default image as a read-only flash drive; again is a no-op" {

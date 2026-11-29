@@ -56,6 +56,8 @@ setup() {
   [ "${lines[1]}" = "~/gone"$'\t'"missing" ]
   run env -u ANFS_TABLE "$GL" src ls --json
   [ "$output" = "[{\"path\":\"$HOME/repo\",\"status\":\"ok\"},{\"path\":\"$HOME/gone\",\"status\":\"missing\"}]" ]
+  run "$GL" src ls --status=missing
+  [ "$output" = "~/gone"$'\t'"missing" ]
 }
 
 @test "src remove takes rm, and a dir that is gone" {
@@ -80,6 +82,13 @@ setup() {
   [ "$status" -eq 1 ]
   run "$GL" __complete path ""
   [ "$output" = "alpha"$'\n'"beta" ]
+  # the list flags: a pattern over GEM, a filter, --columns
+  run "$GL" ls 'al*'
+  [ "$output" = "alpha"$'\t'"ok"$'\t'"~/repo/alpha" ]
+  run "$GL" ls --status=missing --columns=gem
+  [ "$output" = beta ]
+  run "$GL" ls --status=nope
+  [ "$status" -eq 0 ] && [ -z "$output" ]
 }
 
 @test "no gems: a hint on stderr, and [] with --json" {

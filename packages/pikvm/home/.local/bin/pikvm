@@ -72,7 +72,8 @@ the keys in ssh-agent). Always wrapped in rw/ro" \
   --opt "-f --force: Install even if the key appears to be present already" "${_host[@]}"
 cli_group msd "Mass storage drive: the image the PiKVM presents to its host as USB"
 cli_cmd "msd status" "Selected image, and whether it is connected, a cdrom, read/write" "${_host[@]}"
-cli_cmd "msd list" "The images kvmd can see: SIZE IMAGE" --alias ls "${_host[@]}"
+cli_cmd "msd list" "The images kvmd can see, and their sizes" --alias ls "${_host[@]}" \
+  --table "IMAGE:image SIZE:size"
 cli_cmd "msd connect" "Present an image as a USB flash drive, read-only unless --rw
 
 Not a CD-ROM, so partitioned disk images such as a Ventoy image boot. --rw lets the host write
@@ -539,9 +540,9 @@ cmd_msd_list() {
   images="$(msd_api images GET msd)" || die "msd: cannot read the images"
   while IFS=$'\t' read -r size name; do
     [[ -n "$name" ]] || continue
-    rows+="$(anfs_row "$size" "$name")"$'\n'
+    rows+="$(anfs_row "$name" "$size")"$'\n'
   done <<<"$images"
-  printf '%s' "$rows" | anfs_table "SIZE IMAGE" "size image"
+  printf '%s' "$rows" | anfs_table
 }
 
 cmd_msd_connect() {

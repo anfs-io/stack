@@ -40,9 +40,9 @@ ovm list                              # NAME ID STATUS (ok, unreachable, not a v
 ovm path [--dir] [vault-or-doc]       # a vault's path, or a document's by id (--dir: its directory)
 ovm cd [vault-or-doc]                 # go there: a vault, or a document's directory
 ovm docs [vault | vault/space | DIR]  # documents by their frontmatter id
-                                      # --space anfs: that vault space and below it (anfs/product)
                                       # --to <wsm space>: the vault spaces linked into it
-ovm tasks [vault | vault/space | DIR] # open `- [ ]` tasks: SPACE FILE LINE TEXT; --space, --to as docs
+                                      # --type=ADR, --space='anfs*': the list flags
+ovm tasks [vault | vault/space | DIR] # open `- [ ]` tasks: SPACE FILE LINE TEXT; --to as docs
 ovm show <id>
 ovm validate [--fix] [--strict]       # documents against the vault's vocabulary
 ```
@@ -172,7 +172,8 @@ it is warned about and a document's space is then its first folder.
 
 ```bash
 ovm space list [vault]                # the top-level spaces and the linked deeper ones:
-                                      # SPACE TO AS STATUS LINK VAULT; --problems: exit 1 on any
+                                      # SPACE TO AS STATUS LINK VAULT; the problems:
+                                      # --status=^ok,pending,unlinked
 ovm space add <space>                 # make the folder, and those above it (never writes vault.yml)
 ovm space link <space> <wsm-space> [--as NAME]
 ovm space unlink <space> [<wsm-space>]
@@ -195,11 +196,12 @@ wsm tells ovm when a space is installed or removed: this package's `install.sh` 
 callout) of every `.md` file the walk meets (the same walk as `docs`: hidden folders,
 `node_modules` and `exclude:` skipped; `index.md` and `log.md` are read). Done tasks (`[x]`) and
 any other box (`[-]`, `[/]`) are not listed. The scope is `docs`': the vault you are in, every
-vault, `<vault>`, `<vault>/<space>` (or `<space>` in the vault you are in), a DIR, or `--space
+vault, `<vault>`, `<vault>/<space>` (or `<space>` in the vault you are in), a DIR, or `--to
 <wsm space>` (every vault space `links.yml` links into it, across vaults; the wsm space need not
-be installed).
+be installed). Which of its tasks: the list flags (`--space='apex/anfs*'`, `--file='spaces/x/*'`,
+`--tags=go`).
 
-`--json` is what `user/pjm` pulls (`[ovm, tasks, --json, --space, anfs-dev]` in its config), with
+`--json` is what `user/pjm` pulls (`ovm tasks --json`, with the scope its config names), with
 exactly these keys, sorted by vault, file and line:
 
 | Key | Value |
@@ -215,7 +217,7 @@ exactly these keys, sorted by vault, file and line:
 
 A key added here is a change to pjm's contract: agree it with pjm first. Fenced code (```` ``` ````
 and `~~~`) and the frontmatter are skipped; indented code blocks, `%% %%` and HTML comments and
-setext headings are not understood. A task reached by two sources (two `--space` whose links
+setext headings are not understood. A task reached by two sources (two `--to` whose links
 overlap) is pulled twice.
 
 ## chorus
@@ -226,9 +228,9 @@ A chorus document is a markdown file that opens with YAML frontmatter: a unit
 directories of its sibling directory (`<unit>/`, beside `<unit>.md`).
 
 ```bash
-chorus ls [path] [-r] [-s TEXT]   # NAME STATUS PLANS OBJECTIVE: the documents directly in a directory
+chorus ls [path] [-r]             # NAME STATUS PLANS OBJECTIVE: the documents directly in a directory
                                   # (default .), with -r those below too; a file: that one.
-                                  # -s/--status TEXT: the status contains TEXT (any case; twice: either)
+                                  # --status='*merged*': the list flags (globs, any case; a,b: either)
 chorus show <path>                # every frontmatter field of one document (a file, or its path without .md)
 ```
 

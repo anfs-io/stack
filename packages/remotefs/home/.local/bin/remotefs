@@ -57,7 +57,8 @@ LABEL_RE='^[a-z0-9][a-z0-9._-]*$'
 
 CLI_TOOL=remotefs
 
-cli_cmd list "Mounts: LABEL REMOTE MOUNTPOINT STATE" --alias ls
+cli_cmd list "The mounts, and whether each is mounted" --alias ls \
+  --table "LABEL:label REMOTE:remote MOUNTPOINT:mountpoint STATE:state"
 cli_cmd add "Define a mount. The remote defaults to <label>: (the ssh host of that name, your
 home directory there); the mountpoint to \$REMOTEFS_MOUNT_HOME/<label>" \
   --opt "-o --option OPT: An sshfs or ssh option, as sshfs -o takes it; may be repeated" \
@@ -333,7 +334,7 @@ cmd_list() {
     load_mount "$label"
     rows+="$(anfs_row "$label" "$M_REMOTE" "$M_MOUNTPOINT" "$(state_of "$M_MOUNTPOINT")")"$'\n'
   done < <(labels)
-  printf '%s' "$rows" | anfs_table "LABEL REMOTE MOUNTPOINT STATE" "label remote mountpoint state"
+  printf '%s' "$rows" | anfs_table
   [[ -n "$rows" ]] || anfs_json_on || warn "no mounts defined; add one with: remotefs add <host>"
 }
 

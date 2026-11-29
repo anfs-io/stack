@@ -34,11 +34,13 @@ source "$ANFS_LIB_DIR/table.sh"
 CLI_TOOL=gem-local
 
 cli_cmd build "Link every gem found in the configured repos and bundle them (rebuilds from scratch)"
-cli_cmd list "Linked gems: GEM STATUS DIR" --alias ls
+cli_cmd list "The linked gems, and the repo dir each links to" --alias ls \
+  --table "GEM:gem STATUS:status DIR:dir"
 cli_cmd path "Print the gems dir, or a gem's repo dir" --arg "[gem]"
 cli_cmd cd "Change to the gems dir, or a gem's repo dir (requires ~/.config/sh/ruby.sh)" --arg "[gem]"
 cli_group src "The repos gems are looked for in"
-cli_cmd "src list" "Configured repos: PATH STATUS" --alias ls
+cli_cmd "src list" "The configured repos, and whether each is there" --alias ls \
+  --table "PATH:path STATUS:status"
 cli_cmd "src add" "Add a repo to the config ('.' adds the current dir)" --arg "dir"
 cli_cmd "src remove" "Remove a repo from the config" --alias rm --arg "dir"
 cli_standard
@@ -171,7 +173,7 @@ cmd_list() {
     [[ -e "$link" ]] || status=missing
     rows+="$(anfs_row "${link##*/}" "$status" "$(readlink "$link")")"$'\n'
   done
-  printf '%s' "$rows" | anfs_table "GEM STATUS DIR" "gem status dir"
+  printf '%s' "$rows" | anfs_table
 
   [[ -n "$rows" ]] || anfs_json_on || warn "no gems linked; run: gem-local build"
 }
@@ -200,7 +202,7 @@ cmd_src_list() {
     [[ -d "$(_expand "$entry")" ]] || status=missing
     rows+="$(anfs_row "$(_expand "$entry")" "$status")"$'\n'
   done < <(_config_entries)
-  printf '%s' "$rows" | anfs_table "PATH STATUS" "path status"
+  printf '%s' "$rows" | anfs_table
 
   [[ -n "$rows" ]] || anfs_json_on || warn "no repos configured; add one with: gem-local src add <dir>"
 }

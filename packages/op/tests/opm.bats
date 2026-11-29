@@ -275,6 +275,12 @@ EOF
   [ "$(grep -c 'item list\|item get' "$OPLOG/argv.log")" -eq 2 ]
   run "$PROV" list --json
   [ "$output" = '[{"scope":"lgat","shared":null,"service_account":"lgat-sa","token_item":"lgat-sa-token","token_vault":"Private","provisioned":null}]' ]
+  # the list flags: a pattern over SCOPE, a filter, --columns
+  run "$PROV" list 'lg*' --columns=scope,token_vault
+  [ "$output" = "lgat"$'\t'"Private" ]
+  run "$PROV" list --token_vault=nope
+  [ "$status" -eq 0 ]
+  [[ "$output" != *lgat* ]]
 }
 
 @test "an option the command does not take is a usage error" {

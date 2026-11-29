@@ -74,6 +74,19 @@ stub() {
   [ "$output" = "[{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"unmounted\"}]" ]
 }
 
+@test "list takes the list flags: a pattern over LABEL, a filter, --columns" {
+  "$RFS" add web1 >/dev/null
+  "$RFS" add db1 db1:/srv >/dev/null
+  run "$RFS" ls 'web*'
+  [ "$output" = "web1"$'\t'"web1:"$'\t'"~/mnt/web1"$'\t'"unmounted" ]
+  run "$RFS" ls --remote='*:/srv' --columns=label,state
+  [ "$output" = "db1"$'\t'"unmounted" ]
+  run "$RFS" ls --state=mounted
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  run "$RFS" ls --sort=label --columns=label
+  [ "$output" = $'db1\nweb1' ]
+}
+
 @test "REMOTEFS_MOUNT_HOME=~/remote in remotefs.local.env: the loader expands the ~" {
   mkdir -p "$XDG_CONFIG_HOME/remotefs"
   printf 'REMOTEFS_MOUNT_HOME=~/remote\n' > "$XDG_CONFIG_HOME/remotefs/remotefs.local.env"

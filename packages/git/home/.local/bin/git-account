@@ -34,8 +34,12 @@ adds it (github.com, signed in), else the key and where to add it are printed" \
   --opt "--host HOST: The git host (default: the one recorded, else github.com)" \
   --opt "--user USER: Your user name there (default: the one recorded)" \
   --opt "-y --yes: Ask nothing (a new key has no passphrase; a different user replaces the one recorded)"
-cli_cmd list "Your accounts: ACCOUNT STATUS KEYS (how many the account has). STATUS: key on
-account, no key here, key not on account, unreachable" --alias ls
+cli_cmd list "Your accounts, and whether your key is on each
+
+KEYS is how many keys the account has. STATUS: key on account, no key here, key not on
+account, unreachable. Each account's keys are read from its host: only the accounts a pattern
+(and --host or --user) leaves are asked." --alias ls \
+  --table "ACCOUNT:account STATUS:status KEYS:keys :host :user"
 cli_cmd remove "Forget the account at a host (your keys stay where they are)" --alias rm \
   --opt "-y --yes: Do not ask" --arg "host"
 cli_standard
@@ -221,12 +225,17 @@ cmd_add() {
 }
 
 cmd_list() {
-  local host user keys status n
+  local host user keys status n cheap=false
   keys=$(_local_keys)
+  # Filtered by what needs no host asked: the hosts left out are not asked
+  if anfs_list_filtering && [[ -z "${CLI_FILTER[status]:-}${CLI_FILTER[keys]:-}" ]]; then cheap=true; fi
   while IFS=$'\t' read -r host user; do
     [[ -n "$host" ]] || continue
-    n=""
-    if ! _account_keys "$host" "$user"; then
+    n="" status=""
+    ! $cheap || anfs_list_match "$(anfs_row "$host/$user" "" "" "$host" "$user")" || continue
+    # completion runs the list for its values: the accounts, not their hosts
+    if anfs_list_completing; then :
+    elif ! _account_keys "$host" "$user"; then
       status=unreachable
     else
       n=$(grep -c . <<< "$ACCOUNT_KEYS" || true)
@@ -236,7 +245,7 @@ cmd_list() {
       fi
     fi
     anfs_row "$host/$user" "$status" "$n" "$host" "$user"
-  done < <(_accounts) | anfs_table "ACCOUNT STATUS KEYS" "account status keys host user"
+  done < <(_accounts) | anfs_table
 }
 
 cmd_remove() {

@@ -100,6 +100,20 @@ fp() { ssh-keygen -lf "$1" | awk '{print $2}'; }
   [[ "$output" == *"	local	~/.ssh/laptop.pub" ]]
 }
 
+@test "list takes the list flags: a filter on a column, the columns, --sort" {
+  "$SSH_KEY" add </dev/null >/dev/null
+  elsewhere laptop > "$AGENT"
+  run "$SSH_KEY" list --status=agent --columns=status,type
+  [ "$output" = "agent	ed25519" ]
+  run "$SSH_KEY" list --file='~/.ssh/*' --columns=file
+  [ "$output" = "~/.ssh/id_ed25519.pub" ]
+  run "$SSH_KEY" list --sort=-status --columns=status
+  [ "$output" = "local
+agent" ]
+  run "$SSH_KEY" list --bogus=x
+  [ "$status" -eq 64 ]
+}
+
 @test "public: the only key; with several, the one named; none is an error" {
   run "$SSH_KEY" public
   [ "$status" -eq 1 ]

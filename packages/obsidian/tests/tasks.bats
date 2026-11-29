@@ -213,7 +213,7 @@ EOF
   [ "$status" -eq 64 ]
 }
 
-@test "space: the deepest linked vault space holding the file, as docs says it; --space takes a path and what is below it" {
+@test "space: the deepest linked vault space holding the file, as docs says it; the list flags filter by it" {
   vault other
   printf -- '- [ ] p\n' | put vaults/notes/spaces/anfs/product/p.md
   printf -- '- [ ] q\n' | put vaults/notes/spaces/anfs/product/deep/q.md
@@ -233,16 +233,16 @@ EOF
   # --to over nested links: each task once
   run tj 'map(.text)' --to anfs-dev
   [ "$output" = '["i","q","p"]' ]
-  # --space: the path and below it, by whole parts; across vaults outside one
-  run tj 'map(.text)' notes --space anfs/product
+  # which of them: the list flags. A space and below it: --space=; a folder and below it: --file=
+  run tj 'map(.text)' notes --space='notes/anfs/product*'
   [ "$output" = '["q","p"]' ]
-  run tj 'map(.text)' --space anfs/product
+  run tj 'map(.text)' --file='spaces/anfs/product/*'
   [ "$output" = '["q","p","x"]' ]
-  run tj 'map(.text)' notes --space anfs/prod
+  run tj 'map(.text)' notes --space=notes/anfs/prod
   [ "$output" = '[]' ]
-  run tj 'map(.text)' --to anfs-dev --space anfs/inbox
+  run tj 'map(.text)' --to anfs-dev --space=notes/anfs
   [ "$output" = '["i"]' ]
-  run ovm tasks --space ../x
+  run ovm tasks --space
   [ "$status" -eq 64 ]
   # spaces_path: . : the first folder at the root; a file at the root has none
   yq -i '.spaces_path = "."' vaults/other/vault.yml

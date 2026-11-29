@@ -81,8 +81,8 @@ _opm_act=(--opt "-y --yes: Do not ask" --opt "-n --dry-run: Show the plan and ch
 
 cli_cmd create "Vault + service account + token" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
-cli_cmd list "Every scope opm has provisioned: SCOPE SHARED SERVICE-ACCOUNT TOKEN-ITEM
-TOKEN-VAULT PROVISIONED" --alias ls
+cli_cmd list "Every scope opm has provisioned" --alias ls \
+  --table "SCOPE:scope SHARED:shared SERVICE-ACCOUNT:service_account TOKEN-ITEM:token_item TOKEN-VAULT:token_vault PROVISIONED:provisioned"
 cli_cmd status "What exists today" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" --arg "[name]"
 cli_cmd rotate "New token, then revoke the old service account" \
@@ -451,8 +451,7 @@ cmd_list() {
       (fld("provisioned") | .[0:10])
     ] | join("\u001f")')
   [[ -z $rows ]] || rows+=$'\n'
-  printf '%s' "$rows" | anfs_table "SCOPE SHARED SERVICE-ACCOUNT TOKEN-ITEM TOKEN-VAULT PROVISIONED" \
-    "scope shared service_account token_item token_vault provisioned"
+  printf '%s' "$rows" | anfs_table
 
   ! anfs_json_on || return 0
   if [[ -z $rows ]]; then

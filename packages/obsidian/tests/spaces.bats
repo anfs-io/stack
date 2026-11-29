@@ -361,12 +361,12 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   [[ "$output" != *"spaces_path"* ]]
 }
 
-@test "space list: no vault, no folder, orphan, pending, conflict, dangling, missing; --problems" {
+@test "space list: no vault, no folder, orphan, pending, conflict, dangling, missing; the problems by --status" {
   ovm space link notes/product acme/main/tech >/dev/null
   ovm space link notes/infra acme/main/later >/dev/null
-  run ovm space list --problems
+  run ovm space list --status=^ok,pending,unlinked
   [ "$status" -eq 0 ]
-  [ "$output" = "no problems" ]
+  [ -z "$output" ]
   # The vault, the folder, the wsm space: each can be gone
   printf -- '- vault: gone\n  space: x\n  to: acme\n- vault: notes\n  space: nofolder\n  to: acme\n- vault: notes\n  space: infra\n  to: nope/x\n' >> "$LINKS"
   ovm space link notes/infra acme/main >/dev/null
@@ -383,13 +383,13 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   run ovm space list
   [[ "$output" != *"no vault"* ]]
   cd "$HOME"
-  run ovm space list --problems
-  [ "$status" -eq 1 ]
-  [[ "$output" != *ok* && "$output" != *pending* ]]
+  run ovm space list --status=^ok,pending,unlinked
+  [ "$status" -eq 0 ]
+  [[ "$output" == *missing* && "$output" != *ok* && "$output" != *pending* ]]
   # Something else where the link should be
   rm "$LINK"; mkdir "$LINK"
-  run ovm space list --problems --json
-  [ "$status" -eq 1 ]
+  run ovm space list --status=^ok,pending,unlinked --json
+  [ "$status" -eq 0 ]
   run yq -p json -r '.[] | select(.space == "product") | .status' <<< "$output"
   [ "$output" = conflict ]
   rmdir "$LINK"
@@ -402,8 +402,8 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   mv vaults/notes/spaces/renamed vaults/notes/spaces/product
   # The entry left links.yml by hand: the symlink ovm made is an orphan
   yq -i 'del(.[] | select(.space == "product"))' "$LINKS"
-  run ovm space list --problems --json
-  [ "$status" -eq 1 ]
+  run ovm space list --status=orphan --json
+  [ "$status" -eq 0 ]
   run yq -p json -r '.[] | select(.status == "orphan") | .space + " " + .vault + " " + .link' <<< "$output"
   [ "$output" = "product notes $LINK" ]
 }

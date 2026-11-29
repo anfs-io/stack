@@ -213,6 +213,29 @@ gitlab.com/ada	key not on account	0" ]
 gitlab.com/ada	unreachable	-" ]
 }
 
+@test "list takes the list flags; only the accounts a pattern or --host leaves are asked; completion asks none" {
+  git config --global account.github.com.user octo
+  git config --global account.gitlab.com.user ada
+  on_account github.com octo other
+  on_account gitlab.com ada
+  : > "$ST/curl.log"
+  run "$ACCOUNT" ls ada
+  [ "$output" = "gitlab.com/ada	no key here	0" ]
+  [ "$(grep -c . "$ST/curl.log")" -eq 1 ] && grep -q gitlab.com/ada.keys "$ST/curl.log"
+  : > "$ST/curl.log"
+  run "$ACCOUNT" ls --host='github*' --columns=user,keys
+  [ "$output" = "octo	1" ]
+  ! grep -q gitlab "$ST/curl.log"
+  # a filter on what the host says asks them all
+  run "$ACCOUNT" ls --keys=0
+  [ "$output" = "gitlab.com/ada	no key here	0" ]
+  : > "$ST/curl.log"
+  ANFS_LIST_COMPLETING=1 run "$ACCOUNT" ls
+  [ "${#lines[@]}" -eq 2 ] && [ ! -s "$ST/curl.log" ]
+  run "$ACCOUNT" ls --bogus=x
+  [ "$status" -eq 64 ]
+}
+
 @test "remove asks (77 without a terminal), and with -y forgets the account; the keys stay" {
   mkdir -m 700 "$HOME/.ssh"
   mykey

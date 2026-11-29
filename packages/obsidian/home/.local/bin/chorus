@@ -46,8 +46,7 @@ cli_cmd list "Chorus documents (*.md with frontmatter) in a directory (default .
 NAME STATUS PLANS OBJECTIVE. --json: every frontmatter key, and name, path, plans" \
   --alias ls \
   --opt "-r --recursive: Also the documents in the directories below it (a unit's plans)" \
-  --opt "-s --status TEXT: Only documents whose status contains TEXT (any case; given twice, either)" \
-  --arg "[path]"
+  --arg "[path]" --table "NAME:name STATUS:status PLANS:plans OBJECTIVE:objective"
 cli_cmd show "Every frontmatter field of one document (a file, or its path without .md)" --arg "path"
 cli_standard
 
@@ -277,9 +276,8 @@ _columns() {
 
 cmd_list() {
   local target="${1:-.}" base file name abs status objective i n form cols line
-  local -a files=() order=() pats=() rows=()
+  local -a files=() order=() rows=() kept=()
   [[ -e "$target" ]] || fail "$EX_NOTFOUND" "$target: no such file or directory"
-  if [[ -n "${CLI_OPT[status]:-}" ]]; then mapfile -t pats <<< "${CLI_OPT[status]}"; fi
 
   if [[ -d "$target" ]]; then
     base="${target%/}"
@@ -307,19 +305,25 @@ cmd_list() {
     file="${DOC_FILES[$i]}"
     if [[ -d "$target" ]]; then name="${file#"$base"/}"; else name="${file##*/}"; fi
     name="${name%.md}"
-    if [[ ${#pats[@]} -gt 0 ]]; then
-      _val "$i" status
-      local hit=false p
-      for p in "${pats[@]}"; do
-        [[ -n "$p" && "${REPLY,,}" == *"${p,,}"* ]] && hit=true
-      done
-      $hit || continue
-    fi
     order+=("$name$US$i")
   done
   if [[ ${#order[@]} -gt 0 ]]; then
     mapfile -t order < <(printf '%s\n' "${order[@]}" | LC_ALL=C sort -t"$US" -k1,1)
   fi
+
+  # Each document's row, whole: the list flags (--status=, --name=, ...) take them before
+  # anything is cut, and the --json of what they leave
+  for line in "${order[@]}"; do
+    name="${line%%"$US"*}" i="${line##*"$US"}"
+    _val "$i" status; status="${REPLY//$'\n'/ }"
+    _val "$i" objective; objective="${REPLY//$'\n'/ }"
+    if [[ -z "$objective" ]]; then _val "$i" summary; objective="${REPLY//$'\n'/ }"; fi
+    local plans=""
+    if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
+    line="$(anfs_row "$name" "$status" "$plans" "$objective")"
+    anfs_list_match "$line" || continue
+    rows+=("$line") kept+=("$i")
+  done
 
   form="${ANFS_TABLE:-}"
   if [[ -z "$form" ]]; then
@@ -329,40 +333,47 @@ cmd_list() {
   if [[ "$form" == json ]]; then
     printf '['
     n=0
-    for line in "${order[@]}"; do
-      name="${line%%"$US"*}" i="${line##*"$US"}"
+    for n in "${!kept[@]}"; do
+      i="${kept[$n]}" name="${rows[$n]%%"$US"*}"
       file="${DOC_FILES[$i]}"
       if [[ -d "$target" ]]; then file="$abs/${file#"$base"/}"; else file=$(_abs "$file"); fi
       local plans=""
       if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
-      (( n++ == 0 )) || printf ','
+      (( n == 0 )) || printf ','
       _json_doc "$i" "$name" "$file" "$plans"
     done
     printf ']\n'
     return 0
   fi
 
+  [[ ${#rows[@]} -gt 0 ]] || return 0
+  # Filtered above, on the whole values: anfs_table sorts and cuts to --columns, and filters
+  # nothing again (a cut STATUS would not match what the whole one did)
+  if anfs_list_filtering; then
+    # shellcheck disable=SC2034 # read by anfs_table (table.sh), in this function's scope
+    local -a CLI_PATTERNS=()
+    # shellcheck disable=SC2034
+    local -A CLI_FILTER=()
+    # shellcheck disable=SC2034
+    local ANFS_TABLE_NOCACHE=1
+  fi
   cols=0
   [[ "$form" != aligned ]] || cols=$(_columns)
-  for line in "${order[@]}"; do
-    name="${line%%"$US"*}" i="${line##*"$US"}"
-    _val "$i" status; status="${REPLY//$'\n'/ }"
-    _val "$i" objective; objective="${REPLY//$'\n'/ }"
-    if [[ -z "$objective" ]]; then _val "$i" summary; objective="${REPLY//$'\n'/ }"; fi
-    local plans=""
-    if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
-    if [[ "$form" == aligned ]]; then _cut "$status" 40; status="$REPLY"; fi
-    rows+=("$(anfs_row "$name" "$status" "$plans" "$objective")")
-  done
-  [[ ${#rows[@]} -gt 0 ]] || return 0
+  if [[ "$form" == aligned ]]; then
+    for n in "${!rows[@]}"; do
+      IFS="$US" read -r name status line objective <<< "${rows[$n]}"
+      _cut "$status" 40
+      rows[n]="$(anfs_row "$name" "$REPLY" "$line" "$objective")"
+    done
+  fi
   if [[ "$form" != aligned ]] || (( cols <= 0 )); then
-    printf '%s\n' "${rows[@]}" | ANFS_TABLE="$form" anfs_table "NAME STATUS PLANS OBJECTIVE" "name status plans objective"
+    printf '%s\n' "${rows[@]}" | ANFS_TABLE="$form" anfs_table
     return 0
   fi
   while IFS= read -r line; do
     _cut "$line" "$cols"
     printf '%s\n' "$REPLY"
-  done < <(printf '%s\n' "${rows[@]}" | NO_COLOR=1 ANFS_TABLE=aligned anfs_table "NAME STATUS PLANS OBJECTIVE" "name status plans objective")
+  done < <(printf '%s\n' "${rows[@]}" | NO_COLOR=1 ANFS_TABLE=aligned anfs_table)
 }
 
 cmd_show() {

@@ -97,22 +97,22 @@ cli_cmd sync "Place the pinned plugins a vault is missing and enable them; nothi
   --arg "[vault...]"
 cli_cmd update "Bring the plugins in a vault to the pinned versions; nothing else (every vault if none given)" \
   --arg "[vault...]"
-cli_cmd list "The entries of ~/vaults: the vaults" --alias ls
+cli_cmd list "The entries of ~/vaults: the vaults" --alias ls \
+  --table "NAME:name ID:id STATUS:status PATH:path"
 cli_cmd cd "Change to a vault (default: the one you are in) or a document's directory (requires the ovm shell function)" \
   --arg "[vault-or-doc]"
 cli_cmd path "Print the path of a vault (default: the one you are in) or of a document" \
   --opt "--dir: A document's directory, not the file (what ovm cd goes to)" --arg "[vault-or-doc]"
 cli_cmd docs "List documents: id, type, title, space, path (of a vault, a vault space or a DIR)" \
-  --opt "--type TYPE: Only that type" \
-  --opt "--space VAULT-SPACE: Only that vault space (its path: anfs, anfs/product) and the folders below it" \
-  --opt "--to SPEC: The documents of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]"
+  --opt "--to SPEC: The documents of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]" \
+  --table "ID:id TYPE:type TITLE:title SPACE:space PATH:path VAULT:vault"
 cli_cmd tasks "List open tasks (- [ ] lines): space, file, line, text (of a vault, a vault space or a DIR)" \
-  --opt "--space VAULT-SPACE: Only that vault space (its path: anfs, anfs/product) and the folders below it" \
-  --opt "--to SPEC: The tasks of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]"
+  --opt "--to SPEC: The tasks of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]" \
+  --table "SPACE:space FILE:file LINE:line TEXT:text :vault_id :vault :doc :section :parent :tags[]"
 cli_cmd show "Print a document by id" --opt "--body: Leave out the frontmatter" --arg "doc"
 cli_group space "Vault spaces (the folders under a vault's spaces_path) and the wsm spaces links.yml links them into"
 cli_cmd "space list" "The vault spaces (top-level, and linked deeper ones) and where each is linked: the vault you are in, VAULT, or every vault" --alias ls \
-  --opt "--problems: Only the rows that are not ok, pending or unlinked; exit 1 when there is one" --arg "[vault]"
+  --arg "[vault]" --table "SPACE:space TO:to AS:as STATUS:status LINK:link VAULT:vault :path"
 cli_cmd "space add" "Make a vault space: its folder (and those above it) under spaces_path" --arg "space"
 cli_cmd "space remove" "Unlink a vault space from every wsm space; its folder and its notes stay" --alias rm \
   --opt "-y --yes: Do not ask before removing the links" --arg "space"
@@ -981,7 +981,7 @@ cmd_list() {
   _vaults_load
   for i in "${!E_NAME[@]}"; do
     printf '%s\n' "${E_NAME[$i]}$US${E_ID[$i]}$US${E_STATE[$i]}$US${E_ROOT[$i]}"
-  done | anfs_table "NAME ID STATUS PATH" "name id status path"
+  done | anfs_table
 }
 
 # --- Documents ----------------------------------------------------------------------------
@@ -1107,35 +1107,14 @@ cmd_path() {
   fail "$EX_NOTFOUND" "no vault or document matching '$1'"
 }
 
-# The part of <dir> (in the vault at <root>) that is vault space <path> or below it, into REPLY;
-# returns 1 when they do not meet or the folder is not there. What --space narrows a scope with.
-_space_narrow() {
-  local dir="$2" sd
-  _vault_cfg "$1"
-  [[ -n "$VC_SPACES" ]] || return 1
-  sd="$1/$VC_PFX$3"
-  if [[ "$dir" == "$sd" || "$dir" == "$sd"/* ]]; then REPLY="$dir"
-  elif [[ "$sd" == "$dir"/* ]]; then REPLY="$sd"
-  else return 1
-  fi
-  [[ -d "$REPLY" ]]
-}
-
-# --space PATH, checked, into REPLY (a trailing / dropped; empty when not given)
-_space_opt() {
-  REPLY="${CLI_OPT[space]:-}"
-  while [[ "$REPLY" == ?*/ ]]; do REPLY="${REPLY%/}"; done
-  [[ -z "$REPLY" ]] || _space_path_ok "$REPLY" ||
-    fail "$EX_USAGE" "--space is a vault space's path under spaces_path (anfs, anfs/product): $REPLY"
-}
-
 # The scope of docs and tasks, into S_ROOT, S_DIR and S_NAME (parallel): the vault spaces links.yml
 # links into <to> (what is not here is warned about and skipped); else <arg>: a DIR (in its
 # vault), a vault, <vault>/<space>, or a name that is no vault while you stand in one (a space of
-# that vault); else the vault you are in; else every vault. Then narrowed to the vault space <space> and below it, when given.
+# that vault); else the vault you are in; else every vault. Which of their rows: the list flags
+# (--space=, --type=, ...).
 S_ROOT=() S_DIR=() S_NAME=()
 _scope() {
-  local arg="$1" to="$2" space="$3" dir i j v rc=0 found=false
+  local arg="$1" to="$2" dir i j v rc=0 found=false
   local -a roots=() dirs=() names=()
   [[ -z "$arg" || -z "$to" ]] || fail "$EX_USAGE" "a vault, a vault space or a DIR, or --to: not both"
   if [[ -n "$to" ]]; then
@@ -1199,11 +1178,6 @@ _scope() {
     roots=("${LIVE[@]}") dirs=("${LIVE[@]}") names=("${LIVE_NAME[@]}")
   fi
   S_ROOT=() S_DIR=() S_NAME=()
-  for v in "${!roots[@]}"; do
-    if [[ -n "$space" ]]; then
-      if _space_narrow "${roots[$v]}" "${dirs[$v]}" "$space"; then dirs[$v]="$REPLY"; else dirs[$v]=""; fi
-    fi
-  done
   # A folder inside another one in scope (nested links) is read once, with it
   for v in "${!roots[@]}"; do
     [[ -n "${dirs[$v]}" ]] || continue
@@ -1216,10 +1190,9 @@ _scope() {
 }
 
 cmd_docs() {
-  local want_type="${CLI_OPT[type]:-}" to="${CLI_OPT[to]:-}" v
+  local to="${CLI_OPT[to]:-}" v
   _require_yq
-  _space_opt
-  _scope "${1:-}" "${to%/}" "$REPLY"
+  _scope "${1:-}" "${to%/}"
   local -a roots=("${S_ROOT[@]}") dirs=("${S_DIR[@]}") names=("${S_NAME[@]}")
 
   local file state id type title space
@@ -1227,11 +1200,10 @@ cmd_docs() {
     _vault_cfg "${roots[$v]}"
     while IFS="$US" read -r file state id type title; do
       [[ -n "$file" ]] || continue
-      [[ -z "$want_type" || "$type" == "$want_type" ]] || continue
       _space_of "${roots[$v]}" "${file#"${roots[$v]}"/}" "${names[$v]}"
       printf '%s\n' "$id$US$type$US$title$US$REPLY$US$file$US${names[$v]}"
     done < <(_doc_scan "${roots[$v]}" "${dirs[$v]}")
-  done | anfs_table "ID TYPE TITLE SPACE PATH VAULT" "id type title space path vault"
+  done | anfs_table
 }
 
 cmd_show() {
@@ -1383,12 +1355,10 @@ _tasks_scan() {
 cmd_tasks() {
   local v to="${CLI_OPT[to]:-}"
   _require_yq
-  _space_opt
-  _scope "${1:-}" "${to%/}" "$REPLY"
+  _scope "${1:-}" "${to%/}"
   for v in "${!S_ROOT[@]}"; do
     _tasks_scan "${S_ROOT[$v]}" "${S_DIR[$v]}" "${S_NAME[$v]}" "$(_cfg_id "${S_ROOT[$v]}")"
-  done | anfs_sorted |
-    anfs_table "SPACE FILE LINE TEXT" "space file line text vault_id vault doc section parent tags[]"
+  done | anfs_sorted | anfs_table
 }
 
 # --- links.yml: where vault spaces are linked ---------------------------------------------
@@ -1715,7 +1685,7 @@ _space_arg() {
 _space_row() { printf '%s\n' "$1$US$2$US$3$US$4$US$5$US$6$US$7"; }
 
 cmd_space_list() {
-  local want="${1:-}" problems=${CLI_OPT[problems]:-false}
+  local want="${1:-}"
   _require_yq
   _pairs_load
   _wsm_load soft
@@ -1794,21 +1764,7 @@ cmd_space_list() {
     rows+=("$(_space_row "$s" "${R_TGT[$i]}" "${R_PATH[$i]##*/}" orphan "${R_PATH[$i]}" "$name" "${R_DEST[$i]}")")
   done
 
-  local -a out=()
-  local row st
-  for row in "${rows[@]}"; do
-    if $problems; then
-      st="${row#*"$US"*"$US"*"$US"}" st="${st%%"$US"*}"
-      case "$st" in ok|pending|unlinked) continue ;; esac
-    fi
-    out+=("$row")
-  done
-  if [[ ${#out[@]} -gt 0 ]]; then printf '%s\n' "${out[@]}"; fi |
-    anfs_table "SPACE TO AS STATUS LINK VAULT" "space to as status link vault path"
-  if $problems; then
-    [[ ${#out[@]} -eq 0 ]] || return 1
-    say "no problems"
-  fi
+  if [[ ${#rows[@]} -gt 0 ]]; then printf '%s\n' "${rows[@]}"; fi | anfs_table
   return 0
 }
 
@@ -1960,7 +1916,7 @@ cmd_space_apply() {
   fi
 
   # From wsm, for the spaces it just installed or removed. Never fails the tool that emitted:
-  # what could not be done is said, and `ovm space list --problems` shows it later.
+  # what could not be done is said, and `ovm space list --status=^ok,pending,unlinked` shows it later.
   [[ ${#want[@]} -gt 0 ]] || return 0
   case "$event" in
     install)
@@ -2391,20 +2347,6 @@ complete_space() {
   _complete_linked
 }
 complete_vault_or_space() { complete_vault; complete_space; }
-# --space's value, a vault space's path: the top-level ones and the deeper linked ones, of the
-# vault you are in, else of every vault
-complete_vault_space() {
-  local root here line
-  if root=$(_find_root "$PWD" 2>/dev/null); then
-    _complete_spaces_of "$root" ""
-    here=$(_entry_of "$root" 2>/dev/null) || return 0
-    while IFS= read -r line; do
-      [[ "${line%%/*}" != "$here" ]] || printf '%s\n' "${line#*/}"
-    done < <(_complete_linked)
-  else
-    complete_space | awk '{ sub(/^[^\/]*\//, ""); print }' | LC_ALL=C sort -u
-  fi
-}
 
 # A wsm space: wsm's to say
 complete_spec() { command wsm __complete install "" 2>/dev/null | cut -f1; }
