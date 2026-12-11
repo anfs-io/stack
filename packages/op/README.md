@@ -14,7 +14,7 @@ directory declares what that directory needs; fnox resolves it through this same
 Mac, inside a provisioned directory
   │
   │  ssh vm1
-  │    └── ssh hook: fnox get OP_SERVICE_ACCOUNT_TOKEN   (env = false:
+  │    └── ssh.connecting: fnox get OP_SERVICE_ACCOUNT_TOKEN   (env = false:
   │          materialised for the ssh process only, never in your shell)
   │        ssh -o SendEnv=OP_SERVICE_ACCOUNT_TOKEN vm1
   │
@@ -185,11 +185,11 @@ Three details matter:
   configures more than one provider, to say which one. (`fnox list` labels a
   bare value `stored value` and a named one `provider (onepass)`; both resolve.)
 - **`OP_SERVICE_ACCOUNT_TOKEN` belongs in a directory config, never the global
-  one.** The ssh hook forwards whatever the current directory resolves; declared
+  one.** The ssh handler forwards whatever the current directory resolves; declared
   globally, it would be forwarded from everywhere, including to github.com.
 - **`env = false` on the token, `env = "exec"` on the rest.** `env = false`
   keeps the token out of your environment entirely, so nothing started in that
-  directory — editor, language server, coding agent — can read it; the hook
+  directory — editor, language server, coding agent — can read it; the handler
   fetches it with `fnox get` for the ssh process alone. `env = "exec"` keeps
   other secrets out of the ambient environment too, and out of fnox's
   `precmd`/`chpwd` hook, which would otherwise resolve them on every `cd`.
@@ -216,7 +216,7 @@ the forwarded token remotely.
 - The token is **never in your environment** (`env = false`) and **never in
   argv**, so it is not visible in `ps` and no sibling process can read it.
 - It is carried by the SSH protocol, not interpolated into a remote command.
-- **No `SendEnv` in ssh_config** — the hook passes `-o` per invocation, so the
+- **No `SendEnv` in ssh_config** — the handler passes `-o` per invocation, so the
   token is only ever offered to a host you ssh to *from a provisioned directory*.
 - Service accounts are read-only and vault-scoped; revoking one stops that
   scope's access everywhere at once.
@@ -228,7 +228,7 @@ the forwarded token remotely.
 | | |
 |---|---|
 | `home/.config/zsh/op.zsh` | `op` completions |
-| `home/.config/zsh/ssh/op.zsh` | the ssh hook that forwards the token |
+| `home/.config/sh/20-tools/op-ssh.sh` | forwards the token: a handler for stack/ssh's `ssh.connecting` event, in bash and zsh |
 | `home/.local/bin/opm` | vault and service account lifecycle |
 | `home/.config/opm/opm.env` | opm's settings, each with its default (`OPM_*`) |
 | `home/.ssh/config.d/99-op.conf` | `IdentityAgent` → 1Password SSH agent (macOS only: `links:` in `package.yml`) |
@@ -238,7 +238,7 @@ the forwarded token remotely.
 ## Testing
 
 ```bash
-bats packages/op/tests/ssh-hook.bats      # dispatcher + token hook
+bats packages/op/tests/ssh-hook.bats      # the token handler, under bash and zsh
 bats packages/op/tests/opm.bats  # provisioning, stubbed op
 ```
 

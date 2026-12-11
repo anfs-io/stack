@@ -1,4 +1,4 @@
-version: 0.1.7
+version: 0.1.8
 author: rjayroach
 description: 1Password, its CLI and ssh agent, with tokens forwarded to remote hosts
 categories: [pde]
@@ -7,10 +7,10 @@ categories: [pde]
 # which never touch the desktop app. Desktop-app integration on Linux would need op in
 # /usr/local/bin, group onepassword-cli, setgid, which only 1Password's apt/dnf packages set up.
 depends:
-  # ssh provides the ssh() dispatcher this package registers its token-forwarding hook with,
-  # and the `Include config.d/*.conf` line that 99-op.conf needs.
+  # ssh provides the ssh wrapper whose ssh.connecting event this package's token handler is
+  # for, and the `Include config.d/*.conf` line that 99-op.conf needs.
   - ssh
-  # fnox resolves the service account token; the hook is inert without it.
+  # fnox resolves the service account token; the handler is inert without it.
   - fnox
 cask:
   macos: [1password, 1password-cli]

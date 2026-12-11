@@ -14,17 +14,19 @@ agent, and forwards a service account token to remote hosts.
 ## Layout
 
 ```
-home/.config/zsh/op.zsh          zcomp op — completions, nothing else
-home/.config/zsh/ssh/op.zsh      ssh hook: forwards the token
-home/.local/bin/opm              vault / service account lifecycle (bash)
-home/.ssh/config.d/99-op.conf    IdentityAgent -> 1Password agent socket (macOS only: links: in package.yml)
-home/.config/mise/conf.d/op.toml installs op on Linux (Linux only: links: in package.yml)
-install.sh                       sshd AcceptEnv drop-in
+home/.config/zsh/op.zsh            zcomp op — completions, nothing else
+home/.config/sh/20-tools/op-ssh.sh ssh.connecting handler: forwards the token (bash and zsh)
+home/.local/bin/opm                vault / service account lifecycle (bash)
+home/.ssh/config.d/99-op.conf      IdentityAgent -> 1Password agent socket (macOS only: links: in package.yml)
+home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in package.yml)
+install.sh                         sshd AcceptEnv drop-in
 ```
 
-`home/.config/zsh/ssh/` is a hook directory owned by stack/ssh. Files there load
-after `ssh.zsh` because `.zshrc` loads `~/.config/zsh/*.zsh` before
-`~/.config/zsh/*/*.zsh`, so `ssh_register` always exists in time.
+`op-ssh.sh` registers `_op_ssh_hook` with `anfs_on ssh.connecting` (core/anfs's in-shell
+events, ADR anfs-001). stack/ssh's `ssh` wrapper fires the event with ssh's arguments; the
+handler appends to the wrapper's locals `ssh_env` (the token, for the ssh process only) and
+`ssh_opts` (`-o SendEnv=OP_SERVICE_ACCOUNT_TOKEN`). Load order does not matter and the
+registration needs no guard: without stack/ssh the event never fires.
 
 ## Invariants — do not break these
 
@@ -35,8 +37,8 @@ after `ssh.zsh` because `.zshrc` loads `~/.config/zsh/*.zsh` before
 2. **`env = false` on the token.** `op` reads `OP_SERVICE_ACCOUNT_TOKEN` from the
    environment, so an exported token would override desktop auth for every local
    `op` call and would be readable by anything started in that directory. The
-   hook materialises it with `fnox get` for the ssh process alone.
-3. **The token is declared per directory, never globally.** The hook forwards
+   handler materialises it with `fnox get` for the ssh process alone.
+3. **The token is declared per directory, never globally.** The handler forwards
    whatever the current directory resolves; a global declaration forwards it
    everywhere, including to third-party hosts.
 4. **Secrets resolve through the configured provider.** A bare
@@ -73,7 +75,7 @@ after `ssh.zsh` because `.zshrc` loads `~/.config/zsh/*.zsh` before
 ## Testing
 
 ```bash
-bats packages/op/tests/ssh-hook.bats
+bats packages/op/tests/ssh-hook.bats   # under bash 5.2+ and zsh
 bats packages/op/tests/opm.bats
 ```
 

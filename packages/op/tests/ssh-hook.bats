@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
-# The ssh dispatcher (stack/ssh) and this package's token-forwarding hook.
-# Everything is stubbed: no network, no 1Password, no real ssh.
+# sh/20-tools/op-ssh.sh: the ssh.connecting handler that forwards the service account token,
+# through stack/ssh's wrapper (sh/20-tools/ssh.sh; its own tests are packages/ssh/tests). Each case
+# runs under bash 5.2+ (Homebrew's when present) and under `zsh -f`. Everything is stubbed: no
+# network, no 1Password, no real ssh.
 # Run: bats packages/op/tests/ssh-hook.bats
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
@@ -9,12 +11,18 @@ not() { ! "$@"; }
 
 setup() {
   REPO="$BATS_TEST_DIRNAME/../../.."
-  SSH_ZSH="$REPO/packages/ssh/home/.config/zsh/ssh.zsh"
-  OP_HOOK="$REPO/packages/op/home/.config/zsh/ssh/op.zsh"
+  SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
+  OP_SSH="$REPO/packages/op/home/.config/sh/20-tools/op-ssh.sh"
+  # core/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
+  [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"
+  [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
   STUB="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$STUB"
-  ARGV="$BATS_TEST_TMPDIR/argv"
-  ENVF="$BATS_TEST_TMPDIR/env"
+  BASH5=bash
+  [ -x "${HOMEBREW_PREFIX:-/nonexistent}/bin/bash" ] && BASH5="$HOMEBREW_PREFIX/bin/bash"
+  "$BASH5" -c '[ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 52 ]' || skip "$BASH5 is older than 5.2"
+  command -v zsh >/dev/null || skip "no zsh"
 }
 
 # $1 = token fnox should return, or "" for "declared but unresolvable",
@@ -37,47 +45,59 @@ EOF
   chmod +x "$STUB/fnox"
 }
 
-# Runs ssh() with a recording _ssh_next standing in for the real ssh.
+# run_ssh <shell> [ssh args...]: ssh through the wrapper and op's handler, with a recording
+# _ssh_next standing in for the real ssh: its argv to $ARGV_<shell>, the token it sees to $ENV_<shell>
 run_ssh() {
-  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run zsh -f -c '
-    ARGV=$1; ENVF=$2; SSH_ZSH=$3; OP_HOOK=$4; shift 4
-    source $SSH_ZSH
-    _ssh_next() { print -r -- "$*" > $ARGV; print -r -- "${OP_SERVICE_ACCOUNT_TOKEN-UNSET}" > $ENVF; return 0 }
-    source $OP_HOOK
+  local sh=$1
+  shift
+  ARGV="$BATS_TEST_TMPDIR/argv.$sh" ENVF="$BATS_TEST_TMPDIR/env.$sh"
+  local -a cmd=("$BASH5" --norc --noprofile -c)
+  [ "$sh" = bash ] || cmd=(zsh -f -c)
+  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run "${cmd[@]}" '
+    ARGV=$1; ENVF=$2; . "$3"; . "$4"; . "$5"; shift 5
+    _ssh_next() { printf "%s\n" "$*" > "$ARGV"; printf "%s\n" "${OP_SERVICE_ACCOUNT_TOKEN-UNSET}" > "$ENVF"; }
     ssh "$@"
-  ' _ "$ARGV" "$ENVF" "$SSH_ZSH" "$OP_HOOK" "$@"
+  ' _ "$ARGV" "$ENVF" "$EVENTS" "$SSH_SH" "$OP_SSH" "$@"
 }
 
 @test "no token declared: ssh runs unmodified and says nothing" {
   make_fnox undeclared
-  run_ssh vm1 uptime
-  [ "$status" -eq 0 ]
-  [ "$(cat "$ARGV")" = "vm1 uptime" ]
-  [ "$(cat "$ENVF")" = "UNSET" ]
-  [ -z "$output" ]
+  for sh in bash zsh; do
+    run_ssh $sh vm1 uptime
+    [ "$status" -eq 0 ]
+    [ "$(cat "$ARGV")" = "vm1 uptime" ]
+    [ "$(cat "$ENVF")" = "UNSET" ]
+    [ -z "$output" ]
+  done
 }
 
 @test "token resolves: SendEnv is added and the value reaches ssh's environment" {
   make_fnox "ops_TESTTOKEN"
-  run_ssh vm1
-  [ "$status" -eq 0 ]
-  [[ "$(cat "$ARGV")" == "-o SendEnv=OP_SERVICE_ACCOUNT_TOKEN vm1" ]]
-  [ "$(cat "$ENVF")" = "ops_TESTTOKEN" ]
+  for sh in bash zsh; do
+    run_ssh $sh vm1
+    [ "$status" -eq 0 ]
+    [ "$(cat "$ARGV")" = "-o SendEnv=OP_SERVICE_ACCOUNT_TOKEN vm1" ]
+    [ "$(cat "$ENVF")" = "ops_TESTTOKEN" ]
+  done
 }
 
 @test "the token never appears in argv" {
   make_fnox "ops_TESTTOKEN"
-  run_ssh vm1
-  not grep -q "ops_TESTTOKEN" "$ARGV"
+  for sh in bash zsh; do
+    run_ssh $sh vm1
+    not grep -q "ops_TESTTOKEN" "$ARGV"
+  done
 }
 
 @test "declared but unresolvable: warns, still connects, sends nothing" {
   make_fnox ""
-  run_ssh vm1
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"could not resolve OP_SERVICE_ACCOUNT_TOKEN"* ]]
-  [ "$(cat "$ARGV")" = "vm1" ]
-  [ "$(cat "$ENVF")" = "UNSET" ]
+  for sh in bash zsh; do
+    run_ssh $sh vm1
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"could not resolve OP_SERVICE_ACCOUNT_TOKEN"* ]]
+    [ "$(cat "$ARGV")" = "vm1" ]
+    [ "$(cat "$ENVF")" = "UNSET" ]
+  done
 }
 
 @test "a token containing quotes, newlines and command substitution survives intact" {
@@ -85,96 +105,40 @@ run_ssh() {
   # so a single quote in it was remote code execution.
   local evil='abc'"'"'; touch '"$BATS_TEST_TMPDIR"'/pwned; echo '"'"'$(id)'
   make_fnox "$evil"
-  run_ssh vm1
-  [ "$status" -eq 0 ]
-  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
-  [ "$(cat "$ENVF")" = "$evil" ]
-  not grep -q "pwned" "$ARGV"
+  for sh in bash zsh; do
+    run_ssh $sh vm1
+    [ "$status" -eq 0 ]
+    [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+    [ "$(cat "$ENVF")" = "$evil" ]
+    not grep -q "pwned" "$ARGV"
+  done
 }
 
-@test "--no-op skips hooks and is not passed to ssh" {
+@test "--no-op skips the handler and is not passed to ssh" {
   make_fnox "ops_TESTTOKEN"
-  run_ssh --no-op vm1 uptime
-  [ "$status" -eq 0 ]
-  [ "$(cat "$ARGV")" = "vm1 uptime" ]
-  [ "$(cat "$ENVF")" = "UNSET" ]
+  for sh in bash zsh; do
+    run_ssh $sh --no-op vm1 uptime
+    [ "$status" -eq 0 ]
+    [ "$(cat "$ARGV")" = "vm1 uptime" ]
+    [ "$(cat "$ENVF")" = "UNSET" ]
+  done
 }
 
-@test "an existing ssh function is chained, not clobbered" {
-  # Ghostty defines ssh() to install remote terminfo; replacing it breaks that.
-  make_fnox undeclared
-  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run zsh -f -c '
-    ssh() { print -r -- "PREEXISTING got: $*" }
-    source '"$SSH_ZSH"'
-    ssh vm1
-  '
-  [[ "$output" == "PREEXISTING got: vm1" ]]
-}
-
-@test "re-sourcing does not recurse or double-register" {
-  make_fnox undeclared
-  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run zsh -f -c '
-    source '"$SSH_ZSH"'; source '"$OP_HOOK"'
-    source '"$SSH_ZSH"'; source '"$OP_HOOK"'
-    _ssh_next() { print -r -- "ok" }
-    print -r -- "hooks=${#ssh_wrapper_functions}"
-    ssh vm1
-  '
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"hooks=1"* ]]
-  [[ "$output" == *"ok"* ]]
-}
-
-@test "a hook returning non-zero aborts before ssh runs" {
-  make_fnox undeclared
-  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run zsh -f -c '
-    source '"$SSH_ZSH"'
-    _ssh_next() { print -r -- "SHOULD NOT RUN" }
-    nope() { return 3 }
-    ssh_register nope
-    ssh vm1
-  '
-  [ "$status" -eq 3 ]
-  [[ "$output" != *"SHOULD NOT RUN"* ]]
-}
-
-@test "cleanup hooks run in reverse order and ssh's exit status propagates" {
-  make_fnox undeclared
-  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run zsh -f -c '
-    source '"$SSH_ZSH"'
-    _ssh_next() { return 42 }
-    c1() { print -r -- one }; c2() { print -r -- two }
-    h() { ssh_cleanup+=(c1 c2) }
-    ssh_register h
-    ssh vm1
-    print -r -- "ret=$?"
-  '
-  [[ "${lines[0]}" == "two" ]]
-  [[ "${lines[1]}" == "one" ]]
-  [[ "${lines[2]}" == "ret=42" ]]
-}
-
-@test "ssh_host_arg finds the host past options and their values" {
-  run zsh -f -c '
-    source '"$SSH_ZSH"'
-    print -r -- "$(ssh_host_arg -o SendEnv=X -A -J bastion prod-web1 df -h)"
-    print -r -- "$(ssh_host_arg -p 2222 user@rpi4)"
-  '
-  [[ "${lines[0]}" == "prod-web1" ]]
-  [[ "${lines[1]}" == "rpi4" ]]
-}
-
-@test "ssh.zsh sources cleanly without stack/zsh's zcomp, and registers ssh-key's completion with it" {
-  run zsh -f -c 'source '"$SSH_ZSH"'; print -r -- "sourced"'
-  [ "$status" -eq 0 ]
-  [ "$output" = "sourced" ]
-  run zsh -f -c 'zcomp() { print -r -- "zcomp $*" }; source '"$SSH_ZSH"
-  [ "$output" = "zcomp ssh-key" ]
-}
-
-@test "the hook is inert when the ssh dispatcher is not installed" {
+@test "without fnox the handler does nothing" {
   make_fnox "ops_TESTTOKEN"
-  PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run zsh -f -c 'source '"$OP_HOOK"'; print -r -- "survived"'
+  rm "$STUB/fnox"
+  for sh in bash zsh; do
+    run_ssh $sh vm1
+    [ "$status" -eq 0 ]
+    [ "$(cat "$ARGV")" = "vm1" ]
+  done
+}
+
+@test "op-ssh.sh registers once for ssh.connecting, with or without stack/ssh" {
+  run "$BASH5" --norc --noprofile -c '. "$1"; . "$2"; . "$2"; anfs_on --list' _ "$EVENTS" "$OP_SSH"
   [ "$status" -eq 0 ]
-  [[ "$output" == "survived" ]]
+  [ "$output" = "ssh.connecting _op_ssh_hook" ]
+  run zsh -f -c '. "$1"; . "$2"; . "$2"; anfs_on --list' _ "$EVENTS" "$OP_SSH"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ssh.connecting _op_ssh_hook" ]
 }

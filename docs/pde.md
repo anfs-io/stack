@@ -66,9 +66,10 @@ ssh vm1                           # credentials follow you to the remote
 
 ### SSH
 
-- Provides the ssh hook registry: `ssh` is wrapped once here and packages register hooks with it
-  by dropping a file in `~/.config/zsh/ssh/`, rather than each defining a competing wrapper or a
-  separate command you have to remember to type. See `packages/ssh/README.md`.
+- Wraps `ssh` once, in bash and zsh, and fires `ssh.connecting` and `ssh.disconnected`: packages
+  extend ssh by registering with `anfs_on` (op forwards its token, ghostty themes the terminal),
+  rather than each defining a competing wrapper or a separate command you have to remember to
+  type. See `packages/ssh/README.md`.
 - Mounting directories on remote hosts over ssh is its own package: `remotefs` (utils)
 -  to pull a keys file to `$HOME/.ssh/authorizied_keys`:
 ```bash

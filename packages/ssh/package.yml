@@ -1,6 +1,6 @@
-version: 0.1.5
+version: 0.1.6
 author: rjayroach
-description: ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh hooks
+description: ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events
 categories: [pde]
 onboard:
   offer: "ssh: your key, and per-host config in ~/.ssh/config.d"
