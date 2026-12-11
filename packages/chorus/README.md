@@ -20,7 +20,7 @@ chorus brief [dir]               # what an agent should know on starting in <dir
 chorus skip "<reason>" [--project NAME] [--for 2h]   # the person's way past the guard, recorded
 chorus skip list | end [--project NAME]
 
-chorus hooks status|install|remove   # the harness adapters (Claude Code's)
+chorus hooks status|install|remove   # the harness adapters (Claude Code, OpenCode, Pi)
 ```
 
 ## Projects
@@ -92,12 +92,22 @@ skip early (an end record: the file is only appended to).
 ## The harness adapters
 
 Each harness gets a thin adapter that only translates its events into `chorus brief` and `chorus
-check`, in `~/.local/lib/chorus/<harness>/` (one link). `chorus hooks status` lists each harness
-chorus has one for (`HARNESS STATUS PACKAGE`: the adapter's state, `ok`, `missing`, `outdated`,
-`invalid`, `refused`; the installed package that declares the harness's `meta.agent`); `hooks
-install` writes the adapter of each installed harness and says which it skipped; `hooks remove`
-takes every one out. `install.sh` runs `install` and `remove`; install a harness later and run
-`chorus hooks install`.
+check`, in `~/.local/lib/chorus/<harness>/` (one link): Claude Code, OpenCode and Pi. `chorus hooks
+status` lists the three (`HARNESS STATUS PACKAGE`: the adapter's state, `ok`, `missing`,
+`outdated`, `invalid`, `refused`, or `not installed` when no installed package declares the
+harness's `meta.agent` and nothing of ours is there; `--json` adds `adapter`, the adapter's file,
+and `target`, where it is written); `hooks install` writes the adapter of each installed harness
+and says which it skipped; `hooks remove` takes every one out. `install.sh` runs `install` and
+`remove`. **Installing a harness after chorus does not wire it: run `chorus hooks install`.**
+
+Every adapter does the same three things, and no rule of its own: the brief at the start (`chorus
+brief` of the session's directory); every edit checked (`chorus --json check -- <absolute path>`,
+a relative path joined to the session's directory): block stops it with the reason and the brief,
+warn and a skip's let-through tell the agent, not governed says nothing; and `CHORUS_AGENT` in the
+agent's shell, so a skip it runs is refused (77). Each is cheap where it does nothing (no chorus
+process unless chorus has a project file and the path is in a git work tree) and fails open,
+loudly: chorus missing, failing or past its 5 s lets the edit through and tells the agent chorus
+could not check. Bash commands that change files are not checked in any harness (plan 03).
 
 ### Claude Code
 
@@ -120,6 +130,30 @@ object, or a link, is refused. Remove deletes the file when nothing else is left
   The JSON is read with bash patterns, no jq; it runs under macOS's bash 3.2 too.
 - Bash commands are not inspected: a shell `git commit` on a default branch is not checked (the
   pre-commit backstop is plan 03's).
+
+### OpenCode
+
+`~/.local/lib/chorus/opencode/chorus.ts`, a plugin (TypeScript, run by OpenCode under Bun; no
+dependency beyond Node's built-ins), linked as `~/.config/opencode/plugins/chorus.ts`
+(`$XDG_CONFIG_HOME/opencode/plugins/`, OpenCode's global plugin directory; its `opencode.json` is
+not touched). One export, the default `{id: "chorus", server}`.
+
+| Hook | What |
+| --- | --- |
+| `experimental.chat.system.transform` | `chorus brief` of the session's directory pushed onto `output.system`, worked out once per session (cached by `sessionID`); nothing outside a project |
+| `tool.execute.before` | `edit`, `write` (`args.filePath`; `args.path` and `multiedit` too, as other versions name them), `apply_patch` and `patch` (every `*** Add/Update/Delete File:` and `*** Move to:` path in `args.patchText`). block: throws, the message the reason and the brief (OpenCode fails the call with it); warn, a skip's let-through, chorus unable to check: added to the tool's output (`tool.execute.after`) |
+| `shell.env` | `CHORUS_AGENT=opencode` in every shell the session runs |
+
+### Pi
+
+`~/.local/lib/chorus/pi/chorus.ts`, an extension (TypeScript, loaded by Pi through jiti),
+linked as `~/.pi/agent/extensions/chorus.ts` (`$PI_CODING_AGENT_DIR/extensions/` when set).
+
+| Event | What |
+| --- | --- |
+| `before_agent_start` | `chorus brief` of the run's directory (`ctx.cwd`) as the system prompt section `chorus` (a section, not a replaced `systemPrompt`); the section taken out outside a project |
+| `tool_call` | `write`, `edit` (`input.path`; a leading `@` and `~` read as Pi reads them). block: `{block: true, reason}` with the reason and the brief; warn, a skip's let-through, chorus unable to check: added to the tool's result (`tool_result`) and shown to the person (`ctx.ui.notify`) when Pi has a UI. The handler never throws (Pi blocks a tool whose `tool_call` handler throws) |
+| the bash tool | `CHORUS_AGENT=pi` set in Pi's own environment when the extension loads: Pi copies it into every bash call's (and a `!` command's) |
 
 ## The skill
 
@@ -164,5 +198,8 @@ Exit codes: 0 done (an empty list too); 1 no such path, or not a document; 64 us
 `ANFS_TEST_LIB`'s). Each test runs the package's scripts linked into a temp `HOME`, as ppm links
 them, with git repositories made in the test. `project.bats`, `check.bats` (its timing test is
 tagged `slow`: `bats --filter-tags '!slow'` skips it), `brief.bats`, `skip.bats`, `claude.bats`
-(the hook with fixture inputs; the writer's merge, ownership, refusals and states) and
-`chorus.bats` (the documents).
+(the hook with fixture inputs; the writer's merge, ownership, refusals and states), `opencode.bats`
+and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or later, its types
+stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
+else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`), `hooks.bats` (install,
+status, remove for the three) and `chorus.bats` (the documents).

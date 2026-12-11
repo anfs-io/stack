@@ -19,7 +19,9 @@
 # only that (one git rev-parse per path).
 #
 # The adapters (~/.local/lib/chorus/<harness>/) translate a harness's events into `chorus brief`
-# and `chorus check`; `chorus hooks` writes and checks them. Claude Code's is the first.
+# and `chorus check`; `chorus hooks` writes and checks them: Claude Code's (hooks merged into its
+# settings.json), OpenCode's (a plugin) and Pi's (an extension), each linked into the harness's
+# own global place.
 #
 # It also lists chorus documents, as it did in stack/obsidian: markdown files that open with YAML
 # frontmatter. A unit (docs/units/<unit>.md) says its objective and status in its frontmatter; its
@@ -115,10 +117,11 @@ cli_cmd "skip end" "End a project's live skip now" \
   --opt "--project project: The project (default: the current directory's)"
 
 cli_group hooks "The adapters that make each harness ask chorus"
-cli_cmd "hooks status" "Each harness chorus has an adapter for: HARNESS STATUS PACKAGE
+cli_cmd "hooks status" "Each harness chorus has an adapter for (claude-code, opencode, pi): HARNESS STATUS PACKAGE
 PACKAGE is the installed package that declares the harness (meta.agent; - none); STATUS is
-the adapter's state: ok, missing, outdated, invalid, refused." \
-  --table "HARNESS:harness STATUS:status PACKAGE:package :settings"
+the adapter's state: ok, missing, outdated, invalid, refused, or not installed (no package
+declares the harness and nothing of ours is there). Installed a harness since? chorus hooks install." \
+  --table "HARNESS:harness STATUS:status PACKAGE:package :adapter :target"
 cli_cmd "hooks install" "Write the adapter of each installed harness (post_install runs it)"
 cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
 cli_standard
@@ -1196,15 +1199,18 @@ cmd_skip_end() {
 CHORUS_LIB="${BASH_SOURCE[0]%/bin/chorus}/lib/chorus"
 [[ "$CHORUS_LIB" != "${BASH_SOURCE[0]}/lib/chorus" && -d "$CHORUS_LIB" ]] || CHORUS_LIB="$ANFS_LIB_ROOT/chorus"
 
-# The harnesses chorus has an adapter for: <agent id> <adapter directory>
-HARNESSES=("claude-code claude")
+# The harnesses chorus has an adapter for: <agent id> <adapter directory>. Claude Code's is merged
+# into its settings.json by the adapter's own writer (claude/settings); OpenCode's and Pi's are one
+# link each, into the harness's global plugin or extension directory (_link_*)
+HARNESSES=("claude-code claude" "opencode opencode" "pi pi")
 
-# The installed packages that declare <agent id> (meta.agent), space-separated, into REPLY. One
-# yq over every installed package's package.yml (ppm's trackers name them)
-_harness_packages() {
-  local agent="$1" dir="${PPM_STATE_HOME:-$XDG_STATE_HOME/ppm}/installed" t repo pkg meta out line
+# The installed packages that declare each agent id (meta.agent), into HARNESS_PKGS[<agent id>]
+# (space-separated). One yq over every installed package's package.yml (ppm's trackers name them)
+declare -A HARNESS_PKGS=()
+_harness_index() {
+  local dir="${PPM_STATE_HOME:-$XDG_STATE_HOME/ppm}/installed" t repo pkg meta out line agent
   local -a files=() names=()
-  REPLY=""
+  HARNESS_PKGS=()
   for t in "$dir"/*/*.yml; do
     [[ -f "$t" ]] || continue
     repo="${t%/*}" repo="${repo##*/}" pkg="${t##*/}" pkg="${pkg%.yml}"
@@ -1215,44 +1221,127 @@ _harness_packages() {
   [[ ${#files[@]} -gt 0 ]] || return 0
   out=$(yq -r '(filename) as $f | [.meta.agent] | flatten | .[] | select(. != null) | $f + " " + .' "${files[@]}" 2>/dev/null) || return 0
   while IFS= read -r line; do
-    [[ "${line##* }" == "$agent" ]] || continue
-    meta="${line% *}"
+    [[ -n "$line" ]] || continue
+    agent="${line##* }" meta="${line% *}"
     for t in "${!files[@]}"; do
-      [[ "${files[$t]}" != "$meta" ]] || REPLY+="${REPLY:+ }${names[$t]}"
+      [[ "${files[$t]}" != "$meta" ]] || HARNESS_PKGS[$agent]+="${HARNESS_PKGS[$agent]:+ }${names[$t]}"
     done
   done <<< "$out"
 }
 
-# The state of a harness's adapter into REPLY (its settings' status --json: state)
+# --- The linked adapters (OpenCode, Pi) ---
+# The file the harness loads from its own global place, a link to ours, into REPLY: Pi's
+# extensions directory (PI_CODING_AGENT_DIR, else ~/.pi/agent), OpenCode's global plugins
+# directory (~/.config/opencode/plugins: XDG_CONFIG_HOME's)
+_link_path() {
+  case "$1" in
+    pi)       REPLY="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/extensions/chorus.ts" ;;
+    opencode) REPLY="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins/chorus.ts" ;;
+  esac
+}
+# What the link points to: the installed adapter (~/.local/lib/chorus/<dir>/chorus.ts), so it
+# stays right when the package's checkout moves
+_link_want() { REPLY="$ANFS_LIB_ROOT/chorus/$1/chorus.ts"; }
+
+# The state of a linked adapter into REPLY: ok (our link, to the installed adapter), missing
+# (nothing there), outdated (our link, pointing elsewhere: a link whose target ends
+# /chorus/<dir>/chorus.ts), refused (anything else there: a file, or someone else's link)
+_link_state() {
+  local dir="$1" f want target
+  _link_path "$dir"; f="$REPLY"
+  _link_want "$dir"; want="$REPLY"
+  if [[ -L "$f" ]]; then
+    target=$(readlink -- "$f")
+    if [[ "$target" == "$want" ]]; then REPLY=ok
+    elif [[ "$target" == */chorus/"$dir"/chorus.ts ]]; then REPLY=outdated
+    else REPLY=refused
+    fi
+  elif [[ -e "$f" ]]; then REPLY=refused
+  else REPLY=missing
+  fi
+}
+
+_link_install() {
+  local dir="$1" f want state
+  _link_path "$dir"; f="$REPLY"
+  _link_want "$dir"; want="$REPLY"
+  _link_state "$dir"; state="$REPLY"
+  case "$state" in
+    ok) echo "chorus $dir adapter: up to date ($(anfs_display "$f"))"; return 0 ;;
+    refused)
+      anfs_warn "$(anfs_display "$f") is not chorus's: chorus links its $dir adapter only where nothing else is (move it, then chorus hooks install)"
+      return 1 ;;
+    outdated) rm -f -- "$f" ;;
+  esac
+  if ! mkdir -p -- "${f%/*}" || ! ln -s -- "$want" "$f"; then
+    anfs_warn "cannot link $(anfs_display "$f")"
+    return 1
+  fi
+  echo "chorus $dir adapter: linked ($(anfs_display "$f") -> $(anfs_display "$want"))"
+}
+
+# Take our link out; anything else at that path is left alone
+_link_remove() {
+  local dir="$1" f
+  _link_path "$dir"; f="$REPLY"
+  _link_state "$dir"
+  case "$REPLY" in
+    ok|outdated) rm -f -- "$f" && echo "chorus $dir adapter: taken out ($(anfs_display "$f"))" ;;
+  esac
+  return 0
+}
+
+# The state of a harness's adapter into REPLY: the settings writer's (status --json: state) for
+# Claude Code, the link's for the others
 _adapter_state() {
   local out
-  out=$("$CHORUS_LIB/$1/settings" --json status 2>/dev/null) || true
-  _jstr state "$out" || REPLY=invalid
+  if [[ "$1" == claude ]]; then
+    out=$("$CHORUS_LIB/$1/settings" --json status 2>/dev/null) || true
+    _jstr state "$out" || REPLY=invalid
+  else
+    _link_state "$1"
+  fi
+}
+
+# The adapter's file and where it is written, for status --json: into ADAPTER and TARGET
+_adapter_paths() {
+  if [[ "$1" == claude ]]; then
+    ADAPTER="$CHORUS_LIB/claude/settings" TARGET="$HOME/.claude/settings.json"
+  else
+    _link_want "$1"; ADAPTER="$REPLY"
+    _link_path "$1"; TARGET="$REPLY"
+  fi
 }
 
 cmd_hooks_status() {
-  local h agent dir rc=0
+  local h agent dir state
+  _harness_index
   {
     for h in "${HARNESSES[@]}"; do
       agent="${h%% *}" dir="${h#* }"
-      _harness_packages "$agent"; local pkgs="$REPLY"
-      _adapter_state "$dir"
-      anfs_row "$agent" "$REPLY" "$pkgs" "$CHORUS_LIB/$dir/settings"
+      _adapter_state "$dir"; state="$REPLY"
+      # nothing of ours there and no package declares the harness: not installed
+      [[ -n "${HARNESS_PKGS[$agent]:-}" || "$state" != missing ]] || state="not installed"
+      _adapter_paths "$dir"
+      anfs_row "$agent" "$state" "${HARNESS_PKGS[$agent]:-}" "$ADAPTER" "$TARGET"
     done
   } | anfs_table
-  return "$rc"
 }
 
 cmd_hooks_install() {
   local h agent dir rc=0
+  _harness_index
   for h in "${HARNESSES[@]}"; do
     agent="${h%% *}" dir="${h#* }"
-    _harness_packages "$agent"
-    if [[ -z "$REPLY" ]]; then
+    if [[ -z "${HARNESS_PKGS[$agent]:-}" ]]; then
       echo "chorus hooks: $agent: not installed (no installed package declares meta.agent $agent): its adapter is not written"
       continue
     fi
-    "$CHORUS_LIB/$dir/settings" install || rc=1
+    if [[ "$dir" == claude ]]; then
+      "$CHORUS_LIB/$dir/settings" install || rc=1
+    else
+      _link_install "$dir" || rc=1
+    fi
   done
   return "$rc"
 }
@@ -1261,7 +1350,11 @@ cmd_hooks_remove() {
   local h dir rc=0
   for h in "${HARNESSES[@]}"; do
     dir="${h#* }"
-    "$CHORUS_LIB/$dir/settings" remove || rc=1
+    if [[ "$dir" == claude ]]; then
+      "$CHORUS_LIB/$dir/settings" remove || rc=1
+    else
+      _link_remove "$dir"
+    fi
   done
   return "$rc"
 }

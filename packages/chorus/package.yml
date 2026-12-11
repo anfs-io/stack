@@ -1,6 +1,7 @@
-version: 0.1.1
+version: 0.2.0
 author: rjayroach
 description: "chorus, an agent-first project manager: projects, the guard, the brief"
 categories: [ai]
-# ~/.local/lib/chorus is one link: the harness adapters (claude/hook, claude/settings)
+# ~/.local/lib/chorus is one link: the harness adapters (claude/hook, claude/settings,
+# opencode/chorus.ts, pi/chorus.ts)
 links: [.local/lib/chorus/]

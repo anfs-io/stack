@@ -8,9 +8,11 @@
 #
 # The harness adapters are in ~/.local/lib/chorus/<harness>/ (one link). post_install writes the
 # adapter of each installed harness (chorus hooks install: Claude Code's hooks merged into
-# ~/.claude/settings.json, only ours, everyone else's kept); post_remove takes them out (chorus
-# hooks remove). Both run this package's own copy: post_remove runs after the unstow. Install a
-# harness later (ppm install stack/claude) and run `chorus hooks install` again.
+# ~/.claude/settings.json, only ours, everyone else's kept; OpenCode's plugin linked as
+# ~/.config/opencode/plugins/chorus.ts; Pi's extension as ~/.pi/agent/extensions/chorus.ts);
+# post_remove takes them out (chorus hooks remove). Both run this package's own copy: post_remove
+# runs after the unstow. Install a harness later (ppm install stack/claude, stack/opencode,
+# stack/pi) and run `chorus hooks install` again.
 #
 # Nothing is written into ~/.config/chorus: a project is the person's to declare (chorus project add).
 

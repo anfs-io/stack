@@ -2,7 +2,8 @@
 #
 # Every test runs the package's scripts linked into a HOME in the per-test temp directory, as ppm
 # links them (~/.local/bin/chorus, ~/.local/lib/chorus), with every XDG_* directory inside it, so
-# nothing reaches the real ~/.config/chorus, ~/.claude or the skips. anfs's libraries are
+# nothing reaches the real ~/.config/chorus, ~/.claude, ~/.config/opencode, ~/.pi or the skips
+# (PI_CODING_AGENT_DIR and OPENCODE_* unset). anfs's libraries are
 # ANFS_TEST_LIB's (stack's convention: a core checkout's lib/anfs), else the installed ones, linked
 # in. PATH is the stubs', bash's, git's, yq's and jq's directories and the system's. Git
 # repositories are made in the test (repo, worktree); none has a remote but the one a test adds.
@@ -12,6 +13,27 @@
 not() { ! "$@"; }
 
 _CHORUS_REAL_HOME="${_CHORUS_REAL_HOME:-$HOME}"
+
+# Node, for the OpenCode and Pi adapters' tests (adapter.mjs): CHORUS_TEST_NODE, else mise's
+# install of the person running the tests, else the one on PATH (a mise shim does not run in the
+# test HOME, so the install's binary is preferred), found before HOME changes
+if [[ -z "${CHORUS_NODE:-}" ]]; then
+  for CHORUS_NODE in "${CHORUS_TEST_NODE:-}" "$_CHORUS_REAL_HOME/.local/share/mise/installs/node/latest/bin/node" "$(command -v node 2>/dev/null)"; do
+    [[ -n "$CHORUS_NODE" && -x "$CHORUS_NODE" ]] && break
+    CHORUS_NODE=""
+  done
+  export CHORUS_NODE
+fi
+
+# Skips the test without a Node that strips TypeScript's types (22.6 or later)
+need_node() {
+  [[ -n "$CHORUS_NODE" ]] || skip "no node (CHORUS_TEST_NODE)"
+  "$CHORUS_NODE" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=6)?0:1)' ||
+    skip "node $("$CHORUS_NODE" --version) does not strip types (22.6 or later)"
+}
+
+# adapter <harness> <args...>: the harness's adapter through adapter.mjs (its usage there)
+adapter() { "$CHORUS_NODE" --experimental-strip-types --no-warnings "$BATS_TEST_DIRNAME/adapter.mjs" "$@"; }
 
 chorus_setup() {
   PKG=$(cd -P "$BATS_TEST_DIRNAME/.." && pwd -P)
@@ -27,7 +49,7 @@ chorus_setup() {
   XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
   unset ANFS_CONFIG_HOME ANFS_DATA_HOME ANFS_CACHE_HOME ANFS_STATE_HOME ANFS_DEBUG ANFS_TABLE ANFS_JSON
   unset CHORUS_CONFIG_HOME CHORUS_DATA_HOME CHORUS_STATE_HOME CHORUS_CACHE_HOME CHORUS_AGENT CHORUS_NOW
-  unset PPM_STATE_HOME CLAUDE_ENV_FILE "${!CLAUDE@}"
+  unset PPM_STATE_HOME CLAUDE_ENV_FILE "${!CLAUDE@}" PI_CODING_AGENT_DIR "${!OPENCODE@}"
   unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
   unset COLUMNS NO_COLOR GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
@@ -73,6 +95,14 @@ governed() {
   repo repo
   repo docs
   project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/repo\nlevel: ${1:-block}\n"
+}
+
+# stack/<pkg> installed, as ppm records it: a tracker, and the source's package.yml declaring
+# meta.agent <agent>
+installed() {
+  mkdir -p "$HOME/.local/state/ppm/installed/stack" "$HOME/.local/share/anfs/sources/stack/packages/$1"
+  printf 'version: 0.1.0\n' > "$HOME/.local/state/ppm/installed/stack/$1.yml"
+  printf 'version: 0.1.0\nmeta:\n  agent: %s\n' "$2" > "$HOME/.local/share/anfs/sources/stack/packages/$1/package.yml"
 }
 
 # A JSON field of <json>: <json> <jq filter>
