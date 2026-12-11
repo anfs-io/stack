@@ -175,10 +175,18 @@ source $ZSH/oh-my-zsh.sh
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 #
 # echo $PATH | tr ':' '\n' > ~/path.txt
-# Portable tier first, then the zsh-specific one: a $SH_CONFIG file must not rely on a helper
-# defined under $ZSH_CONFIG at source time (calling one at runtime is fine).
+# The snippets, in load order, into $reply: the portable tier, then the zsh-specific one (a
+# $SH_CONFIG file must not rely on a helper defined under $ZSH_CONFIG at source time; calling one
+# at runtime is fine). Within a tier, the files at its top, then those one level down in a band
+# directory (00-env/, 10-lib/, 20-tools/, 30-ui/, 80-user/, 90-local/; ADR anfs-001). zsrc
+# reloads from the same list. Sourced here at top level, not inside a function, so a snippet's
+# typeset and setopt are global.
+_zsh_snippets() {
+  reply=($SH_CONFIG/*.sh(N) $SH_CONFIG/*/*.sh(N) $ZSH_CONFIG/*.zsh(N) $ZSH_CONFIG/*/*.zsh(N))
+}
 setopt extended_glob
-for file in $SH_CONFIG/**/*.sh(N) $ZSH_CONFIG/**/*.zsh(N); do
+_zsh_snippets
+for file in $reply; do
   source "$file"
 done
 # echo "\n\n" >> ~/path.txt

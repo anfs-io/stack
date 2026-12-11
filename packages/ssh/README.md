@@ -18,10 +18,9 @@ each other depending on load order.
 
 So `ssh` is wrapped exactly once, here, and packages register hooks.
 
-A package drops a file in `~/.config/zsh/ssh/`. That directory loads after
-`ssh.zsh` in `.zshrc`'s `$ZSH_CONFIG/**/*.zsh(N)` glob — `.` is 0x2E and `/` is
-0x2F, so `ssh.zsh` sorts first — which means `ssh_register` always exists by the
-time a hook file runs.
+A package drops a file in `~/.config/zsh/ssh/`. `.zshrc` loads the files in
+`~/.config/zsh/` before those in its subdirectories, so `ssh.zsh` loads first and
+`ssh_register` always exists by the time a hook file runs.
 
 ```zsh
 # ~/.config/zsh/ssh/example.zsh

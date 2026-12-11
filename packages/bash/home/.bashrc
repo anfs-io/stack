@@ -1,10 +1,12 @@
 # ~/.bashrc — bash config assembled from package-contributed snippets (stack/bash)
 #
 # Two tiers, sourced in this order:
-#   ~/.config/sh/*.sh        portable, shared with zsh
-#   ~/.config/bash/*.bash    bash-specific
-# A portable file must not rely on a helper defined in a bash-specific one at source time;
-# calling one at runtime is fine (that is how ppm's _ppm_shell_reload hook works).
+#   ~/.config/sh/*.sh        ~/.config/sh/*/*.sh        portable, shared with zsh
+#   ~/.config/bash/*.bash    ~/.config/bash/*/*.bash    bash-specific
+# Within a tier, the files at its top, then those one level down in a band directory (00-env/,
+# 10-lib/, 20-tools/, 30-ui/, 80-user/, 90-local/; ADR anfs-001), the order stack/zsh's .zshrc
+# loads in. A portable file must not rely on a helper defined in a bash-specific one at source
+# time; calling one at runtime is fine (that is how ppm's _ppm_shell_reload hook works).
 
 case $- in *i*) ;; *) return ;; esac   # interactive shells only
 
@@ -19,7 +21,6 @@ export LIB_DIR=$HOME/.local/lib
 # Put $target first on PATH, removing any existing occurrence so repeated sourcing can't
 # duplicate it. stack/zsh's .zshrc defines the same helper, so a portable ~/.config/sh/*.sh
 # snippet can call it in either shell (stack/ruby-tools and stack/solana already do from .zsh).
-# Written for bash 3.2: ${v//pat/rep} and ${v:+...} are all it needs.
 ensure_path() {
   local target="$1"
   # Strip target from start, middle, and end of PATH
@@ -63,11 +64,19 @@ fi
 
 ensure_path "$BIN_DIR"
 
+# Everything below is for bash 5.2 or newer, the anfs floor: the login shell is brew's bash 5 on
+# macOS (stack/bash's install.sh makes it so) and the distro's 5.2+ on Linux. An older bash, such
+# as macOS's /bin/bash 3.2 run by hand, keeps the environment above and loads no snippets.
+if [ "${BASH_VERSINFO[0]}" -lt 5 ] ||
+   { [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -lt 2 ]; }; then
+  echo "~/.bashrc: bash $BASH_VERSION is older than 5.2, so no snippets are loaded" >&2
+  return 0
+fi
+
 # bash-completion, before the snippet loop: generated completion scripts (cobra-style, e.g.
 # varlock's) call its _get_comp_words_by_ref, so a snippet that registers one checks for it.
-# The distro's own ~/.bashrc used to load it, and stack/bash moves that file aside. Both
-# profile.d scripts return early when already loaded (BASH_COMPLETION_VERSINFO), which keeps a
-# reload cheap, and when bash is older than 4.2 — /bin/bash 3.2 on macOS simply goes without.
+# A distro's own ~/.bashrc loads it, and stack/bash moves that file aside. Both profile.d
+# scripts return early when already loaded (BASH_COMPLETION_VERSINFO), which keeps a reload cheap.
 # brew's copy also loads $HOMEBREW_PREFIX/etc/bash_completion.d, where formulas put theirs.
 for _bc in "${HOMEBREW_PREFIX:-/nonexistent}/etc/profile.d/bash_completion.sh" \
            /etc/profile.d/bash_completion.sh; do
@@ -87,10 +96,7 @@ if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
   unset _bc
 fi
 
-# Two levels of nesting are globbed explicitly rather than with `shopt -s globstar`: macOS
-# ships bash 3.2, which has no globstar. A second level lets a package group snippets in a
-# subdirectory, as stack/op and stack/ghostty do in ~/.config/zsh/ssh/ (the only one any
-# package ships).
+# Each tier's top-level files, then its band directories' (see the top of this file)
 _ppm_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
 for _ppm_file in "$HOME"/.config/sh/*.sh "$HOME"/.config/sh/*/*.sh \

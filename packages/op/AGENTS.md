@@ -23,8 +23,8 @@ install.sh                       sshd AcceptEnv drop-in
 ```
 
 `home/.config/zsh/ssh/` is a hook directory owned by stack/ssh. Files there load
-after `ssh.zsh` because `.` (0x2E) sorts before `/` (0x2F) in `.zshrc`'s
-`$ZSH_CONFIG/**/*.zsh(N)` glob, so `ssh_register` always exists in time.
+after `ssh.zsh` because `.zshrc` loads `~/.config/zsh/*.zsh` before
+`~/.config/zsh/*/*.zsh`, so `ssh_register` always exists in time.
 
 ## Invariants — do not break these
 

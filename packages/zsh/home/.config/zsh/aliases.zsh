@@ -101,10 +101,13 @@ zsrc() {
   done
   shift $((OPTIND - 1)) # Remove the parsed flag, leaving extra arguments in $@
 
-  # Original logic to source the files. Same two tiers, in the same order, as .zshrc.
-  setopt local_options nullglob extended_glob
-  for file in ${SH_CONFIG:-$HOME/.config/sh}/**/*.sh(N) $ZSH_CONFIG/**/*.zsh(N); do
-    source "$file" # No need to check if files exist since nullglob only returns existing files
+  # Re-source every snippet, in .zshrc's order (_zsh_snippets)
+  setopt local_options extended_glob
+  local file
+  local -a reply
+  _zsh_snippets
+  for file in $reply; do
+    source "$file"
   done
 
   # If -c was passed, regenerate the completion file: zsrc -c <cmd> [generator args...]

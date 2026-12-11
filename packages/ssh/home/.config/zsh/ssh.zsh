@@ -2,9 +2,9 @@
 #
 # Wrapping `ssh` once, here, lets any package extend it without each one
 # defining its own competing `ssh` function. Packages drop a file in
-# ~/.config/zsh/ssh/ that registers a hook; that directory sorts after this
-# file in .zshrc's `$ZSH_CONFIG/**/*.zsh(N)` glob ('.' is 0x2E, '/' is 0x2F),
-# so ssh_register always exists by the time a hook file runs.
+# ~/.config/zsh/ssh/ that registers a hook; .zshrc loads ~/.config/zsh/*.zsh
+# before ~/.config/zsh/*/*.zsh, so ssh_register always exists by the time a
+# hook file runs.
 #
 # A hook is called with ssh's own arguments and may append to three arrays.
 # They are locals of ssh() below; zsh's dynamic scoping is what lets a hook
