@@ -150,16 +150,15 @@ old token still grants read access.
 
 ## fnox configuration
 
-Global, in `~/.config/fnox/config.toml` — cross-cutting secrets:
+Per package, in `~/.config/fnox/<package>.toml` — what a tool reads, from your layer of the
+package that owns it (stack/fnox's README; the 1Password onboarding step writes `git.toml`):
 
 ```toml
-default_provider = "onepass"
-
 [providers.onepass]
 type = "1password"
 
 [secrets]
-GH_TOKEN = { provider = "onepass", value = "op://shared/github/token", env = "exec" }
+GH_TOKEN = { provider = "onepass", value = "op://<vault>/github/token", env = "exec" }
 ```
 
 Per directory, in `fnox.toml` — written by `opm link`:
@@ -174,7 +173,8 @@ OP_SERVICE_ACCOUNT_TOKEN = { provider = "onepass", value = "op://Private/lgat-sa
 DATABASE_URL             = { provider = "onepass", value = "postgres/url", env = "exec" }
 ```
 
-Both files load; the directory file wins on a key collision. `fnox config-files`
+Both load (the package files through the config stack/fnox generates); the directory file wins
+on a key collision. `fnox config-files`
 shows what applies where.
 
 Three details matter:

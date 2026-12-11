@@ -17,7 +17,13 @@ home/.config/nvim/
   lua/plugins/*.lua              one lazy spec per file, loaded automatically
   lua/plugins/lsp/*.lua          { server = opts } tables, merged and enabled by plugins/lsp.lua
   lua/plugins/treesitter/*.lua   { ensure_installed = {...} }, merged by plugins/treesitter.lua
+home/.config/sh/20-tools/nvim-secrets.sh   fnox_wrap nvim AVANTE_ANTHROPIC_API_KEY, on fnox.loaded
 ```
+
+avante's key reaches nvim through stack/fnox's `fnox_wrap` (ADR anfs-001): the `nvim` function
+resolves `AVANTE_ANTHROPIC_API_KEY` from the user's `~/.config/fnox/nvim.toml` for that process
+only. Never read a key from a file or put one in `nvim.env`; a new variable the config reads goes
+into the `fnox_wrap` line.
 
 **Other packages extend this config** by linking their own files into those same directories:
 ruby, go, rust, elixir, ... add `plugins/lsp/<lang>.lua` and `plugins/treesitter/<lang>.lua`; git

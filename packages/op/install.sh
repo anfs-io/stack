@@ -87,11 +87,14 @@ _op_ready() {
   [[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]] || [[ -n "$(op account list 2>/dev/null || true)" ]]
 }
 
+# gh's token is declared for fnox in your layer of git: ~/.config/fnox/git.toml (stack/git wraps
+# gh with fnox_wrap)
+_op_gh_declared() { grep -qs '^[[:space:]]*GH_TOKEN[[:space:]]*=' "$XDG_CONFIG_HOME/fnox/git.toml"; }
+
 # The vault a previous run chose, read back from the token reference it wrote
 _op_vault_from_fnox() {
-  local file="$XDG_CONFIG_HOME/fnox/gh.toml"
-  [[ -f "$file" ]] || return 0
-  sed -n 's|.*"op://\([^/"]*\)/.*|\1|p' "$file" | head -n 1
+  _op_gh_declared || return 0
+  sed -n 's|^[[:space:]]*GH_TOKEN[[:space:]]*=.*"op://\([^/"]*\)/.*|\1|p' "$XDG_CONFIG_HOME/fnox/git.toml" | head -n 1
 }
 
 onboard_pm_detect() {
@@ -212,7 +215,7 @@ onboard_pm_github_detect() {
     onboard_detail "your GitHub token is not in 1Password"
     return 1
   fi
-  if [[ ! -e "$XDG_CONFIG_HOME/fnox/gh.toml" ]]; then
+  if ! _op_gh_declared; then
     onboard_detail "gh is not told to read its token from 1Password"
     return 1
   fi
@@ -238,32 +241,35 @@ onboard_pm_github() {
     fi
   fi
 
-  # What stack/git's gh wrapper reads. In your repo when you have one, so every machine gets it.
-  if [[ ! -e "$XDG_CONFIG_HOME/fnox/gh.toml" ]]; then
+  # What stack/git's gh wrapper resolves: ~/.config/fnox/git.toml, from your layer of git when you
+  # have a repo, so every machine gets it. env = "exec": fnox's prompt hook never exports it.
+  if ! _op_gh_declared; then
+    if [[ -e "$XDG_CONFIG_HOME/fnox/git.toml" ]]; then
+      ppm_fail "$XDG_CONFIG_HOME/fnox/git.toml has no GH_TOKEN; add: GH_TOKEN = { provider = \"onepass\", value = \"op://$vault/$_OP_GH_ITEM/token\", env = \"exec\" }"
+      return 1
+    fi
     ref="op://$vault/$_OP_GH_ITEM/token"
     dir=$(onboard_user_repo)
     if [[ -n "$dir" ]]; then
-      file="$dir/packages/op/home/.config/fnox/gh.toml"
-      [[ -f "$dir/packages/op/package.yml" ]] ||
-        { mkdir -p "$dir/packages/op"; printf 'version: 0.1.0\nauthor: %s\n' "$(id -un)" > "$dir/packages/op/package.yml"; }
+      file="$dir/packages/git/home/.config/fnox/git.toml"
+      [[ -f "$dir/packages/git/package.yml" ]] ||
+        { mkdir -p "$dir/packages/git"; printf 'version: 0.1.0\nauthor: %s\n' "$(id -un)" > "$dir/packages/git/package.yml"; }
     else
-      file="$XDG_CONFIG_HOME/fnox/gh.toml"
+      file="$XDG_CONFIG_HOME/fnox/git.toml"
     fi
     mkdir -p "${file%/*}"
     cat > "$file" <<TOML
-default_provider = "onepass"
-
+# gh's token, resolved by fnox when gh runs (stack/git wraps gh with fnox_wrap)
 [providers.onepass]
 type = "1password"
 
 [secrets]
-GH_TOKEN = { value = "$ref" }
-GH_AUTH_TOKEN = { value = "$ref" }
+GH_TOKEN = { provider = "onepass", value = "$ref", env = "exec" }
 TOML
     if [[ -n "$dir" ]]; then
-      "$BIN_DIR/ppm" install "$PPM_USER_REPO_ALIAS/op" ||
-        ppm_fail "ppm install $PPM_USER_REPO_ALIAS/op failed; the file is $file"
-      onboard_commit "$dir" "op: gh reads its token from 1Password"
+      "$BIN_DIR/ppm" install "$PPM_USER_REPO_ALIAS/git" ||
+        ppm_fail "ppm install $PPM_USER_REPO_ALIAS/git failed; the file is $file"
+      onboard_commit "$dir" "git: gh reads its token from 1Password"
     fi
   fi
   onboard_pm_github_detect

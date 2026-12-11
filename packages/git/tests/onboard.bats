@@ -72,8 +72,8 @@ case "\$1 \$2" in
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
         user/anfs) ln -sf "$SOURCES/user/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
-        user/op) mkdir -p "$HOME/.config/fnox"
-                 ln -sf "$SOURCES/user/packages/op/home/.config/fnox/gh.toml" "$HOME/.config/fnox/gh.toml" ;;
+        user/git) f="$SOURCES/user/packages/git/home/.config/fnox/git.toml"
+                  [ ! -f "\$f" ] || { mkdir -p "$HOME/.config/fnox"; ln -sf "\$f" "$HOME/.config/fnox/git.toml"; } ;;
       esac
     done ;;
 esac
@@ -293,8 +293,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   # On stdin, never as an argument
   grep -q '"value":"gho_stubtoken"' "$ST/op-github"
   not grep -q gho_stubtoken "$OPLOG"
-  grep -qF 'GH_TOKEN = { value = "op://Dev/github/token" }' "$USER_REPO/packages/op/home/.config/fnox/gh.toml"
-  grep -qx "install user/op" "$PPMLOG"
+  grep -qF 'GH_TOKEN = { provider = "onepass", value = "op://Dev/github/token", env = "exec" }' "$USER_REPO/packages/git/home/.config/fnox/git.toml"
+  grep -qx "install user/git" "$PPMLOG"
   [ -z "$(git -C "$USER_REPO" status --porcelain)" ]
   [ "$(state pm-github)" = ok ]
   # The key was asked for here (--key local), so 1Password's is not offered

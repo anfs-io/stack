@@ -5,11 +5,13 @@
 #   github     sign in with gh, and put your ssh key (the key step's, when there is one) on your account
 #   publish    your git config into your own repo, and that repo onto GitHub when asked (--repo new)
 
-# gh's token the way the gh wrapper finds it in a shell (git.zsh): fnox reads ~/.config/fnox/gh.toml
+# gh's token as the shell's gh gets it (stack/fnox's fnox_wrap): GH_TOKEN from your layer's
+# ~/.config/fnox/git.toml, read with that file named so it works before a shell has run fnox.sh
 _git_gh_env() {
-  local file="$XDG_CONFIG_HOME/fnox/gh.toml"
+  local file="$XDG_CONFIG_HOME/fnox/git.toml" token
   [[ -z "${GH_TOKEN:-}" && -f "$file" ]] && command -v fnox >/dev/null 2>&1 || return 0
-  eval "$(fnox export --config "$file" 2>/dev/null)" || true
+  token=$(fnox --config "$file" --if-missing error get GH_TOKEN 2>/dev/null) && [[ -n "$token" ]] || return 0
+  export GH_TOKEN="$token"
 }
 
 _git_gh_authed() {

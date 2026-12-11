@@ -3,6 +3,14 @@
 git, gh and git-filter-repo; aliases and helpers in `git.zsh`, nvim's git plugins, a global
 ignore file.
 
+## gh's token
+
+With stack/fnox, `gh` gets `GH_TOKEN` from 1Password when it runs and your shell never holds it
+(`sh/20-tools/git-secrets.sh`: `fnox_wrap gh GH_TOKEN`). The token is declared in your own repo's
+layer of git, `packages/git/home/.config/fnox/git.toml` (`~/.config/fnox/git.toml`), which
+`anfs onboard`'s 1Password step writes. Without fnox, or without that file, `gh` uses its own
+login (`gh auth login`). See stack/fnox's README.
+
 ## Commands
 
 - `git account add [--host HOST] [--user USER]` — record your account at a git host (git's global

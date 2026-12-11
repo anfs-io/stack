@@ -1,41 +1,18 @@
-# fnox — global configuration (every machine, every directory).
+# fnox — settings for every machine and every directory (stack/fnox).
 #
-# Secrets declared here apply everywhere. Secrets belonging to one project or
-# space belong in a fnox.toml in that directory instead: fnox loads both and the
-# directory file wins on a key collision (`fnox config-files` shows what applies).
+# fnox does not read this file directly: the shell snippet (~/.config/sh/20-tools/fnox.sh)
+# generates $XDG_STATE_HOME/fnox/config.toml, which imports this file and every other
+# ~/.config/fnox/<package>.toml, and points FNOX_CONFIG_DIR there. See this package's AGENTS.md.
 #
-# Deliberately NOT declared here: OP_SERVICE_ACCOUNT_TOKEN. The ssh hook in
-# stack/op forwards whatever token the current directory resolves, so a global
-# declaration would forward it from everywhere — including to third-party hosts
-# like github.com. Declare it per directory, with `opm link`.
-
-# default_provider = "onepass"
-
-# The 1Password provider shells out to the `op` CLI, so it authenticates the same
-# way `op` does: the desktop app (Touch ID) on a workstation, and
-# OP_SERVICE_ACCOUNT_TOKEN from the environment on a remote host. The same config
-# therefore works on both ends of an ssh connection.
-# [providers.onepass]
-# type = "1password"
+# Secrets do not go here. A tool's secrets go in ~/.config/fnox/<package>.toml, shipped by your
+# layer of that package (git.toml: GH_TOKEN), with env = "exec"; the package wraps its command
+# with fnox_wrap. A project's or space's secrets go in a fnox.toml in that directory, which wins
+# there on a key collision (`fnox config-files` shows what applies).
+#
+# Never declare OP_SERVICE_ACCOUNT_TOKEN globally: stack/op's ssh hook forwards whatever token
+# the current directory resolves, so a global one would be forwarded from everywhere, including
+# to third-party hosts like github.com. Declare it per directory, with `opm link`.
 
 [daemon]
 enabled = true
 idle_timeout = "4h"
-
-# [secrets]
-# Cross-cutting secrets go here, and are re-resolved on remote hosts rather than
-# forwarded — only the service account token ever crosses an ssh connection.
-#
-# What the keys in a line like this do:
-#
-#   provider = "onepass"   which provider resolves the value. A bare
-#                          `{ value = "op://..." }` resolves through the
-#                          configured 1Password provider too; naming it matters
-#                          only when more than one provider is configured.
-#   env      = "exec"      the value is materialised only inside `fnox exec`.
-#                          With the default (true) fnox's precmd/chpwd hook
-#                          resolves it on every `cd`, which is a 1Password round
-#                          trip and a Touch ID prompt on shell startup.
-#
-# Uncomment once the shared vault and its items exist (see packages/op/README.md).
-# GH_TOKEN = { provider = "onepass", value = "op://shared/github/token", env = "exec" }

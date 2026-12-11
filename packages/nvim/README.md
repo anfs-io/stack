@@ -59,8 +59,11 @@ goes up a folder, `<CR>` opens what's under the cursor, `<C-c>` closes it and `g
 
 ## AI help (avante)
 
-Avante talks to Claude. It reads your key from `ANTHROPIC_API_KEY` (or
-`AVANTE_ANTHROPIC_API_KEY`).
+Avante talks to Claude. It reads your key from `AVANTE_ANTHROPIC_API_KEY` (else
+`ANTHROPIC_API_KEY`). With stack/fnox, `nvim` gets it from 1Password when it starts and your
+shell never holds it: declare it in your own repo's layer of nvim,
+`packages/nvim/home/.config/fnox/nvim.toml` (see stack/fnox's README). nvim started by another
+program (`$EDITOR` from git) gets no key.
 
 - `,aa` opens the chat sidebar about the current file. Type a question and press `<CR>` (or
   `<C-s>` while typing). `,at` shows or hides the sidebar.
