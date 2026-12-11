@@ -63,7 +63,7 @@ anfs_tool_paths ovm
 OVM_VAULTS_HOME="${OVM_VAULTS_HOME:-$HOME/vaults}"
 OVM_VAULTS_HOME="${OVM_VAULTS_HOME%/}"
 OVM_LOCK="$OVM_STATE_HOME/links.lock"
-# The symlinks ovm made: what `remove` events and `space list`'s orphans work from
+# The symlinks ovm made: what `space.removed` events and `space list`'s orphans work from
 OVM_LINKS="$OVM_STATE_HOME/links"
 # Which vault spaces are linked into which wsm spaces: the person's (their repository's layer may
 # ship it), and this machine's additions beside it
@@ -121,7 +121,7 @@ cli_cmd "space link" "Link a vault space into a wsm space, and declare it in lin
 cli_cmd "space unlink" "Remove a vault space's links (into SPEC, or every one) and their links.yml entries" \
   --arg "space" --arg "[spec]"
 cli_cmd "space apply" "Make the links links.yml declares that are missing on this machine" \
-  --opt "--event EVENT: From wsm: install or remove, for the spaces that follow" --arg "[spec...]"
+  --opt "--event EVENT: From wsm: space.installed or space.removed, for the spaces that follow" --arg "[spec...]"
 cli_cmd validate "Check documents against the vault's vocabulary (vault.yml)" \
   --opt "--fix: Mint the ids that are missing" --opt "--strict: Exit 1 on any finding" --arg "[path]"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
@@ -1919,7 +1919,7 @@ cmd_space_apply() {
   # what could not be done is said, and `ovm space list --status=^ok,pending,unlinked` shows it later.
   [[ ${#want[@]} -gt 0 ]] || return 0
   case "$event" in
-    install)
+    space.installed)
       K_SOFT=true
       _pairs_load || return 0
       _wsm_load soft
@@ -1934,7 +1934,7 @@ cmd_space_apply() {
           "${K_VAULT[$i]}/${K_SPACE[$i]}" || true
       done
       ;;
-    remove)
+    space.removed)
       # The space is gone from wsm, so its directory is only in the record of what ovm linked
       _rec_load
       local -a paths=("${R_PATH[@]}") dests=("${R_DEST[@]}") tgts=("${R_TGT[@]}")
@@ -1943,7 +1943,7 @@ cmd_space_apply() {
         _link_drop "${paths[$i]}" "${dests[$i]}"
       done
       ;;
-    *) cli_usage_err "unknown event '$event': install or remove" ;;
+    *) cli_usage_err "unknown event '$event': space.installed or space.removed" ;;
   esac
   return 0
 }
