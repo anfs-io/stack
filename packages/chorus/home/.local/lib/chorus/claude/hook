@@ -8,7 +8,7 @@
 #                        (Claude Code adds a SessionStart hook's plain stdout to Claude's
 #                        context); nothing outside a project. It also writes
 #                        `export CHORUS_AGENT=claude-code` into CLAUDE_ENV_FILE, so a skip an
-#                        agent runs from the session's Bash is recorded as the agent's.
+#                        agent runs from the session's Bash is refused (chorus skip new, 77).
 #   hook pre-edit        PreToolUse (Edit|Write|MultiEdit|NotebookEdit), sync: tool_input's
 #                        file_path (or notebook_path) to `chorus check --json`. block: the
 #                        decision deny, its reason the check's and the brief (so an agent that

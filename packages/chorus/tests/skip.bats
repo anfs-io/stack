@@ -49,12 +49,15 @@ SKIPS=.local/state/chorus/skips.jsonl
   [ "$status" -eq 64 ]
 }
 
-@test "by: agent when an adapter set CHORUS_AGENT, else the user" {
+@test "an agent's skip is refused (CHORUS_AGENT set: 77, nothing recorded); the person's is by the user" {
   CHORUS_AGENT=claude-code run chorus skip --project anfs "the agent did"
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"the person's to run"* ]]
+  [ ! -s "$HOME/$SKIPS" ]
+  run chorus skip --project anfs "the person did"
   [ "$status" -eq 0 ]
-  grep -q '"by":"agent"' "$HOME/$SKIPS"
   run chorus skip list --json
-  [ "$(jf "$output" '.[0].by')" = agent ]
+  [ "$(jf "$output" '.[0].by')" = tester ]
 }
 
 @test "list: the live ones and the last 20, PROJECT STATUS UNTIL REASON BY; end ends the live one" {

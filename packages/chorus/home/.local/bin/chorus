@@ -103,7 +103,7 @@ project expects. Nothing outside every project." --arg "[dir]"
 
 cli_group skip "Let changes on a project's default branches through, for a while" --default new
 cli_cmd "skip new" "Let changes through for a while (default 1h, at most 24h), recorded
-The person's to run, never an agent's to ask for. \`chorus skip <reason>\` is this.
+The person's to run, never an agent's: refused when CHORUS_AGENT is set (77). \`chorus skip <reason>\` is this.
 The project defaults to the one the current directory is in." \
   --opt "--project project: The project (default: the current directory's)" \
   --opt "--for duration: How long: 30m, 2h, 1h30m (default 1h, at most 24h)" \
@@ -1136,6 +1136,10 @@ _skip_project() {
 
 cmd_skip_new() {
   local reason="$*" secs="$SKIP_DEFAULT" i now at until by line
+  # An agent's skip is refused (decided with the person 2026-12-11; BACKLOG keeps it open): the
+  # adapters set CHORUS_AGENT in the agent's environment. A guard for a willing agent, not a lock.
+  [[ -z "${CHORUS_AGENT:-}" ]] ||
+    fail 77 "a skip is the person's to run, at their terminal, not an agent's (CHORUS_AGENT=$CHORUS_AGENT): tell the person what is blocked and why"
   [[ -n "${reason//[[:space:]]/}" ]] || cli_usage_err "a skip needs a reason"
   if [[ -n "${CLI_OPT[for]:-}" ]]; then
     _duration "${CLI_OPT[for]}" || cli_usage_err "--for: ${CLI_OPT[for]} is not a duration (30m, 2h, 1h30m)"

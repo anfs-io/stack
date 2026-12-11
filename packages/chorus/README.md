@@ -82,9 +82,10 @@ skip is the person's to run; the live skip, if any. Outside every project: nothi
 not a sub-command is the reason) lets changes on the project's governed default branches through
 for a while: `--for` `30m`, `2h`, `1h30m`, default 1h, at most 24h. The project is the current
 directory's unless named. It appends `{at, project, until, reason, by}` to
-`$XDG_STATE_HOME/chorus/skips.jsonl`; `by` is `agent` when `CHORUS_AGENT` is set (the Claude Code
-adapter puts it in every session's Bash environment), else the user. Nothing asks an agent to run
-it: the brief and a block say it is the person's. `skip list` is the live ones and the last 20
+`$XDG_STATE_HOME/chorus/skips.jsonl`; `by` is the user. **An agent's skip is refused** (exit 77):
+the Claude Code adapter puts `CHORUS_AGENT` in every session's Bash environment, and `skip new`
+refuses when it is set. It guards a willing agent, not a determined one (unsetting the variable
+gets past it). The brief and a block say a skip is the person's. `skip list` is the live ones and the last 20
 (`PROJECT STATUS UNTIL REASON BY`; `live`, `ended`, `expired`); `skip end` ends the project's live
 skip early (an end record: the file is only appended to).
 
