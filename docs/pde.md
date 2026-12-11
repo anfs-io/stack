@@ -51,6 +51,11 @@ in `home/.config/mise/conf.d/<tool>.toml`. Node is `core/node`.
 
 Installs the latest neovim and adds many common plugins along with a sensible configuration
 
+### Oh My Zsh
+
+oh-my-zsh, its plugins and the powerlevel10k prompt on top of stack/zsh, each at a pinned commit.
+Removing it leaves the plain shell.
+
 ### Op
 
 Installs the 1Password CLI and desktop app, points ssh at the 1Password SSH agent so private
@@ -87,4 +92,5 @@ Terminal Multiplexer and the ruby gem tmuxinator to set common window configurat
 
 ### Zsh
 
-Installs oh-my-zsh and powerlevel10k on top of the basic z shell. Also installs several zsh scripts to add cli shortcuts for common actions
+Plain zsh, complete with no framework: completion, history in XDG state, options, keys, a fast
+prompt with the git branch, and zsh scripts that add cli shortcuts for common actions.

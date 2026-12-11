@@ -5,7 +5,7 @@
 # it sources any snippet: the portable ~/.config/sh/ tier is sourced first and guards on
 # `command -v <tool>`, so PATH has to be complete before the first snippet loads.
 
-export PPM_FPATH=$XDG_DATA_HOME/omz/custom/completions
+# $PPM_FPATH, where zcomp writes, is set and put on fpath in 00-env/zsh.zsh.
 
 xt() { export TERM=xterm-256color; }
 
@@ -115,7 +115,6 @@ zsrc() {
     zcomp "$@"
   fi
 
-  # Re-initialize completion system to register the changes
-  autoload -Uz compinit
-  compinit
+  # Run compinit again to register the changes (10-lib/completion.zsh)
+  _zsh_compinit -f
 }

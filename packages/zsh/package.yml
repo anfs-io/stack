@@ -1,11 +1,10 @@
-version: 0.1.11
+version: 0.2.0
 author: rjayroach
-description: zsh, with oh-my-zsh, powerlevel10k and aliases
+description: "zsh, plain and complete: completion, history, options, keys, a prompt, aliases"
 categories: [pde]
-# The command-line tools (bat, fzf, ...) and their config come from stack/cli, shared with stack/bash
+# The command-line tools (bat, fzf, ...) and their config come from stack/cli, shared with stack/bash.
+# A framework (oh-my-zsh, with powerlevel10k) is a package of its own, stack/oh-my-zsh.
 depends: [cli]
 # zsh itself comes from the distro so the login shell is a path listed in /etc/shells
 system:
   linux: [zsh]
-  # minimal Fedora images lack hostname, which p10k.zsh's custom_context segment runs
-  fedora: [zsh, hostname]

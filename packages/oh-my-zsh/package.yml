@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+description: "oh-my-zsh, its plugins and the powerlevel10k prompt, on stack/zsh"
+categories: [pde]
+# Plain zsh is the base: this package adds to it, and removing it leaves stack/zsh's shell
+depends: [zsh]
+# minimal Fedora images lack hostname, which p10k.zsh's custom_context segment runs
+system:
+  fedora: [hostname]
