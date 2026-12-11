@@ -1,2 +1,4 @@
 [tools]
-opencode = "latest"
+# Pinned to the major version: stack/chorus's adapter targets OpenCode's plugin API, which changed
+# at 2.0 (chorus/02b). `chorus hooks status` says untested when a minor is outside its tested range.
+opencode = "2"

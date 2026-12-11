@@ -1,4 +1,6 @@
 # pi
 
 [tools]
-pi = "latest"
+# Pinned to the major version: stack/chorus's extension targets pi's extension API
+# (chorus/02b). `chorus hooks status` says untested when a minor is outside its tested range.
+pi = "1"

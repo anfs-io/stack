@@ -32,7 +32,8 @@ Two halves, in two places:
 Then `ppm install -f <package>` and open a new shell. The first use asks 1Password (Touch ID);
 the fnox daemon remembers the value for four hours of idle time.
 
-Wrapped today: `gh` (`GH_TOKEN`, stack/git) and `nvim` (`AVANTE_ANTHROPIC_API_KEY`, stack/nvim).
+Wrapped today: `gh` (`GH_TOKEN`, stack/git), `nvim` (`AVANTE_ANTHROPIC_API_KEY`, stack/nvim) and `pi`
+(`ANTHROPIC_API_KEY`, stack/pi).
 
 ## A project's own secrets
 
