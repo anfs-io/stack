@@ -23,73 +23,25 @@ pre_install() {
   [[ -z "$moved" ]] || user_message "Moved your existing bash config aside: $moved"
 }
 
-# macOS only: installing this package means "I want bash", and on macOS the bash you want is
-# brew's 5.x — /bin/bash is 3.2.57 and Apple will never move off it (GPLv3). On Linux the distro
-# bash is already 5.2+ and stays the login shell: brew's Linux prefix is under /home, which may
-# not be mounted when login runs (autofs, NFS); SELinux labels binaries there user_home_t rather
-# than shell_exec_t; and brew may link its own glibc. stack/zsh's package.yml makes the same call
-# for the same reason, taking zsh from the distro so the login shell is a path in /etc/shells.
-post_install() {
-  [[ "$(os)" == "macos" ]] || return 0
-  _bash_login_shell
-}
-
-# Register brew's bash in /etc/shells (chpass rejects anything not listed there, and Homebrew
-# stopped printing a caveat about it) and make it the login shell. Both steps are no-ops once
-# done, so a rerun costs one grep and one dscl read and never prompts. Reruns matter: a macOS
-# update rewrites /etc/shells, and this is what puts the entry back.
+# macOS only: on macOS the bash you want as a login shell is brew's 5.x — /bin/bash is 3.2.57 and
+# Apple will never move off it (GPLv3). On Linux the distro bash is already 5.2+ and is the one to
+# use: brew's Linux prefix is under /home, which may not be mounted when login runs (autofs, NFS);
+# SELinux labels binaries there user_home_t rather than shell_exec_t; and brew may link its own
+# glibc. stack/zsh's package.yml makes the same call for the same reason, taking zsh from the
+# distro so the login shell is a path in /etc/shells.
 #
+# ppm_login_shell makes it the login shell only when PPM_LOGIN_SHELL is bash (ppm.env).
 # The path is $(brew_prefix)/bin/bash, never `command -v bash`: hooks run under whatever bash won
 # the PATH race, which in a nested login shell may be /bin/bash itself, so resolving through PATH
 # could register the very 3.2 we are escaping and still look like a success. It is also the
 # stable path — brew repoints that symlink on every upgrade, so a resolved Cellar path would
 # break login the next time bash is bumped.
-_bash_login_shell() {
-  local prefix bash_path user current current_real bash_real
+post_install() {
+  [[ "$(os)" == "macos" ]] || return 0
+  local prefix
   prefix=$(brew_prefix)
-  [[ -n "$prefix" ]] || return 0
-  bash_path="$prefix/bin/bash"
-  [[ -x "$bash_path" ]] || return 0
-
-  # /etc/shells is root-owned, the one step here that needs sudo. grep first so the settled case
-  # never prompts; -n on the write because _system_sudo has just primed the credential cache, so
-  # it cannot block an unattended install (tee reads the pipe, never a terminal).
-  if ! grep -qxF "$bash_path" /etc/shells 2>/dev/null; then
-    if _system_sudo "$bash_path" \
-        "Adding $bash_path to /etc/shells needs sudo; run: echo $bash_path | sudo tee -a /etc/shells"
-    then
-      printf '%s\n' "$bash_path" | sudo -n tee -a /etc/shells >/dev/null || return 0
-    else
-      user_message "bash is not your login shell yet. Run:\necho $bash_path | sudo tee -a /etc/shells\nchsh -s $bash_path"
-      return 0
-    fi
-  fi
-
-  user=$(id -un)
-  # `|| current=""` because ppm runs under set -o pipefail: a dscl failure would otherwise abort
-  # the install subshell instead of falling through to the chsh attempt
-  current=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{print $2}') || current=""
-
-  # Compare resolved paths, so a Cellar path someone set by hand counts as already set
-  current_real=$(readlink -f "$current" 2>/dev/null || echo "$current")
-  bash_real=$(readlink -f "$bash_path" 2>/dev/null || echo "$bash_path")
-  [[ "$current_real" == "$bash_real" ]] && return 0
-
-  # stdin is closed on purpose: chsh asks for the user's password through PAM and would block
-  # forever in a non-interactive install. Without a terminal it fails immediately, so fall back
-  # to sudo chsh <user> — root changes another account's shell without a password, and the sudo
-  # cache is already warm from the /etc/shells step. If that is gone too, print the command.
-  if chsh -s "$bash_path" </dev/null >/dev/null 2>&1 ||
-     { sudo -n true 2>/dev/null && sudo -n chsh -s "$bash_path" "$user" >/dev/null 2>&1; }; then
-    user_message "Login shell set to $bash_path; it takes effect on your next login"
-    # Not a prefix write, so brew ownership does not gate this (chsh touches your own account
-    # record, tee touches a root-owned file). But a non-owner cannot reinstall the formula, so
-    # say who can take it away. This is an availability note, not a permission problem.
-    brew_is_owner ||
-      user_message "$bash_path belongs to Homebrew owner $(brew_owner); if they uninstall the bash formula your login shell goes with it"
-  else
-    user_message "Login shell unchanged (chsh needs your password). Run: chsh -s $bash_path"
-  fi
+  [[ -n "$prefix" && -x "$prefix/bin/bash" ]] || return 0
+  ppm_login_shell bash "$prefix/bin/bash"
 }
 
 # Put back the most recent backup if this package's link is gone, so removing stack/bash leaves a

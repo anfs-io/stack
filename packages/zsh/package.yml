@@ -1,6 +1,6 @@
-version: 0.1.9
+version: 0.1.10
 author: rjayroach
-description: zsh as the login shell, with oh-my-zsh, powerlevel10k and aliases
+description: zsh, with oh-my-zsh, powerlevel10k and aliases
 categories: [pde]
 # The command-line tools (bat, fzf, ...) and their config come from stack/cli, shared with stack/bash
 depends: [cli]

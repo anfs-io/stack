@@ -65,9 +65,10 @@ fi
 
 ensure_path "$BIN_DIR"
 
-# Everything below is for bash 5.2 or newer, the anfs floor: the login shell is brew's bash 5 on
-# macOS (stack/bash's install.sh makes it so) and the distro's 5.2+ on Linux. An older bash, such
-# as macOS's /bin/bash 3.2 run by hand, keeps the environment above and loads no snippets.
+# Everything below is for bash 5.2 or newer, the anfs floor: bash as a login shell is brew's bash 5
+# on macOS (stack/bash's install.sh makes it so when PPM_LOGIN_SHELL is bash) and the distro's 5.2+
+# on Linux. An older bash, such as macOS's /bin/bash 3.2 run by hand, keeps the environment above
+# and loads no snippets.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ] ||
    { [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -lt 2 ]; }; then
   echo "~/.bashrc: bash $BASH_VERSION is older than 5.2, so no snippets are loaded" >&2
