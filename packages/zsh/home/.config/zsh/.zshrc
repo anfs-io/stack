@@ -177,12 +177,17 @@ source $ZSH/oh-my-zsh.sh
 # echo $PATH | tr ':' '\n' > ~/path.txt
 # The snippets, in load order, into $reply: the portable tier, then the zsh-specific one (a
 # $SH_CONFIG file must not rely on a helper defined under $ZSH_CONFIG at source time; calling one
-# at runtime is fine). Within a tier, the files at its top, then those one level down in a band
-# directory (00-env/, 10-lib/, 20-tools/, 30-ui/, 80-user/, 90-local/; ADR anfs-001). zsrc
-# reloads from the same list. Sourced here at top level, not inside a function, so a snippet's
-# typeset and setopt are global.
+# at runtime is fine). Within a tier, the band directories (ADR anfs-001) 00-env/ and 10-lib/,
+# then the files at the tier's top (not yet in a band, so they load as 20-tools/ files would),
+# then the other directories one level down (20-tools/, 30-ui/, 80-user/, 90-local/, ssh/).
+# zsrc reloads from the same list. Sourced here at top level, not inside a function, so a
+# snippet's typeset and setopt are global.
 _zsh_snippets() {
-  reply=($SH_CONFIG/*.sh(N) $SH_CONFIG/*/*.sh(N) $ZSH_CONFIG/*.zsh(N) $ZSH_CONFIG/*/*.zsh(N))
+  setopt local_options extended_glob
+  reply=(
+    $SH_CONFIG/[01][0-9]-*/*.sh(N) $SH_CONFIG/*.sh(N) $SH_CONFIG/^[01][0-9]-*/*.sh(N)
+    $ZSH_CONFIG/[01][0-9]-*/*.zsh(N) $ZSH_CONFIG/*.zsh(N) $ZSH_CONFIG/^[01][0-9]-*/*.zsh(N)
+  )
 }
 setopt extended_glob
 _zsh_snippets

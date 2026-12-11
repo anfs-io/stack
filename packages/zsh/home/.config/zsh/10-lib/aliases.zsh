@@ -1,4 +1,4 @@
-# aliases.zsh
+# 10-lib/aliases.zsh
 # echo ${0:a:h} # The dir of this script
 
 # The XDG/BIN_DIR exports, Homebrew on PATH and ensure_path all moved to .zshrc, which runs

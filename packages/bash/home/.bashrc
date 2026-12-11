@@ -3,14 +3,15 @@
 # Two tiers, sourced in this order:
 #   ~/.config/sh/*.sh        ~/.config/sh/*/*.sh        portable, shared with zsh
 #   ~/.config/bash/*.bash    ~/.config/bash/*/*.bash    bash-specific
-# Within a tier, the files at its top, then those one level down in a band directory (00-env/,
-# 10-lib/, 20-tools/, 30-ui/, 80-user/, 90-local/; ADR anfs-001), the order stack/zsh's .zshrc
-# loads in. A portable file must not rely on a helper defined in a bash-specific one at source
+# Within a tier, the band directories (ADR anfs-001) 00-env/ and 10-lib/, then the files at the
+# tier's top (not yet in a band, so they load as 20-tools/ files would), then the other
+# directories one level down (20-tools/, 30-ui/, 80-user/, 90-local/), the order stack/zsh's
+# .zshrc loads in. A portable file must not rely on a helper defined in a bash-specific one at source
 # time; calling one at runtime is fine (that is how ppm's _ppm_shell_reload hook works).
 
 case $- in *i*) ;; *) return ;; esac   # interactive shells only
 
-# XDG and ppm directories, matching stack/zsh's aliases.zsh
+# XDG and ppm directories, matching stack/zsh's .zshrc
 export XDG_CACHE_HOME=$HOME/.cache
 export XDG_CONFIG_HOME=$HOME/.config
 export XDG_DATA_HOME=$HOME/.local/share
@@ -96,12 +97,24 @@ if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
   unset _bc
 fi
 
-# Each tier's top-level files, then its band directories' (see the top of this file)
+# Each tier's 00-env/ and 10-lib/, its top-level files, then its other directories (see the top
+# of this file). Listed first and sourced here at top level, not inside a function, so a
+# snippet's declare is global.
 _ppm_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
-for _ppm_file in "$HOME"/.config/sh/*.sh "$HOME"/.config/sh/*/*.sh \
-                 "$HOME"/.config/bash/*.bash "$HOME"/.config/bash/*/*.bash; do
+_ppm_files=()
+for _ppm_tier in sh bash; do
+  _ppm_dir=$HOME/.config/$_ppm_tier
+  _ppm_files+=("$_ppm_dir"/[01][0-9]-*/*."$_ppm_tier" "$_ppm_dir"/*."$_ppm_tier")
+  for _ppm_file in "$_ppm_dir"/*/*."$_ppm_tier"; do
+    case ${_ppm_file#"$_ppm_dir"/} in
+      [01][0-9]-*) ;;
+      *) _ppm_files+=("$_ppm_file") ;;
+    esac
+  done
+done
+for _ppm_file in "${_ppm_files[@]}"; do
   . "$_ppm_file"
 done
 eval "$_ppm_nullglob"
-unset _ppm_nullglob _ppm_file
+unset _ppm_nullglob _ppm_files _ppm_tier _ppm_dir _ppm_file

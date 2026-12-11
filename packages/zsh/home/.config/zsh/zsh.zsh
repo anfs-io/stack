@@ -20,7 +20,7 @@ ag() {
 
 
 zconf() {
-  local dir=$XDG_CONFIG_HOME/zsh file="aliases.zsh" ext="zsh"
+  local dir=$XDG_CONFIG_HOME/zsh file="10-lib/aliases.zsh" ext="zsh"
   if [[ $# == 1 && "$1" == ".zshrc" ]]; then
     ext=""
   fi
