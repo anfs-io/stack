@@ -1,11 +1,11 @@
-version: 0.1.5
+version: 0.1.6
 author: rjayroach
 description: Tailscale, and tsm, which joins this host to a tailnet from config
 categories: [utils]
 
 # macOS: the cask is the GUI app. It has no `binary` stanza, so nothing lands on PATH —
 # the CLI is inside the bundle at /Applications/Tailscale.app/Contents/MacOS/Tailscale.
-# tsm resolves it by absolute path; see home/.config/zsh/tailscale.zsh for the shim that
+# tsm resolves it by absolute path; see home/.config/zsh/20-tools/tailscale.zsh for the shim that
 # makes `tailscale` and its completions work in an interactive shell.
 #
 # Linux: no declaration. tailscaled comes from the vendor installer in install.sh, which

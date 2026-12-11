@@ -17,7 +17,7 @@ tests/wrap.bats                      fnox.sh under bash 5.2+ and zsh, with a stu
 ```
 
 The shell files are in `20-tools/` because fnox comes from mise, which each shell's tier
-activates in a top-level file: a `20-tools/` file of that tier loads after it. `fnox.sh` is in the
+activates in `00-env/` (core/ppm's `mise.zsh`, `mise.bash`): a `20-tools/` file of that tier loads after it. `fnox.sh` is in the
 `sh` tier, which loads before mise is active, so it never calls fnox at load time and its guard
 is this package's `config.toml`, not `command -v fnox`.
 

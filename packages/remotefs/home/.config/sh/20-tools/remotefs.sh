@@ -1,4 +1,4 @@
-# remotefs.sh — portable (bash and zsh); completion is in .config/{zsh,bash}/remotefs.*
+# remotefs.sh — portable (bash and zsh); completion is in .config/{zsh,bash}/20-tools/remotefs.*
 
 # Wrapper to handle `remotefs cd` since subshells can't change parent directory. With a label it
 # mounts what is not mounted yet, so `remotefs cd web1` is all it takes to be there.

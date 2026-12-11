@@ -250,7 +250,7 @@ stub() {
   "$RFS" add web1
   ln -s "$RFS" "$BIN/remotefs"
   # The stubbed sshfs mounts nothing, so the mountpoint is the empty directory mount made
-  run bash -c "source '$BATS_TEST_DIRNAME/../home/.config/sh/remotefs.sh'; remotefs cd web1 && pwd; remotefs cd && pwd"
+  run bash -c "source '$BATS_TEST_DIRNAME/../home/.config/sh/20-tools/remotefs.sh'; remotefs cd web1 && pwd; remotefs cd && pwd"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "$HOME/mnt/web1" ]
   [ "${lines[1]}" = "$HOME/mnt" ]

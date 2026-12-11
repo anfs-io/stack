@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # stack/go: GOPATH is DATA (core AGENTS.md, "Where files go"), GOBIN is GOPATH/bin and on PATH,
-# the same in go.toml (mise) and sh/go.sh (the rc). Offline: a temp HOME, mise a stub that fails.
+# the same in go.toml (mise) and sh/00-env/go.sh (the rc). Offline: a temp HOME, mise a stub that fails.
 #
 #   bats packages/go/tests </dev/null
 
@@ -23,7 +23,7 @@ setup() {
 # Source go.sh in <shell> and print GOPATH, GOBIN and PATH's first entry
 _go_env() {
   env PATH="$BATS_TEST_TMPDIR/bin:$PATH" "$1" -c "$RC"'
-    . "$1"; printf "%s\n%s\n%s\n" "$GOPATH" "$GOBIN" "${PATH%%:*}"' _ "$PKG/home/.config/sh/go.sh"
+    . "$1"; printf "%s\n%s\n%s\n" "$GOPATH" "$GOBIN" "${PATH%%:*}"' _ "$PKG/home/.config/sh/00-env/go.sh"
 }
 
 @test "go.toml: go from mise, latest like ruby and rust" {
@@ -59,6 +59,6 @@ _go_env() {
 
 @test "go.sh twice: GOBIN on PATH once" {
   run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash -c "$RC"'
-    . "$1"; . "$1"; echo "$PATH" | tr : "\n" | grep -cxF "$GOBIN"' _ "$PKG/home/.config/sh/go.sh"
+    . "$1"; . "$1"; echo "$PATH" | tr : "\n" | grep -cxF "$GOBIN"' _ "$PKG/home/.config/sh/00-env/go.sh"
   [ "$output" = 1 ]
 }

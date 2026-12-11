@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # lib/wsm.d/claude/hook, the Claude Code adapter (agents/06b, 06b2; moved here from core/anfs's
 # claude-hook.bats by agents/06's to-stack), fed fake hook input; the sessions inherit the test's
-# WSM_SPACES_HOME, as Claude Code inherits sh/wsm.sh's. A fake Claude Code is a copy of bash named
+# WSM_SPACES_HOME, as Claude Code inherits sh/20-tools/wsm.sh's. A fake Claude Code is a copy of bash named
 # claude (so ps says claude on macOS and Linux) running a driver that runs the hook as its child on
 # request through two FIFOs, alive until the test ends it: one session's hooks share its pid, as
 # Claude Code's do. No real Claude, no bus: wsm and the lease library from the core checkout

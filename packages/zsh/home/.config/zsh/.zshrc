@@ -28,12 +28,12 @@ export BIN_DIR=$HOME/.local/bin
 export LIB_DIR=$HOME/.local/lib
 
 # The base environment lives here, not in a snippet, because the snippet loop at the bottom
-# sources the portable ~/.config/sh/*.sh tier first and those files guard on `command -v <tool>`:
+# sources the portable ~/.config/sh/ tier first and those files guard on `command -v <tool>`:
 # PATH must already be complete when the first snippet loads. stack/bash's .bashrc does the same.
 
 # Put $target first on PATH, removing any existing occurrence so repeats can't duplicate it.
 # Packages call this from their own .zsh files (stack/ruby-tools, stack/solana), and stack/bash's
-# .bashrc defines the same helper, so a portable ~/.config/sh/*.sh snippet can call it in either
+# .bashrc defines the same helper, so a portable ~/.config/sh/ snippet can call it in either
 # shell. Defined before the Homebrew block because that block calls it too.
 ensure_path() {
   local target="$1"
@@ -177,17 +177,12 @@ source $ZSH/oh-my-zsh.sh
 # echo $PATH | tr ':' '\n' > ~/path.txt
 # The snippets, in load order, into $reply: the portable tier, then the zsh-specific one (a
 # $SH_CONFIG file must not rely on a helper defined under $ZSH_CONFIG at source time; calling one
-# at runtime is fine). Within a tier, the band directories (ADR anfs-001) 00-env/ and 10-lib/,
-# then the files at the tier's top (not yet in a band, so they load as 20-tools/ files would),
-# then the other directories one level down (20-tools/, 30-ui/, 80-user/, 90-local/, ssh/).
-# zsrc reloads from the same list. Sourced here at top level, not inside a function, so a
-# snippet's typeset and setopt are global.
+# at runtime is fine). Within a tier, the band directories of ADR anfs-001 in order, each file one
+# level down; nothing else in a tier is loaded. zsrc reloads from the same list. Sourced here at
+# top level, not inside a function, so a snippet's typeset and setopt are global.
 _zsh_snippets() {
-  setopt local_options extended_glob
-  reply=(
-    $SH_CONFIG/[01][0-9]-*/*.sh(N) $SH_CONFIG/*.sh(N) $SH_CONFIG/^[01][0-9]-*/*.sh(N)
-    $ZSH_CONFIG/[01][0-9]-*/*.zsh(N) $ZSH_CONFIG/*.zsh(N) $ZSH_CONFIG/^[01][0-9]-*/*.zsh(N)
-  )
+  local -a bands=(00-env 10-lib 20-tools 30-ui 80-user 90-local)
+  reply=( $SH_CONFIG/$^bands/*.sh(N) $ZSH_CONFIG/$^bands/*.zsh(N) )
 }
 setopt extended_glob
 _zsh_snippets

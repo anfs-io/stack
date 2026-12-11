@@ -1,5 +1,5 @@
 # cli.sh — portable config for stack/cli's tools, sourced by both the bash and the zsh rc.
-# fzf's key bindings are shell-specific: see .config/zsh/cli.zsh and .config/bash/cli.bash.
+# fzf's key bindings are shell-specific: see .config/zsh/30-ui/cli.zsh and .config/bash/30-ui/cli.bash.
 
 # Debian's apt package installs the binary as batcat; Homebrew's is bat
 command -v bat >/dev/null 2>&1 || { command -v batcat >/dev/null 2>&1 && alias bat=batcat; }

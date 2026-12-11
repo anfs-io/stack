@@ -1073,9 +1073,9 @@ _doc_find() {
   esac
 }
 
-# ovm cd is the shell function's (sh/ovm.sh): it cds to what `ovm path --dir` prints
+# ovm cd is the shell function's (sh/20-tools/ovm.sh): it cds to what `ovm path --dir` prints
 cmd_cd() {
-  echo "ovm cd needs the ovm shell function (source ~/.config/sh/ovm.sh)" >&2
+  echo "ovm cd needs the ovm shell function (source ~/.config/sh/20-tools/ovm.sh)" >&2
   exit 1
 }
 

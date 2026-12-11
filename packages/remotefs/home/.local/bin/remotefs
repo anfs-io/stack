@@ -73,7 +73,7 @@ cli_cmd umount "Unmount" --alias down \
   --opt "-f --force: Even when it is busy or not answering" --arg "[label...]"
 cli_cmd show "The definition, the sshfs command it makes, and its state" --arg "label"
 cli_cmd path "Print a mount's mountpoint, or where mounts go by default" --arg "[label]"
-cli_cmd cd "Change to a mountpoint, mounting it first; no label: where mounts go (requires\n~/.config/sh/remotefs.sh)" --arg "[label]"
+cli_cmd cd "Change to a mountpoint, mounting it first; no label: where mounts go (requires\n~/.config/sh/20-tools/remotefs.sh)" --arg "[label]"
 cli_cmd edit "Open the definitions in \$EDITOR"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
@@ -427,7 +427,7 @@ cmd_path() {
 }
 
 cmd_cd() {
-  die "cd requires the remotefs shell function (source ~/.config/sh/remotefs.sh)"
+  die "cd requires the remotefs shell function (source ~/.config/sh/20-tools/remotefs.sh)"
 }
 
 cmd_edit() {

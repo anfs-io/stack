@@ -1,4 +1,4 @@
-# ruby.sh — portable (bash and zsh); gem-local's completion is in .config/{zsh,bash}/ruby.*
+# ruby.sh — portable (bash and zsh); gem-local's completion is in .config/{zsh,bash}/20-tools/ruby.*
 
 export RUBY_LOCAL_GEMS_HOME="$XDG_DATA_HOME/gems"
 

@@ -1,6 +1,6 @@
 # ventoy.zsh
 
-# zcomp comes from stack/zsh's aliases.zsh, which the same rc sources first, so no guard is needed.
+# zcomp is stack/zsh's (10-lib/aliases.zsh), which loads before any 20-tools/ file, so no guard is needed.
 zcomp ventoy
 
 # ventoy's globs are its own ('disk:arch*', 'store:deb*'), matched on the disk or in the store:

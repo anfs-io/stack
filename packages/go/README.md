@@ -12,7 +12,7 @@ Users of anfs get prebuilt binaries and never need it.
   `~/go`.
 - `GOBIN` is `$GOPATH/bin`, on PATH; `~/.local/bin` stays anfs's.
 
-Both are set in `go.toml`'s `[env]` (for `mise exec` and hooks) and in `.config/sh/go.sh` (the
+Both are set in `go.toml`'s `[env]` (for `mise exec` and hooks) and in `.config/sh/00-env/go.sh` (the
 bash and zsh rc).
 
 ## Platforms

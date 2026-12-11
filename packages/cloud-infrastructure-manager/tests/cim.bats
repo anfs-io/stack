@@ -441,7 +441,7 @@ kvm_stubs() {
   [ "$(yq -o json -I0 '.depends' "$pkg")" = '["network-tools","ssh","ventoy","pikvm"]' ]
   ! grep -q sshpass <(yq '.system, .brew, .depends' "$pkg")
   grep -qx 'Include ~/.local/state/cim/sites/\*/ssh/config' "$BATS_TEST_DIRNAME/../home/.ssh/config.d/05-cim.conf"
-  grep -qx 'zcomp cim' "$BATS_TEST_DIRNAME/../home/.config/zsh/cim.zsh"
+  grep -qx 'zcomp cim' "$BATS_TEST_DIRNAME/../home/.config/zsh/20-tools/cim.zsh"
   # one tool: nothing registers in another's directory, no published hosts
   [ ! -e "$BATS_TEST_DIRNAME/../home/.local/lib/cm.d" ] && [ ! -e "$BATS_TEST_DIRNAME/../home/.local/lib/cim.d" ]
 }

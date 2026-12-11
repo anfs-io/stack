@@ -1,18 +1,18 @@
 #!/usr/bin/env bats
 # ovm cd: the command (help, completion, what it says without the shell function), `path --dir`
-# that it goes to, and the wrapper in sh/ovm.sh through core's _anfs_cd, sourced in bash and zsh
+# that it goes to, and the wrapper in sh/20-tools/ovm.sh through core's _anfs_cd, sourced in bash and zsh
 # the way core's packages/anfs/tests/cd.bats sources the core tools' wrappers.
 # Run: bats packages/obsidian/tests/
 
 load helper
 setup() {
   ovm_setup
-  OVM_SH="$BATS_TEST_DIRNAME/../home/.config/sh/ovm.sh"
+  OVM_SH="$BATS_TEST_DIRNAME/../home/.config/sh/20-tools/ovm.sh"
   # anfs.sh sits next to the libraries ovm_setup linked: home/.local/lib/anfs -> home/.config/sh
-  ANFS_SH="$(cd "$HOME/.local/lib/anfs" && pwd -P)/../../../.config/sh/anfs.sh"
+  ANFS_SH="$(cd "$HOME/.local/lib/anfs" && pwd -P)/../../../.config/sh/10-lib/anfs.sh"
 }
 
-need_anfs_sh() { [[ -f "$ANFS_SH" ]] || skip "core's sh/anfs.sh is not next to $HOME/.local/lib/anfs"; }
+need_anfs_sh() { [[ -f "$ANFS_SH" ]] || skip "core's sh/10-lib/anfs.sh is not next to $HOME/.local/lib/anfs"; }
 
 @test "cd: in help, needs the shell function, completes a vault" {
   vault notes
@@ -20,7 +20,7 @@ need_anfs_sh() { [[ -f "$ANFS_SH" ]] || skip "core's sh/anfs.sh is not next to $
   [[ "$output" == *"cd"*"requires the ovm shell function"* ]]
   run ovm cd notes
   [ "$status" -eq 1 ]
-  [[ "$output" == *"ovm cd needs the ovm shell function (source ~/.config/sh/ovm.sh)"* ]]
+  [[ "$output" == *"ovm cd needs the ovm shell function (source ~/.config/sh/20-tools/ovm.sh)"* ]]
   run ovm __complete cd ""
   [ "$output" = "notes"$'\t'"~/vaults/notes" ]
 }

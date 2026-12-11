@@ -9,7 +9,7 @@ Google Workspace administration via [GAM7](https://github.com/GAM-team/GAM).
 | `~/.config/mise/conf.d/gam7.toml` | mise tool config (`pipx:gam7`) |
 | `~/.config/gam7/` | GAM config dir (`GAMCFGDIR`): gam.cfg, cache |
 | `~/.local/share/gam7/` | GAM working dir (`drive_dir`): CSV exports, reports |
-| `~/.config/zsh/gam7.zsh` | Shell env: `GAMCFGDIR` export, `gam` wrapper, aliases |
+| `~/.config/zsh/20-tools/gam7.zsh` | Shell env: `GAMCFGDIR` export, `gam` wrapper, aliases |
 
 ## Post-Install
 

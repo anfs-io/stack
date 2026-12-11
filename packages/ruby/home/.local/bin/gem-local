@@ -37,7 +37,7 @@ cli_cmd build "Link every gem found in the configured repos and bundle them (reb
 cli_cmd list "The linked gems, and the repo dir each links to" --alias ls \
   --table "GEM:gem STATUS:status DIR:dir"
 cli_cmd path "Print the gems dir, or a gem's repo dir" --arg "[gem]"
-cli_cmd cd "Change to the gems dir, or a gem's repo dir (requires ~/.config/sh/ruby.sh)" --arg "[gem]"
+cli_cmd cd "Change to the gems dir, or a gem's repo dir (requires ~/.config/sh/20-tools/ruby.sh)" --arg "[gem]"
 cli_group src "The repos gems are looked for in"
 cli_cmd "src list" "The configured repos, and whether each is there" --alias ls \
   --table "PATH:path STATUS:status"
@@ -59,7 +59,7 @@ line; blank lines and # comments are ignored, a leading ~ is expanded
   - writes a Gemfile of path gems, runs bundle install and puts binstubs for
     gems with an exe/ dir in $RUBY_LOCAL_GEMS_HOME/bin
 
-~/.config/sh/ruby.sh adds $RUBY_LOCAL_GEMS_HOME/bin to $PATH and each gem's lib dir to
+~/.config/sh/20-tools/ruby.sh adds $RUBY_LOCAL_GEMS_HOME/bin to $PATH and each gem's lib dir to
 $RUBYLIB when the shell starts, so open a new shell after a build.
 EOF
 }
@@ -191,7 +191,7 @@ cmd_path() {
 }
 
 cmd_cd() {
-  die "cd requires the gem-local shell function (source ~/.config/sh/ruby.sh)"
+  die "cd requires the gem-local shell function (source ~/.config/sh/20-tools/ruby.sh)"
 }
 
 cmd_src_list() {

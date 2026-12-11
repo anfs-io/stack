@@ -1,4 +1,4 @@
-version: 0.1.1
+version: 0.1.2
 author: rjayroach
 description: NFS mounts on macOS (autofs) and NFS exports on Linux
 categories: [utils]

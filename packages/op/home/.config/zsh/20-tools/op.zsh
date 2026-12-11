@@ -5,7 +5,7 @@
 # resolves it through this same `op` CLI.
 #
 # Forwarding the service account token to a remote host is the ssh hook in
-# ssh/op.zsh. Creating and rotating vaults and service accounts is opm.
+# sh/20-tools/op-ssh.sh. Creating and rotating vaults and service accounts is opm.
 
 zcomp op
 zcomp opm

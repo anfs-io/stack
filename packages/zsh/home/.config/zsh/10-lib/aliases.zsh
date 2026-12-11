@@ -1,9 +1,9 @@
 # 10-lib/aliases.zsh
 # echo ${0:a:h} # The dir of this script
 
-# The XDG/BIN_DIR exports, Homebrew on PATH and ensure_path all moved to .zshrc, which runs
-# them before it sources any snippet: the portable ~/.config/sh/*.sh tier is sourced first and
-# guards on `command -v <tool>`, so PATH has to be complete before the first snippet loads.
+# The XDG/BIN_DIR exports, Homebrew on PATH and ensure_path are .zshrc's, which runs them before
+# it sources any snippet: the portable ~/.config/sh/ tier is sourced first and guards on
+# `command -v <tool>`, so PATH has to be complete before the first snippet loads.
 
 export PPM_FPATH=$XDG_DATA_HOME/omz/custom/completions
 
@@ -102,7 +102,6 @@ zsrc() {
   shift $((OPTIND - 1)) # Remove the parsed flag, leaving extra arguments in $@
 
   # Re-source every snippet, in .zshrc's order (_zsh_snippets)
-  setopt local_options extended_glob
   local file
   local -a reply
   _zsh_snippets

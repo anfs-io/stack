@@ -1,12 +1,11 @@
 # ~/.bashrc — bash config assembled from package-contributed snippets (stack/bash)
 #
 # Two tiers, sourced in this order:
-#   ~/.config/sh/*.sh        ~/.config/sh/*/*.sh        portable, shared with zsh
-#   ~/.config/bash/*.bash    ~/.config/bash/*/*.bash    bash-specific
-# Within a tier, the band directories (ADR anfs-001) 00-env/ and 10-lib/, then the files at the
-# tier's top (not yet in a band, so they load as 20-tools/ files would), then the other
-# directories one level down (20-tools/, 30-ui/, 80-user/, 90-local/), the order stack/zsh's
-# .zshrc loads in. A portable file must not rely on a helper defined in a bash-specific one at source
+#   ~/.config/sh/<band>/*.sh        portable, shared with zsh
+#   ~/.config/bash/<band>/*.bash    bash-specific
+# Within a tier, the band directories of ADR anfs-001 in order (00-env/, 10-lib/, 20-tools/,
+# 30-ui/, 80-user/, 90-local/), the order stack/zsh's .zshrc loads in; nothing else in a tier is
+# loaded. A portable file must not rely on a helper defined in a bash-specific one at source
 # time; calling one at runtime is fine (that is how ppm's _ppm_shell_reload hook works).
 
 case $- in *i*) ;; *) return ;; esac   # interactive shells only
@@ -20,7 +19,7 @@ export BIN_DIR=$HOME/.local/bin
 export LIB_DIR=$HOME/.local/lib
 
 # Put $target first on PATH, removing any existing occurrence so repeated sourcing can't
-# duplicate it. stack/zsh's .zshrc defines the same helper, so a portable ~/.config/sh/*.sh
+# duplicate it. stack/zsh's .zshrc defines the same helper, so a portable ~/.config/sh/
 # snippet can call it in either shell (stack/ruby-tools and stack/solana already do from .zsh).
 ensure_path() {
   local target="$1"
@@ -34,7 +33,7 @@ ensure_path() {
 }
 
 # Homebrew on PATH, wherever it is installed, before $BIN_DIR is prepended so ~/.local/bin
-# stays first. The base env lives here rather than in a ~/.config/bash/*.bash snippet because
+# stays first. The base env lives here rather than in a ~/.config/bash/ snippet because
 # the snippet loop below needs ppm and mise to already be findable, and because shipping
 # ~/.bash_profile stops bash login shells from reading the distro's ~/.profile (which is what
 # puts ~/.local/bin on PATH on Debian).
@@ -98,24 +97,18 @@ if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
   unset _bc
 fi
 
-# Each tier's 00-env/ and 10-lib/, its top-level files, then its other directories (see the top
-# of this file). Listed first and sourced here at top level, not inside a function, so a
-# snippet's declare is global.
+# Each tier's bands in order (see the top of this file). Listed first and sourced here at top
+# level, not inside a function, so a snippet's declare is global.
 _ppm_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
 _ppm_files=()
 for _ppm_tier in sh bash; do
-  _ppm_dir=$HOME/.config/$_ppm_tier
-  _ppm_files+=("$_ppm_dir"/[01][0-9]-*/*."$_ppm_tier" "$_ppm_dir"/*."$_ppm_tier")
-  for _ppm_file in "$_ppm_dir"/*/*."$_ppm_tier"; do
-    case ${_ppm_file#"$_ppm_dir"/} in
-      [01][0-9]-*) ;;
-      *) _ppm_files+=("$_ppm_file") ;;
-    esac
+  for _ppm_band in 00-env 10-lib 20-tools 30-ui 80-user 90-local; do
+    _ppm_files+=("$HOME/.config/$_ppm_tier/$_ppm_band"/*."$_ppm_tier")
   done
 done
 for _ppm_file in "${_ppm_files[@]}"; do
   . "$_ppm_file"
 done
 eval "$_ppm_nullglob"
-unset _ppm_nullglob _ppm_files _ppm_tier _ppm_dir _ppm_file
+unset _ppm_nullglob _ppm_files _ppm_tier _ppm_band _ppm_file

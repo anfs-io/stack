@@ -47,7 +47,7 @@ ovm show <id>
 ovm validate [--fix] [--strict]       # documents against the vault's vocabulary
 ```
 
-`ovm cd` is a shell function (`~/.config/sh/ovm.sh`, bash and zsh) through core's `_anfs_cd`,
+`ovm cd` is a shell function (`~/.config/sh/20-tools/ovm.sh`, bash and zsh) through core's `_anfs_cd`,
 like `wsm cd`: it goes where `ovm path --dir` says, a vault's directory or a document's, and with
 no argument the vault you are in (outside one it fails and you stay put). It completes vault names.
 

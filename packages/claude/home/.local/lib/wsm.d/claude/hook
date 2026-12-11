@@ -26,7 +26,7 @@
 #
 # Outside the spaces it costs one bash start: before any library is sourced, it exits 0 unless the
 # directory it runs in is WSM_SPACES_HOME or below it. That is wsm's setting, exported by wsm's
-# shell integration (sh/wsm.sh, once per shell) and so inherited from Claude Code; unset (Claude
+# shell integration (sh/20-tools/wsm.sh, once per shell) and so inherited from Claude Code; unset (Claude
 # Code started outside such a shell: a GUI app), this one call asks wsm config get (the slow path).
 # Then it exits 0 unless the directory is in an installed space with an id (the status line: in a
 # space), and, in every entry, when anfs does not act there (agents/06's anfs-key): core's

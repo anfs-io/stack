@@ -40,7 +40,7 @@ rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log"
 `packages/ventoy/home/.local/bin/ventoy` is the model, and each tool has `tests/*.bats`
 (`bats packages/<name>/tests </dev/null`). A tool's `cd` is core's pattern too: `cli_cmd cd` whose
 `cmd_cd` only says the shell function is missing, and a wrapper in the package's
-`home/.config/sh/<tool>.sh` through `_anfs_cd` (core's AGENTS.md, "Shell Integration"); `ovm cd`
+`home/.config/sh/20-tools/<tool>.sh` through `_anfs_cd` (core's AGENTS.md, "Shell Integration"); `ovm cd`
 is the one here.
 
 `isos/isos.yml` is this source's ISO catalog (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`

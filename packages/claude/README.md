@@ -1,6 +1,6 @@
 # claude
 
-Claude Code, installed by mise (`.config/mise/conf.d/claude.toml`), the `cc` shortcuts (`.config/zsh/claude.zsh`), and anfs's coordinator adapter for Claude Code.
+Claude Code, installed by mise (`.config/mise/conf.d/claude.toml`), the `cc` shortcuts (`.config/zsh/20-tools/claude.zsh`), and anfs's coordinator adapter for Claude Code.
 
 ## The coordinator adapter
 
@@ -36,7 +36,7 @@ printf '%s' "$input" | ~/.local/lib/wsm.d/claude/hook statusline   # space: <spa
 
 ### The hook
 
-- **Cheap outside the spaces**: its first lines, before any library is sourced, exit 0 unless `$PWD` (or the physical directory, `cd -P .`, no fork) is `$WSM_SPACES_HOME` or below it (`~` expanded). core/wsm's `sh/wsm.sh` exports `WSM_SPACES_HOME` once per shell, so Claude Code and its hooks inherit it; unset (Claude Code not started from such a shell: a GUI app), that one call asks `wsm config get WSM_SPACES_HOME` (the slow path).
+- **Cheap outside the spaces**: its first lines, before any library is sourced, exit 0 unless `$PWD` (or the physical directory, `cd -P .`, no fork) is `$WSM_SPACES_HOME` or below it (`~` expanded). core/wsm's `sh/20-tools/wsm.sh` exports `WSM_SPACES_HOME` once per shell, so Claude Code and its hooks inherit it; unset (Claude Code not started from such a shell: a GUI app), that one call asks `wsm config get WSM_SPACES_HOME` (the slow path).
 - It reads the hook's JSON on stdin with bash patterns (no jq, no wsm or yq on the prompt path). The space is the one at or above the input's `cwd`, with an id; its policy the `coordinator.policy` wsm install records beside the lease (`claude hooks`, `claude task` or `none`; none recorded: `claude hooks`).
 - The holder is the input's `session_id` and the **verified Claude Code process**: the first ancestor within six levels whose command is `claude` (or a node running `claude-code/cli.js`), a shell wrapper skipped, `CLAUDE_PID` not trusted; none: nothing is claimed. Its events' actor is `claude:<session 8>`.
 - `session-start`: claim `coordinator`, or the same holder again on `compact`/`resume`; print the brief (about six lines), or one line naming the live holder.
