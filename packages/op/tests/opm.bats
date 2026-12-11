@@ -176,8 +176,8 @@ EOF
   cd "$BATS_TEST_TMPDIR"
   run "$PROV" link lgat --yes
   [ "$status" -eq 0 ]
-  # A bare `{ value = ... }` is stored verbatim and never reaches the provider,
-  # so the op:// reference would not resolve.
+  # Every secret names its provider, so it keeps resolving through 1Password
+  # if another provider is added to the file.
   grep -q 'provider = "onepass"' fnox.toml
   grep -q 'op://Private/lgat-sa-token/credential' fnox.toml
   grep -q 'env = false' fnox.toml

@@ -16,19 +16,23 @@ vim.opt.rtp:prepend(lazypath)
 require("options")
 require("lazy").setup("plugins")
 
--- Automatically require all Lua files/symlinks in the lua/filetypes/ directory
+-- Require every Lua file/symlink in the lua/filetypes/ directory, in name order
 local filetypes_dir = vim.fn.stdpath("config") .. "/lua/filetypes"
 local handle = vim.loop.fs_scandir(filetypes_dir)
 
 if handle then
+  local modules = {}
   while true do
     local name, type = vim.loop.fs_scandir_next(handle)
     if not name then break end
 
     -- Accept BOTH regular files and symlinks that end in .lua
     if (type == "file" or type == "link") and name:match("%.lua$") then
-      local module_name = name:sub(1, -5) -- strip ".lua"
-      require("filetypes." .. module_name)
+      table.insert(modules, name:sub(1, -5)) -- strip ".lua"
     end
+  end
+  table.sort(modules)
+  for _, module_name in ipairs(modules) do
+    require("filetypes." .. module_name)
   end
 end

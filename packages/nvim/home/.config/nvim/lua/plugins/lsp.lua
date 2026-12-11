@@ -1,3 +1,18 @@
+-- Every server the files in lua/plugins/lsp/ declare (each returns a table of server = opts),
+-- merged into one table: a later file's server replaces an earlier one's
+local function lsp_servers()
+  local servers = {}
+  local lsp_dir = vim.fn.stdpath('config') .. '/lua/plugins/lsp'
+  for _, file in ipairs(vim.fn.globpath(lsp_dir, '*.lua', false, true)) do
+    local name = vim.fn.fnamemodify(file, ':t:r')
+    local ok, config = pcall(require, 'plugins.lsp.' .. name)
+    if ok and type(config) == 'table' then
+      servers = vim.tbl_extend('force', servers, config)
+    end
+  end
+  return servers
+end
+
 return {
   {
     'williamboman/mason.nvim',
@@ -11,18 +26,7 @@ return {
     version = "v2.1.0",
     dependencies = { 'williamboman/mason.nvim' },
     config = function()
-      -- Dynamically load all LSP configs
-      local servers = {}
-      local lsp_dir = vim.fn.stdpath('config') .. '/lua/plugins/lsp'
-      local files = vim.fn.globpath(lsp_dir, '*.lua', false, true)
-
-      for _, file in ipairs(files) do
-        local name = vim.fn.fnamemodify(file, ':t:r')
-        local ok, config = pcall(require, 'plugins.lsp.' .. name)
-        if ok and type(config) == 'table' then
-          servers = vim.tbl_extend('force', servers, config)
-        end
-      end
+      local servers = lsp_servers()
 
       require('mason-lspconfig').setup({
         ensure_installed = vim.tbl_keys(servers),
@@ -42,18 +46,7 @@ return {
     config = function()
       local capabilities = require('cmp_nvim_lsp').default_capabilities()
 
-      -- Load and configure all servers
-      local servers = {}
-      local lsp_dir = vim.fn.stdpath('config') .. '/lua/plugins/lsp'
-      local files = vim.fn.globpath(lsp_dir, '*.lua', false, true)
-
-      for _, file in ipairs(files) do
-        local name = vim.fn.fnamemodify(file, ':t:r')
-        local ok, config = pcall(require, 'plugins.lsp.' .. name)
-        if ok and type(config) == 'table' then
-          servers = vim.tbl_extend('force', servers, config)
-        end
-      end
+      local servers = lsp_servers()
 
       for server, opts in pairs(servers) do
         opts.capabilities = opts.capabilities or capabilities

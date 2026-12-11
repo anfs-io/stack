@@ -508,8 +508,8 @@ token to remote hosts.")
     printf '\ndefault_provider = "onepass"\n\n'
     printf '[providers.onepass]\ntype  = "1password"\nvault = "%s"\n\n' "$NAME"
     printf '[secrets]\n'
-    printf '# provider is named explicitly: a bare `value` is stored verbatim and\n'
-    printf '# never reaches the provider, so the op:// reference would not resolve.\n'
+    printf '# provider is named explicitly, so the secret keeps resolving through\n'
+    printf '# 1Password if another provider is added to this file.\n'
     printf 'OP_SERVICE_ACCOUNT_TOKEN = { provider = "onepass", value = "op://%s/%s-sa-token/credential", env = false }\n' \
       "$TOKEN_VAULT" "$NAME"
     printf '\n# Secrets for this scope. env = "exec" keeps them out of the ambient\n'

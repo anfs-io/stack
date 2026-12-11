@@ -39,9 +39,11 @@ after `ssh.zsh` because `.` (0x2E) sorts before `/` (0x2F) in `.zshrc`'s
 3. **The token is declared per directory, never globally.** The hook forwards
    whatever the current directory resolves; a global declaration forwards it
    everywhere, including to third-party hosts.
-4. **`provider = "onepass"` on every secret.** A bare `{ value = "op://..." }`
-   is a stored literal — fnox returns it verbatim and never calls the provider,
-   even with `default_provider` set.
+4. **Secrets resolve through the configured provider.** A bare
+   `{ value = "op://..." }` resolves through the 1Password provider, with or
+   without `default_provider`. Naming `provider = "onepass"` matters only when a
+   file configures more than one provider; `opm link` names it on every secret
+   it writes.
 5. **The token never enters argv.** Not in the ssh command line (SendEnv carries
    it), not in `op item create` (piped as JSON on stdin). argv is world-readable
    via `ps`.

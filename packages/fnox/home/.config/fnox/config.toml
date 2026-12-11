@@ -26,11 +26,12 @@ idle_timeout = "4h"
 # Cross-cutting secrets go here, and are re-resolved on remote hosts rather than
 # forwarded — only the service account token ever crosses an ssh connection.
 #
-# Two things are load-bearing in a line like this:
+# What the keys in a line like this do:
 #
-#   provider = "onepass"   a bare `{ value = "..." }` is stored verbatim and
-#                          never reaches a provider, even with default_provider
-#                          set, so the op:// reference would not resolve.
+#   provider = "onepass"   which provider resolves the value. A bare
+#                          `{ value = "op://..." }` resolves through the
+#                          configured 1Password provider too; naming it matters
+#                          only when more than one provider is configured.
 #   env      = "exec"      the value is materialised only inside `fnox exec`.
 #                          With the default (true) fnox's precmd/chpwd hook
 #                          resolves it on every `cd`, which is a 1Password round

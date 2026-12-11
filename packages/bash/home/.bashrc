@@ -88,8 +88,9 @@ if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
 fi
 
 # Two levels of nesting are globbed explicitly rather than with `shopt -s globstar`: macOS
-# ships bash 3.2, which has no globstar. Two levels is what packages actually use
-# (~/.config/zsh/op/, ssh/, ruby/).
+# ships bash 3.2, which has no globstar. A second level lets a package group snippets in a
+# subdirectory, as stack/op and stack/ghostty do in ~/.config/zsh/ssh/ (the only one any
+# package ships).
 _ppm_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
 for _ppm_file in "$HOME"/.config/sh/*.sh "$HOME"/.config/sh/*/*.sh \

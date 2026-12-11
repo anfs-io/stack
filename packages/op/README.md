@@ -177,12 +177,13 @@ DATABASE_URL             = { provider = "onepass", value = "postgres/url", env =
 Both files load; the directory file wins on a key collision. `fnox config-files`
 shows what applies where.
 
-Three details are load-bearing:
+Three details matter:
 
-- **`provider = "onepass"` must be named on every secret.** A bare
-  `{ value = "op://..." }` is a *stored literal*: fnox returns the string
-  verbatim and never consults a provider, even with `default_provider` set.
-  `fnox list` shows the difference — `provider (onepass)` versus `stored value`.
+- **Secrets resolve through the configured provider.** A bare
+  `{ value = "op://..." }` resolves through the 1Password provider, with or
+  without `default_provider`; `provider = "onepass"` matters only when a file
+  configures more than one provider, to say which one. (`fnox list` labels a
+  bare value `stored value` and a named one `provider (onepass)`; both resolve.)
 - **`OP_SERVICE_ACCOUNT_TOKEN` belongs in a directory config, never the global
   one.** The ssh hook forwards whatever the current directory resolves; declared
   globally, it would be forwarded from everywhere, including to github.com.
@@ -249,7 +250,7 @@ Both run offline in under a second; nothing touches 1Password or the network.
 |---|---|
 | `op whoami` says not signed in | enable Settings → Developer → Integrate with 1Password CLI |
 | remote `printenv OP_SERVICE_ACCOUNT_TOKEN` is empty | `AcceptEnv` missing; check `sudo sshd -T \| grep -i acceptenv` on the remote. sshd drops unaccepted variables silently |
-| `fnox get` returns `op://...` instead of the secret | the secret is missing `provider = "onepass"` |
+| a secret resolves through the wrong provider | the file configures more than one provider and the secret does not name `provider = "onepass"` |
 | Touch ID prompts on every `cd` | a secret is missing `env = "exec"` |
 | the token is forwarded from directories it should not be | it is declared in the global config; move it to a `fnox.toml` |
 | `ssh` should not forward this time | `ssh --no-op <host>` |
