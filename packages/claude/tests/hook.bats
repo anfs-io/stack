@@ -109,7 +109,7 @@ die() { kill -9 "$(spid "$1")"; wait "$(spid "$1")" 2>/dev/null || true; }
 
 lease_field() { sed -E 's/.*"'"$1"'":"?([^",}]*).*/\1/' "$L" 2>/dev/null; }
 events_of() { cat "$EV"/*.jsonl 2>/dev/null | grep -c "\"type\":\"io.anfs.$1\"" || true; }
-emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh"; for l in paths log files events; do source "$HOME/.local/lib/anfs/$l.sh"; done; cd "$1"; shift; anfs_emit "$@"' _ "$SP" "$@"; }
+emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh"; for l in paths log files events; do source "$HOME/.local/lib/anfs/$l.sh"; done; cd "$1"; shift; anfs_publish "$@"' _ "$SP" "$@"; }
 
 # --- claiming --------------------------------------------------------------------------------
 
