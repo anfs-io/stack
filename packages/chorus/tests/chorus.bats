@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # chorus: the frontmatter of chorus documents (units and their plans), listed and shown.
-# Run: bats packages/obsidian/tests/chorus.bats </dev/null
+# Run: bats packages/chorus/tests/chorus.bats </dev/null
 
 load helper
 setup() {

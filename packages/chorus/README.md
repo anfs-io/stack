@@ -1,0 +1,167 @@
+# chorus
+
+`chorus`, an agent-first project manager (anfs-io/docs, `units/chorus.md`): as Jira or GitHub
+issues are for people, but it meets the agent where it works. It knows the projects it manages,
+tells an agent which project it is in when its session starts, and stops (or warns) a change to a
+governed repo's default branch at the agent's first edit, from whatever directory the session
+started in. Projects do not know chorus: there is no chorus file in a code repo; what chorus
+knows of a project is its own config.
+
+```bash
+chorus project add anfs --source ~/spaces/anfs-dev/docs \
+  --repo ~/.local/share/anfs/sources/core --repo ~/.local/share/anfs/sources/stack
+chorus project list [--json]     # PROJECT LEVEL SOURCE REPOS
+chorus project show <name>       # its file, source, level, repos (with their git common directory)
+chorus project remove <name>     # deletes the file, nothing else
+
+chorus check <path> [--json]     # may <path> be changed now: exit 1 for block
+chorus brief [dir]               # what an agent should know on starting in <dir>
+
+chorus skip "<reason>" [--project NAME] [--for 2h]   # the person's way past the guard, recorded
+chorus skip list | end [--project NAME]
+
+chorus hooks status|install|remove   # the harness adapters (Claude Code's)
+```
+
+## Projects
+
+One file per project, `~/.config/chorus/projects/<name>.yml` (CONFIG: written by the person, by
+hand or with `chorus project add`; nothing else writes there):
+
+```yaml
+source: {type: chorus, path: ~/spaces/anfs-dev/docs}   # where the work is written down
+repos:                                                  # what the project governs
+  - ~/.local/share/anfs/sources/core
+  - ~/.local/share/anfs/sources/stack
+level: block                                            # block (the default) | warn
+```
+
+- `source.type` is `chorus` (the default format, and the only source chorus knows yet); chorus
+  reads nothing from it but its path, which the brief names.
+- A repo is named by a clone's path and matched by its **git common directory**, so every
+  worktree of a governed clone, wherever it is (`~/work/<job>/core`), is governed too. The source
+  is not governed unless it is also listed under `repos:`.
+- A file that cannot be read (not YAML, not a map, no source path, a level that is not `block` or
+  `warn`, a repo that is not a path) is a warning naming it, and that project is skipped; it never
+  blocks anything.
+- The files are read by yq once into `$XDG_CACHE_HOME/chorus/projects.tsv`, rebuilt when the
+  directory or a file is newer, or a listed repo that was not a git repository has become one.
+  `check` and `brief` read only that.
+
+## check
+
+The rule, in order:
+
+1. The path's git work tree: the nearest existing directory at or above it, so a new file is
+   checked by where it will go. None: **not governed**.
+2. Its common directory matched against every project's repos. No match: **not governed**.
+3. The work tree's branch. Not the repo's default branch (`origin/HEAD`, else `main`, else
+   `master`, else `main`), or a detached HEAD: **allowed**.
+4. On the default branch: a live `chorus skip` for the project: **allowed**, with a one-line
+   reminder. Else the project's level: **warn** or **block**.
+
+A person sees one line per finding (nothing when it is not governed or allowed). `--json` is one
+object: `path`, `project`, `repo` (the work tree), `branch` (null: detached), `default`,
+`verdict` (`not governed`, `allowed`, `warn`, `block`), `level`, `reason`, `brief` (the brief
+for the repo; null when not governed), `skip` (a live skip's end; null). Exit 1 for block, 0
+otherwise. One `git rev-parse`, the rest read from files: about 35 ms on the Mac it was written
+on for a governed path (the slow test holds it under 50).
+
+## brief
+
+For a directory in a governed repo, in a project's source (or a worktree of it), or one that holds
+a project's source or a governed repo directly (a wsm space's directory: `~/spaces/anfs-dev`, which
+holds `docs/`): about ten lines for an agent's context. The project and its level; its source;
+where this is (the repo and branch, and what check would say); the repos it governs; what the
+project expects (work off the default branch, findings to the source, the `chorus` skill); that a
+skip is the person's to run; the live skip, if any. Outside every project: nothing, exit 0.
+
+## skip
+
+`chorus skip <reason> [--project NAME] [--for DURATION]` (`skip new`; the word after `skip` that is
+not a sub-command is the reason) lets changes on the project's governed default branches through
+for a while: `--for` `30m`, `2h`, `1h30m`, default 1h, at most 24h. The project is the current
+directory's unless named. It appends `{at, project, until, reason, by}` to
+`$XDG_STATE_HOME/chorus/skips.jsonl`; `by` is `agent` when `CHORUS_AGENT` is set (the Claude Code
+adapter puts it in every session's Bash environment), else the user. Nothing asks an agent to run
+it: the brief and a block say it is the person's. `skip list` is the live ones and the last 20
+(`PROJECT STATUS UNTIL REASON BY`; `live`, `ended`, `expired`); `skip end` ends the project's live
+skip early (an end record: the file is only appended to).
+
+## The harness adapters
+
+Each harness gets a thin adapter that only translates its events into `chorus brief` and `chorus
+check`, in `~/.local/lib/chorus/<harness>/` (one link). `chorus hooks status` lists each harness
+chorus has one for (`HARNESS STATUS PACKAGE`: the adapter's state, `ok`, `missing`, `outdated`,
+`invalid`, `refused`; the installed package that declares the harness's `meta.agent`); `hooks
+install` writes the adapter of each installed harness and says which it skipped; `hooks remove`
+takes every one out. `install.sh` runs `install` and `remove`; install a harness later and run
+`chorus hooks install`.
+
+### Claude Code
+
+`~/.local/lib/chorus/claude/hook <entry>` and its writer `~/.local/lib/chorus/claude/settings
+install|remove|status [--json]`, built on stack/claude's: the same merge into the shared
+`~/.claude/settings.json`. Ours are the handlers whose command ends `/chorus/claude/hook`; each
+write takes every one of them out and puts them back at the end of each event's list, and keeps
+everyone else's (the person's, stack/claude's `/wsm.d/claude/hook`). A file that is not a JSON
+object, or a link, is refused. Remove deletes the file when nothing else is left in it.
+
+| Event | Handler | What |
+| --- | --- | --- |
+| SessionStart | `hook session-start` (sync, 5 s) | `chorus brief` of the session's `cwd` on stdout (Claude's context); nothing outside a project. Also `export CHORUS_AGENT=claude-code` into `CLAUDE_ENV_FILE` |
+| PreToolUse `Edit\|Write\|MultiEdit\|NotebookEdit` | `hook pre-edit` (sync, 5 s) | the tool input's `file_path` (or `notebook_path`) to `chorus check --json`. block: `permissionDecision: deny`, the reason and the brief; warn, or a change a skip lets through: the message as `additionalContext`, no decision; otherwise nothing |
+
+- The output fields are Claude Code's hooks documentation's of 2026-12-11. A warn sends no
+  `allow`: `allow` would skip the person's permission prompt.
+- Cheap where it does nothing: no library; `pre-edit` exits before running chorus unless chorus
+  has a projects directory and the path is in a git work tree (a walk up for `.git`, no fork).
+  The JSON is read with bash patterns, no jq; it runs under macOS's bash 3.2 too.
+- Bash commands are not inspected: a shell `git commit` on a default branch is not checked (the
+  pre-commit backstop is plan 03's).
+
+## The skill
+
+stack's `skills/chorus/SKILL.md` (psm), with the default format's method in its
+`references/method.md` (the old `skills/methodology.md`).
+
+## Chorus documents
+
+A chorus document is a markdown file that opens with YAML frontmatter: a unit
+(`docs/units/<unit>.md`, with `objective:` and `status:`), or a file of one of its plans
+(`<unit>/<plan>/log.md`: `plan`, `job`, `date`, `summary`, ...). A unit's plans are the
+directories of its sibling directory (`<unit>/`, beside `<unit>.md`).
+
+```bash
+chorus ls [path] [-r]             # NAME STATUS PLANS OBJECTIVE: the documents directly in a directory
+                                  # (default .), with -r those below too; a file: that one.
+                                  # --status='*merged*': the list flags (globs, any case; a,b: either)
+chorus show <path>                # every frontmatter field of one document (a file, or its path without .md)
+```
+
+NAME is the path from the directory listed, without `.md`. PLANS is the unit's plan count (`-`: no
+sibling directory). OBJECTIVE is `objective`, else `summary` (a log's). On a terminal STATUS is cut
+at 40 characters and each line at the terminal's width; piped (tab-separated) and `--json`, nothing
+is cut. `--json` is an array of objects: `name`, `path` (the whole path), `plans` (the count;
+null: no sibling directory), then every frontmatter key in the file's order (a key named `name`,
+`path` or `plans` is left out). A value is a string, null (empty, `~`, `null`) or, for a list, an
+array. `chorus show --json` is the one object.
+
+The frontmatter is read by awk, not yq: `key: value`, quoted values (`"..."` with its escapes,
+`'...'`), a plain value's trailing `# comment`, flow lists (`[a, b]`), block lists (`- a`), block
+scalars (`|` keeps the newlines, `>` joins with spaces) and plain values that go on over indented
+lines (joined). A nested map is the text of its lines. A key given twice keeps its last value. A
+file whose first line is not `---`, or whose frontmatter never closes (`---` or `...`), is not a
+document: named on the line it is exit 1, in a directory it is left out (`chorus -d ls` says
+which). With `-r`, hidden directories and `node_modules` are skipped.
+
+Exit codes: 0 done (an empty list too); 1 no such path, or not a document; 64 used wrongly.
+
+## Tests
+
+`bats packages/chorus/tests </dev/null`, against the installed core libraries (or
+`ANFS_TEST_LIB`'s). Each test runs the package's scripts linked into a temp `HOME`, as ppm links
+them, with git repositories made in the test. `project.bats`, `check.bats` (its timing test is
+tagged `slow`: `bats --filter-tags '!slow'` skips it), `brief.bats`, `skip.bats`, `claude.bats`
+(the hook with fixture inputs; the writer's merge, ownership, refusals and states) and
+`chorus.bats` (the documents).

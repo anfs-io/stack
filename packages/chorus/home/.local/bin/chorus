@@ -1,0 +1,1284 @@
+#!/usr/bin/env bash
+# chorus — an agent-first project manager: the projects it manages, whether a path in one may be
+# changed now, and what an agent should know on starting there (units/chorus.md, plan 01)
+#
+# Chorus manages projects; projects do not know it. What chorus knows of a project is its own
+# config, one file per project, ~/.config/chorus/projects/<name>.yml (CONFIG: the person writes it,
+# by hand or with `chorus project add`):
+#
+#   source: {type: chorus, path: ~/spaces/anfs-dev/docs}   where the work is written down
+#   repos: [~/.local/share/anfs/sources/core, ...]         what the project governs (clones' paths)
+#   level: block                                           block | warn
+#
+# A repo is matched by its git common directory, so every worktree of a governed clone is governed
+# too. The rule (`chorus check <path>`): a governed repo's default branch (origin/HEAD, else main,
+# else master) is not changed in place; on any other branch, or a detached HEAD, a change is
+# allowed. A live `chorus skip` (the person's, recorded in $XDG_STATE_HOME/chorus/skips.jsonl) lets
+# changes on a project's default branches through for a while. The project files are read by yq
+# once into $XDG_CACHE_HOME/chorus/projects.tsv, rebuilt when one is newer; check and brief read
+# only that (one git rev-parse per path).
+#
+# The adapters (~/.local/lib/chorus/<harness>/) translate a harness's events into `chorus brief`
+# and `chorus check`; `chorus hooks` writes and checks them. Claude Code's is the first.
+#
+# It also lists chorus documents, as it did in stack/obsidian: markdown files that open with YAML
+# frontmatter. A unit (docs/units/<unit>.md) says its objective and status in its frontmatter; its
+# sibling directory (<unit>/) holds its plans, one directory each (01-events/plan.md, log.md),
+# whose files may have frontmatter of their own (a log's plan, job, date, summary). `chorus list`
+# reads the frontmatter of a directory's documents into one table; `chorus show` prints one
+# document's.
+#
+# The frontmatter is read by awk, without yq: `key: value` lines, quoted values ("..." and '...'),
+# flow lists ([a, b]), block lists (- a), block scalars (| and >, their lines joined) and plain
+# values that go on over indented lines (joined with spaces). A nested map is read as the text of
+# its lines. A file whose first line is not `---`, or whose frontmatter never closes, is not a
+# document.
+#
+# Exit codes: 0 done (check: not governed, allowed or warn); 1 not found (no such path, document,
+# project or skip), or check's block; 64 usage; 69 unavailable; 73 the project exists.
+set -euo pipefail
+# A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+
+# Paths, messages, the log and the command line come from anfs
+if [[ ! -f "$HOME/.local/lib/anfs/paths.sh" ]]; then
+  echo "chorus: ~/.local/lib/anfs is missing or out of date; install core/anfs again" >&2
+  exit 69
+fi
+# The bash floor, first: re-execs under bash 5 when this is macOS's 3.2
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/bash.sh"
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/paths.sh"
+if [[ ! -f "$ANFS_LIB_DIR/table.sh" ]]; then
+  echo "chorus: $ANFS_LIB_DIR is out of date; install core/anfs again" >&2
+  exit 69
+fi
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/log.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/cli.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/table.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/files.sh"
+# CHORUS_{CONFIG,DATA,STATE,CACHE}_HOME (chorus has no settings: no chorus.env)
+anfs_tool_paths chorus
+
+EX_NOTFOUND=1
+
+CLI_TOOL=chorus
+
+cli_cmd list "Chorus documents (*.md with frontmatter) in a directory (default .), or one file:
+NAME STATUS PLANS OBJECTIVE. --json: every frontmatter key, and name, path, plans" \
+  --alias ls \
+  --opt "-r --recursive: Also the documents in the directories below it (a unit's plans)" \
+  --arg "[path]" --table "NAME:name STATUS:status PLANS:plans OBJECTIVE:objective"
+cli_cmd show "Every frontmatter field of one document (a file, or its path without .md)" --arg "path"
+
+cli_group project "The projects chorus manages (~/.config/chorus/projects/<name>.yml)"
+cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
+A project file that cannot be read is a warning naming it, and is left out." \
+  --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file"
+cli_cmd "project show" "One project: its file, source, level and repos (each with its git
+common directory, by which its worktrees are matched)" --arg "project"
+cli_cmd "project add" "Write a project's file: its source, the repos it governs, its level
+Paths are made absolute; one under your home is written with ~. A repo that is not a git
+repository yet, or a source that does not exist, is a warning: the file is written anyway." \
+  --opt "--source dir: Where the project's work is written down (a chorus-format docs repo)" \
+  --opt "--repo dir: A repo the project governs (a clone's path); give it once per repo" \
+  --opt "--level level: block (the default) or warn" \
+  --arg "name"
+cli_cmd "project remove" "Delete a project's file (nothing else)" --alias rm \
+  --opt "-y --yes: Do not ask" --arg "project"
+
+cli_cmd check "Whether <path> is in a governed repo, and may be changed now
+Prints one line per finding (nothing when it is not governed, or allowed); --json:
+{path, project, repo, branch, default, verdict, level, reason, brief, skip}. verdict is
+\"not governed\", \"allowed\", \"warn\" or \"block\". Exit 1 for block; 0 otherwise. A path
+that does not exist yet is checked by where it will go." --arg "path"
+cli_cmd brief "What an agent should know on starting in <dir> (default .)
+The project, its source and level, the repo and branch and what check would say, what the
+project expects. Nothing outside every project." --arg "[dir]"
+
+cli_group skip "Let changes on a project's default branches through, for a while" --default new
+cli_cmd "skip new" "Let changes through for a while (default 1h, at most 24h), recorded
+The person's to run, never an agent's to ask for. \`chorus skip <reason>\` is this.
+The project defaults to the one the current directory is in." \
+  --opt "--project project: The project (default: the current directory's)" \
+  --opt "--for duration: How long: 30m, 2h, 1h30m (default 1h, at most 24h)" \
+  --arg "reason..."
+cli_cmd "skip list" "The live skips and the last 20: PROJECT STATUS UNTIL REASON BY
+STATUS is live, ended (chorus skip end) or expired." \
+  --alias ls --table "PROJECT:project STATUS:status UNTIL:until REASON:reason BY:by :at"
+cli_cmd "skip end" "End a project's live skip now" \
+  --opt "--project project: The project (default: the current directory's)"
+
+cli_group hooks "The adapters that make each harness ask chorus"
+cli_cmd "hooks status" "Each harness chorus has an adapter for: HARNESS STATUS PACKAGE
+PACKAGE is the installed package that declares the harness (meta.agent; - none); STATUS is
+the adapter's state: ok, missing, outdated, invalid, refused." \
+  --table "HARNESS:harness STATUS:status PACKAGE:package :settings"
+cli_cmd "hooks install" "Write the adapter of each installed harness (post_install runs it)"
+cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
+cli_standard
+
+cli_help_epilogue() {
+  cat <<'EOF'
+Projects: ~/.config/chorus/projects/<name>.yml, `source: {type: chorus, path: <dir>}`, `repos:`
+(clones' paths; every worktree of one is governed too) and `level: block|warn`. On a governed
+repo's default branch (origin/HEAD, else main, else master) check says block (exit 1) or warn,
+unless the person's `chorus skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
+
+A chorus document is a markdown file whose first line is --- and whose frontmatter closes with
+another ---: a unit (docs/units/<unit>.md: objective, status), or a file of one of its plans
+(<unit>/<plan>/log.md: plan, job, date, summary). NAME is the path from the directory listed,
+without .md. PLANS is how many directories the unit's sibling directory (<unit>/) holds: its
+plans. OBJECTIVE is the objective, else the summary (a log's). On a terminal STATUS is cut at 40
+characters and OBJECTIVE at the terminal's width; piped and --json, nothing is cut.
+
+Hidden directories and node_modules are skipped with -r. A file named on the line that is not a
+document is exit 1; in a directory, one is left out.
+EOF
+}
+
+die()  { anfs_die "$@"; }
+fail() { anfs_fail "$@"; }
+
+US="$ANFS_US"
+# Between the items of a list value, and in place of a newline inside a value
+RS=$'\x1e' GS=$'\x1d'
+
+# --- Reading frontmatter ------------------------------------------------------------------
+
+# The frontmatter of each file named, as records, one per line:
+#   <file> US US doc            the file is a document (its frontmatter opened and closed)
+#   <file> US US open           it opened and never closed
+#   <file> US <key> US s US <value>   a string (newlines in it as GS)
+#   <file> US <key> US n US         null (empty, ~, null)
+#   <file> US <key> US l US <item> RS <item>...   a list
+# A file whose first line is not --- gives no record.
+# shellcheck disable=SC2016
+_FM_AWK='
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function unquote(v,   q) {
+  q = substr(v, 1, 1)
+  if (length(v) >= 2 && (q == "\"" || q == Q) && substr(v, length(v)) == q) {
+    v = substr(v, 2, length(v) - 2)
+    if (q == "\"") { gsub(/\\"/, "\"", v); gsub(/\\\\/, "\\", v); gsub(/\\n/, GS, v); gsub(/\\t/, "\t", v) }
+    else gsub(Q Q, Q, v)
+    return v
+  }
+  # a plain value: a comment after it is not part of it
+  sub(/[ \t]+#.*$/, "", v)
+  return v
+}
+function emit(kind, val) { out = out FILENAME US key US kind US val "\n" }
+function flush(   v, n, i, items, list) {
+  if (key == "") return
+  if (mode == "list") emit("l", lst)
+  else if (mode == "block") { sub(GS "+$", "", raw); emit("s", raw) }
+  else {
+    v = trim(raw)
+    if (v ~ /^\[.*\]$/) {
+      v = substr(v, 2, length(v) - 2); list = ""
+      n = split(v, items, ",")
+      for (i = 1; i <= n; i++) {
+        items[i] = unquote(trim(items[i]))
+        if (items[i] != "") list = list (list == "" ? "" : LS) items[i]
+      }
+      emit("l", list)
+    } else {
+      v = unquote(v)
+      if (v == "" || v == "~" || v == "null" || v == "Null" || v == "NULL") emit("n", "")
+      else emit("s", v)
+    }
+  }
+  key = ""
+}
+FNR == 1 {
+  if (infm) print FILENAME_prev US US "open"
+  infm = 0; done = 0; key = ""; out = ""; FILENAME_prev = FILENAME
+  sub(/\r$/, "")
+  if ($0 ~ /^---[ \t]*$/) infm = 1
+  else done = 1
+  next
+}
+done { next }
+{
+  sub(/\r$/, "")
+  if ($0 ~ /^(---|\.\.\.)[ \t]*$/) {
+    flush(); printf "%s", out; print FILENAME US US "doc"
+    infm = 0; done = 1; next
+  }
+  if ($0 ~ /^#/) next
+  if ($0 ~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*[ \t]*:([ \t]|$)/) {
+    flush()
+    key = $0; sub(/[ \t]*:.*$/, "", key)
+    raw = $0; sub(/^[^:]*:[ \t]*/, "", raw); raw = trim(raw)
+    lst = ""
+    if (raw ~ /^[|>][-+0-9]*([ \t]+#.*)?$/) { mode = "block"; join = (substr(raw, 1, 1) == "|") ? GS : " "; raw = "" }
+    else if (raw == "") mode = "empty"
+    else mode = "plain"
+    next
+  }
+  if (key == "") next
+  if ((mode == "empty" || mode == "list") && $0 ~ /^[ \t]*- /) {
+    v = $0; sub(/^[ \t]*- /, "", v)
+    v = unquote(trim(v))
+    lst = lst (mode == "list" ? LS : "") v; mode = "list"; next
+  }
+  if (mode == "list") next
+  if (mode == "block") { v = $0; sub(/^[ \t]+/, "", v); if (v == "" && join == " ") next; raw = raw (raw == "" ? "" : join) v; next }
+  if ($0 ~ /^[ \t]+[^ \t]/) { v = trim($0); raw = (raw == "" ? v : raw " " v); if (mode == "empty") mode = "plain" }
+}
+END { if (infm) print FILENAME_prev US US "open" }
+'
+
+_frontmatter() {
+  [[ $# -gt 0 ]] || return 0
+  printf '%s\0' "$@" | xargs -0 awk -v Q="'" -v US="$US" -v LS="$RS" -v GS="$GS" "$_FM_AWK" 2>/dev/null || true
+}
+
+# --- Documents ----------------------------------------------------------------------------
+
+# Every document read, in order: DOC_FILES; per index i, DOC_KEYS[i] (the keys, US-joined, in the
+# file's order; a key given twice is kept once, its last value), and DOC_VAL["i<US>key"],
+# DOC_KIND["i<US>key"] (s, n, l)
+declare -a DOC_FILES=() DOC_KEYS=() OPEN_FILES=()
+declare -A DOC_VAL=() DOC_KIND=()
+
+# Read the frontmatter of <file>... into DOC_*
+_read_docs() {
+  local file key kind val cur="" i=-1 keys=""
+  local -A seen=()
+  while IFS="$US" read -r file key kind val; do
+    if [[ -z "$key" ]]; then
+      case "$kind" in
+        doc)
+          [[ "$cur" == "$file" ]] || { i=$(( i + 1 )); keys=""; }
+          DOC_FILES[i]="$file"; DOC_KEYS[i]="$keys"; cur="" ;;
+        open) OPEN_FILES+=("$file") ;;
+      esac
+      continue
+    fi
+    if [[ "$cur" != "$file" ]]; then
+      i=$(( i + 1 )); cur="$file"; keys=""; seen=()
+    fi
+    if [[ -z "${seen[$key]:-}" ]]; then
+      seen[$key]=1
+      keys+="${keys:+$US}$key"
+    fi
+    DOC_VAL["$i$US$key"]="$val"
+    DOC_KIND["$i$US$key"]="$kind"
+  done < <(_frontmatter "$@")
+}
+
+# A document's value of <key> (a list's items separated by ", "; newlines restored) into REPLY
+_val() {
+  local v="${DOC_VAL["$1$US$2"]:-}"
+  v="${v//$RS/, }"
+  REPLY="${v//$GS/$'\n'}"
+}
+
+# The plans of the document <file>: the directories in its sibling directory (<name>/ beside
+# <name>.md), into PLANS (their names); 1 when it has no sibling directory
+_plans() {
+  local sib="${1%.md}" d
+  PLANS=()
+  [[ -d "$sib" ]] || return 1
+  shopt -s nullglob
+  for d in "$sib"/*/; do d="${d%/}"; PLANS+=("${d##*/}"); done
+  shopt -u nullglob
+  return 0
+}
+
+# The absolute path of <path>, its directory resolved logically (a link in it kept)
+_abs() {
+  local p="$1" d
+  if [[ -d "$p" ]]; then (cd "$p" && pwd); return; fi
+  d=$(cd "$(dirname "$p")" && pwd)
+  printf '%s/%s\n' "${d%/}" "${p##*/}"
+}
+
+# One document as a JSON object: <index> <name> <path> <plans or empty>
+_json_doc() {
+  local i="$1" name="$2" path="$3" plans="$4" key kind val first=1 item
+  local -a keys items
+  printf '{'
+  _anfs_json_str name; printf ':'; _anfs_json_str "$name"
+  printf ','; _anfs_json_str path; printf ':'; _anfs_json_str "$path"
+  printf ','; _anfs_json_str plans; printf ':'
+  if [[ -n "$plans" ]]; then _anfs_json_str "$plans"; else printf 'null'; fi
+  IFS="$US" read -ra keys <<< "${DOC_KEYS[$i]}" || true
+  for key in "${keys[@]}"; do
+    case "$key" in name|path|plans) continue ;; esac
+    kind="${DOC_KIND["$i$US$key"]}" val="${DOC_VAL["$i$US$key"]}"
+    printf ','; _anfs_json_str "$key"; printf ':'
+    case "$kind" in
+      n) printf 'null' ;;
+      l)
+        printf '['
+        first=1
+        if [[ -n "$val" ]]; then
+          IFS="$RS" read -ra items <<< "$val" || true
+          for item in "${items[@]}"; do
+            (( first )) || printf ','
+            first=0
+            _anfs_json_str "$item"
+          done
+        fi
+        printf ']' ;;
+      *) _anfs_json_str "${val//$GS/$'\n'}" ;;
+    esac
+  done
+  printf '}'
+}
+
+# Cut <text> to <width> characters, an ellipsis last, into REPLY
+_cut() {
+  REPLY="$1"
+  (( $2 > 0 && ${#REPLY} > $2 )) || return 0
+  REPLY="${REPLY:0:$(( $2 - 1 ))}…"
+}
+
+# The terminal's width, or 0 when it is not known
+_columns() {
+  local size
+  if [[ "${COLUMNS:-}" =~ ^[0-9]+$ ]]; then printf '%s\n' "$COLUMNS"; return; fi
+  size=$(stty size </dev/tty 2>/dev/null) || size=""
+  if [[ "$size" =~ ^[0-9]+\ ([0-9]+)$ ]]; then printf '%s\n' "${BASH_REMATCH[1]}"; else echo 0; fi
+}
+
+# --- Commands -----------------------------------------------------------------------------
+
+cmd_list() {
+  local target="${1:-.}" base file name abs status objective i n form cols line
+  local -a files=() order=() rows=() kept=()
+  [[ -e "$target" ]] || fail "$EX_NOTFOUND" "$target: no such file or directory"
+
+  if [[ -d "$target" ]]; then
+    base="${target%/}"
+    [[ -n "$base" ]] || base=/
+    local -a depth=(-maxdepth 1)
+    [[ "${CLI_OPT[recursive]:-false}" == true ]] && depth=()
+    while IFS= read -r -d '' file; do
+      [[ -f "$file" && -r "$file" ]] && files+=("$file")
+    done < <(find -H "$base" -mindepth 1 "${depth[@]}" \( -name '.*' -o -name node_modules \) -prune \
+               -o \( -type f -o -type l \) -name '*.md' -print0 2>/dev/null)
+    abs=$(_abs "$base")
+  else
+    files=("$target")
+  fi
+
+  _read_docs "${files[@]}"
+  if [[ ! -d "$target" ]]; then
+    [[ ${#OPEN_FILES[@]} -eq 0 ]] || fail "$EX_NOTFOUND" "$target: the frontmatter is not closed (no second ---)"
+    [[ ${#DOC_FILES[@]} -gt 0 ]] || fail "$EX_NOTFOUND" "$target: not a chorus document (no frontmatter)"
+  fi
+  for file in "${OPEN_FILES[@]}"; do anfs_debug "$file: the frontmatter is not closed; left out"; done
+
+  # name <US> index, sorted by name
+  for i in "${!DOC_FILES[@]}"; do
+    file="${DOC_FILES[$i]}"
+    if [[ -d "$target" ]]; then name="${file#"$base"/}"; else name="${file##*/}"; fi
+    name="${name%.md}"
+    order+=("$name$US$i")
+  done
+  if [[ ${#order[@]} -gt 0 ]]; then
+    mapfile -t order < <(printf '%s\n' "${order[@]}" | LC_ALL=C sort -t"$US" -k1,1)
+  fi
+
+  # Each document's row, whole: the list flags (--status=, --name=, ...) take them before
+  # anything is cut, and the --json of what they leave
+  for line in "${order[@]}"; do
+    name="${line%%"$US"*}" i="${line##*"$US"}"
+    _val "$i" status; status="${REPLY//$'\n'/ }"
+    _val "$i" objective; objective="${REPLY//$'\n'/ }"
+    if [[ -z "$objective" ]]; then _val "$i" summary; objective="${REPLY//$'\n'/ }"; fi
+    local plans=""
+    if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
+    line="$(anfs_row "$name" "$status" "$plans" "$objective")"
+    anfs_list_match "$line" || continue
+    rows+=("$line") kept+=("$i")
+  done
+
+  form="${ANFS_TABLE:-}"
+  if [[ -z "$form" ]]; then
+    if anfs_json_on; then form=json; elif [[ -t 1 ]]; then form=aligned; else form=tsv; fi
+  fi
+
+  if [[ "$form" == json ]]; then
+    printf '['
+    n=0
+    for n in "${!kept[@]}"; do
+      i="${kept[$n]}" name="${rows[$n]%%"$US"*}"
+      file="${DOC_FILES[$i]}"
+      if [[ -d "$target" ]]; then file="$abs/${file#"$base"/}"; else file=$(_abs "$file"); fi
+      local plans=""
+      if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
+      (( n == 0 )) || printf ','
+      _json_doc "$i" "$name" "$file" "$plans"
+    done
+    printf ']\n'
+    return 0
+  fi
+
+  [[ ${#rows[@]} -gt 0 ]] || return 0
+  # Filtered above, on the whole values: anfs_table sorts and cuts to --columns, and filters
+  # nothing again (a cut STATUS would not match what the whole one did)
+  if anfs_list_filtering; then
+    # shellcheck disable=SC2034 # read by anfs_table (table.sh), in this function's scope
+    local -a CLI_PATTERNS=()
+    # shellcheck disable=SC2034
+    local -A CLI_FILTER=()
+    # shellcheck disable=SC2034
+    local ANFS_TABLE_NOCACHE=1
+  fi
+  cols=0
+  [[ "$form" != aligned ]] || cols=$(_columns)
+  if [[ "$form" == aligned ]]; then
+    for n in "${!rows[@]}"; do
+      IFS="$US" read -r name status line objective <<< "${rows[$n]}"
+      _cut "$status" 40
+      rows[n]="$(anfs_row "$name" "$REPLY" "$line" "$objective")"
+    done
+  fi
+  if [[ "$form" != aligned ]] || (( cols <= 0 )); then
+    printf '%s\n' "${rows[@]}" | ANFS_TABLE="$form" anfs_table
+    return 0
+  fi
+  while IFS= read -r line; do
+    _cut "$line" "$cols"
+    printf '%s\n' "$REPLY"
+  done < <(printf '%s\n' "${rows[@]}" | NO_COLOR=1 ANFS_TABLE=aligned anfs_table)
+}
+
+cmd_show() {
+  local doc="$1" file name key kind val item
+  local -a keys items
+  if [[ -f "$doc" ]]; then file="$doc"
+  elif [[ -f "$doc.md" ]]; then file="$doc.md"
+  else fail "$EX_NOTFOUND" "$doc: no such document"
+  fi
+  _read_docs "$file"
+  [[ ${#OPEN_FILES[@]} -eq 0 ]] || fail "$EX_NOTFOUND" "$file: the frontmatter is not closed (no second ---)"
+  [[ ${#DOC_FILES[@]} -gt 0 ]] || fail "$EX_NOTFOUND" "$file: not a chorus document (no frontmatter)"
+  name="${file##*/}" name="${name%.md}"
+  local path plans=""
+  path=$(_abs "$file")
+  if _plans "$file"; then plans=${#PLANS[@]}; fi
+
+  if anfs_json_on; then
+    _json_doc 0 "$name" "$path" "$plans"
+    printf '\n'
+    return 0
+  fi
+  printf 'name: %s\n' "$name"
+  printf 'path: %s\n' "$(anfs_display "$path")"
+  if [[ -n "$plans" ]]; then
+    printf 'plans: %s\n' "$plans"
+    for item in ${PLANS[@]+"${PLANS[@]}"}; do printf '  - %s\n' "$item"; done
+  fi
+  IFS="$US" read -ra keys <<< "${DOC_KEYS[0]}" || true
+  for key in "${keys[@]}"; do
+    kind="${DOC_KIND["0$US$key"]}" val="${DOC_VAL["0$US$key"]}"
+    case "$kind" in
+      n) printf '%s:\n' "$key" ;;
+      l)
+        printf '%s:\n' "$key"
+        if [[ -n "$val" ]]; then
+          IFS="$RS" read -ra items <<< "$val" || true
+          for item in "${items[@]}"; do printf '  - %s\n' "$item"; done
+        fi ;;
+      *)
+        if [[ "$val" == *"$GS"* ]]; then
+          printf '%s: |\n' "$key"
+          while IFS= read -r item; do printf '  %s\n' "$item"; done <<< "${val//$GS/$'\n'}"
+        else
+          printf '%s: %s\n' "$key" "$val"
+        fi ;;
+    esac
+  done
+}
+
+# --- Projects -----------------------------------------------------------------------------
+
+EX_EXISTS=73
+PROJECTS_DIR="$CHORUS_CONFIG_HOME/projects"
+PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
+SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
+# The cache's first line: a cache written by another version of this is rebuilt
+CACHE_HEAD="#chorus projects v1"
+SKIP_DEFAULT=3600 SKIP_MAX=86400
+
+# A project's name: a file name, no dot first
+_name_ok() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; }
+
+# <path> with a leading ~ expanded, into REPLY; 1 when it is not absolute
+_expand() {
+  REPLY="$1"
+  case "$REPLY" in
+    "~") REPLY="$HOME" ;;
+    "~/"*) REPLY="$HOME/${REPLY#\~/}" ;;
+  esac
+  [[ "$REPLY" == /* ]]
+}
+
+# The canonical path of a directory into REPLY (cd -P, no fork); <path> itself when it is not one
+_canon() {
+  local here="$PWD"
+  REPLY="$1"
+  if cd -P -- "$1" 2>/dev/null; then REPLY="$PWD"; cd -- "$here" || true; fi
+}
+
+# The canonical git common directory of the repo at <dir> into REPLY (one git); 1 when none
+_common_of() {
+  local out
+  REPLY=""
+  [[ -d "$1" ]] || return 1
+  out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [[ -n "$out" ]] || return 1
+  _canon "$out"
+}
+
+# Read one project file into the cache's line (printed): name US file US status US level US
+# source type US source path US source canonical US source common US repos (RS; ~ expanded) US
+# their canonical paths (RS) US their common directories (RS). status is ok or why it is skipped.
+_project_line() {
+  local file="$1" name out why="" level="" stype="" spath="" scanon="" scommon="" tag rest
+  local -a lines=() written=() canon=() common=()
+  name="${file##*/}" name="${name%.yml}"
+  # shellcheck disable=SC2016
+  local expr='tag, (.source | tag), ((.source.type | select(tag == "!!str")) // ""), ((.source.path | select(tag == "!!str")) // ""), (.level | tag), ((.level | select(tag == "!!str")) // ""), (.repos | tag), ((.repos | select(tag == "!!seq") | .[]) | tag + " " + (select(tag == "!!str") // ""))'
+  if ! _name_ok "$name"; then why="the name is not a plain file name"
+  elif ! out=$(yq -r "$expr" "$file" 2>/dev/null); then why="not YAML, or not a map"
+  else
+    mapfile -t lines <<< "$out"
+    if [[ "${lines[0]:-}" != '!!map' ]]; then why="not a map"
+    elif [[ "${lines[1]:-}" != '!!map' ]]; then why="source: not a map ({type: chorus, path: <dir>})"
+    else
+      stype="${lines[2]:-}"; [[ -n "$stype" ]] || stype=chorus
+      if [[ "$stype" != chorus ]]; then why="source: type $stype is not one chorus knows (chorus)"
+      elif [[ -z "${lines[3]:-}" ]]; then why="source: no path"
+      elif ! _expand "${lines[3]}"; then why="source: ${lines[3]} is not an absolute path"
+      else
+        spath="$REPLY"
+        _canon "$spath"; scanon="$REPLY"
+        _common_of "$spath" && scommon="$REPLY"
+        case "${lines[4]:-}" in
+          '!!null') level=block ;;
+          '!!str') level="${lines[5]:-}" ;;
+          *) level="" ;;
+        esac
+        if [[ "$level" != block && "$level" != warn ]]; then why="level: ${lines[5]:-it} is not block or warn"
+        else
+          case "${lines[6]:-}" in
+            '!!null') ;;
+            '!!seq')
+              for rest in "${lines[@]:7}"; do
+                tag="${rest%% *}" rest="${rest#* }"
+                if [[ "$tag" != '!!str' || -z "$rest" ]]; then why="repos: an item is not a path"; break; fi
+                if ! _expand "$rest"; then why="repos: $rest is not an absolute path"; break; fi
+                written+=("$REPLY")
+                _canon "$REPLY"; canon+=("$REPLY")
+                if _common_of "$REPLY"; then common+=("$REPLY"); else common+=(""); fi
+              done ;;
+            *) why="repos: not a list" ;;
+          esac
+        fi
+      fi
+    fi
+  fi
+  local IFS="$RS"
+  printf '%s\n' "$name$US$file$US${why:-ok}$US$level$US$stype$US$spath$US$scanon$US$scommon$US${written[*]}$US${canon[*]}$US${common[*]}"
+}
+
+# True when the cache is there and nothing it was made from changed since: the directory (a file
+# added or removed), a project file, or a repo that was no git repo then and is one now
+_cache_fresh() {
+  local f line
+  [[ -f "$PROJECTS_CACHE" ]] || return 1
+  [[ ! "$PROJECTS_DIR" -nt "$PROJECTS_CACHE" ]] || return 1
+  for f in "$PROJECTS_DIR"/*.yml; do
+    [[ ! -e "$f" || ! "$f" -nt "$PROJECTS_CACHE" ]] || return 1
+  done
+  { IFS= read -r line < "$PROJECTS_CACHE"; } 2>/dev/null || return 1
+  [[ "$line" == "$CACHE_HEAD" ]]
+}
+
+# Every project, into P_NAME, P_FILE, P_STATUS, P_LEVEL, P_STYPE, P_SPATH, P_SCANON, P_SCOMMON,
+# P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined); P_BAD the indexes of the projects
+# whose file is not right. From the cache, rebuilt first when it is stale (one yq per file)
+declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_STYPE=() P_SPATH=() P_SCANON=() P_SCOMMON=()
+declare -a P_REPOS=() P_RCANON=() P_RCOMMON=()
+_PROJECTS_LOADED=false
+_projects_load() {
+  local name file status level stype spath scanon scommon repos rcanon rcommon i=0 f lines c
+  $_PROJECTS_LOADED && return 0
+  _PROJECTS_LOADED=true
+  [[ -d "$PROJECTS_DIR" ]] || return 0
+  if ! _cache_fresh; then
+    lines="$CACHE_HEAD"$'\n'
+    for f in "$PROJECTS_DIR"/*.yml; do
+      [[ -f "$f" ]] || continue
+      lines+="$(_project_line "$f")"$'\n'
+    done
+    mkdir -p -- "$CHORUS_CACHE_HOME" 2>/dev/null &&
+      anfs_write_atomic "$PROJECTS_CACHE" "$lines" 600 2>/dev/null ||
+      anfs_debug "cannot write $PROJECTS_CACHE"
+  else
+    lines=$(< "$PROJECTS_CACHE")
+  fi
+  while IFS="$US" read -r name file status level stype spath scanon scommon repos rcanon rcommon; do
+    [[ -n "$name" && "$name" != "#"* ]] || continue
+    P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_LEVEL[i]="$level" P_STYPE[i]="$stype"
+    P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
+    P_REPOS[i]="$repos" P_RCANON[i]="$rcanon" P_RCOMMON[i]="$rcommon"
+    i=$(( i + 1 ))
+  done <<< "$lines"
+  # a repo that was no git repo when the cache was made and is one now: read again
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok && -n "${P_REPOS[$i]}" ]] || continue
+    local -a ws cs
+    IFS="$RS" read -ra ws <<< "${P_RCANON[$i]}"
+    IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
+    for c in "${!ws[@]}"; do
+      if [[ -z "${cs[$c]:-}" && -e "${ws[$c]}/.git" ]]; then
+        rm -f -- "$PROJECTS_CACHE"
+        _PROJECTS_LOADED=false
+        P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_STYPE=() P_SPATH=() P_SCANON=() P_SCOMMON=()
+        P_REPOS=() P_RCANON=() P_RCOMMON=()
+        _projects_load
+        return 0
+      fi
+    done
+  done
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok ]] || anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_STATUS[$i]}; the project is skipped"
+  done
+  return 0
+}
+
+# The index of project <name> into REPLY; 1 when there is none (or its file is not right)
+_project_index() {
+  local i
+  REPLY=""
+  _projects_load
+  for i in "${!P_NAME[@]}"; do
+    if [[ "${P_NAME[$i]}" == "$1" && "${P_STATUS[$i]}" == ok ]]; then REPLY="$i"; return 0; fi
+  done
+  return 1
+}
+
+# --- Where a path is ----------------------------------------------------------------------
+
+# Locate <path>: L_PATH (absolute), L_DIR (the nearest existing directory at or above it), and,
+# when that is in a git work tree, L_COMMON (canonical), L_TOP (the work tree), L_BRANCH (empty:
+# detached) and L_DEFAULT (the repo's default branch). 1 when it is in no work tree.
+_locate() {
+  local p="$1" out head
+  L_PATH="" L_DIR="" L_COMMON="" L_TOP="" L_BRANCH="" L_DEFAULT="" L_GITDIR=""
+  [[ "$p" == /* ]] || p="$PWD/$p"
+  # no trailing slash, no /./ (a person's typing); .. is left to the directory walk
+  while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
+  p="${p//\/.\//\/}"
+  L_PATH="$p"
+  L_DIR="$p"
+  while [[ ! -d "$L_DIR" ]]; do
+    L_DIR="${L_DIR%/*}"
+    [[ -n "$L_DIR" ]] || L_DIR=/
+  done
+  out=$(git -C "$L_DIR" rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel 2>/dev/null) || return 1
+  { IFS= read -r L_COMMON; IFS= read -r L_GITDIR; IFS= read -r L_TOP; } <<< "$out"
+  [[ -n "$L_TOP" ]] || return 1
+  _canon "$L_COMMON"; L_COMMON="$REPLY"
+  # HEAD, read: ref: refs/heads/<branch>, or a commit (detached); a reftable repo's says .invalid
+  { IFS= read -r head < "$L_GITDIR/HEAD"; } 2>/dev/null || head=""
+  if [[ -z "$head" || "$head" == "ref: refs/heads/.invalid" ]]; then
+    head=$(git -C "$L_DIR" symbolic-ref -q HEAD 2>/dev/null) && head="ref: $head" || head=""
+  fi
+  case "$head" in
+    "ref: refs/heads/"*) L_BRANCH="${head#ref: refs/heads/}" ;;
+    *) L_BRANCH="" ;;
+  esac
+  _default_branch
+}
+
+# The default branch of the repo at L_COMMON into L_DEFAULT: origin/HEAD, else main, else master
+# (else main). Files read, no git, but in a reftable repo
+_default_branch() {
+  local line packed=""
+  L_DEFAULT=""
+  if [[ -d "$L_COMMON/reftable" ]]; then
+    line=$(git -C "$L_DIR" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) && L_DEFAULT="${line#refs/remotes/origin/}"
+    if [[ -z "$L_DEFAULT" ]]; then
+      if git -C "$L_DIR" show-ref -q --verify refs/heads/main 2>/dev/null; then L_DEFAULT=main
+      elif git -C "$L_DIR" show-ref -q --verify refs/heads/master 2>/dev/null; then L_DEFAULT=master
+      fi
+    fi
+  else
+    { IFS= read -r line < "$L_COMMON/refs/remotes/origin/HEAD"; } 2>/dev/null || line=""
+    [[ "$line" != "ref: refs/remotes/origin/"* ]] || L_DEFAULT="${line#ref: refs/remotes/origin/}"
+    if [[ -z "$L_DEFAULT" ]]; then
+      [[ ! -f "$L_COMMON/packed-refs" ]] || packed=$'\n'$(< "$L_COMMON/packed-refs")$'\n'
+      if [[ -f "$L_COMMON/refs/heads/main" || "$packed" == *" refs/heads/main"$'\n'* ]]; then L_DEFAULT=main
+      elif [[ -f "$L_COMMON/refs/heads/master" || "$packed" == *" refs/heads/master"$'\n'* ]]; then L_DEFAULT=master
+      fi
+    fi
+  fi
+  [[ -n "$L_DEFAULT" ]] || L_DEFAULT=main
+}
+
+# The project whose repos hold L_COMMON into REPLY (its index); 1 when none
+_project_of_repo() {
+  local i c
+  local -a cs
+  REPLY=""
+  [[ -n "$L_COMMON" ]] || return 1
+  _projects_load
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok ]] || continue
+    IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
+    for c in "${cs[@]}"; do
+      if [[ -n "$c" && "$c" == "$L_COMMON" ]]; then REPLY="$i"; return 0; fi
+    done
+  done
+  return 1
+}
+
+# The project whose source holds <dir> (canonical), or whose source's repo is L_COMMON (a
+# worktree of the docs), into REPLY; WHERE says how: source. Or whose source or a governed repo is
+# directly in <dir> (a space's directory that holds the docs): WHERE=above. 1 when none
+_project_of_dir() {
+  local dir="$1" i r
+  local -a rs
+  REPLY="" WHERE=""
+  _projects_load
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok ]] || continue
+    if [[ "$dir" == "${P_SCANON[$i]}" || "$dir" == "${P_SCANON[$i]}"/* ]] ||
+       [[ -n "$L_COMMON" && "$L_COMMON" == "${P_SCOMMON[$i]}" ]]; then
+      REPLY="$i" WHERE=source
+      return 0
+    fi
+  done
+  # never the home directory or /: every project would be "here"
+  [[ "$dir" != / && "$dir" != "$HOME" && "$dir" != "$ANFS_HOME_REAL" ]] || return 1
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok ]] || continue
+    IFS="$RS" read -ra rs <<< "${P_RCANON[$i]}"
+    for r in "${P_SCANON[$i]}" "${rs[@]}"; do
+      if [[ -n "$r" && "${r%/*}" == "$dir" ]]; then REPLY="$i" WHERE=above; return 0; fi
+    done
+  done
+  return 1
+}
+
+# The project the current directory is in, into REPLY (its index); 1 when none
+_project_here() {
+  local here
+  _canon "$PWD"; here="$REPLY"
+  if _locate "$here" && _project_of_repo; then return 0; fi
+  _project_of_dir "$here"
+}
+
+# --- Skips --------------------------------------------------------------------------------
+
+# Now, as epoch seconds (CHORUS_NOW: tests) into REPLY
+_now() { REPLY="${CHORUS_NOW:-$EPOCHSECONDS}"; }
+# <epoch> as ISO 8601, UTC, into REPLY
+_iso() { TZ=UTC printf -v REPLY '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"; }
+
+# A string field of one JSON line of ours into REPLY ("" when it has none); 1 when none
+_jstr() {
+  local re='"'"$1"'":"(([^"\\]|\\.)*)"' v
+  REPLY=""
+  [[ "$2" =~ $re ]] || return 1
+  v="${BASH_REMATCH[1]}"
+  v="${v//\\\\/$'\x01'}" v="${v//\\\"/\"}" v="${v//\\n/$'\n'}" v="${v//\\t/$'\t'}" v="${v//\\r/$'\r'}"
+  REPLY="${v//$'\x01'/\\}"
+}
+
+# Every record of the skips' file, into S_AT, S_PROJECT, S_UNTIL, S_REASON, S_BY, S_END (true for
+# an end record: chorus skip end), oldest first
+declare -a S_AT=() S_PROJECT=() S_UNTIL=() S_REASON=() S_BY=() S_END=()
+_skips_load() {
+  local line i=0
+  S_AT=() S_PROJECT=() S_UNTIL=() S_REASON=() S_BY=() S_END=()
+  [[ -f "$SKIPS" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    _jstr project "$line" || continue
+    S_PROJECT[i]="$REPLY"
+    _jstr at "$line" || true; S_AT[i]="$REPLY"
+    _jstr until "$line" || true; S_UNTIL[i]="$REPLY"
+    _jstr reason "$line" || true; S_REASON[i]="$REPLY"
+    _jstr by "$line" || true; S_BY[i]="$REPLY"
+    if [[ "$line" == *'"end":true'* ]]; then S_END[i]=true; else S_END[i]=false; fi
+    i=$(( i + 1 ))
+  done < "$SKIPS"
+}
+
+# The state of skip record <i> at <now ISO>, into REPLY: live, ended or expired
+_skip_state() {
+  local i="$1" now="$2" j
+  for (( j = i + 1; j < ${#S_AT[@]}; j++ )); do
+    if [[ "${S_END[$j]}" == true && "${S_PROJECT[$j]}" == "${S_PROJECT[$i]}" && ! "${S_AT[$j]}" > "${S_UNTIL[$i]}" ]]; then
+      REPLY=ended; return 0
+    fi
+  done
+  if [[ "${S_UNTIL[$i]}" > "$now" ]]; then REPLY=live; else REPLY=expired; fi
+}
+
+# The live skip of project <name>, its record's index into REPLY; 1 when none. ISO UTC times
+# compare as strings
+_skip_live() {
+  local name="$1" now i
+  _now; _iso "$REPLY"; now="$REPLY"
+  _skips_load
+  for (( i = ${#S_AT[@]} - 1; i >= 0; i-- )); do
+    [[ "${S_PROJECT[$i]}" == "$name" && "${S_END[$i]}" != true ]] || continue
+    _skip_state "$i" "$now"
+    if [[ "$REPLY" == live ]]; then REPLY="$i"; return 0; fi
+  done
+  REPLY=""
+  return 1
+}
+
+# Append one JSON line to the skips' file
+_skip_append() {
+  mkdir -p -- "$CHORUS_STATE_HOME" || fail 1 "cannot make $(anfs_display "$CHORUS_STATE_HOME")"
+  printf '%s\n' "$1" >> "$SKIPS" || fail 1 "cannot write $(anfs_display "$SKIPS")"
+}
+
+# Who runs this: agent when an adapter said so (CHORUS_AGENT), else the person
+_by() {
+  if [[ -n "${CHORUS_AGENT:-}" ]]; then REPLY=agent; else REPLY="${USER:-${LOGNAME:-person}}"; fi
+}
+
+# <duration> (30m, 2h, 1h30m, 45s, 1d) in seconds into REPLY; 1 when it is not one
+_duration() {
+  local d="$1" n=0
+  REPLY=""
+  [[ "$d" =~ ^([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?$ && -n "$d" ]] || return 1
+  [[ -z "${BASH_REMATCH[1]}" ]] || n=$(( n + 10#${BASH_REMATCH[1]%d} * 86400 ))
+  [[ -z "${BASH_REMATCH[2]}" ]] || n=$(( n + 10#${BASH_REMATCH[2]%h} * 3600 ))
+  [[ -z "${BASH_REMATCH[3]}" ]] || n=$(( n + 10#${BASH_REMATCH[3]%m} * 60 ))
+  [[ -z "${BASH_REMATCH[4]}" ]] || n=$(( n + 10#${BASH_REMATCH[4]%s} ))
+  REPLY="$n"
+}
+
+# --- The verdict and the brief ------------------------------------------------------------
+
+# Judge <path>: V_VERDICT (not governed, allowed, warn, block), V_REASON, V_PROJECT (an index, or
+# ""), V_SKIP (a live skip's record index, or ""), and L_* (_locate)
+_judge() {
+  local i
+  V_VERDICT="not governed" V_REASON="" V_PROJECT="" V_SKIP=""
+  if ! _locate "$1"; then V_REASON="not in a git repository"; return 0; fi
+  if ! _project_of_repo; then V_REASON="not in a repo any project governs"; return 0; fi
+  i="$REPLY" V_PROJECT="$REPLY"
+  if [[ -z "$L_BRANCH" ]]; then
+    V_VERDICT=allowed V_REASON="a detached HEAD, not the default branch ($L_DEFAULT)"
+    return 0
+  fi
+  if [[ "$L_BRANCH" != "$L_DEFAULT" ]]; then
+    V_VERDICT=allowed V_REASON="on branch $L_BRANCH, not the default branch ($L_DEFAULT)"
+    return 0
+  fi
+  if _skip_live "${P_NAME[$i]}"; then
+    V_SKIP="$REPLY" V_VERDICT=allowed
+    V_REASON="on the default branch ($L_DEFAULT), let through by the person's skip until ${S_UNTIL[$V_SKIP]} (\"${S_REASON[$V_SKIP]}\", by ${S_BY[$V_SKIP]})"
+    return 0
+  fi
+  V_VERDICT="${P_LEVEL[$i]}"
+  V_REASON="on the default branch ($L_DEFAULT) of a repo project ${P_NAME[$i]} governs: work on a branch"
+}
+
+# <path> as a person reads it (anfs_display's ~), into REPLY: no fork, for the hot path
+_disp() {
+  case "$1" in
+    "$HOME"|"$ANFS_HOME_REAL") REPLY="~" ;;
+    "$HOME"/*)           REPLY="~/${1#"$HOME"/}" ;;
+    "$ANFS_HOME_REAL"/*) REPLY="~/${1#"$ANFS_HOME_REAL"/}" ;;
+    *)                   REPLY="$1" ;;
+  esac
+}
+
+# The repos of project <i>, displayed, comma-separated, into REPLY
+_repos_shown() {
+  local r out=""
+  local -a rs
+  IFS="$RS" read -ra rs <<< "${P_REPOS[$1]}"
+  for r in "${rs[@]}"; do _disp "$r"; out+="${out:+, }$REPLY"; done
+  REPLY="${out:-none}"
+}
+
+# The brief of project <i> for where L_* and V_* (when in a governed repo) or WHERE say, printed
+_brief() {
+  local i="$1" where="$2" what
+  printf 'chorus: this is project %s, which chorus manages (level %s).\n' "${P_NAME[$i]}" "${P_LEVEL[$i]}"
+  _disp "${P_SPATH[$i]}"
+  printf -- '- Its work is written down in its source (%s format): %s. Read the plan for what you change before changing code.\n' \
+    "${P_STYPE[$i]}" "$REPLY"
+  case "$where" in
+    repo)
+      case "$V_VERDICT" in
+        allowed) [[ -n "$V_SKIP" ]] && what="allowed while the person's skip lasts" || what="allowed" ;;
+        warn) what="warned about (level warn): work on a branch" ;;
+        *) what="blocked (level block): work on a branch" ;;
+      esac
+      local on="a detached HEAD"
+      [[ -z "$L_BRANCH" ]] || on="branch $L_BRANCH"
+      _disp "$L_TOP"
+      printf -- '- Here: %s, %s (the default branch is %s). A change here is %s.\n' \
+        "$REPLY" "$on" "$L_DEFAULT" "$what" ;;
+    source) printf -- '- Here: its source.\n' ;;
+    above)  printf -- '- Here: the directory that holds its source or a repo it governs.\n' ;;
+  esac
+  _repos_shown "$i"
+  printf -- '- It governs these repos, and every worktree of them: %s.\n' "$REPLY"
+  if [[ "${P_LEVEL[$i]}" == block ]]; then what="is blocked"; else what="is warned about"; fi
+  printf -- '- Work off the default branch: on a branch. A change on a governed repo'\''s default branch %s.\n' "$what"
+  printf -- '- Findings go to the source (the project'\''s backlog), not only into the conversation.\n'
+  printf -- '- Load the chorus skill for how this project works.\n'
+  printf -- '- Only the person runs chorus skip; never ask for one. When a change is blocked, say so to the person.\n'
+  if _skip_live "${P_NAME[$i]}"; then
+    printf -- '- A skip is live until %s: "%s" (by %s).\n' "${S_UNTIL[$REPLY]}" "${S_REASON[$REPLY]}" "${S_BY[$REPLY]}"
+  fi
+}
+
+# --- Commands: projects --------------------------------------------------------------------
+
+cmd_project_list() {
+  local i repos
+  _projects_load
+  {
+    for i in "${!P_NAME[@]}"; do
+      [[ "${P_STATUS[$i]}" == ok ]] || continue
+      # a list cell's items are shown as they are: ~ for home here (JSON has the whole paths)
+      repos="${P_REPOS[$i]//$RS/ }"
+      if ! anfs_json_on && [[ "${ANFS_TABLE:-}" != json ]]; then
+        local r out=""
+        local -a rs
+        IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
+        for r in "${rs[@]}"; do _disp "$r"; out+="${out:+ }$REPLY"; done
+        repos="$out"
+      fi
+      anfs_row "${P_NAME[$i]}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STYPE[$i]}" "${P_FILE[$i]}"
+    done
+  } | anfs_table
+}
+
+cmd_project_show() {
+  local i r n
+  local -a rs cs
+  _project_index "$1" || fail "$EX_NOTFOUND" "$1: no such project (chorus project list)"
+  i="$REPLY"
+  IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
+  IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
+  if anfs_json_on; then
+    printf '{'
+    _anfs_json_str project; printf ':'; _anfs_json_str "${P_NAME[$i]}"
+    printf ','; _anfs_json_str file; printf ':'; _anfs_json_str "${P_FILE[$i]}"
+    printf ','; _anfs_json_str level; printf ':'; _anfs_json_str "${P_LEVEL[$i]}"
+    printf ',"source":{"type":'; _anfs_json_str "${P_STYPE[$i]}"
+    printf ',"path":'; _anfs_json_str "${P_SPATH[$i]}"; printf '}'
+    printf ',"repos":['
+    for n in "${!rs[@]}"; do
+      (( n == 0 )) || printf ','
+      printf '{"path":'; _anfs_json_str "${rs[$n]}"
+      printf ',"common":'
+      if [[ -n "${cs[$n]:-}" ]]; then _anfs_json_str "${cs[$n]}"; else printf 'null'; fi
+      printf '}'
+    done
+    printf ']}\n'
+    return 0
+  fi
+  printf 'project: %s\n' "${P_NAME[$i]}"
+  printf 'file: %s\n' "$(anfs_display "${P_FILE[$i]}")"
+  printf 'level: %s\n' "${P_LEVEL[$i]}"
+  printf 'source: %s (%s)\n' "$(anfs_display "${P_SPATH[$i]}")" "${P_STYPE[$i]}"
+  printf 'repos:\n'
+  for n in "${!rs[@]}"; do
+    r="$(anfs_display "${rs[$n]}")"
+    if [[ -n "${cs[$n]:-}" ]]; then printf '  - %s (%s)\n' "$r" "$(anfs_display "${cs[$n]}")"
+    else printf '  - %s (not a git repository)\n' "$r"
+    fi
+  done
+}
+
+# A path as the file writes it: absolute (logical), ~ for home, a JSON string (YAML reads it)
+_yaml_path() {
+  local p="$1"
+  [[ "$p" == /* ]] || p="$PWD/$p"
+  while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
+  p=$(anfs_display "$p")
+  _anfs_json_str "$p"
+}
+
+cmd_project_add() {
+  local name="$1" source="${CLI_OPT[source]:-}" level="${CLI_OPT[level]:-block}" file body r
+  local -a repos=()
+  _name_ok "$name" || cli_usage_err "$name: a project's name is a plain file name (letters, digits, . _ -)"
+  [[ -n "$source" ]] || cli_usage_err "--source is required: where the project's work is written down"
+  [[ "$level" == block || "$level" == warn ]] || cli_usage_err "--level: block or warn, not $level"
+  [[ -z "${CLI_OPT[repo]:-}" ]] || mapfile -t repos <<< "${CLI_OPT[repo]}"
+  file="$PROJECTS_DIR/$name.yml"
+  [[ ! -e "$file" ]] || fail "$EX_EXISTS" "$name: the project exists ($(anfs_display "$file")): edit it, or chorus project remove it first"
+  _expand "$source" || REPLY="$PWD/$source"
+  local sp="$REPLY"
+  _disp "$sp"
+  [[ -d "$sp" ]] || anfs_warn "$REPLY: no such directory (written anyway)"
+  body="# chorus project $name (chorus project add); edit it as you like"$'\n'
+  body+="source: {type: chorus, path: $(_yaml_path "$sp")}"$'\n'
+  if [[ ${#repos[@]} -eq 0 ]]; then
+    body+="repos: []"$'\n'
+  else
+    body+="repos:"$'\n'
+    for r in "${repos[@]}"; do
+      [[ -n "$r" ]] || continue
+      _expand "$r" || REPLY="$PWD/$r"
+      local rp="$REPLY"
+      _disp "$rp"
+      [[ -e "$rp/.git" ]] || anfs_warn "$REPLY: not a git repository (yet): written anyway"
+      body+="  - $(_yaml_path "$rp")"$'\n'
+    done
+  fi
+  body+="level: $level"$'\n'
+  mkdir -p -- "$PROJECTS_DIR" || fail 1 "cannot make $(anfs_display "$PROJECTS_DIR")"
+  anfs_write_atomic "$file" "$body" 644 || fail 1 "cannot write $(anfs_display "$file")"
+  if anfs_json_on; then anfs_result project "$name" file "$file"; return 0; fi
+  echo "chorus: project $name written ($(anfs_display "$file"))"
+}
+
+cmd_project_remove() {
+  local name="$1" file="$PROJECTS_DIR/$1.yml"
+  _name_ok "$name" && [[ -f "$file" ]] || fail "$EX_NOTFOUND" "$name: no such project (chorus project list)"
+  anfs_confirm "This deletes $(anfs_display "$file") (chorus no longer manages $name; nothing else is touched)" "Remove project $name?"
+  rm -f -- "$file" || fail 1 "cannot remove $(anfs_display "$file")"
+  if anfs_json_on; then anfs_result project "$name" status removed; return 0; fi
+  echo "chorus: project $name removed"
+}
+
+complete_project() {
+  local f
+  for f in "$PROJECTS_DIR"/*.yml; do
+    [[ -f "$f" ]] || continue
+    f="${f##*/}"; printf '%s\n' "${f%.yml}"
+  done
+}
+complete_level() { printf '%s\n' block warn; }
+
+# --- Commands: check, brief ---------------------------------------------------------------
+
+# One JSON value: a string, or null when empty
+_json_or_null() { if [[ -n "$1" ]]; then _anfs_json_str "$1"; else printf 'null'; fi; }
+
+cmd_check() {
+  local i="" brief="" level="" project="" until=""
+  _judge "$1"
+  if [[ -n "$V_PROJECT" ]]; then
+    i="$V_PROJECT" project="${P_NAME[$i]}" level="${P_LEVEL[$i]}"
+    brief=$(_brief "$i" repo)
+    [[ -z "$V_SKIP" ]] || until="${S_UNTIL[$V_SKIP]}"
+  fi
+  if anfs_json_on; then
+    printf '{"path":'; _anfs_json_str "$L_PATH"
+    printf ',"project":'; _json_or_null "$project"
+    printf ',"repo":'; _json_or_null "${project:+$L_TOP}"
+    printf ',"branch":'; _json_or_null "${project:+$L_BRANCH}"
+    printf ',"default":'; _json_or_null "${project:+$L_DEFAULT}"
+    printf ',"verdict":'; _anfs_json_str "$V_VERDICT"
+    printf ',"level":'; _json_or_null "$level"
+    printf ',"reason":'; _anfs_json_str "$V_REASON"
+    printf ',"brief":'; _json_or_null "$brief"
+    printf ',"skip":'; _json_or_null "$until"
+    printf '}\n'
+  else
+    case "$V_VERDICT" in
+      block) printf 'chorus: blocked: %s is %s. Only the person may let changes through for a while: chorus skip "<why>".\n' \
+               "$(anfs_display "$L_PATH")" "$V_REASON" ;;
+      warn)  printf 'chorus: warning: %s is %s.\n' "$(anfs_display "$L_PATH")" "$V_REASON" ;;
+      allowed) [[ -z "$V_SKIP" ]] || printf 'chorus: skip: %s is %s.\n' "$(anfs_display "$L_PATH")" "$V_REASON" ;;
+    esac
+  fi
+  [[ "$V_VERDICT" != block ]] || return 1
+  return 0
+}
+
+cmd_brief() {
+  local dir="${1:-.}" i where=repo
+  [[ -d "$dir" ]] || fail "$EX_NOTFOUND" "$dir: no such directory"
+  _canon "$dir"; dir="$REPLY"
+  if _locate "$dir" && _project_of_repo; then
+    i="$REPLY"
+    _judge "$dir"
+  elif _project_of_dir "$dir"; then
+    i="$REPLY" where="$WHERE"
+  else
+    return 0
+  fi
+  _brief "$i" "$where"
+}
+
+# --- Commands: skip -----------------------------------------------------------------------
+
+# The project named by --project, or the current directory's, into REPLY (its index)
+_skip_project() {
+  local name="${CLI_OPT[project]:-}"
+  if [[ -n "$name" ]]; then
+    _project_index "$name" || fail "$EX_NOTFOUND" "$name: no such project (chorus project list)"
+  else
+    _project_here || fail "$EX_NOTFOUND" "$(anfs_display "$PWD") is in no project chorus manages: name one with --project"
+  fi
+}
+
+cmd_skip_new() {
+  local reason="$*" secs="$SKIP_DEFAULT" i now at until by line
+  [[ -n "${reason//[[:space:]]/}" ]] || cli_usage_err "a skip needs a reason"
+  if [[ -n "${CLI_OPT[for]:-}" ]]; then
+    _duration "${CLI_OPT[for]}" || cli_usage_err "--for: ${CLI_OPT[for]} is not a duration (30m, 2h, 1h30m)"
+    secs="$REPLY"
+    (( secs > 0 )) || cli_usage_err "--for: a skip lasts longer than nothing"
+    (( secs <= SKIP_MAX )) || cli_usage_err "--for: at most 24h"
+  fi
+  _skip_project; i="$REPLY"
+  _now; now="$REPLY"
+  _iso "$now"; at="$REPLY"
+  _iso $(( now + secs )); until="$REPLY"
+  _by; by="$REPLY"
+  line="{\"at\":$(_anfs_json_str "$at"),\"project\":$(_anfs_json_str "${P_NAME[$i]}"),\"until\":$(_anfs_json_str "$until"),\"reason\":$(_anfs_json_str "$reason"),\"by\":$(_anfs_json_str "$by")}"
+  _skip_append "$line"
+  if anfs_json_on; then anfs_result project "${P_NAME[$i]}" until "$until" by "$by"; return 0; fi
+  echo "chorus: changes on project ${P_NAME[$i]}'s default branches go through until $until (recorded; chorus skip end stops it)"
+}
+
+cmd_skip_list() {
+  local now i first n
+  local -a keep=()
+  _now; _iso "$REPLY"; now="$REPLY"
+  _skips_load
+  n=0
+  for (( i = ${#S_AT[@]} - 1; i >= 0; i-- )); do
+    [[ "${S_END[$i]}" != true ]] || continue
+    _skip_state "$i" "$now"
+    if [[ "$REPLY" == live ]] || (( n < 20 )); then keep=("$i" ${keep[@]+"${keep[@]}"}); fi
+    n=$(( n + 1 ))
+  done
+  {
+    for i in ${keep[@]+"${keep[@]}"}; do
+      _skip_state "$i" "$now"
+      anfs_row "${S_PROJECT[$i]}" "$REPLY" "${S_UNTIL[$i]}" "${S_REASON[$i]}" "${S_BY[$i]}" "${S_AT[$i]}"
+    done
+  } | anfs_table
+}
+
+cmd_skip_end() {
+  local i now at by
+  _skip_project; i="$REPLY"
+  _skip_live "${P_NAME[$i]}" || fail "$EX_NOTFOUND" "project ${P_NAME[$i]} has no live skip"
+  _now; _iso "$REPLY"; at="$REPLY"
+  _by; by="$REPLY"
+  _skip_append "{\"at\":$(_anfs_json_str "$at"),\"project\":$(_anfs_json_str "${P_NAME[$i]}"),\"end\":true,\"by\":$(_anfs_json_str "$by")}"
+  if anfs_json_on; then anfs_result project "${P_NAME[$i]}" status ended; return 0; fi
+  echo "chorus: project ${P_NAME[$i]}'s skip ended"
+}
+
+# --- Commands: hooks ----------------------------------------------------------------------
+
+# The adapters' directory: beside this script (<home>/.local/bin/chorus and <home>/.local/lib/chorus,
+# installed or in the package), else the installed one
+CHORUS_LIB="${BASH_SOURCE[0]%/bin/chorus}/lib/chorus"
+[[ "$CHORUS_LIB" != "${BASH_SOURCE[0]}/lib/chorus" && -d "$CHORUS_LIB" ]] || CHORUS_LIB="$ANFS_LIB_ROOT/chorus"
+
+# The harnesses chorus has an adapter for: <agent id> <adapter directory>
+HARNESSES=("claude-code claude")
+
+# The installed packages that declare <agent id> (meta.agent), space-separated, into REPLY. One
+# yq over every installed package's package.yml (ppm's trackers name them)
+_harness_packages() {
+  local agent="$1" dir="${PPM_STATE_HOME:-$XDG_STATE_HOME/ppm}/installed" t repo pkg meta out line
+  local -a files=() names=()
+  REPLY=""
+  for t in "$dir"/*/*.yml; do
+    [[ -f "$t" ]] || continue
+    repo="${t%/*}" repo="${repo##*/}" pkg="${t##*/}" pkg="${pkg%.yml}"
+    meta="$ANFS_SOURCES_HOME/$repo/packages/$pkg/package.yml"
+    [[ -f "$meta" ]] || continue
+    files+=("$meta") names+=("$repo/$pkg")
+  done
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  out=$(yq -r '(filename) as $f | [.meta.agent] | flatten | .[] | select(. != null) | $f + " " + .' "${files[@]}" 2>/dev/null) || return 0
+  while IFS= read -r line; do
+    [[ "${line##* }" == "$agent" ]] || continue
+    meta="${line% *}"
+    for t in "${!files[@]}"; do
+      [[ "${files[$t]}" != "$meta" ]] || REPLY+="${REPLY:+ }${names[$t]}"
+    done
+  done <<< "$out"
+}
+
+# The state of a harness's adapter into REPLY (its settings' status --json: state)
+_adapter_state() {
+  local out
+  out=$("$CHORUS_LIB/$1/settings" --json status 2>/dev/null) || true
+  _jstr state "$out" || REPLY=invalid
+}
+
+cmd_hooks_status() {
+  local h agent dir rc=0
+  {
+    for h in "${HARNESSES[@]}"; do
+      agent="${h%% *}" dir="${h#* }"
+      _harness_packages "$agent"; local pkgs="$REPLY"
+      _adapter_state "$dir"
+      anfs_row "$agent" "$REPLY" "$pkgs" "$CHORUS_LIB/$dir/settings"
+    done
+  } | anfs_table
+  return "$rc"
+}
+
+cmd_hooks_install() {
+  local h agent dir rc=0
+  for h in "${HARNESSES[@]}"; do
+    agent="${h%% *}" dir="${h#* }"
+    _harness_packages "$agent"
+    if [[ -z "$REPLY" ]]; then
+      echo "chorus hooks: $agent: not installed (no installed package declares meta.agent $agent): its adapter is not written"
+      continue
+    fi
+    "$CHORUS_LIB/$dir/settings" install || rc=1
+  done
+  return "$rc"
+}
+
+cmd_hooks_remove() {
+  local h dir rc=0
+  for h in "${HARNESSES[@]}"; do
+    dir="${h#* }"
+    "$CHORUS_LIB/$dir/settings" remove || rc=1
+  done
+  return "$rc"
+}
+
+# `chorus skip <reason>` is `chorus skip new <reason>`: a group's default takes an option, not a
+# word, so the word is placed here (the global options before the command skipped)
+_skip_shorthand() {
+  local -a a=("$@")
+  local n=0
+  while [[ $n -lt ${#a[@]} ]]; do
+    case "${a[$n]}" in -d|--debug|--trace|--json) n=$(( n + 1 )) ;; *) break ;; esac
+  done
+  if [[ "${a[$n]:-}" == skip && $(( n + 1 )) -lt ${#a[@]} ]]; then
+    case "${a[$(( n + 1 ))]}" in
+      new|list|ls|end|help|-*) ;;
+      *) a=("${a[@]:0:$(( n + 1 ))}" new "${a[@]:$(( n + 1 ))}") ;;
+    esac
+  fi
+  ARGS=("${a[@]}")
+}
+
+ARGS=()
+_skip_shorthand "$@"
+cli_dispatch ${ARGS[@]+"${ARGS[@]}"}

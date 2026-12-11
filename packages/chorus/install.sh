@@ -1,0 +1,28 @@
+# stack/chorus
+#
+# Installs chorus (~/.local/bin/chorus), an agent-first project manager (units/chorus.md): the
+# projects it manages (~/.config/chorus/projects/, the person's), whether a path in one may be
+# changed now (chorus check), what an agent should know on starting there (chorus brief), and the
+# person's way past the guard (chorus skip). It still lists chorus documents (chorus ls, show), as
+# it did in stack/obsidian.
+#
+# The harness adapters are in ~/.local/lib/chorus/<harness>/ (one link). post_install writes the
+# adapter of each installed harness (chorus hooks install: Claude Code's hooks merged into
+# ~/.claude/settings.json, only ours, everyone else's kept); post_remove takes them out (chorus
+# hooks remove). Both run this package's own copy: post_remove runs after the unstow. Install a
+# harness later (ppm install stack/claude) and run `chorus hooks install` again.
+#
+# Nothing is written into ~/.config/chorus: a project is the person's to declare (chorus project add).
+
+_chorus() { "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/home/.local/bin/chorus" "$@"; }
+
+post_install() {
+  _chorus hooks install || ppm_fail "stack/chorus could not write its harness hooks (above): fix that, then chorus hooks install" || true
+  user_message "chorus manages no project until you declare one:\n" \
+               "  chorus project add <name> --source <docs dir> --repo <clone>... [--level warn]"
+}
+
+post_remove() {
+  _chorus hooks remove || true
+  user_message "Left in place: ~/.config/chorus/projects (your projects) and \$XDG_STATE_HOME/chorus (the skips' record)."
+}

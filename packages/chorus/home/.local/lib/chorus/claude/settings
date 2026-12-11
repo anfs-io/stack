@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# stack/chorus: chorus's Claude Code hooks in the person's ~/.claude/settings.json (units/chorus.md,
+# plan 01; built on stack/claude's wsm.d/claude/settings, the same merge). Run by `chorus hooks
+# install|remove|status`, which the package's install.sh runs (post_install, post_remove: from the
+# package's own copy, since post_remove runs after the unstow).
+#
+#   settings install                  merge ours in (exit 1 when refused or not written)
+#   settings remove                   take ours out; the file goes when nothing else is in it
+#   settings status                   ok, missing (none of ours there), outdated, invalid (not a
+#                                     JSON object) or refused (a link); a warning saying why, and
+#                                     exit 1, for the last three. --json: {state, file}
+#
+# The file is user scope: one place, every session on the machine, and it is shared (decision 7):
+# each owner merges in and takes out only its own handlers. Ours are those whose command ends in
+# /chorus/claude/hook, the adapter beside this script, ~/.local/lib/chorus/claude/hook (absolute:
+# JSON does not expand ~; exec form, args, no shell). Each write takes every one of them out and
+# puts these back at the end of each event's list; everyone else's (the person's, stack/claude's)
+# is kept, in place:
+#
+#   SessionStart                                   hook session-start (sync, 5 s): the brief
+#   PreToolUse Edit|Write|MultiEdit|NotebookEdit   hook pre-edit (sync, 5 s): chorus check
+#
+# A file that is not a JSON object, or settings.json as a link, is refused, saying so. Nothing else
+# in the file is touched: no statusLine, no permissions.
+
+set -euo pipefail
+
+# core's libraries, beside this script's directory (<lib>/chorus/claude/settings and <lib>/anfs),
+# else the installed ones: run from the package, as install.sh does
+_lib="${BASH_SOURCE[0]%/chorus/claude/settings}/anfs"
+[[ "$_lib" != "${BASH_SOURCE[0]}/anfs" && -f "$_lib/bash.sh" ]] || _lib="$HOME/.local/lib/anfs"
+if [[ ! -f "$_lib/paths.sh" ]]; then
+  echo "chorus-claude: ~/.local/lib/anfs is missing; install core/anfs" >&2
+  exit 69
+fi
+# shellcheck source=/dev/null
+source "$_lib/bash.sh"
+# shellcheck source=/dev/null
+source "$_lib/paths.sh"
+for _l in log cli table files; do
+  # shellcheck source=/dev/null
+  source "$ANFS_LIB_DIR/$_l.sh"
+done
+
+CLI_TOOL=chorus-claude
+
+HOOK="$ANFS_LIB_ROOT/chorus/claude/hook"
+HOOK_TIMEOUT=5
+EDIT_TOOLS="Edit|Write|MultiEdit|NotebookEdit"
+
+cli_cmd install "Merge chorus's hooks into ~/.claude/settings.json"
+cli_cmd remove "Take them out of ~/.claude/settings.json" --alias rm
+cli_cmd status "Whether they are in ~/.claude/settings.json as install writes them"
+cli_standard
+
+cli_help_epilogue() {
+  cat <<'EOF'
+chorus-claude is ~/.local/lib/chorus/claude/settings (stack/chorus), run by chorus hooks. The hooks
+it writes run ~/.local/lib/chorus/claude/hook: the brief at a session's start (chorus brief), and
+chorus check before an edit.
+EOF
+}
+
+warn() { anfs_warn "$@"; }
+
+# <text> as a JSON string, into REPLY
+_json() {
+  local t="$1"
+  t="${t//\\/\\\\}" t="${t//\"/\\\"}" t="${t//$'\t'/\\t}" t="${t//$'\r'/\\r}" t="${t//$'\n'/\\n}"
+  REPLY="\"$t\""
+}
+
+# The hooks we want in ~/.claude/settings.json, as JSON into REPLY
+_want() {
+  local h
+  _json "$HOOK"; h="$REPLY"
+  local start='{"type":"command","command":'"$h"',"args":["session-start"],"timeout":'"$HOOK_TIMEOUT"'}'
+  local edit='{"type":"command","command":'"$h"',"args":["pre-edit"],"timeout":'"$HOOK_TIMEOUT"'}'
+  REPLY='{"SessionStart":[{"hooks":['"$start"']}],"PreToolUse":[{"matcher":"'"$EDIT_TOOLS"'","hooks":['"$edit"']}]}'
+}
+
+# <file> (or {} when missing) with our hooks taken out and <want> (JSON hooks) put in, printed as
+# the file is written; 1 when it is not a JSON object. stack/claude's MERGE, owning
+# /chorus/claude/hook instead, and no statusLine
+MERGE='.hooks = ((.hooks // {}) | with_entries(.value |= (map(.hooks |= map(select((.command // "") | test("/chorus/claude/hook$") | not))) | map(select((.hooks | length) > 0))))) | .hooks = (.hooks | with_entries(select(.value | length > 0))) | .hooks = (.hooks *+ (strenv(CHORUS_WANT) | from_json)) | del(select(.hooks | length == 0) | .hooks)'
+_merged() {
+  local f="$1" want="$2" body
+  if [[ -e "$f" ]]; then
+    body=$(cat -- "$f" 2>/dev/null) || return 1
+    [[ "$body" =~ ^[[:space:]]*(\{.*)?$ ]] || return 1
+    [[ -n "${body//[[:space:]]/}" ]] || body='{}'
+  else
+    body='{}'
+  fi
+  printf '%s' "$body" | CHORUS_WANT="$want" yq -p json -o json -I2 "$MERGE" 2>/dev/null
+}
+
+# The state of our hooks in ~/.claude/settings.json, into REPLY: ok, missing (none of ours there),
+# outdated, invalid (not a JSON object), refused (a link); FILE the file, NEW what install writes,
+# BARE the file without ours
+_state() {
+  local cur="" want
+  FILE="$HOME/.claude/settings.json" NEW="" BARE=""
+  if [[ -L "$FILE" ]]; then REPLY=refused; return 0; fi
+  _want; want="$REPLY"
+  NEW=$(_merged "$FILE" "$want") && BARE=$(_merged "$FILE" '{}') ||
+    { NEW="" BARE=""; REPLY=invalid; return 0; }
+  [[ ! -f "$FILE" ]] || cur=$(yq -p json -o json -I2 . "$FILE" 2>/dev/null) || cur=""
+  if [[ ! -f "$FILE" || "$cur" == "$BARE" ]]; then REPLY=missing
+  elif [[ "$cur" == "$NEW" ]]; then REPLY=ok
+  else REPLY=outdated
+  fi
+}
+
+# Why our hooks are not right, for a warning (state <state>)
+_why() {
+  local f
+  f=$(anfs_display "$FILE")
+  case "$1" in
+    outdated) REPLY="$f: chorus's Claude Code hooks are outdated: chorus hooks install writes them" ;;
+    invalid)  REPLY="$f is not a JSON object: chorus's Claude Code hooks are not in it (fix it, then chorus hooks install)" ;;
+    refused)  REPLY="$f is a link: chorus writes its Claude Code hooks only into a file: make it a file, then chorus hooks install" ;;
+    *)        REPLY="" ;;
+  esac
+}
+
+cmd_install() {
+  _state
+  case "$REPLY" in
+    invalid|refused) _why "$REPLY"; warn "$REPLY"; return 1 ;;
+    ok) echo "chorus claude settings: up to date ($(anfs_display "$FILE"))"; return 0 ;;
+  esac
+  if ! { [[ -d "$HOME/.claude" ]] || mkdir -m 700 -- "$HOME/.claude"; } || ! anfs_write_atomic "$FILE" "$NEW"$'\n' 600; then
+    warn "cannot write $(anfs_display "$FILE")"
+    return 1
+  fi
+  echo "chorus claude settings: written ($(anfs_display "$FILE"): the brief at SessionStart, chorus check before an edit)"
+}
+
+# Take our hooks out of ~/.claude/settings.json; the file goes when nothing else is in it
+cmd_remove() {
+  _state
+  case "$REPLY" in
+    missing|refused) return 0 ;;
+    invalid) _why "$REPLY"; warn "$REPLY"; return 0 ;;
+  esac
+  if [[ "$BARE" == "{}" ]]; then rm -f -- "$FILE"
+  elif ! anfs_write_atomic "$FILE" "$BARE"$'\n' 600; then warn "cannot write $(anfs_display "$FILE")"; return 1
+  fi
+  echo "chorus claude settings: chorus's hooks taken out of $(anfs_display "$FILE")"
+}
+
+cmd_status() {
+  local state
+  _state; state="$REPLY"
+  if anfs_json_on; then
+    anfs_result state "$state" file "$FILE"
+  else
+    echo "chorus claude settings: $state ($(anfs_display "$FILE"))"
+  fi
+  _why "$state"
+  [[ -n "$REPLY" ]] || return 0
+  anfs_json_on || warn "$REPLY"
+  return 1
+}
+
+cli_dispatch "$@"

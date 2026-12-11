@@ -50,7 +50,7 @@ and what a pmm machine names in `media:`. The `iso` group (`list`, `catalogs`, `
 with one call (`anfs_iso_cli`); its keys are in core's table.
 
 On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, `pikvm`, `ssh-key`
-(ssh), `git-account` (git: run as `git account`), `ovm` and `chorus` (obsidian). Not yet:
+(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian) and `chorus` (chorus). Not yet:
 `rpi-imager`, `firstmate`.
 
 | Command | Keys |
@@ -82,11 +82,17 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remo
 | `ovm tasks` | `vault_id`, `vault`, `file`, `line`, `doc`, `space` (`<vault>/<path>`: the document's space, as `ovm docs` says it), `section`, `parent`, `tags` (a list), `text`: exactly user/pjm's ten (its source contract; no key added without pjm) |
 | `ovm validate` | `path`, `finding` |
 | `ovm sync`, `ovm update` | `vault`, `id`, `path`, `placed`, `updated`, `kept`, `steps_left` (each a list of plugin ids or steps), one per vault |
+| `chorus project list` | `project`, `level` (`block`, `warn`), `source` (the source's path), `repos` (a list: the governed clones' paths), `source_type` (`chorus`), `file` (the project's file; the last two `--json` only). A file that cannot be read is a warning and is left out |
+| `chorus check <path> --json` | one object: `path`, `project`, `repo` (the work tree), `branch` (null: detached), `default` (the repo's default branch), `verdict` (`not governed`, `allowed`, `warn`, `block`), `level`, `reason`, `brief` (null: not governed), `skip` (a live skip's end; null) |
+| `chorus skip list` | `project`, `status` (`live`, `ended`, `expired`), `until`, `reason`, `by` (the user, or `agent`), `at` (`--json` only) |
+| `chorus hooks status` | `harness` (`claude-code`), `status` (the adapter's: `ok`, `missing`, `outdated`, `invalid`, `refused`), `package` (the installed packages that declare the harness's `meta.agent`; null: none), `settings` (the adapter's writer; `--json` only) |
 | `chorus list` | `name` (the path from the directory listed, without `.md`), `path`, `plans` (the sibling directory's plan count; null: none), then every frontmatter key of the document (a list is an array): the table is NAME STATUS PLANS OBJECTIVE |
 | `opm list` | `scope`, `shared`, `service_account`, `token_item`, `token_vault`, `provisioned` |
 
 ## Harness adapters
 
 Core does not depend on any one coding agent (agents/06's to-stack): it owns what every harness uses (leases, events, `wsm listen --hook`, each space's `coordinator:` policy and its recorded `coordinator.policy`, anfsd's inbox summary), and the glue for one harness is that harness's package, `stack/<harness>`, sourcing core's `~/.local/lib/anfs/*.sh` (the layering rule). A second harness (Codex, OpenCode, Gemini) is a new `stack/<harness>`, with no change in core.
+
+`stack/chorus` has adapters of its own, for chorus rather than core: `~/.local/lib/chorus/<harness>/` (chorus's own lib directory, one link), today `claude/{hook,settings}`, Claude Code's. They merge into the same `~/.claude/settings.json` the same way (the handlers whose command ends `/chorus/claude/hook` are chorus's; stack/claude's and the person's are kept), and are written only where the harness is installed (a package that declares its `meta.agent`): `chorus hooks install|remove|status`, run by stack/chorus's install.sh. The package's README has the detail.
 
 `stack/claude` is Claude Code's: the adapter `~/.local/lib/wsm.d/claude/hook <entry>` (session-start, listen, prompt, session-end, statusline) and the writer of its hooks and status line into `~/.claude/settings.json`, `~/.local/lib/wsm.d/claude/settings install|remove|status` (`post_install` and `post_remove` run the package's own copy; on cli.sh as the tool `claude-anfs`, with no settings). An adapter has no on/off setting of its own: whether anfs acts in a space is the space's `anfs: enabled|none`, else the machine's `WSM_ANFS` (wsm's setting: `wsm config set WSM_ANFS=none`), and every adapter asks core's `anfs_space_enabled <space id>` (lib/anfs/lease.sh) before anything else in every entry, so a second harness gets the same answer without copying the logic. The package's README has the hooks, the merge's ownership rule (the handlers whose command ends `/wsm.d/claude/hook`), the status line and the tests (`bats packages/claude/tests </dev/null`, against the core checkout beside this one or `ANFS_TEST_LIB`'s).
