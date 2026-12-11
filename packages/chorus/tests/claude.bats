@@ -217,7 +217,7 @@ installed_claude() {
   [[ "$output" == *"claude-code: not installed (no installed package declares meta.agent claude-code)"* ]]
   [ ! -e "$S" ]
   run chorus hooks status
-  [ "${lines[0]}" = "claude-code"$'\t'"not installed"$'\t'"-" ]
+  [ "${lines[0]}" = "claude-code"$'\t'"not installed"$'\t'"-"$'\t'"-"$'\t'"-" ]
   installed_claude
   run chorus hooks install
   [ "$status" -eq 0 ] && [[ "$output" == *"chorus claude settings: written"* ]]

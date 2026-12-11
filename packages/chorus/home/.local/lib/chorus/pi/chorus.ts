@@ -1,5 +1,5 @@
 /**
- * stack/chorus: the Pi adapter (units/chorus.md, plan 02). It only translates Pi's extension
+ * stack/chorus: the Pi adapter (units/chorus.md, plans 02 and 02b). It only translates Pi's extension
  * events into `chorus brief` and `chorus check`; the rules are chorus's. `chorus hooks install`
  * links it as ~/.pi/agent/extensions/chorus.ts (Pi loads every .ts there, through jiti), so it is
  * in every Pi session on the machine.
@@ -16,9 +16,16 @@
  *   the bash tool        CHORUS_AGENT=pi in Pi's own environment, which every bash call's
  *                        environment is copied from: a skip an agent runs is refused (77).
  *
- * As Pi's extension docs had it on 2026-12-11 (Pi 1.4.0, docs/extensions.md): a tool_call handler
- * that throws blocks the tool. This adapter never throws: chorus missing or failing lets the edit
- * through and tells the agent chorus could not check (fail open, loudly).
+ * Written against Pi 1.4.0 and checked against Pi 1.9.0 (its docs/extensions.md and
+ * docs/codemode.md, the types of @earendil-works/pi-coding-agent 1.9.0, 2026-12-11): the factory,
+ * before_agent_start's systemPromptOptions.sections, tool_call's {block, reason}, tool_result's
+ * partial patch, write and edit taking input.path, and the bash tool's environment copied from
+ * process.env at each call are unchanged. A codemode script's tool calls reach tool_call too (with
+ * parentToolCallId set), so they are checked the same way. TESTED below is the range `chorus hooks
+ * status` checks the installed Pi against.
+ *
+ * A tool_call handler that throws blocks the tool. This adapter never throws: chorus missing or
+ * failing lets the edit through and tells the agent chorus could not check (fail open, loudly).
  *
  * Cheap where it does nothing: no chorus process unless chorus's projects directory
  * (CHORUS_CONFIG_HOME, else XDG_CONFIG_HOME/chorus, else ~/.config/chorus) holds a project file,
@@ -35,6 +42,9 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const AGENT = "pi";
+// the Pi versions this adapter was tested with: `chorus hooks status` reads this line
+// (>=lowest <first-untested); TESTED is not used here
+const TESTED = ">=1.9.0 <1.10.0";
 const TIMEOUT_MS = 5000;
 const EDIT_TOOLS = new Set(["write", "edit"]);
 

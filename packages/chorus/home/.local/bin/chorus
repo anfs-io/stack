@@ -117,11 +117,17 @@ cli_cmd "skip end" "End a project's live skip now" \
   --opt "--project project: The project (default: the current directory's)"
 
 cli_group hooks "The adapters that make each harness ask chorus"
-cli_cmd "hooks status" "Each harness chorus has an adapter for (claude-code, opencode, pi): HARNESS STATUS PACKAGE
-PACKAGE is the installed package that declares the harness (meta.agent; - none); STATUS is
-the adapter's state: ok, missing, outdated, invalid, refused, or not installed (no package
-declares the harness and nothing of ours is there). Installed a harness since? chorus hooks install." \
-  --table "HARNESS:harness STATUS:status PACKAGE:package :adapter :target"
+cli_cmd "hooks status" "Each harness chorus has an adapter for (claude-code, opencode, pi): HARNESS STATUS PACKAGE VERSION TESTED
+PACKAGE is the installed package that declares the harness (meta.agent; - none); VERSION the
+harness's own (its --version; - unknown); TESTED the versions its adapter was tested with (-
+none declared). STATUS is the adapter's state: ok, untested (in place, but the harness's version
+is outside TESTED: it may not load it; check, or see if stack/chorus has a newer adapter),
+failed (--probe: the harness will not load it), missing, outdated, invalid, refused, or not
+installed (no package declares the harness and nothing of ours is there). ok says the adapter is
+in place for a version it was tested with; only --probe asks the harness whether it loads it.
+Installed a harness since? chorus hooks install." \
+  --opt "--probe: Also ask OpenCode and Pi whether they load the adapter (OpenCode: its server's plugin list, which starts OpenCode's background service when it is not running; Pi: a start with only this extension, offline, listing models)" \
+  --table "HARNESS:harness STATUS:status PACKAGE:package VERSION:version TESTED:tested :adapter :target :loaded :error"
 cli_cmd "hooks install" "Write the adapter of each installed harness (post_install runs it)"
 cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
 cli_standard
@@ -1313,8 +1319,120 @@ _adapter_paths() {
   fi
 }
 
+# --- The harness's version, and whether it loads the adapter ---
+# <seconds> <command...>: the command, stopped after <seconds> where timeout(1) exists
+_limited() {
+  local s="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; else "$@"; fi
+}
+
+# The versions an adapter was tested with, into REPLY (a range: >=a <b): its file's line
+# `const TESTED = "<range>";` (OpenCode's and Pi's chorus.ts); empty: none declared
+_adapter_tested() {
+  local f="$CHORUS_LIB/$1/chorus.ts" line
+  REPLY=""
+  [[ -f "$f" ]] || return 0
+  line=$(grep -m1 -E '^const TESTED = "[^"]*";' "$f" 2>/dev/null) || return 0
+  line="${line#*\"}"; REPLY="${line%%\"*}"
+}
+
+# The installed harness's version (x.y.z, the first in its --version), into REPLY; empty: unknown
+# (not on PATH, or it said none within 10 s). Claude Code's adapter declares no range: not asked
+_harness_version() {
+  local bin out
+  REPLY=""
+  case "$1" in opencode) bin=opencode ;; pi) bin=pi ;; *) return 0 ;; esac
+  command -v "$bin" >/dev/null 2>&1 || return 0
+  out=$(_limited 10 "$bin" --version </dev/null 2>/dev/null) || true
+  [[ "$out" =~ ([0-9]+\.[0-9]+\.[0-9]+) ]] && REPLY="${BASH_REMATCH[1]}"
+  return 0
+}
+
+# Compare two versions x.y.z: REPLY -1, 0 or 1
+_ver_cmp() {
+  local -a a b
+  local i x y
+  IFS=. read -ra a <<< "$1"
+  IFS=. read -ra b <<< "$2"
+  for i in 0 1 2; do
+    x="${a[$i]:-0}" y="${b[$i]:-0}"
+    x="${x%%[!0-9]*}" y="${y%%[!0-9]*}"
+    (( 10#${x:-0} < 10#${y:-0} )) && { REPLY=-1; return 0; }
+    (( 10#${x:-0} > 10#${y:-0} )) && { REPLY=1; return 0; }
+  done
+  REPLY=0
+}
+
+# <version> is in <range> (comparators >= > <= < = separated by spaces, all must hold)
+_in_range() {
+  local v="$1" c op want
+  local -a cs
+  read -ra cs <<< "$2"
+  for c in "${cs[@]}"; do
+    case "$c" in
+      '>='*) op='>=' want="${c#>=}" ;;
+      '<='*) op='<=' want="${c#<=}" ;;
+      '>'*)  op='>'  want="${c#>}" ;;
+      '<'*)  op='<'  want="${c#<}" ;;
+      '='*)  op='='  want="${c#=}" ;;
+      *)     op='='  want="$c" ;;
+    esac
+    _ver_cmp "$v" "$want"
+    case "$op" in
+      '>=') [[ "$REPLY" != -1 ]] ;;
+      '<=') [[ "$REPLY" != 1 ]] ;;
+      '>')  [[ "$REPLY" == 1 ]] ;;
+      '<')  [[ "$REPLY" == -1 ]] ;;
+      '=')  [[ "$REPLY" == 0 ]] ;;
+    esac || return 1
+  done
+  return 0
+}
+
+# Ask the harness whether it loads our link (--probe): LOADED active, failed or empty (could not
+# tell), ERROR the harness's reason for a failure.
+#   OpenCode: its server's plugin list (GET /api/plugin), our link's entry: state.status and
+#     state.error. `opencode api` starts OpenCode's background service when none is running.
+#   Pi: `pi --offline -ne -e <link> --list-models` loads only our extension and needs no model;
+#     a load failure is a line `Failed to load extension "<path>": <why>` on its stderr.
+_probe() {
+  local dir="$1" f out line
+  LOADED="" ERROR=""
+  _link_path "$dir"; f="$REPLY"
+  case "$dir" in
+    opencode)
+      command -v opencode >/dev/null 2>&1 || return 0
+      # every entry for our link: a reload that fails keeps the old instance running (active) and
+      # adds a failed one, so any entry not active is the answer. A service just started may answer
+      # before its plugins are loaded: asked again, up to 5 times, 1 s apart
+      local n
+      for n in 1 2 3 4 5; do
+        out=$(_limited 60 opencode api GET "/api/plugin?location[directory]=$HOME" </dev/null 2>/dev/null) || return 0
+        out=$(F="$f" yq -p=json -r '.data[] | select(.source.path == strenv(F)) | .state.status + "\t" + (.state.error // "")' <<< "$out" 2>/dev/null) || return 0
+        [[ -z "$out" && $n -lt 5 ]] || break
+        sleep 1
+      done
+      [[ -n "$out" ]] || { LOADED=failed ERROR="not in OpenCode's plugin list"; return 0; }
+      line=$(grep -v -m1 $'^active\t' <<< "$out") || line=""
+      if [[ -n "$line" ]]; then LOADED="${line%%$'\t'*}" ERROR="${line#*$'\t'}"
+      else LOADED=active
+      fi
+      [[ "$LOADED" == active ]] || LOADED=failed
+      ;;
+    pi)
+      command -v pi >/dev/null 2>&1 || return 0
+      out=$(_limited 60 pi --offline -ne -e "$f" --list-models </dev/null 2>&1 >/dev/null) || true
+      line=$(grep -m1 'Failed to load extension' <<< "$out") || line=""
+      if [[ -n "$line" ]]; then LOADED=failed ERROR="${line#*Failed to load extension }"
+      else LOADED=active
+      fi
+      ;;
+  esac
+  return 0
+}
+
 cmd_hooks_status() {
-  local h agent dir state
+  local h agent dir state version tested probe="${CLI_OPT[probe]:-false}" LOADED ERROR
   _harness_index
   {
     for h in "${HARNESSES[@]}"; do
@@ -1323,7 +1441,25 @@ cmd_hooks_status() {
       # nothing of ours there and no package declares the harness: not installed
       [[ -n "${HARNESS_PKGS[$agent]:-}" || "$state" != missing ]] || state="not installed"
       _adapter_paths "$dir"
-      anfs_row "$agent" "$state" "${HARNESS_PKGS[$agent]:-}" "$ADAPTER" "$TARGET"
+      _adapter_tested "$dir"; tested="$REPLY"
+      version=""
+      [[ "$state" == "not installed" ]] || { _harness_version "$dir"; version="$REPLY"; }
+      LOADED="" ERROR=""
+      if [[ "$state" == ok ]]; then
+        # a version outside what the adapter was tested with: it may not load it (02b)
+        if [[ -n "$version" && -n "$tested" ]] && ! _in_range "$version" "$tested"; then
+          state=untested
+          anfs_json_on || anfs_warn "$agent $version is outside the versions chorus's adapter was tested with ($tested): it may not load it (chorus hooks status --probe asks it)"
+        fi
+        if [[ "$probe" == true && "$dir" != claude ]]; then
+          _probe "$dir"
+          if [[ "$LOADED" == failed ]]; then
+            state=failed
+            anfs_json_on || anfs_warn "$agent does not load chorus's adapter: ${ERROR:-no reason given}"
+          fi
+        fi
+      fi
+      anfs_row "$agent" "$state" "${HARNESS_PKGS[$agent]:-}" "$version" "$tested" "$ADAPTER" "$TARGET" "$LOADED" "$ERROR"
     done
   } | anfs_table
 }

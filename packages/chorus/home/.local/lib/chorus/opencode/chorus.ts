@@ -1,35 +1,41 @@
 /**
- * stack/chorus: the OpenCode adapter (units/chorus.md, plan 02). It only translates OpenCode's
- * plugin hooks into `chorus brief` and `chorus check`; the rules are chorus's. `chorus hooks
- * install` links it as ~/.config/opencode/plugins/chorus.ts (OpenCode loads every .ts and .js in
- * its global config directory's plugins/, through Bun), so it is in every OpenCode session on the
- * machine.
+ * stack/chorus: the OpenCode adapter (units/chorus.md, plans 02 and 02b). It only translates
+ * OpenCode's plugin hooks into `chorus brief` and `chorus check`; the rules are chorus's. `chorus
+ * hooks install` links it as ~/.config/opencode/plugins/chorus.ts (OpenCode loads every .ts and .js
+ * file directly in its global config directory's plugins/, through Bun), so it is in every
+ * OpenCode session on the machine.
  *
- *   experimental.chat.system.transform   `chorus brief` of the session's directory pushed onto
- *                        output.system, worked out once per session (cached by sessionID);
- *                        nothing outside a project.
- *   tool.execute.before  the edit tools (edit, write: args.filePath; apply_patch: every path in
- *                        args.patchText; patch, multiedit and args.path as other versions name
- *                        them), relative to the session's directory, to `chorus --json check`.
- *                        block: throw, the message the reason and the brief (OpenCode fails the
- *                        tool call with it); warn, or a change a skip lets through: the call goes
- *                        on and the message is added to its output (tool.execute.after); not
- *                        governed or allowed: nothing.
- *   shell.env            CHORUS_AGENT=opencode in every shell the session runs: a skip an agent
- *                        runs is refused (77).
+ * Written against OpenCode 2.5.1's plugin API (@opencode/plugin 2.5.1, its promise API; the docs
+ * at opencode.ai/docs/build/plugins and its v1 migration guide, 2026-12-11): a default export
+ * {id, setup}, setup(ctx) registering hooks on ctx's domains. OpenCode 1's {id, server} returning
+ * a hooks object is not loaded by 2.x ("Plugin must export a default definition with an id and an
+ * effect or setup function": a warning in OpenCode's log, nothing else). TESTED below is the range
+ * `chorus hooks status` checks the installed OpenCode against.
+ *
+ *   session.hook("context")         before each model request of a session: `chorus brief` of the
+ *                        session's directory pushed onto event.system as a text part, worked out
+ *                        once per session (cached by sessionID); nothing outside a project.
+ *   tool.hook("execute.before")     the edit tools (edit, write: input.path; patch: every path in
+ *                        input.patchText), relative to the session's directory, to `chorus --json
+ *                        check`. block: throw, the message the reason and the brief (OpenCode
+ *                        fails the tool call with it); warn, or a change a skip lets through: the
+ *                        call goes on and the message is added to its result (execute.after);
+ *                        not governed or allowed: nothing.
+ *   shell.hook("create.before")     CHORUS_AGENT=opencode in every shell the session runs: a skip
+ *                        an agent runs is refused (77).
  *
  * chorus missing or failing is not a block: the edit goes through and the agent is told chorus
  * could not check (fail open, loudly). The only throw is a block.
+ *
+ * The session's directory: the session's own location (ctx.session.get; OpenCode 2 has a cd tool,
+ * so it can move), else ctx.location.directory (where this plugin instance was loaded).
  *
  * Cheap where it does nothing: no chorus process unless chorus's projects directory
  * (CHORUS_CONFIG_HOME, else XDG_CONFIG_HOME/chorus, else ~/.config/chorus) holds a project file,
  * and, for an edit, the path is in a git work tree (a walk up for .git). chorus runs with
  * spawnSync (Bun has node:child_process), an argument array (no shell) and a 5 s timeout. No
- * dependency beyond Node's. Bash commands are not inspected: a shell `git commit` on main is not
- * checked.
- *
- * One export, the default {id, server}: OpenCode calls every export of a plugin file that is not
- * one, so a second export would register the hooks twice.
+ * dependency beyond Node's (the types' import is erased). Bash commands are not inspected: a shell
+ * `git commit` on main is not checked.
  */
 
 import { spawnSync } from "node:child_process";
@@ -37,13 +43,18 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Plugin } from "@opencode-ai/plugin";
+import type { Plugin } from "@opencode/plugin";
 
 const AGENT = "opencode";
 const TIMEOUT_MS = 5000;
-// the tools that change files, and where each names its paths
+// the OpenCode versions this adapter was tested with: `chorus hooks status` reads this line
+// (>=lowest <first-untested); TESTED is not used here
+const TESTED = ">=2.5.1 <2.6.0";
+// the tools that change files, and where each names its paths: OpenCode 2.5.1's edit and write
+// (input.path) and patch (input.patchText; apply_patch is its other name). filePath and multiedit
+// are OpenCode 1's, kept: a path is checked whatever the tool's version calls it
 const PATH_TOOLS = new Set(["edit", "write", "multiedit"]);
-const PATCH_TOOLS = new Set(["apply_patch", "patch"]);
+const PATCH_TOOLS = new Set(["patch", "apply_patch"]);
 
 type Verdict = { kind: "none" } | { kind: "block"; text: string } | { kind: "note"; text: string };
 
@@ -143,7 +154,7 @@ function resolvePath(p: string, dir: string): string {
 function editPaths(tool: string, args: any): string[] {
 	if (!args || typeof args !== "object") return [];
 	if (PATH_TOOLS.has(tool)) {
-		const p = args.filePath ?? args.path;
+		const p = args.path ?? args.filePath;
 		return typeof p === "string" && p ? [p] : [];
 	}
 	if (PATCH_TOOLS.has(tool)) {
@@ -212,34 +223,63 @@ function brief(dir: string): string | null {
 	}
 }
 
-const server: Plugin = async (input: any) => {
-	const directory: string = (input && (input.directory || input.worktree)) || process.cwd();
+// A tool result with <text> added to what the model reads (content: a string, parts, or none,
+// when OpenCode makes it from output)
+function withNote(result: any, text: string): any {
+	const r = result && typeof result === "object" ? result : {};
+	const c = r.content;
+	let content: any;
+	if (typeof c === "string") content = c ? `${c}\n\n${text}` : text;
+	else if (Array.isArray(c)) content = [...c, { type: "text", text }];
+	else if (r.output !== undefined) content = [{ type: "text", text: typeof r.output === "string" ? r.output : JSON.stringify(r.output) }, { type: "text", text }];
+	else content = text;
+	return { ...r, content };
+}
+
+async function setup(ctx: any) {
+	const fallback: string = (ctx && ctx.location && ctx.location.directory) || process.cwd();
 	// the brief of each session: sessionID -> text (null: none)
 	const briefs = new Map<string, string | null>();
-	// messages for a tool call that goes on, added to its output: callID -> text
+	// messages for a tool call that goes on, added to its result: call id -> text
 	const notes = new Map<string, string>();
 
-	return {
-		"experimental.chat.system.transform": async (inp: any, output: any) => {
-			try {
-				const sid = inp && inp.sessionID;
-				if (!sid || !output || !Array.isArray(output.system)) return;
-				let b = briefs.get(sid);
-				if (b === undefined) {
-					b = brief(directory);
-					briefs.set(sid, b);
-				}
-				if (b) output.system.push(b);
-			} catch {
-				// the brief is help, never a reason to stop a request
+	// the session's directory (its location, which a cd moves), else where the plugin loaded
+	async function dirOf(sessionID: any): Promise<string> {
+		try {
+			if (sessionID && ctx.session && typeof ctx.session.get === "function") {
+				const s: any = await ctx.session.get({ sessionID });
+				const d = s && ((s.location && s.location.directory) || (s.data && s.data.location && s.data.location.directory));
+				if (typeof d === "string" && d) return d;
 			}
-		},
+		} catch {
+			// the plugin's own location below
+		}
+		return fallback;
+	}
 
-		"tool.execute.before": async (inp: any, output: any) => {
-			const said: string[] = [];
-			let blocked = "";
-			try {
-				const paths = editPaths(inp && inp.tool, output && output.args);
+	await ctx.session.hook("context", async (event: any) => {
+		try {
+			const sid = event && event.sessionID;
+			if (!sid || !Array.isArray(event.system)) return;
+			let b = briefs.get(sid);
+			if (b === undefined) {
+				b = hasProjects() ? brief(await dirOf(sid)) : null;
+				briefs.set(sid, b);
+			}
+			if (b) event.system.push({ type: "text", text: b });
+		} catch {
+			// the brief is help, never a reason to stop a request
+		}
+	});
+
+	await ctx.tool.hook("execute.before", async (event: any) => {
+		const said: string[] = [];
+		let blocked = "";
+		try {
+			const paths = editPaths(event && event.tool, event && event.input);
+			if (paths.length && hasProjects()) {
+				const needDir = paths.some((p) => !path.isAbsolute(p) && p !== "~" && !p.startsWith("~/"));
+				const directory = needDir ? await dirOf(event.sessionID) : fallback;
 				for (const p of paths) {
 					let abs = p;
 					let v: Verdict;
@@ -255,24 +295,31 @@ const server: Plugin = async (input: any) => {
 					}
 					if (v.kind === "note") said.push(v.text);
 				}
-			} catch (e: any) {
-				said.push(couldNot("this change", e));
 			}
-			if (blocked) throw new Error(blocked);
-			if (said.length && inp && inp.callID) notes.set(inp.callID, said.join("\n\n"));
-		},
+		} catch (e: any) {
+			said.push(couldNot("this change", e));
+		}
+		if (blocked) throw new Error(blocked);
+		if (said.length && event && event.id) notes.set(event.id, said.join("\n\n"));
+	});
 
-		"tool.execute.after": async (inp: any, output: any) => {
-			const text = inp && notes.get(inp.callID);
-			if (!text) return;
-			notes.delete(inp.callID);
-			if (output && typeof output.output === "string") output.output = output.output ? `${output.output}\n\n${text}` : text;
-		},
+	await ctx.tool.hook("execute.after", async (event: any) => {
+		const text = event && notes.get(event.id);
+		if (!text) return;
+		notes.delete(event.id);
+		try {
+			if (event.status === "completed") event.result = withNote(event.result, text);
+		} catch {
+			// the note is help
+		}
+	});
 
-		"shell.env": async (_inp: any, output: any) => {
-			if (output && output.env) output.env.CHORUS_AGENT = AGENT;
-		},
-	};
-};
+	await ctx.shell.hook("create.before", async (event: any) => {
+		if (event && event.env) event.env.CHORUS_AGENT = AGENT;
+	});
+}
 
-export default { id: "chorus", server };
+// The only export: the definition OpenCode 2 validates ({id, setup}; Plugin.define is the identity,
+// so it is not imported: the module needs nothing at run time beyond Node's)
+const plugin: Plugin.Plugin = { id: "chorus", setup };
+export default plugin;

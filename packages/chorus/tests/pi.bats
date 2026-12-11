@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # The Pi adapter: ~/.local/lib/chorus/pi/chorus.ts loaded by adapter.mjs (node, its types
 # stripped) with a fake ExtensionAPI, its handlers called with recorded events (before_agent_start,
-# tool_call, tool_result). jq only checks the JSON here.
+# tool_call, tool_result). jq only checks the JSON here. A real Pi 1.9.0 process loading it, driven
+# by a scripted model, was run by hand (02-harnesses/log.md, 02b).
 # Run: bats packages/chorus/tests/pi.bats </dev/null
 
 load helper
@@ -37,6 +38,19 @@ recording_chorus() {
   [ "$(jf "$output" .call.block)" = true ]
   # the handlers the extension registers
   [ "$(jf "$output" '.handlers | join(",")')" = "before_agent_start,tool_call,tool_result" ]
+  # the range chorus hooks status reads
+  grep -qE '^const TESTED = ">=1\.9\.0 <1\.10\.0";$' "$PI"
+}
+
+@test "tool_call, a codemode script's call (Pi 1.9: <parent>/<n>, parentToolCallId): checked the same" {
+  governed
+  run adapter pi "$PI" edit write "src/a.sh" "$HOME/repo" nested
+  [ "$(jf "$output" .call.block)" = true ]
+  [[ "$(jf "$output" .call.reason)" == *"$HOME/repo/src/a.sh is on the default branch"* ]]
+  governed warn
+  run adapter pi "$PI" edit write "src/a.sh" "$HOME/repo" nested
+  [ "$(jf "$output" .call)" = null ]
+  [[ "$(jf "$output" '.result.content[-1].text')" == "chorus: warning: $HOME/repo/src/a.sh"* ]]
 }
 
 @test "tool_call: a relative path (against the run's cwd), Pi's @ and ~; other tools are not checked" {

@@ -93,12 +93,35 @@ skip early (an end record: the file is only appended to).
 
 Each harness gets a thin adapter that only translates its events into `chorus brief` and `chorus
 check`, in `~/.local/lib/chorus/<harness>/` (one link): Claude Code, OpenCode and Pi. `chorus hooks
-status` lists the three (`HARNESS STATUS PACKAGE`: the adapter's state, `ok`, `missing`,
-`outdated`, `invalid`, `refused`, or `not installed` when no installed package declares the
-harness's `meta.agent` and nothing of ours is there; `--json` adds `adapter`, the adapter's file,
-and `target`, where it is written); `hooks install` writes the adapter of each installed harness
-and says which it skipped; `hooks remove` takes every one out. `install.sh` runs `install` and
-`remove`. **Installing a harness after chorus does not wire it: run `chorus hooks install`.**
+status` lists the three (`HARNESS STATUS PACKAGE VERSION TESTED`): `VERSION` is the installed
+harness's own (`opencode --version`, `pi --version`; `-` unknown), `TESTED` the versions its adapter
+was tested with (the adapter's `const TESTED = "<range>";` line; Claude Code's declares none), and
+`STATUS` the adapter's state: `ok`, `untested` (in place, but the harness's version is outside
+`TESTED`; a warning names both), `failed` (`--probe` only: the harness will not load it, with its
+reason), `missing`, `outdated`, `invalid`, `refused`, or `not installed` when no installed package
+declares the harness's `meta.agent` and nothing of ours is there. `--json` adds `adapter` (the
+adapter's file), `target` (where it is written), and with `--probe`, `loaded` (`active`, `failed`)
+and `error`. `hooks install` writes the adapter of each installed harness and says which it
+skipped; `hooks remove` takes every one out. `install.sh` runs `install` and `remove`.
+**Installing a harness after chorus does not wire it: run `chorus hooks install`.**
+
+**What `ok` proves, and what it does not.** `ok` says the adapter is where the harness loads it
+from (our link, to the installed adapter; Claude Code's handlers in its settings) and that the
+harness's version is one the adapter was tested with. It does not say the harness loads it: a
+harness that fails to load a plugin only logs it (OpenCode 2.5.1 rejected 0.2.0's plugin with a
+warning in its log, and chorus failed open while `status` said `ok`: 02b). `--probe` asks the
+harness itself, for OpenCode and Pi:
+
+- OpenCode: its server's plugin list (`opencode api GET /api/plugin`), our link's entry `active`
+  or `failed` with OpenCode's reason. It starts OpenCode's background service when none is running.
+  A service that is already running keeps a plugin it loaded before: after an adapter changes,
+  `opencode service restart`, then probe.
+- Pi: `pi --offline -ne -e <our link> --list-models`, which loads only our extension and needs no
+  model; a load failure is a `Failed to load extension` line on its stderr.
+
+Neither proves the adapter's handlers behave in that version: that is what `TESTED` records (real
+sessions, `02-harnesses/log.md`). A harness upgraded past `TESTED` shows `untested` until stack/chorus
+ships an adapter tested with it.
 
 Every adapter does the same three things, and no rule of its own: the brief at the start (`chorus
 brief` of the session's directory); every edit checked (`chorus --json check -- <absolute path>`,
@@ -136,18 +159,25 @@ object, or a link, is refused. Remove deletes the file when nothing else is left
 `~/.local/lib/chorus/opencode/chorus.ts`, a plugin (TypeScript, run by OpenCode under Bun; no
 dependency beyond Node's built-ins), linked as `~/.config/opencode/plugins/chorus.ts`
 (`$XDG_CONFIG_HOME/opencode/plugins/`, OpenCode's global plugin directory; its `opencode.json` is
-not touched). One export, the default `{id: "chorus", server}`.
+not touched). Written for OpenCode 2's plugin API (`@opencode/plugin` 2.5.1, tested with OpenCode
+2.5.1: `TESTED` `>=2.5.1 <2.6.0`): one export, the default `{id: "chorus", setup}`; `setup(ctx)`
+registers the hooks below. OpenCode 1's `{id, server}` (chorus 0.2.0) does not load in 2.x.
 
 | Hook | What |
 | --- | --- |
-| `experimental.chat.system.transform` | `chorus brief` of the session's directory pushed onto `output.system`, worked out once per session (cached by `sessionID`); nothing outside a project |
-| `tool.execute.before` | `edit`, `write` (`args.filePath`; `args.path` and `multiedit` too, as other versions name them), `apply_patch` and `patch` (every `*** Add/Update/Delete File:` and `*** Move to:` path in `args.patchText`). block: throws, the message the reason and the brief (OpenCode fails the call with it); warn, a skip's let-through, chorus unable to check: added to the tool's output (`tool.execute.after`) |
-| `shell.env` | `CHORUS_AGENT=opencode` in every shell the session runs |
+| `ctx.session.hook("context")` | before each model request: `chorus brief` of the session's directory pushed onto `event.system` as a text part, worked out once per session (cached by `sessionID`); nothing outside a project |
+| `ctx.tool.hook("execute.before")` | `edit`, `write` (`input.path`; OpenCode 1's `filePath` and `multiedit` too), `patch` and its other name `apply_patch` (every `*** Add/Update/Delete File:` and `*** Move to:` path in `input.patchText`). block: throws, the message the reason and the brief (OpenCode fails the call with it, and the model reads it); warn, a skip's let-through, chorus unable to check: added to the tool's result as a text part (`execute.after`) |
+| `ctx.shell.hook("create.before")` | `CHORUS_AGENT=opencode` in every shell the session runs |
+
+The session's directory is the session's own location (`ctx.session.get`: OpenCode 2 has a `cd`
+tool), else `ctx.location.directory`, where the plugin was loaded.
 
 ### Pi
 
 `~/.local/lib/chorus/pi/chorus.ts`, an extension (TypeScript, loaded by Pi through jiti),
 linked as `~/.pi/agent/extensions/chorus.ts` (`$PI_CODING_AGENT_DIR/extensions/` when set).
+Tested with Pi 1.9.0 (`TESTED` `>=1.9.0 <1.10.0`); the events it uses are 1.4.0's, unchanged. A
+codemode script's tool calls reach `tool_call` too, and are checked the same way.
 
 | Event | What |
 | --- | --- |
@@ -201,5 +231,8 @@ tagged `slow`: `bats --filter-tags '!slow'` skips it), `brief.bats`, `skip.bats`
 (the hook with fixture inputs; the writer's merge, ownership, refusals and states), `opencode.bats`
 and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or later, its types
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
-else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`), `hooks.bats` (install,
-status, remove for the three) and `chorus.bats` (the documents).
+else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
+2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
+`TESTED` and `--probe`, with stub `opencode` and `pi`) and `chorus.bats` (the documents). The
+adapters in the harnesses themselves (real OpenCode 2.5.1 sessions; Pi 1.9.0 driven by a scripted
+model) were run by hand: `02-harnesses/log.md`, 02b.
