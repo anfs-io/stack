@@ -1,5 +1,5 @@
-version: 0.1.3
+version: 0.1.4
 author: rjayroach
-description: Neovim, with ripgrep and its plugin config
+description: Neovim, with ripgrep, the tree-sitter CLI (builds parsers) and its plugin config
 categories: [pde]
-brew: [neovim, ripgrep]
+brew: [neovim, ripgrep, tree-sitter-cli]

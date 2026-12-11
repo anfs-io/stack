@@ -7,9 +7,10 @@ return {
     "nvim-tree/nvim-web-devicons",
     "MunifTanjim/nui.nvim",
   },
-  config = function()
-		vim.keymap.set("n", "<C-n>", ":Neotree filesystem reveal left<CR>", {})
-		vim.keymap.set("n", "<leader>bf", ":Neotree buffers reveal float<CR>", {})
+  config = function(_, opts)
+    require("neo-tree").setup(opts)
+    vim.keymap.set("n", "<C-n>", ":Neotree filesystem reveal left<CR>", {})
+    vim.keymap.set("n", "<leader>bf", ":Neotree buffers reveal float<CR>", {})
   end,
   opts = {
     filesystem = {
@@ -27,25 +28,20 @@ return {
         never_show = { ".git" },
       },
     },
-  },
-  -- require('neo-tree').setup({
     window = {
       mappings = {
+        -- J / K: jump to the last / first item in the current folder
         ["J"] = function(state)
-          local tree = state.tree
-          local node = tree:get_node()
-          local siblings = tree:get_nodes(node:get_parent_id())
-          local renderer = require('neo-tree.ui.renderer')
-          renderer.focus_node(state, siblings[#siblings]:get_id())
+          local node = state.tree:get_node()
+          local siblings = state.tree:get_nodes(node:get_parent_id())
+          require("neo-tree.ui.renderer").focus_node(state, siblings[#siblings]:get_id())
         end,
         ["K"] = function(state)
-          local tree = state.tree
-          local node = tree:get_node()
-          local siblings = tree:get_nodes(node:get_parent_id())
-          local renderer = require('neo-tree.ui.renderer')
-          renderer.focus_node(state, siblings[1]:get_id())
-        end
-      }
+          local node = state.tree:get_node()
+          local siblings = state.tree:get_nodes(node:get_parent_id())
+          require("neo-tree.ui.renderer").focus_node(state, siblings[1]:get_id())
+        end,
+      },
     },
-    -- })
+  },
 }

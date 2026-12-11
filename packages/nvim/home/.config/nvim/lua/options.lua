@@ -66,7 +66,7 @@ vim.filetype.add({
 })
 
 -- Disable LSP warnings
-vim.lsp.set_log_level("off")
+vim.lsp.log.set_level("off")
 
 -- Jump to the NEXT warning/error using 'gw'
 -- vim.keymap.set('n', 'gw', vim.diagnostic.goto_next, { desc = "Go to next diagnostic" })

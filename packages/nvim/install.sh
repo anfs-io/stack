@@ -1,5 +1,6 @@
 # nvim
 
 post_install() {
-  nvim --headless "+Lazy! sync" +qa
+  # Sync plugins, then wait for the treesitter parsers to build.
+  nvim --headless "+Lazy! sync" "+TSInstallWait" +qa
 }

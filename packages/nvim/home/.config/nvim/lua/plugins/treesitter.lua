@@ -49,10 +49,24 @@ local treesitter_configs = load_treesitter_configs()
 
 return {
   "nvim-treesitter/nvim-treesitter",
+  branch = "main",
+  lazy = false,
   build = ":TSUpdate",
   config = function()
-    require("nvim-treesitter").setup({
-      ensure_installed = merge_ensure_installed(treesitter_configs),
+    -- Builds missing parsers in the background and returns a task.
+    local install = require("nvim-treesitter").install(merge_ensure_installed(treesitter_configs))
+
+    -- For install.sh: wait for that install to finish before a headless run quits.
+    vim.api.nvim_create_user_command("TSInstallWait", function()
+      install:wait(600000) -- ms
+    end, { desc = "Wait for the configured parsers to finish installing" })
+
+    -- Highlight with treesitter wherever a parser exists (pcall skips filetypes without one).
+    vim.api.nvim_create_autocmd("FileType", {
+      group = vim.api.nvim_create_augroup("treesitter-highlight", { clear = true }),
+      callback = function(args)
+        pcall(vim.treesitter.start, args.buf)
+      end,
     })
   end,
 }

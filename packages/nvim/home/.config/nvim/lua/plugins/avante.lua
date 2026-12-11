@@ -2,7 +2,8 @@ return {
   "yetone/avante.nvim",
   event = "VeryLazy",
   lazy = false,
-  version = false, -- set this if you want to always pull the latest change
+  -- A release, so the prebuilt native libraries (see build) match the Lua code.
+  tag = "v0.5.0",
   opts = {
   ---@alias Provider "claude" | "openai" | "azure" | "gemini" | "cohere" | "copilot" | string
   provider = "claude", -- Recommend using Claude
@@ -10,10 +11,9 @@ return {
   providers = {
     claude = {
       endpoint = "https://api.anthropic.com",
-      model = "claude-sonnet-4-20250514",
+      model = require("env").get("NVIM_AVANTE_MODEL", "claude-sonnet-5-5"),
       extra_request_body = {
         max_tokens = 20480,
-        temperature = 0,
       },
     },
   },
@@ -77,7 +77,6 @@ return {
   windows = {
     ---@type "right" | "left" | "top" | "bottom"
     position = "right", -- the position of the sidebar
-    wrap = true, -- similar to vim.o.wrap
     width = 30, -- default % based on available width
     sidebar_header = {
       enabled = true, -- true, false to enable/disable the header
@@ -119,9 +118,10 @@ return {
   },
     -- add any opts here
   },
-  -- if you want to build from source then do `make BUILD_FROM_SOURCE=true`
-  build = "make",
-  -- build = "powershell -ExecutionPolicy Bypass -File Build.ps1 -BuildFromSource false" -- for windows
+  -- Download avante's prebuilt native libraries for this version (no Rust toolchain needed).
+  build = function()
+    require("avante.api").build({ source = false })
+  end,
   dependencies = {
     "stevearc/dressing.nvim",
     "nvim-lua/plenary.nvim",
