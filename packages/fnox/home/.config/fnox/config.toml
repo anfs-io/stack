@@ -17,8 +17,10 @@
 
 # The daemon keeps resolved values in memory until it exits: after idle_timeout with no request,
 # or `fnox daemon stop`. How long one value is kept is its provider's cache_ttl / max_cache_ttl,
-# which vsm writes (VSM_CACHE_TTL, VSM_MAX_CACHE_TTL; stack/vsm's README, "fnox's cache"). A
-# wrapped command's daemon is `fnox --if-missing error daemon status --verbose`, not the plain one.
+# which vsm writes (VSM_CACHE_TTL, VSM_MAX_CACHE_TTL; stack/vsm's README, "fnox's cache"). 8h, as
+# long as VSM_CACHE_TTL's default (fnox's own default too): the value's lifetime decides, not the
+# daemon exiting first. A wrapped command's daemon is `fnox --if-missing error daemon status
+# --verbose`, not the plain one.
 [daemon]
 enabled = true
-idle_timeout = "4h"
+idle_timeout = "8h"

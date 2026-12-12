@@ -88,7 +88,9 @@ ANTHROPIC_API_KEY = { provider = "personal", value = "op://<vault>/anthropic/key
 PI__ANTHROPIC_API_KEY = { provider = "personal", value = "op://<vault>/anthropic-pi/key", env = "exec" }
 ```
 
-`pi` then gets the second as `ANTHROPIC_API_KEY`, and every other tool the first. Characters other
+`pi` then gets the second as `ANTHROPIC_API_KEY`, and every other tool the first. `vsm secret add
+ANTHROPIC_API_KEY --for pi --item anthropic-pi` writes that line; `vsm secret ls` shows which
+commands get each name. Characters other
 than letters and digits become `_`: `claude-code` reads `CLAUDE_CODE__ANTHROPIC_API_KEY`. Inside a
 project whose `fnox.toml` declares `ANTHROPIC_API_KEY`, the project's wins, for pi too.
 
@@ -102,19 +104,24 @@ imports after your values files. These are the only providers: a secret names it
 ## The cache
 
 fnox's daemon keeps each value it fetched in memory, never on disk. A value stays until the
-daemon exits, which it does after four hours with no request (`idle_timeout` in
+daemon exits, which it does after eight hours with no request (`idle_timeout` in
 `~/.config/fnox/config.toml`), or until a lifetime on its provider runs out. vsm sets those
 (stack/vsm's README, "fnox's cache"): `VSM_CACHE_TTL`, default `8h`, drops a value nothing has
-read for that long; `VSM_MAX_CACHE_TTL` (default none) bounds how long any value is kept, so a
+read for that long. The two are a pair: with both at 8h, the value's lifetime decides when it is
+fetched again, not the daemon exiting first (a shorter `idle_timeout` would end every value at
+the first idle stretch, overnight or a long break, whatever vsm set); `VSM_MAX_CACHE_TTL` (default none) bounds how long any value is kept, so a
 changed vault item is seen by then; an account's `cache_ttl:` in `accounts.yml` beats both.
 `vsm config set VSM_CACHE_TTL=4h` writes the providers again.
 
 A wrapped command fetches again, and may ask 1Password, when:
 - its value is not cached for this directory: a directory with a project `fnox.toml` has its own
-  entries, so the first run of `gh` in each project fetches once;
+  entries, so the first run of `gh` in each project fetches once, your keys too (fnox keys its
+  cache on the config's content). That is accepted: once per project, then cached there;
 - a config file it loads changed (a values file edited, vsm's providers rewritten): every entry
   of that config is fetched again once;
-- the daemon exited (four idle hours), or `fnox daemon stop`/`clear` ran.
+- vsm wrote its providers again (`vsm init`, `vsm config set`, or any vsm command finding them
+  stale: it says so);
+- the daemon exited (eight idle hours), or `fnox daemon stop`/`clear` ran.
 
 `fnox daemon status` alone shows the daemon of plain fnox commands and the prompt hook, which holds
 nothing of ours: the wrapper asks another one (`--if-missing error`). See the wrapper's with

@@ -100,8 +100,9 @@ socket. A changed values file is picked up by a running daemon; `fnox daemon sto
 cache.
 
 **The cache** (fnox 1.52, `tests/cache.bats`; anfs-dev `units/secrets/03-values/log.md`):
-- With no lifetime set, a value is kept until the daemon exits (`idle_timeout`, 4h here; fnox's
-  default 8h). `cache_ttl` on a provider is sliding (each read restarts it), `max_cache_ttl`
+- With no lifetime set, a value is kept until the daemon exits (`idle_timeout`, 8h here, fnox's
+  default too, and `VSM_CACHE_TTL`'s: so vsm's lifetime decides, not the daemon exiting first;
+  `tests/cache.bats` pins the pair). `cache_ttl` on a provider is sliding (each read restarts it), `max_cache_ttl`
   absolute from the fetch; either expiring means the next read fetches. Both are fnox's keys on
   any provider (and `[daemon]`, and a secret); vsm writes them on the providers it generates
   (`VSM_CACHE_TTL`, default 8h; `VSM_MAX_CACHE_TTL`; an account's own in `accounts.yml`). A value
@@ -109,7 +110,10 @@ cache.
 - Entries are keyed on the config set (a directory with a project `fnox.toml` has its own: the
   first wrapped run in each project fetches), on the config files' content (an edit, or vsm
   rewriting its providers, fetches everything once), and on every `FNOX_*` variable of the caller
-  (`FNOX_SHELL` included). Not on other variables, nor on a file's mtime.
+  (`FNOX_SHELL` included). Not on other variables, nor on a file's mtime. A project's secrets
+  and the person's used in it are fetched once per project: accepted (anfs-dev
+  `units/vsm/04-secret/plan.md`, 3.3), `share_across_commands` and `socket_scope = "user"` not
+  tried.
 - `socket_scope = "context"` (the default): `--if-missing`, a profile or `--no-defaults` select
   another daemon. The wrapper's `get --if-missing error` is not the daemon `fnox daemon status`
   shows, nor the prompt hook's: `fnox --if-missing error daemon status --verbose` is the

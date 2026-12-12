@@ -115,3 +115,18 @@ calls() { wc -l < "$LOG" | tr -d ' '; }
     [[ "$output" == *"invalid cache_ttl"* ]]
   done
 }
+
+@test "the shipped config: the daemon idles out after 8h, vsm's VSM_CACHE_TTL default, and fnox takes it" {
+  local shipped="$PKG/home/.config/fnox/config.toml" vsm_env="$PKG/../vsm/home/.config/vsm/vsm.env" idle ttl
+  idle=$(yq -p toml -r '.daemon.idle_timeout' "$shipped")
+  [ "$idle" = 8h ]
+  # the pair: a value's lifetime (vsm's, on the provider) decides, not the daemon exiting first
+  ttl=$(sed -n 's/^#VSM_CACHE_TTL=//p' "$vsm_env")
+  [ "$ttl" = "$idle" ]
+  [ "$(yq -p toml -r '.daemon.enabled' "$shipped")" = true ]
+  # the real fnox, through its daemon, with the shipped config as the person has it
+  cp "$shipped" "$CFG/config.toml"
+  provider 'cache_ttl = "8h"'
+  get; get
+  [ "$(calls)" = 1 ]
+}
