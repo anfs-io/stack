@@ -172,7 +172,7 @@ first, its value from a hidden prompt at a terminal (asked twice) or from stdin,
 vsm item add takes it: never an argument, never echoed, never logged.
 Warns when no installed package declares NAME for a command (stack/fnox's
 \$XDG_STATE_HOME/fnox/wraps): nothing would get it. A name your fnox files declare
-already is refused (73)." \
+already is refused (73), and so is a vault working secrets must not be in (Private)." \
   --opt "--for CMD: Only this command gets it (writes <CMD>__NAME)" \
   --opt "--item ITEM: The item it points at (a title or an id); without it, a new item" \
   --opt "--vault VAULT: The declared vault the item is in, or where the new one is made" \
@@ -1120,6 +1120,15 @@ cmd_secret_add() {
       [[ "$t" != "$title" ]] || anfs_fail 73 "vault $vault has an item titled $title already: vsm secret add $var${cmd:+ --for $cmd} --item $title --vault $vault"
     done <<< "$REPLY"
     ref=$(vsm_call "$type" ref "$vault" "$title" "$field") || anfs_die "the $type plugin could not write a reference"
+  fi
+
+  # Working secrets never live in a vault its type keeps for the person (Private, Personal): the
+  # rule vsm status checks (units/vsm.md, decision 7)
+  vsm_private_vaults "$a"
+  if grep -qxF -- "${VSM_V_NAME[v]}" <<< "$REPLY"; then
+    local how=""
+    $new || how=" (vsm item mv $title --to <vault>)"
+    anfs_fail 1 "vault ${VSM_V_NAME[v]} is one working secrets must not be in (${VSM_A_TYPE[a]} keeps it for you alone): put the item in your dev or ops vault$how"
   fi
 
   # Who will get it: a command whose installed package declares the variable

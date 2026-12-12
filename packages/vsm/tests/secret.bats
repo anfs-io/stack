@@ -347,3 +347,24 @@ ANTHROPIC_API_KEY	missing	~/proj/fnox.toml	rj-ops/Anthropic	opencode pi" ]
   [ "$(field PI__ANTHROPIC_API_KEY 5)" = pi ]
   [ "$(field ANTHROPIC_API_KEY 5)" = opencode ]
 }
+
+@test "secret add: never into a vault working secrets must not be in, declared or not" {
+  values_file <<'EOF'
+[secrets]
+EOF
+  backend_vault ACC1ROTEOH Private "" private
+  backend_item ACC1ROTEOH Private ID-AV avante credential av-SECRET9
+  cat >> "$SRC_FILES/vaults.yml" <<'EOF'
+- name: Private
+  account: roteoh
+  kind: user
+  purpose: dev
+EOF
+  run "$VSM" secret add AVANTE_ANTHROPIC_API_KEY --item avante -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"vault Private is one working secrets must not be in"*"(vsm item mv avante --to <vault>)"* ]]
+  run bash -c 'printf x-SECRET9 | "$1" secret add NEW_KEY --vault Private -y' _ "$VSM"
+  [ "$status" -eq 1 ]
+  not backend_value ACC1ROTEOH Private NEW_KEY
+  [ "$(cat "$VALUES")" = "[secrets]" ]
+}
