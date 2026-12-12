@@ -43,11 +43,12 @@ registration needs no guard: without stack/ssh the event never fires.
 3. **The token is declared per directory, never globally.** The handler forwards
    whatever the current directory resolves; a global declaration forwards it
    everywhere, including to third-party hosts.
-4. **Secrets resolve through the configured provider.** A bare
-   `{ value = "op://..." }` resolves through the 1Password provider, with or
-   without `default_provider`. Naming `provider = "onepass"` matters only when a
-   file configures more than one provider; `opm link` names it on every secret
-   it writes.
+4. **Every secret names its provider** (`provider = "onepass"`). A bare
+   `{ value = "op://..." }` resolves through 1Password only while it is the one
+   provider configured; a second one anywhere that applies (a directory's
+   `fnox.toml`, vsm's providers) and it resolves through neither: fnox warns
+   "not found" and exits 0 (stack/fnox's AGENTS.md, "Precedence", tested).
+   `opm link` names it on every secret it writes.
 5. **The token never enters argv.** Not in the ssh command line (SendEnv carries
    it), not in `op item create` (piped as JSON on stdin). argv is world-readable
    via `ps`. The vsm plugin passes only names and stamps.

@@ -197,16 +197,18 @@ DATABASE_URL             = { provider = "onepass", value = "postgres/url", env =
 ```
 
 Both load (the package files through the config stack/fnox generates); the directory file wins
-on a key collision. `fnox config-files`
-shows what applies where.
+on a key collision, and its `[providers.onepass]` replaces the package files' for every secret
+in that directory, theirs included (here: `vault = "lgat"`). `fnox config-files` shows what
+applies where, `fnox list --sources` which file each secret comes from.
 
 Three details matter:
 
-- **Secrets resolve through the configured provider.** A bare
-  `{ value = "op://..." }` resolves through the 1Password provider, with or
-  without `default_provider`; `provider = "onepass"` matters only when a file
-  configures more than one provider, to say which one. (`fnox list` labels a
-  bare value `stored value` and a named one `provider (onepass)`; both resolve.)
+- **Every secret names its provider.** A bare `{ value = "op://..." }`
+  resolves through 1Password only while it is the one provider configured. With
+  a second one anywhere that applies (a directory's `fnox.toml`, vsm's
+  providers), it resolves through neither: fnox warns "not found" and the
+  command runs without it. (`fnox list` labels a bare value `stored value` and a
+  named one `provider (onepass)`.)
 - **`OP_SERVICE_ACCOUNT_TOKEN` belongs in a directory config, never the global
   one.** The ssh handler forwards whatever the current directory resolves; declared
   globally, it would be forwarded from everywhere, including to github.com.
@@ -214,8 +216,8 @@ Three details matter:
   keeps the token out of your environment entirely, so nothing started in that
   directory — editor, language server, coding agent — can read it; the handler
   fetches it with `fnox get` for the ssh process alone. `env = "exec"` keeps
-  other secrets out of the ambient environment too, and out of fnox's
-  `precmd`/`chpwd` hook, which would otherwise resolve them on every `cd`.
+  other secrets out of the ambient environment too, and out of fnox's prompt
+  hook, which would otherwise fetch them each time you `cd` into the directory.
 
 ## Remote hosts
 
@@ -277,8 +279,8 @@ canned op 2.39 JSON (`tests/vsm-plugin.bash`) and runs stack/vsm's suites agains
 |---|---|
 | `op whoami` says not signed in | enable Settings → Developer → Integrate with 1Password CLI |
 | remote `printenv OP_SERVICE_ACCOUNT_TOKEN` is empty | `AcceptEnv` missing; check `sudo sshd -T \| grep -i acceptenv` on the remote. sshd drops unaccepted variables silently |
-| a secret resolves through the wrong provider | the file configures more than one provider and the secret does not name `provider = "onepass"` |
-| Touch ID prompts on every `cd` | a secret is missing `env = "exec"` |
+| a secret does not resolve, and fnox says "not found" | more than one provider applies and the secret does not name `provider = "onepass"` |
+| Touch ID prompts on `cd` into a directory | a secret there is missing `env = "exec"` |
 | the token is forwarded from directories it should not be | it is declared in the global config; move it to a `fnox.toml` |
 | `ssh` should not forward this time | `ssh --no-op <host>` |
 | which config applies here? | `fnox config-files` |
