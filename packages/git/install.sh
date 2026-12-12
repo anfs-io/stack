@@ -5,12 +5,14 @@
 #   github     sign in with gh, and put your ssh key (the key step's, when there is one) on your account
 #   publish    your git config into your own repo, and that repo onto GitHub when asked (--repo new)
 
-# gh's token as the shell's gh gets it (stack/fnox's fnox_wrap): GH_TOKEN from your layer's
-# ~/.config/fnox/git.toml, read with that file named so it works before a shell has run fnox.sh
+# gh's token as the shell's gh gets it (stack/fnox's fnox_wrap): GH_TOKEN through fnox's generated
+# global config, which stack/fnox's fnox.sh writes first when no shell has run it yet (onboarding)
 _git_gh_env() {
-  local file="$XDG_CONFIG_HOME/fnox/git.toml" token
-  [[ -z "${GH_TOKEN:-}" && -f "$file" ]] && command -v fnox >/dev/null 2>&1 || return 0
-  token=$(fnox --config "$file" --if-missing error get GH_TOKEN 2>/dev/null) && [[ -n "$token" ]] || return 0
+  local fnox_sh="$XDG_CONFIG_HOME/sh/20-tools/fnox.sh" token
+  [[ -z "${GH_TOKEN:-}" && -f "$fnox_sh" ]] && command -v fnox >/dev/null 2>&1 || return 0
+  # fnox.sh writes the generated config and points fnox at it; without ANFS_SHELL it activates nothing
+  token=$(ANFS_SHELL='' "${BASH:-bash}" --norc --noprofile -c \
+    '. "$1" && exec fnox --if-missing error get GH_TOKEN' _ "$fnox_sh" 2>/dev/null) && [[ -n "$token" ]] || return 0
   export GH_TOKEN="$token"
 }
 
