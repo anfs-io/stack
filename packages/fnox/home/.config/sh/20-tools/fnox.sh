@@ -94,7 +94,9 @@ fnox_wrap() {
   # The prefix: the command upper-cased, every other character `_` (each shell's own syntax)
   if [ -n "${ZSH_VERSION-}" ]; then eval 'pre=${(U)cmd}'; else eval 'pre=${cmd^^}'; fi
   pre=${pre//[!A-Z0-9]/_}
-  def=$(typeset -f "$cmd" 2>/dev/null) || def=''
+  # Only a function has a definition to read: `$(…)` forks, so not for a plain command (shell start)
+  def=''
+  if typeset -f "$cmd" >/dev/null 2>&1; then def=$(typeset -f "$cmd"); fi
   case $def in
     *_fnox_wrap_run*)
       # Wrapped already: keep its VARs (`_fnox_wrap_run <cmd> <prefix> <VAR>... --`), add the new
