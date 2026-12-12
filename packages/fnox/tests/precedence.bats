@@ -189,7 +189,7 @@ proj again calls=2 EXPORTED=set EXEC=" ]
   [ "$output" = "pass:exported pass:person" ]
 }
 
-@test "fnox reads any fnox.toml where it runs: mise's conf.d/fnox.toml breaks fnox in that directory" {
+@test "fnox reads any fnox.toml where it runs: so mise's conf.d file is fnox-tool.toml, which fnox ignores and mise reads" {
   printf '[providers.pw]\ntype = "password-store"\n[secrets]\nKEY = { provider = "pw", value = "k", env = "exec" }\n' > "$CFG/person.toml"
   generate
   mkdir -p "$T/config/mise/conf.d"
@@ -199,4 +199,14 @@ proj again calls=2 EXPORTED=set EXEC=" ]
   [ "$status" -ne 0 ] && [[ "$output" == *"unknown field \`tools\`"* ]]
   run fx fnox list --sources
   [ "$status" -ne 0 ]
+  # The package ships the name fnox does not read
+  [ ! -e "$PKG/home/.config/mise/conf.d/fnox.toml" ]
+  cp "$PKG/home/.config/mise/conf.d/fnox-tool.toml" .
+  rm fnox.toml
+  run fx fnox get KEY
+  [ "$status" -eq 0 ] && [ "$output" = "pass:k" ]
+  # and mise reads it (any *.toml in conf.d/)
+  MISE_BIN=$(command -v mise) || skip "no mise"
+  run fx MISE_OFFLINE=1 "$MISE_BIN" config ls
+  [[ "$output" == *"conf.d/fnox-tool.toml"* ]]
 }

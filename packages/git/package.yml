@@ -1,4 +1,4 @@
-version: 0.1.10
+version: 0.1.11
 author: rjayroach
 description: git and gh, your git identity and GitHub account (git-account)
 categories: [pde]
@@ -6,6 +6,11 @@ brew: [gh, git-filter-repo]
 depends:
   # git account uses ssh-key
   - ssh
+# gh reads GH_TOKEN; stack/fnox wraps it (its README, "Giving a tool its secret")
+meta:
+  fnox:
+    wrap:
+      gh: [GH_TOKEN]
 onboard:
   offer: "git and GitHub from the command line (gh): your identity, your account, your repo on it"
   steps:

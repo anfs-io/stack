@@ -23,6 +23,8 @@ A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<packa
 
 Every package says what it is for in one line, `description:` in its package.yml (under ~80 characters; core AGENTS.md, package.yml): `ppm show` prints it and the ui shows it on hovering the package's name. A new package gets one.
 
+A package whose command reads secrets (API keys, tokens) declares the variables in its package.yml, `meta.fnox.wrap: {<command>: [<VAR>...]}`, every one the command can read; stack/fnox wraps the command from that (its AGENTS.md, "Declared wraps"). No package ships a `*-secrets.sh` or calls `fnox_wrap` itself.
+
 ## Tools shipped by packages
 
 A script a package puts in `~/.local/bin` is an anfs tool like the core ones: it sources

@@ -6,7 +6,7 @@ here needs the package installed again (`ppm install -f nvim`) before nvim sees 
 ## Layout
 
 ```
-package.yml                      brew deps (neovim, ripgrep, tree-sitter-cli); bump version: on change
+package.yml                      brew deps (neovim, ripgrep, tree-sitter-cli), meta.fnox.wrap (avante's key); bump version: on change
 install.sh                       post_install: Lazy! sync, then TSInstallWait (parsers built)
 README.md                        for the person using the editor (see "The README")
 home/.config/nvim/
@@ -17,13 +17,13 @@ home/.config/nvim/
   lua/plugins/*.lua              one lazy spec per file, loaded automatically
   lua/plugins/lsp/*.lua          { server = opts } tables, merged and enabled by plugins/lsp.lua
   lua/plugins/treesitter/*.lua   { ensure_installed = {...} }, merged by plugins/treesitter.lua
-home/.config/sh/20-tools/nvim-secrets.sh   fnox_wrap nvim AVANTE_ANTHROPIC_API_KEY, on fnox.loaded
 ```
 
-avante's key reaches nvim through stack/fnox's `fnox_wrap` (ADR anfs-001): the `nvim` function
-resolves `AVANTE_ANTHROPIC_API_KEY` from the user's `~/.config/fnox/nvim.toml` for that process
-only. Never read a key from a file or put one in `nvim.env`; a new variable the config reads goes
-into the `fnox_wrap` line.
+avante's key reaches nvim through stack/fnox (ADR anfs-001): `package.yml` declares
+`meta.fnox.wrap: {nvim: [AVANTE_ANTHROPIC_API_KEY]}`, and the `nvim` function stack/fnox makes from
+it resolves the key from the user's fnox files for that process only. Never read a key from a file
+or put one in `nvim.env`; a new variable the config reads goes into that list (and the version is
+bumped).
 
 **Other packages extend this config** by linking their own files into those same directories:
 ruby, go, rust, elixir, ... add `plugins/lsp/<lang>.lua` and `plugins/treesitter/<lang>.lua`; git

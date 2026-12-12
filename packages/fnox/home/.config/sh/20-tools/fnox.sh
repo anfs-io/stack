@@ -30,9 +30,14 @@
 #    fnox on PATH at call time the command runs unwrapped. Wrapping again adds the VARs it does
 #    not have yet: two packages can each give one command a variable.
 #
-# 3. anfs_emit --once fnox.loaded, last: packages register what their tool reads,
-#      anfs_on fnox.loaded _git_secrets;  _git_secrets() { fnox_wrap gh GH_TOKEN; }
-#    and are called whichever loads first. Without this package the event never fires.
+# 3. The declared wraps: a package lists what its command reads in its package.yml,
+#      meta: { fnox: { wrap: { pi: [ANTHROPIC_API_KEY, NVIDIA_API_KEY] } } }
+#    and this package's install.sh (a ppm callback) keeps $XDG_STATE_HOME/fnox/wraps from every
+#    installed package, one `<command> <VAR>...` line each. Here, each line is a fnox_wrap, for a
+#    command found at shell start. No YAML at shell start: the file is read with builtins.
+#
+#    Then anfs_emit --once fnox.loaded: a handler registered with anfs_on fnox.loaded (a person's
+#    own wraps, in 90-local) is called whichever loads first. Without this package it never fires.
 #
 # 4. fnox's prompt hook (`fnox activate $ANFS_SHELL`), its completion and fconf, at the end. fnox
 #    comes from mise, activated in 00-env/, which every rc loads before this band.
@@ -196,7 +201,23 @@ _fnox_wrap_run() {
   fi
 }
 
+# Wrap what the installed packages declare (meta.fnox.wrap): $XDG_STATE_HOME/fnox/wraps, one
+# `<command> <VAR>...` line each, kept by this package's install.sh. Builtins only. A command not
+# found now is left alone: installing it later needs only a new shell.
+_fnox_wraps_load() {
+  local f="${XDG_STATE_HOME:-$HOME/.local/state}/fnox/wraps" cmd vars
+  [ -f "$f" ] || return 0
+  # zsh does not glob an expansion; bash does, so no globbing in here (`local -`)
+  if [ -n "${ZSH_VERSION-}" ]; then emulate -L zsh; else local -; set -f; fi
+  while IFS=' ' read -r cmd vars || [ -n "$cmd" ]; do
+    case $cmd in '' | '#'*) continue ;; esac
+    [ -n "$vars" ] && command -v "$cmd" >/dev/null 2>&1 || continue
+    if [ -n "${ZSH_VERSION-}" ]; then eval 'fnox_wrap "$cmd" ${=vars}'; else fnox_wrap "$cmd" $vars; fi
+  done < "$f"
+}
+
 _fnox_state_config
+_fnox_wraps_load
 if command -v anfs_emit >/dev/null 2>&1; then
   anfs_emit --once fnox.loaded
 fi

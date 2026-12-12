@@ -1,8 +1,21 @@
-version: 0.1.3
+version: 0.1.4
 author: rjayroach
 description: pi, the coding agent, installed by mise
 categories: [ai]
 meta:
   agent: pi
+  # Every provider key pi reads from the environment: the table in pi's docs/providers.md (pi 1.9),
+  # providers with one key. stack/fnox wraps pi with them; one no fnox file declares costs nothing.
+  fnox:
+    wrap:
+      pi: [ANTHROPIC_API_KEY, ANT_LING_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, NVIDIA_API_KEY,
+          GEMINI_API_KEY, COPILOT_GITHUB_TOKEN, MISTRAL_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY,
+          XAI_API_KEY, OPENROUTER_API_KEY, AI_GATEWAY_API_KEY, ZAI_API_KEY, ZAI_CODING_CN_API_KEY,
+          OPENCODE_API_KEY, RADIUS_API_KEY, TYPESAFE_API_KEY, HF_TOKEN, FIREWORKS_API_KEY,
+          TOGETHER_API_KEY, BASETEN_API_KEY, KIMI_API_KEY, META_API_KEY, MINIMAX_API_KEY,
+          MINIMAX_CN_API_KEY, MOONSHOT_API_KEY, QWEN_TOKEN_PLAN_TEAM_API_KEY,
+          QWEN_TOKEN_PLAN_TEAM_CN_API_KEY, QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY,
+          QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY, XIAOMI_API_KEY, XIAOMI_TOKEN_PLAN_CN_API_KEY,
+          XIAOMI_TOKEN_PLAN_AMS_API_KEY, XIAOMI_TOKEN_PLAN_SGP_API_KEY]
 # pi is declared in .config/mise and installed by ppm.
 # Optional extras, if wanted later: pi install npm:pi-vim; mise install npm:openclaw npm:prpm npm:ralph-tui

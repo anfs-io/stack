@@ -8,11 +8,14 @@ command that needs them. Nothing here exports a secret into an interactive shell
 
 ```
 package.yml
+install.sh                           the ppm callback that keeps $XDG_STATE_HOME/fnox/wraps (declared wraps)
 home/.config/fnox/config.toml        settings for every host: [daemon]; no secrets
-home/.config/sh/20-tools/fnox.sh     the generated config (with imports.d/), fnox_wrap, fnox.loaded; fnox activate
-                                     $ANFS_SHELL, its completion, fconf (bash and zsh)
-home/.config/mise/conf.d/fnox.toml   fnox from mise (latest)
+home/.config/sh/20-tools/fnox.sh     the generated config (with imports.d/), fnox_wrap, the declared wraps,
+                                     fnox.loaded; fnox activate $ANFS_SHELL, its completion, fconf (bash and zsh)
+home/.config/mise/conf.d/fnox-tool.toml   fnox from mise (latest); not fnox.toml (Precedence 5)
 tests/wrap.bats                      fnox.sh under bash 5.2+ and zsh, with a stub fnox
+tests/wraps.bats                     the declared wraps: install.sh's rebuild and callback (a fake tracker
+                                     and sources), fnox.sh reading the file, stack's declarations
 tests/scope.bats                     fnox_wrap's prefix against a project's value, with the real fnox
 tests/precedence.bats                fnox's precedence and its prompt hook, with the real fnox
 tests/profiles.bats                  fnox's profiles (why the prefix and not a profile per command)
@@ -30,7 +33,7 @@ file, need fnox on PATH.
 
 | Layer | File | Shipped by | Applies |
 |---|---|---|---|
-| package | `~/.config/fnox/<package>.toml` (`git.toml`, `nvim.toml`) | the user's layer of that package (`<user repo>/packages/git/home/.config/fnox/git.toml`) | everywhere on the host, to the command the package wraps |
+| package | `~/.config/fnox/<package>.toml` (`git.toml`, `nvim.toml`) | the user's layer of that package (`<user repo>/packages/git/home/.config/fnox/git.toml`) | everywhere on the host, to the commands the packages declare (`meta.fnox.wrap`) |
 | project | `fnox.toml` in a directory or a parent (`opm link` writes one) | the project or space | that tree; wins over a package file on the same key |
 | global settings | `~/.config/fnox/config.toml` | this package | `[daemon]` and comments only |
 | generated | `$XDG_STATE_HOME/fnox/imports.d/<tool>.toml` (`vsm.toml`: a provider per account) | a tool, never the person | everywhere, imported after the package files |
@@ -58,12 +61,14 @@ imported files merge without complaint.
    on entering a directory, every secret there with the default `env` (true): one provider fetch
    each time the directory's config changes or the tree is entered again. It never resolves
    `env = "exec"` or `env = false` secrets. So `env = "exec"` on every person's secret is what
-   keeps a `cd` from asking 1Password; a top-level `env = "exec"` in any imported file would make
-   it the default for every file, projects' included (tested, not applied).
-5. **fnox reads any `fnox.toml` where it runs.** In `~/.config/mise/conf.d/`, mise's `fnox.toml`
-   (this package's, which installs fnox) is read as a project config: every fnox command there
-   fails ("unknown field `tools`"), the prompt hook warns at each prompt, and a wrapped command runs
-   without its secrets.
+   keeps a `cd` from asking 1Password. A top-level `env = "exec"` in any imported file would make
+   it the default for every file, projects' included (tested); the shipped `config.toml` has none,
+   so a project that relies on the hook exporting keeps it. Values files set it per secret.
+5. **fnox reads any `fnox.toml` where it runs.** A mise file named `fnox.toml` in
+   `~/.config/mise/conf.d/` is read as a project config: every fnox command there fails ("unknown
+   field `tools`"), the prompt hook warns at each prompt, and a wrapped command runs without its
+   secrets. So this package's mise file is `conf.d/fnox-tool.toml` (mise reads every `*.toml`
+   there; the same case checks both).
 
 **The generated config.** fnox reads one global config, `$FNOX_CONFIG_DIR/config.toml`, and its
 `import` takes explicit paths (no globs; a missing file is an error). So `fnox.sh` writes
@@ -86,18 +91,66 @@ these shells listen there, and ones started elsewhere (no `FNOX_CONFIG_DIR`) kee
 socket. A changed package file is picked up by a running daemon; `fnox daemon stop` discards the
 cache.
 
-**fnox_wrap and fnox.loaded.** `fnox.sh` defines `fnox_wrap <command> <VAR>...` and ends with
-`anfs_emit --once fnox.loaded`. A package registers what its tool reads, unguarded:
+**Declared wraps.** A package says which variables its command reads in its `package.yml`
+(`meta` is free-form, ppm never reads it; core's AGENTS.md, package.yml):
+
+```yaml
+meta:
+  fnox:
+    wrap:
+      pi: [ANTHROPIC_API_KEY, NVIDIA_API_KEY, OPENAI_API_KEY]
+```
+
+- Keys are commands, values every variable the command can read, not only what this person has:
+  a variable no file declares is skipped quietly, and costs no `get`. One package may wrap several
+  commands; two packages (or two layers of one, `rjayroach/pi` over `stack/pi`) that wrap the same
+  command add up.
+- A command is letters, digits, `-` and `_` (it becomes a shell function); a variable is
+  `[A-Z_][A-Z0-9_]*` with no `__` (the prefix's separator). Anything else is a warning naming the
+  package, and that entry is left out.
+- `install.sh` registers `fnox_ppm_changed` with ppm (`anfs_callback_register ppm`), which after
+  every `ppm install` and `ppm remove` run rebuilds `$XDG_STATE_HOME/fnox/wraps` from every
+  installed layer: each tracker in `$PPM_STATE_HOME/installed/<repo>/<pkg>.yml` names one layer,
+  and its `$ANFS_SOURCES_HOME/<repo>/packages/<pkg>/package.yml` is read (one `yq` for all of
+  them; about 30 ms for 57 layers). Merged per command, variables sorted and unique, written whole
+  (temp file, `mv`). `post_install` rebuilds too, so installing fnox wraps what is there;
+  `post_remove` deletes the file.
+
+  ```
+  # generated by stack/fnox from installed packages' meta.fnox.wrap; do not edit
+  gh GH_TOKEN
+  nvim AVANTE_ANTHROPIC_API_KEY
+  pi ANTHROPIC_API_KEY NVIDIA_API_KEY OPENAI_API_KEY ...
+  ```
+
+- `fnox.sh`, after the generated config and before `fnox.loaded`, reads the file with builtins
+  (no YAML, no fork for the file) and runs `fnox_wrap <command> <VAR>...` per line, for a command found at
+  shell start; one installed later is wrapped by the next shell. No file: nothing wrapped, no error.
+  The wrappers are made at this point of the rc, so a later snippet that defines a function of a
+  wrapped command's name replaces the wrapper: define it before `20-tools/fnox.sh`, and the
+  wrapper chains to it.
+- Cost at shell start: the wraps themselves, about 1.1 ms a command (`fnox_wrap`'s `typeset -f`
+  in a command substitution); reading the file adds under 1 ms. Four commands: 4–5 ms
+  (`zsh -i -c exit` 14 → 19 ms, `bash -i` 17 → 22 ms; anfs-dev `units/secrets/02-declared/log.md`).
+
+stack's declarations: `gh` (stack/git), `nvim` (stack/nvim: avante's `AVANTE_ANTHROPIC_API_KEY`),
+`pi` (stack/pi: every single-key provider in pi's `docs/providers.md`), `opencode` (stack/opencode:
+the providers of pi's list that opencode reads under the same name).
+
+**fnox_wrap and fnox.loaded**, for a person's own wraps. `fnox_wrap <command> <VAR>...` stays
+public, and `fnox.sh` ends with `anfs_emit --once fnox.loaded`, so a `90-local` snippet can wrap a
+command by hand:
 
 ```sh
-_git_secrets() { fnox_wrap gh GH_TOKEN; }
-anfs_on fnox.loaded _git_secrets
+_my_secrets() { fnox_wrap terraform TF_TOKEN; }
+anfs_on fnox.loaded _my_secrets
 ```
 
 `--once` calls a handler registered after the emit at once, so load order does not matter;
 without this package the event never fires and the command stays as it was. Wrapping a command
-again adds the VARs it does not have yet (a VAR it has adds nothing), so two packages can each
-give one command a variable; the wrapper and `_fnox_next_<command>` are made once.
+again adds the VARs it does not have yet (a VAR it has adds nothing), so a hand wrap adds to a
+declared one; the wrapper and `_fnox_next_<command>` are made once. A package never does this: it
+declares.
 
 **A per-command value, by prefix.** For command `pi` and `ANTHROPIC_API_KEY`, the wrapper uses
 `PI__ANTHROPIC_API_KEY` when a file declares it, else `ANTHROPIC_API_KEY`, and exports the value as
@@ -169,10 +222,12 @@ without it.
 ## Checking
 
 ```sh
-bats packages/fnox/tests                  # wrap.bats stubs fnox; the others run mise's fnox
+bats packages/fnox/tests                  # wrap.bats and wraps.bats stub fnox; the others run mise's fnox
 fnox config-files                         # the generated config, then what it imports
 printenv GH_TOKEN                         # empty in an interactive shell
-type gh; anfs_on --list fnox.loaded       # the wrapper; who registered
+cat ~/.local/state/fnox/wraps            # what the installed packages declare
+type gh; anfs_on --list fnox.loaded       # the wrapper; who wrapped by hand
+anfs_callback_list ppm                    # stack/fnox fnox_ppm_changed
 fnox exec --only GH_TOKEN -- sh -c 'echo ${#GH_TOKEN}'
 ```
 

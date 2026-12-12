@@ -6,10 +6,18 @@ each one to the command that needs it, when it runs. Your shell's environment ne
 
 ## Giving a tool its secret
 
-Two halves, in two places:
+1. **Declare** what the tool reads, in its package's `package.yml` (stack's `git`, `nvim`, `pi` and
+   `opencode` already do):
 
-1. **The secret**, in your own repo's layer of the package that owns the tool:
-   `packages/git/home/.config/fnox/git.toml`, linked as `~/.config/fnox/git.toml`:
+   ```yaml
+   meta:
+     fnox:
+       wrap:
+         pi: [ANTHROPIC_API_KEY, NVIDIA_API_KEY, OPENAI_API_KEY]
+   ```
+
+2. **Put the value** in your values file, in your own repo's layer of the package that owns the
+   tool (`packages/git/home/.config/fnox/git.toml`, linked as `~/.config/fnox/git.toml`):
 
    ```toml
    [providers.onepass]
@@ -22,19 +30,19 @@ Two halves, in two places:
    `env = "exec"` is what keeps it out of your shell. `anfs onboard` writes this one for you
    (the 1Password step).
 
-2. **The wrapper**, in the package that owns the tool (stack/git, stack/nvim already do it):
+3. **Open a new shell.** The first use asks 1Password (Touch ID); the fnox daemon remembers the
+   value for four hours of idle time.
 
-   ```sh
-   _git_secrets() { fnox_wrap gh GH_TOKEN; }
-   anfs_on fnox.loaded _git_secrets
-   ```
+A package's declaration takes effect when ppm installs it: stack/fnox rebuilds
+`~/.local/state/fnox/wraps` after every `ppm install` and `ppm remove`, and each new shell wraps the
+commands listed there (`cat` it to see them). A tool lists every variable it can read; one you
+have no value for costs nothing. Two packages that wrap the same command add up. To wrap a command
+no package declares, in your own `~/.config/sh/90-local/` snippet:
 
-Then `ppm install -f <package>` and open a new shell. The first use asks 1Password (Touch ID);
-the fnox daemon remembers the value for four hours of idle time.
-
-Wrapped today: `gh` (`GH_TOKEN`, stack/git), `nvim` (`AVANTE_ANTHROPIC_API_KEY`, stack/nvim) and `pi`
-(`ANTHROPIC_API_KEY`, stack/pi). Wrapping a command again adds variables to it, so another package
-can give `pi` one more.
+```sh
+_my_secrets() { fnox_wrap terraform TF_TOKEN; }
+anfs_on fnox.loaded _my_secrets
+```
 
 Every secret names its `provider`, and has `env = "exec"`: a secret with no provider resolves
 through neither when two providers are configured, and one without `env = "exec"` is fetched by
@@ -82,8 +90,9 @@ shared vault.
 | `fnox: GH_TOKEN did not resolve; gh runs without it` | `fnox check`: 1Password locked, or the item moved |
 | the tool runs without the secret, and no warning | no file declares it: `fnox list` |
 | a new package file is ignored | open a new shell (the list is rebuilt at shell start) |
+| a tool isn't wrapped (`type pi` is not a function) | `cat ~/.local/state/fnox/wraps`: not listed, `ppm install -f <package>` (or `ppm install -f fnox`); listed, the tool wasn't on PATH when the shell started: a new shell |
 | which files apply here? | `fnox config-files`; `fnox list --sources` for each secret's |
 | a tool gets the shared value, not its own | the per-tool name: `PI__…` for `pi`, two underscores; a project's plain one wins inside it |
-| every fnox command fails in one directory | a `fnox.toml` there that isn't fnox's (`~/.config/mise/conf.d/fnox.toml` is mise's) |
+| every fnox command fails in one directory | a `fnox.toml` there that isn't fnox's (an old `~/.config/mise/conf.d/fnox.toml`: `ppm install -f fnox` replaces it with `fnox-tool.toml`) |
 
 `fconf` opens `~/.config/fnox/config.toml` (settings only; secrets go in the package files).

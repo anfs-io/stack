@@ -5,8 +5,8 @@
 # ~/.config/fnox/<package>.toml, and points FNOX_CONFIG_DIR there. See this package's AGENTS.md.
 #
 # Secrets do not go here. A tool's secrets go in ~/.config/fnox/<package>.toml, shipped by your
-# layer of that package (git.toml: GH_TOKEN), with env = "exec"; the package wraps its command
-# with fnox_wrap. A project's or space's secrets go in a fnox.toml in that directory, which wins
+# layer of that package (git.toml: GH_TOKEN), with env = "exec"; the package declares what its
+# command reads (meta.fnox.wrap in its package.yml) and fnox.sh wraps it. A project's or space's secrets go in a fnox.toml in that directory, which wins
 # there on a key collision (`fnox config-files` shows what applies).
 #
 # Never declare OP_SERVICE_ACCOUNT_TOKEN globally: stack/op's ssh hook forwards whatever token
