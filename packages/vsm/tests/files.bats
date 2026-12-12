@@ -39,7 +39,7 @@ V="~/.config/vsm/vaults.yml"
 EOF
   run "$VSM" account ls
   [ "$status" -eq 1 ]
-  [[ "$output" == *"$A:6: unknown key 'colour' (an account has: name type id url remote default)"* ]]
+  [[ "$output" == *"$A:6: unknown key 'colour' (an account has: name type id url remote default cache_ttl max_cache_ttl)"* ]]
   [[ "$output" == *"$A:7: account personal needs a type"* ]]
   [[ "$output" == *"$A:9: account third needs an id"* ]]
 }

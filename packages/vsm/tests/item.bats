@@ -111,11 +111,11 @@ EOF
   [ "$(grep -v "^vsm:" <<< "$output" | cut -f1 | xargs)" = "Anthropic NVIDIA github deploy" ]
 }
 
-@test "item ls: a reference through another provider (onepass) counts for every account of the type" {
+@test "item ls: a reference through a provider vsm did not generate (a project's own) counts for every account of the type" {
   mkdir -p "$XDG_CONFIG_HOME/fnox"
   cat > "$XDG_CONFIG_HOME/fnox/git.toml" <<EOF
 [secrets]
-GH_TOKEN = { provider = "onepass", value = "$(test_ref rj-dev github token)", env = "exec" }
+GH_TOKEN = { provider = "scope", value = "$(test_ref rj-dev github token)", env = "exec" }
 [profiles.work.secrets]
 GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-dev github token)" }
 EOF

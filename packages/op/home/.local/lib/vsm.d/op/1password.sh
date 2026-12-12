@@ -129,11 +129,14 @@ vsm_1password_ref_parse() {
 # The reference to a field of an item (default: an API Credential's credential)
 vsm_1password_ref() { printf 'op://%s/%s/%s\n' "$1" "$2" "${3:-credential}"; }
 
-# fnox 1.52's 1password provider: type and account (it rejects keys it does not know)
+# fnox 1.52's 1password provider: type and account (it rejects keys it does not know), and the
+# cache lifetimes vsm resolved (empty: none, fnox's default). Usage: <id> [cache_ttl] [max_cache_ttl]
 vsm_1password_provider() {
   local id="${1//\\/\\\\}"
   id=${id//\"/\\\"}
   printf 'type = "1password"\naccount = "%s"\n' "$id"
+  [[ -z "${2:-}" ]] || printf 'cache_ttl = "%s"\n' "$2"
+  [[ -z "${3:-}" ]] || printf 'max_cache_ttl = "%s"\n' "$3"
 }
 
 # --- items ---------------------------------------------------------------------------------------

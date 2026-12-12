@@ -17,4 +17,9 @@ test_ref() { printf 'fake://%s/%s/%s\n' "$1" "$2" "${3:-credential}"; }
 plugin_argv() { cat "$VSM_TEST_BACKEND/argv.log" 2>/dev/null || true; }
 
 # The provider lines vsm writes for an account
-provider_lines() { printf 'type = "plain"\n'; }
+# provider_lines <id> [cache_ttl] [max_cache_ttl]: the plugin's lines for an account
+provider_lines() {
+  printf 'type = "plain"\n'
+  [[ -z "${2:-}" ]] || printf 'cache_ttl = "%s"\n' "$2"
+  [[ -z "${3:-}" ]] || printf 'max_cache_ttl = "%s"\n' "$3"
+}

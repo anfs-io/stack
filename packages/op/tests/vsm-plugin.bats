@@ -157,6 +157,18 @@ Personal" ]
 account = "ACC1ROTEOH"' ]
 }
 
+@test "provider: the cache lifetimes vsm resolved, in fnox's keys; empty ones left out" {
+  plug vsm_1password_provider ACC1ROTEOH 8h 1d
+  [ "$output" = 'type = "1password"
+account = "ACC1ROTEOH"
+cache_ttl = "8h"
+max_cache_ttl = "1d"' ]
+  plug vsm_1password_provider ACC1ROTEOH "" 1d
+  [ "$output" = 'type = "1password"
+account = "ACC1ROTEOH"
+max_cache_ttl = "1d"' ]
+}
+
 @test "item_list: id, title, category, the labels of fields with a value, updated; never a value" {
   backend_vault ACC1ROTEOH rj-dev "anfs: user, dev"
   backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic credential sk-ant-SECRET1 username "" "valid from" 2026-01-01

@@ -10,12 +10,13 @@
 # `unknown account`.
 #
 # What is read is left in arrays, one index per entry:
-#   accounts: VSM_A_NAME VSM_A_TYPE VSM_A_ID VSM_A_URL VSM_A_REMOTE VSM_A_DEFAULT VSM_A_LINE;
+#   accounts: VSM_A_NAME VSM_A_TYPE VSM_A_ID VSM_A_URL VSM_A_REMOTE VSM_A_DEFAULT VSM_A_LINE
+#             VSM_A_TTL VSM_A_MAXTTL (the account's cache_ttl, max_cache_ttl; empty: not given);
 #             VSM_A_IGNORE (the ignored ids)
 #   vaults:   VSM_V_NAME VSM_V_ACCOUNT (as written) VSM_V_ACC (the account's index; -1: none)
 #             VSM_V_KIND VSM_V_PURPOSE VSM_V_EXTRA (the type's own keys, "k=v" per line) VSM_V_LINE
 
-VSM_ACCOUNT_KEYS="name type id url remote default"
+VSM_ACCOUNT_KEYS="name type id url remote default cache_ttl max_cache_ttl"
 VSM_VAULT_KEYS="name account kind purpose"
 VSM_KINDS="user space"
 VSM_PURPOSES="dev ops"
@@ -23,8 +24,16 @@ VSM_PURPOSES="dev ops"
 VSM_NAME_RE='^[a-z0-9][a-z0-9_-]*$'
 
 VSM_A_NAME=() VSM_A_TYPE=() VSM_A_ID=() VSM_A_URL=() VSM_A_REMOTE=() VSM_A_DEFAULT=() VSM_A_LINE=()
-VSM_A_IGNORE=()
+VSM_A_TTL=() VSM_A_MAXTTL=() VSM_A_IGNORE=()
 VSM_V_NAME=() VSM_V_ACCOUNT=() VSM_V_ACC=() VSM_V_KIND=() VSM_V_PURPOSE=() VSM_V_EXTRA=() VSM_V_LINE=()
+
+# A cache lifetime as fnox takes it (fnox 1.52: whole numbers with s, m, h or d, "2h30m"; not zero),
+# or none (no limit: fnox keeps a value until its daemon exits). 1 for anything else.
+VSM_DURATION_HELP="a duration like 30m, 8h, 2h30m or 1d (s, m, h, d), or none"
+vsm_duration_ok() {
+  [[ "$1" == none ]] && return 0
+  [[ "$1" =~ ^([0-9]+[smhd])+$ && "$1" =~ [1-9] ]]
+}
 
 vsm_accounts_file() { REPLY="$VSM_CONFIG_HOME/accounts.yml"; }
 vsm_vaults_file() { REPLY="$VSM_CONFIG_HOME/vaults.yml"; }
@@ -106,7 +115,7 @@ vsm_accounts_read() {
   vsm_accounts_file; file=$REPLY
   shown=$(anfs_display "$file")
   VSM_A_NAME=() VSM_A_TYPE=() VSM_A_ID=() VSM_A_URL=() VSM_A_REMOTE=() VSM_A_DEFAULT=() VSM_A_LINE=()
-  VSM_A_IGNORE=()
+  VSM_A_TTL=() VSM_A_MAXTTL=() VSM_A_IGNORE=()
   _VSM_ERRS=()
   _vsm_yaml_top "$file"
   case "$REPLY" in
@@ -148,6 +157,7 @@ vsm_accounts_read() {
     if [[ -z "$k" ]]; then
       VSM_A_LINE[i]=$l
       VSM_A_NAME[i]="" VSM_A_TYPE[i]="" VSM_A_ID[i]="" VSM_A_URL[i]="" VSM_A_REMOTE[i]=false VSM_A_DEFAULT[i]=false
+      VSM_A_TTL[i]="" VSM_A_MAXTTL[i]=""
       [[ "$t" == '!!map' ]] || _vsm_err "$shown" "$l" "an account is a map of keys ($VSM_ACCOUNT_KEYS)"
       continue
     fi
@@ -170,6 +180,14 @@ vsm_accounts_read() {
       url) VSM_A_URL[i]=$v ;;
       remote) VSM_A_REMOTE[i]=$v ;;
       default) VSM_A_DEFAULT[i]=$v ;;
+      cache_ttl|max_cache_ttl)
+        if ! vsm_duration_ok "$v"; then
+          _vsm_err "$shown" "$l" "$k '$v': $VSM_DURATION_HELP"
+        elif [[ "$k" == cache_ttl ]]; then
+          VSM_A_TTL[i]=$v
+        else
+          VSM_A_MAXTTL[i]=$v
+        fi ;;
     esac
   done
   local defaults=""

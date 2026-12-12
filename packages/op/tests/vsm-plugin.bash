@@ -194,7 +194,12 @@ EOF
 
 test_ref() { printf 'op://%s/%s/%s\n' "$1" "$2" "${3:-credential}"; }
 
-provider_lines() { printf 'type = "1password"\naccount = "%s"\n' "$1"; }
+# provider_lines <id> [cache_ttl] [max_cache_ttl]: the plugin's lines for an account
+provider_lines() {
+  printf 'type = "1password"\naccount = "%s"\n' "$1"
+  [[ -z "${2:-}" ]] || printf 'cache_ttl = "%s"\n' "$2"
+  [[ -z "${3:-}" ]] || printf 'max_cache_ttl = "%s"\n' "$3"
+}
 
 # The arguments of every op call (the value must never be there)
 plugin_argv() { grep -v '^token=' "$OPLOG" 2>/dev/null || true; }

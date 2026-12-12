@@ -36,6 +36,7 @@ accounts:
     url: roteoh.1password.com  # for people
     remote: true               # it can have remote identities (service accounts): from the backend
     default: true              # the account a command means when none is named
+    cache_ttl: 8h              # optional: how long fnox caches its values unread (beats VSM_CACHE_TTL)
 ignore:                        # accounts vsm init no longer offers (declined): backend ids
   - <account uuid>
 ```
@@ -51,6 +52,8 @@ read; the next write (`vsm init`) puts `accounts:` before its first entry, keepi
 | `url` | optional, for people |
 | `remote` | `true`/`false` (default `false`): `vsm init` records the backend's answer |
 | `default` | `true` on at most one account |
+| `cache_ttl` | optional: fnox's sliding cache lifetime for this account's values, beating `VSM_CACHE_TTL` (below); a duration (`30m`, `8h`, `2h30m`, `1d`: `s m h d`) or `none` |
+| `max_cache_ttl` | optional: the absolute one, beating `VSM_MAX_CACHE_TTL`; a duration or `none` |
 | `ignore:` (top level) | a list of backend ids: `vsm init` declined, not offered again (`--all` offers them) |
 
 ```yaml
@@ -99,7 +102,7 @@ an argument.
 | `vsm item add NAME --vault V [--field F] [--account A]` | Makes an item (1Password: an API Credential, field `credential`) in a declared vault. The value: a hidden prompt at a terminal, asked twice; else all of stdin, one final newline dropped. Never an argument, never echoed, never logged; it goes to the plugin on its stdin. A title the vault has: 73; a `/` in it: 64. Prints the reference for a fnox values file (`vsm secret add` will write it, later) |
 | `vsm item mv ITEM --to V [--from V] [--account A] [--dir DIR]` | Moves an item (by title or id) between two declared vaults of one account, then rewrites the references to it. The plan: the move, and each reference, `REWRITE` (a file whose `~/.config/fnox` link leads into your source: edited, the reference string only, so comments and layout stay) or `BY HAND` (a project's `fnox.toml`, another source's file). A reference by id gets the new id. `--from` is needed only when more than one declared vault has the title (2). The target has the title already, or the item is there: 73. A type whose plugin has no `item_move`: 69. Says what to commit, and that a running fnox daemon may hold the old value (`fnox daemon clear`, not run) |
 | `vsm status [--dir DIR]` | One row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`); `providers` current; `private vault`: a row per secret in your fnox files whose reference points into a vault its type says working secrets must not be in (Private, Personal); `references` (`warn`): a row per reference to a vault `vaults.yml` does not declare (one already a `private vault` row aside); `uncommitted`: the source's `packages/vsm` and `packages/fnox` (`warn`). `--dir`: the project files fnox applies there are checked too |
-| `vsm config` | `VSM_ACCOUNT`, `VSM_SOURCE` (`~/.config/vsm/vsm.env`) |
+| `vsm config` | `VSM_ACCOUNT`, `VSM_SOURCE`, `VSM_CACHE_TTL`, `VSM_MAX_CACHE_TTL` (`~/.config/vsm/vsm.env`). `set` or `unset` of a cache setting writes fnox's providers again |
 
 Exit codes are core's: 64 usage, 69 missing (a plugin for a type), 73 exists, 77 needs a terminal,
 2 ambiguous (a vault of two accounts, without `--account`), 1 otherwise.
@@ -109,10 +112,33 @@ Exit codes are core's: 64 usage, 69 missing (a plugin for a type), 73 exists, 77
 Each account becomes `[providers.<name>]` with its plugin's lines, in
 `$XDG_STATE_HOME/fnox/imports.d/vsm.toml`; stack/fnox's generated config imports every file of
 that directory after your values files. A secret names its account: `provider = "roteoh"`.
-`vsm init` writes the file (only when it differs); `vsm status` says when it is not what
-`accounts.yml` gives (an edit by hand: run `vsm init`). An account whose type has no plugin gets a
-comment, no provider. These are the only providers: a values file (stack/fnox's README) has
-none of its own.
+`vsm init` writes the file (only when it differs), and so does `vsm config set|unset` of a cache
+setting; `vsm status` says when it is stale, not what `accounts.yml` and the cache settings give
+(an edit by hand: run `vsm init`). An account whose type has no plugin gets a comment, no
+provider. These are the only providers: a values file (stack/fnox's README) has none of its own.
+
+**fnox's cache.** fnox's daemon (stack/fnox's `[daemon]`) keeps a resolved value until the daemon
+exits, which it does after `idle_timeout` with no request (4h, stack/fnox's `config.toml`), unless
+the provider sets a lifetime. vsm sets them on every provider:
+
+```toml
+[providers.personal]
+type = "1password"
+account = "<account uuid>"
+cache_ttl = "8h"          # sliding: each read restarts it
+max_cache_ttl = "1d"      # absolute, from the fetch (only when set)
+```
+
+- `VSM_CACHE_TTL` (default `8h`, a working day): a value nothing reads for that long is dropped
+  from memory; one in use stays, so a wrapped command rarely waits on the backend. `none`: kept
+  until the daemon exits.
+- `VSM_MAX_CACHE_TTL` (default: none): the longest a value is kept, read or not, so a value
+  changed in the vault is seen by then at the latest (else `fnox daemon clear`).
+- An account's `cache_ttl:` / `max_cache_ttl:` beats the setting: an ops account can be shorter
+  than a dev one. The settings are this machine's (`vsm config set VSM_CACHE_TTL=4h`); the
+  account's travel with your source.
+- A value fnox would refuse (`0s`, `1w`, `30min`) is an error where it is written, never a
+  provider: an invalid lifetime fails every fnox command that loads the file.
 
 ## References: where vsm reads them
 
@@ -129,8 +155,8 @@ reference of any type is dropped as it is read. The files:
   their parents', what they import). Shown by path. Without fnox on PATH: 69.
 
 Top-level secrets and profiles' (`profiles.<profile>.<NAME>`). A reference names an account by its
-secret's provider when that is an account of the reference's type; else (a values file's own
-`onepass`) it may be in any account of the type.
+secret's provider when that is an account of the reference's type; else (a provider vsm did not
+generate: a project's own, `opm link`'s `opm`) it may be in any account of the type.
 
 ## Plugins: the contract
 
@@ -167,7 +193,7 @@ to read a TSV line keeping empty fields. TSV fields are separated by one tab.
 | `vsm_<t>_item_list <id> <vault>` | the vault's items, one JSON array of `{id, title, category, fields, updated}`, `fields` the labels of the fields that hold something. Never a value: the plugin drops them before printing | yes |
 | `vsm_<t>_item_create <id> <vault> <title> [field]` | the value on stdin (never an argument); makes the item, the value in `field` (default: the type's), and prints its id | yes |
 | `vsm_<t>_item_move <id> <item id> <from> <to>` | moves it, and prints its id after the move (it may change). A backend with no native move: create then delete, in the plugin, deleting only once the create is confirmed | with `item_move` |
-| `vsm_<t>_provider <id>` | the fnox provider block's lines for the account (`type = "1password"`, `account = "<id>"`) | yes |
+| `vsm_<t>_provider <id> <cache_ttl> <max_cache_ttl>` | the fnox provider block's lines for the account (`type = "1password"`, `account = "<id>"`), and `cache_ttl = "<d>"`, `max_cache_ttl = "<d>"` for each lifetime given (vsm resolved and checked them; empty: leave the key out) | yes |
 | `vsm_<t>_vault_keys` | the type's own keys in `vaults.yml`, one per line | no |
 
 A capability the type does not declare is unsupported: vsm does not imitate it. A type without

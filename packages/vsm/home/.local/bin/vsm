@@ -39,6 +39,8 @@ source "$ANFS_LIB_DIR/table.sh"
 # shellcheck source=/dev/null
 if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
 
+# The cache settings the environment gives (they win over a `vsm config set`; anfs_config_changed)
+_VSM_ENV_TTL="${VSM_CACHE_TTL+t}${VSM_MAX_CACHE_TTL+m}"
 anfs_tool_paths vsm
 VSM_LIB_DIR=$(anfs_lib_dir vsm)
 for _vsm_lib in plugin files source backend refs; do
@@ -52,6 +54,10 @@ done
 unset _vsm_lib
 : "${VSM_ACCOUNT:=}"
 : "${VSM_SOURCE:=}"
+# fnox's cache lifetimes for every account's provider (an account's own in accounts.yml wins); a
+# set but empty one is none, like `none`
+: "${VSM_CACHE_TTL=8h}"
+: "${VSM_MAX_CACHE_TTL=}"
 
 CLI_TOOL=vsm
 
@@ -154,7 +160,8 @@ cli_cmd status "The rules, checked: accounts, vaults, providers, references
 
 One row per check: CHECK STATUS DETAIL, STATUS ok, warn or fail; exit 1 when a
 check fails. account <name>: signed in. vault <name>: there and stamped.
-providers: fnox's providers file is what accounts.yml gives (vsm init writes it).
+providers: fnox's providers file is what accounts.yml and the cache settings
+give (vsm init writes it).
 private vault: no secret in your fnox files points into a vault working secrets
 must not be in (Private, Personal): one row per secret that does.
 references: every reference is to a vault vaults.yml declares (warn: one row per
@@ -164,6 +171,28 @@ one that is not). uncommitted: your source's vsm and fnox files, committed.
   --table "CHECK:check STATUS:status DETAIL:detail"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
+
+# After `vsm config set|unset`: a cache setting is in fnox's providers, so they are written again
+anfs_config_changed() {
+  local name file reload=false
+  for name in "$@"; do
+    case "$name" in VSM_CACHE_TTL|VSM_MAX_CACHE_TTL) reload=true ;; *) continue ;; esac
+    # What the files or the default gave is stale now; the environment's still wins
+    case "$name:$_VSM_ENV_TTL" in VSM_CACHE_TTL:*t*|VSM_MAX_CACHE_TTL:*m*) ;; *) unset "$name" ;; esac
+  done
+  $reload || return 0
+  anfs_load_conf vsm
+  : "${VSM_CACHE_TTL=8h}" "${VSM_MAX_CACHE_TTL=}"
+  [[ -e "$VSM_CONFIG_HOME/accounts.yml" ]] || return 0
+  vsm_plugins_load
+  vsm_accounts_read
+  vsm_providers_file; file=$REPLY
+  vsm_providers_write
+  case "$REPLY" in
+    written) anfs_info "Wrote $(anfs_display "$file") (fnox's providers: a running fnox daemon reads it at the next call)" ;;
+    removed) anfs_info "Removed $(anfs_display "$file")" ;;
+  esac
+}
 
 cli_help_epilogue() {
   cat <<'EOF'
@@ -972,7 +1001,7 @@ cmd_status() {
   case "$REPLY" in
     current) _row providers ok "$pfile" ;;
     missing) _row providers fail "$pfile is missing: vsm init writes it" ;;
-    *) _row providers fail "$pfile is not what accounts.yml gives: vsm init writes it again" ;;
+    *) _row providers fail "$pfile is stale, not what accounts.yml and VSM_CACHE_TTL, VSM_MAX_CACHE_TTL give: vsm init writes it again" ;;
   esac
 
   # The references in the fnox files (and --dir's)

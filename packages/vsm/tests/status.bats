@@ -57,7 +57,7 @@ EOF
   echo "# mine" >> "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
   run "$VSM" status
   [ "$(field providers 2)" = fail ]
-  [[ "$(field providers 3)" == *"not what accounts.yml gives"* ]]
+  [[ "$(field providers 3)" == *"stale, not what accounts.yml and VSM_CACHE_TTL"* ]]
   run "$VSM" init
   run "$VSM" status
   [ "$status" -eq 0 ]
@@ -113,7 +113,7 @@ EOF
 [secrets]
 GH_TOKEN = { provider = "roteoh", value = "$(test_ref rjayroach github token)", env = "exec" }
 GOOD = { provider = "roteoh", value = "$(test_ref rj-dev good)", env = "exec" }
-AVANTE = { provider = "onepass", value = "$(test_ref Private avante)", env = "exec" }
+AVANTE = { provider = "scope", value = "$(test_ref Private avante)", env = "exec" }
 PLAIN = { provider = "plain", value = "plain-SECRET" }
 EOF
   run "$VSM" status

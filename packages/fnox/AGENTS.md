@@ -20,6 +20,7 @@ tests/scope.bats                     fnox_wrap's prefix against a project's valu
 tests/precedence.bats                fnox's precedence and its prompt hook, with the real fnox
 tests/profiles.bats                  fnox's profiles (why the prefix and not a profile per command)
 tests/values.bats                    a source's values file on vsm's providers, and two sources' files, with the real fnox
+tests/cache.bats                     the daemon's cache: lifetimes, what fetches again, which daemon (the real fnox, a stub op)
 ```
 
 The shell file is in `20-tools/` because fnox comes from mise, activated in `00-env/` (core/ppm's
@@ -94,6 +95,22 @@ these shells listen there, and ones started elsewhere (no `FNOX_CONFIG_DIR`) kee
 socket. A changed values file is picked up by a running daemon; `fnox daemon stop` discards the
 cache.
 
+**The cache** (fnox 1.52, `tests/cache.bats`; anfs-dev `units/secrets/03-values/log.md`):
+- With no lifetime set, a value is kept until the daemon exits (`idle_timeout`, 4h here; fnox's
+  default 8h). `cache_ttl` on a provider is sliding (each read restarts it), `max_cache_ttl`
+  absolute from the fetch; either expiring means the next read fetches. Both are fnox's keys on
+  any provider (and `[daemon]`, and a secret); vsm writes them on the providers it generates
+  (`VSM_CACHE_TTL`, default 8h; `VSM_MAX_CACHE_TTL`; an account's own in `accounts.yml`). A value
+  fnox does not take (`0s`, `1w`, `30min`) fails every call through the daemon, so vsm checks it.
+- Entries are keyed on the config set (a directory with a project `fnox.toml` has its own: the
+  first wrapped run in each project fetches), on the config files' content (an edit, or vsm
+  rewriting its providers, fetches everything once), and on every `FNOX_*` variable of the caller
+  (`FNOX_SHELL` included). Not on other variables, nor on a file's mtime.
+- `socket_scope = "context"` (the default): `--if-missing`, a profile or `--no-defaults` select
+  another daemon. The wrapper's `get --if-missing error` is not the daemon `fnox daemon status`
+  shows, nor the prompt hook's: `fnox --if-missing error daemon status --verbose` is the
+  wrapper's.
+
 **Declared wraps.** A package says which variables its command reads in its `package.yml`
 (`meta` is free-form, ppm never reads it; core's AGENTS.md, package.yml):
 
@@ -135,6 +152,17 @@ meta:
 - Cost at shell start: the wraps themselves, about 1.1 ms a command (`fnox_wrap`'s `typeset -f`
   in a command substitution); reading the file adds under 1 ms. Four commands: 4–5 ms
   (`zsh -i -c exit` 14 → 19 ms, `bash -i` 17 → 22 ms; anfs-dev `units/secrets/02-declared/log.md`).
+
+**A command whose work runs in a long-lived service** gets nothing from the wrapper there: the
+service has the environment it was started with. opencode 2 is one (its CLI talks to `opencode
+serve --service`, and the service reads the keys, a config's `{env:VAR}` included). The fix is
+the package's, in a function the wrapper chains to (defined in `10-lib/`, before this package's
+`20-tools/fnox.sh` wraps the name): `_fnox_wrap_run` sets `_fnox_wrapping=<command>` in the
+subshell where it exported at least one value, so the function knows it may (re)start the
+service with the keys, and never starts one without them. stack/opencode's
+`sh/10-lib/opencode.sh` starts the service when it is not running, restarts one it did not start
+(its pid against `$XDG_STATE_HOME/opencode/fnox-service.pid`), saying so, and is tested in
+`packages/opencode/tests`.
 
 stack's declarations: `gh` (stack/git), `nvim` (stack/nvim: avante's `AVANTE_ANTHROPIC_API_KEY`),
 `pi` (stack/pi: every single-key provider in pi's `docs/providers.md`), `opencode` (stack/opencode:

@@ -26,11 +26,11 @@ each one to the command that needs it, when it runs. Your shell's environment ne
    ```
 
    `provider` is the account's provider: the account's name in vsm (below). The file has no
-   `[providers.*]` of its own. `env = "exec"` is what keeps it out of your shell. `anfs onboard`
-   writes `GH_TOKEN` for you (the 1Password step).
+   `[providers.*]` of its own. `env = "exec"` is what keeps it out of your shell. `vsm item add`
+   makes the item in a vault and prints its reference.
 
-3. **Open a new shell.** The first use asks 1Password (Touch ID); the fnox daemon remembers the
-   value for four hours of idle time.
+3. **Open a new shell.** The first use asks 1Password (Touch ID); the fnox daemon then keeps the
+   value in memory (below, "The cache"), so the next run doesn't ask.
 
 A package's declaration takes effect when ppm installs it: stack/fnox rebuilds
 `~/.local/state/fnox/wraps` after every `ppm install` and `ppm remove`, and each new shell wraps the
@@ -69,6 +69,27 @@ written by `vsm init` to `~/.local/state/fnox/imports.d/vsm.toml`, which the gen
 imports after your values files. These are the only providers: a secret names its account,
 `provider = "personal"`.
 
+## The cache
+
+fnox's daemon keeps each value it fetched in memory, never on disk. A value stays until the
+daemon exits, which it does after four hours with no request (`idle_timeout` in
+`~/.config/fnox/config.toml`), or until a lifetime on its provider runs out. vsm sets those
+(stack/vsm's README, "fnox's cache"): `VSM_CACHE_TTL`, default `8h`, drops a value nothing has
+read for that long; `VSM_MAX_CACHE_TTL` (default none) bounds how long any value is kept, so a
+changed vault item is seen by then; an account's `cache_ttl:` in `accounts.yml` beats both.
+`vsm config set VSM_CACHE_TTL=4h` writes the providers again.
+
+A wrapped command fetches again, and may ask 1Password, when:
+- its value is not cached for this directory: a directory with a project `fnox.toml` has its own
+  entries, so the first run of `gh` in each project fetches once;
+- a config file it loads changed (a values file edited, vsm's providers rewritten): every entry
+  of that config is fetched again once;
+- the daemon exited (four idle hours), or `fnox daemon stop`/`clear` ran.
+
+`fnox daemon status` alone shows the daemon of plain fnox commands and the prompt hook, which holds
+nothing of ours: the wrapper asks another one (`--if-missing error`). See the wrapper's with
+`fnox --if-missing error daemon status --verbose` (names and timers, never values).
+
 ## A project's own secrets
 
 A `fnox.toml` in a directory applies there and below, and wins over the files above on the
@@ -91,6 +112,7 @@ shared vault.
 | the tool runs without the secret, and no warning | no file declares it: `fnox list` |
 | a new values file is ignored | open a new shell (the list is rebuilt at shell start) |
 | a tool isn't wrapped (`type pi` is not a function) | `cat ~/.local/state/fnox/wraps`: not listed, `ppm install -f <package>` (or `ppm install -f fnox`); listed, the tool wasn't on PATH when the shell started: a new shell |
+| a wrapped command waits on 1Password again | the cache: `fnox --if-missing error daemon status --verbose` (not plain `daemon status`, which shows another daemon); "The cache" above says what fetches again |
 | which files apply here? | `fnox config-files`; `fnox list --sources` for each secret's |
 | a tool gets the shared value, not its own | the per-tool name: `PI__…` for `pi`, two underscores; a project's plain one wins inside it |
 | every fnox command fails in one directory | a `fnox.toml` there that isn't fnox's (an old `~/.config/mise/conf.d/fnox.toml`: `ppm install -f fnox` replaces it with `fnox-tool.toml`) |
