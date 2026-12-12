@@ -24,8 +24,8 @@ alias tls="tmux list-sessions"
 alias tsrc="tmux source-file $XDG_CONFIG_HOME/tmux/tmux.conf"
 
 # Rename session and window
-alias trs="tmux rename-session $1"
-alias trw="tmux rename-window $1"
+alias trs="tmux rename-session"
+alias trw="tmux rename-window"
 
 # Swap and stay with the pane
 alias tsp="tmux swap-pane -D"
