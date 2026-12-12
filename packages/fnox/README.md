@@ -33,7 +33,27 @@ Then `ppm install -f <package>` and open a new shell. The first use asks 1Passwo
 the fnox daemon remembers the value for four hours of idle time.
 
 Wrapped today: `gh` (`GH_TOKEN`, stack/git), `nvim` (`AVANTE_ANTHROPIC_API_KEY`, stack/nvim) and `pi`
-(`ANTHROPIC_API_KEY`, stack/pi).
+(`ANTHROPIC_API_KEY`, stack/pi). Wrapping a command again adds variables to it, so another package
+can give `pi` one more.
+
+Every secret names its `provider`, and has `env = "exec"`: a secret with no provider resolves
+through neither when two providers are configured, and one without `env = "exec"` is fetched by
+fnox's prompt hook whenever you `cd` into where it applies.
+
+## One tool's own value
+
+A secret is shared by every tool that reads its name. To give one tool its own, declare it again
+with the command's name, upper-cased, and two underscores in front:
+
+```toml
+[secrets]
+ANTHROPIC_API_KEY = { provider = "onepass", value = "op://<vault>/anthropic/key", env = "exec" }
+PI__ANTHROPIC_API_KEY = { provider = "onepass", value = "op://<vault>/anthropic-pi/key", env = "exec" }
+```
+
+`pi` then gets the second as `ANTHROPIC_API_KEY`, and every other tool the first. Characters other
+than letters and digits become `_`: `claude-code` reads `CLAUDE_CODE__ANTHROPIC_API_KEY`. Inside a
+project whose `fnox.toml` declares `ANTHROPIC_API_KEY`, the project's wins, for pi too.
 
 ## Providers from vsm
 
@@ -44,7 +64,9 @@ your package files. A secret can then say `provider = "roteoh"`.
 ## A project's own secrets
 
 A `fnox.toml` in a directory applies there and below, and wins over the files above on the
-same key. `fnox config-files` shows which files apply where you are.
+same key, and over your per-tool names. A `[providers.<name>]` in it replaces your provider of
+that name for every secret there, yours included. `fnox config-files` shows which files apply
+where you are, and `fnox list --sources` which file each secret comes from.
 
 ## Remote hosts
 
@@ -60,6 +82,8 @@ shared vault.
 | `fnox: GH_TOKEN did not resolve; gh runs without it` | `fnox check`: 1Password locked, or the item moved |
 | the tool runs without the secret, and no warning | no file declares it: `fnox list` |
 | a new package file is ignored | open a new shell (the list is rebuilt at shell start) |
-| which files apply here? | `fnox config-files` |
+| which files apply here? | `fnox config-files`; `fnox list --sources` for each secret's |
+| a tool gets the shared value, not its own | the per-tool name: `PI__…` for `pi`, two underscores; a project's plain one wins inside it |
+| every fnox command fails in one directory | a `fnox.toml` there that isn't fnox's (`~/.config/mise/conf.d/fnox.toml` is mise's) |
 
 `fconf` opens `~/.config/fnox/config.toml` (settings only; secrets go in the package files).

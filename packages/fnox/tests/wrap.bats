@@ -26,7 +26,9 @@ setup() {
   cat > "$STUB/fnox" <<'EOF'
 #!/bin/sh
 echo "fnox $*" >> "$FNOX_LOG"
-[ "$1" = --if-missing ] && shift 2
+while :; do
+  case $1 in --if-missing) shift 2 ;; --no-color) shift ;; *) break ;; esac
+done
 case $1 in
   get)
     line=$(grep "^$2=" "$FNOX_VALUES" 2>/dev/null) || { echo "Error: $2 not found" >&2; exit 1; }
@@ -146,6 +148,78 @@ SH
 gh: status token=unset
 OUT
   both
+}
+
+@test "<CMD>__<VAR> is used when declared, else <VAR>, and exported as <VAR>" {
+  printf 'GH_TOKEN=plain\nGH__GH_TOKEN=for gh\nCLAUDE_CODE__GH_TOKEN=for claude-code\n' > "$FNOX_VALUES"
+  export FNOX_DECLARED="GH_TOKEN GH__GH_TOKEN CLAUDE_CODE__GH_TOKEN"
+  script <<'SH'
+. "$events"; . "$fnox_sh"
+claude-code() { echo "cc: token=${GH_TOKEN-unset} prefixed=${CLAUDE_CODE__GH_TOKEN-unset}"; }
+glab() { echo "glab: token=${GH_TOKEN-unset}"; }
+fnox_wrap gh GH_TOKEN
+fnox_wrap claude-code GH_TOKEN
+fnox_wrap glab GH_TOKEN
+gh x
+claude-code
+glab
+SH
+  expect <<'OUT'
+gh: x token=for gh
+cc: token=for claude-code prefixed=unset
+glab: token=plain
+OUT
+  both
+}
+
+@test "a declared prefixed name that does not resolve warns; the plain value is not used instead" {
+  printf 'GH_TOKEN=plain\n' > "$FNOX_VALUES"
+  export FNOX_DECLARED="GH_TOKEN GH__GH_TOKEN"
+  script <<'SH'
+. "$events"; . "$fnox_sh"
+fnox_wrap gh GH_TOKEN
+gh one
+gh two
+SH
+  expect <<'OUT'
+fnox: GH__GH_TOKEN did not resolve; gh runs without GH_TOKEN (fnox check says why)
+gh: one token=unset
+gh: two token=unset
+OUT
+  both
+}
+
+@test "wrapping again adds the new variables to one wrapper; a variable it has adds nothing" {
+  printf 'GH_TOKEN=tok\nGH_HOST=host\n' > "$FNOX_VALUES"
+  export FNOX_DECLARED="GH_TOKEN GH_HOST"
+  script <<'SH'
+. "$events"; . "$fnox_sh"
+gh() { echo "mine: token=${GH_TOKEN-unset} host=${GH_HOST-unset}"; }
+fnox_wrap gh GH_TOKEN
+fnox_wrap gh GH_HOST GH_TOKEN
+fnox_wrap gh GH_TOKEN
+gh
+typeset -f gh | grep -o '_fnox_wrap_run.*--'
+typeset -f _fnox_next_gh | grep -c mine
+SH
+  expect <<'OUT'
+mine: token=tok host=host
+_fnox_wrap_run gh GH GH_TOKEN GH_HOST --
+1
+OUT
+  both
+}
+
+@test "one fnox list per call; an undeclared name is never fetched" {
+  export FNOX_DECLARED="GH_TOKEN"
+  script <<'SH'
+. "$events"; . "$fnox_sh"
+fnox_wrap gh GH_TOKEN GH_HOST
+gh x >/dev/null
+SH
+  expect </dev/null
+  both
+  [ "$(cat "$FNOX_LOG")" = "$(printf 'fnox --no-color list --sources\nfnox --if-missing error get GH_TOKEN\n%.0s' 1 2)" ]
 }
 
 @test "without fnox on PATH the command runs as it is" {

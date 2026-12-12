@@ -17,10 +17,18 @@
 #
 #    <next> is the function <command> was before (copied as _fnox_next_<command>), else
 #    `command <command>`. Not `fnox exec -- <next>`: exec runs a program, not a shell function,
-#    and its status cannot tell "fnox failed" from "the command failed". A VAR no config declares
-#    is skipped quietly (the command runs as if unwrapped); one that is declared but does not
-#    resolve warns once per shell and the command runs without it. Without fnox on PATH at call
-#    time the command runs unwrapped. Wrapping again is a no-op (zsrc).
+#    and its status cannot tell "fnox failed" from "the command failed".
+#
+#    A per-command value: for `pi` and ANTHROPIC_API_KEY, the wrapper gets PI__ANTHROPIC_API_KEY
+#    when a file declares it, else ANTHROPIC_API_KEY, and exports it as ANTHROPIC_API_KEY. The
+#    command is upper-cased, every other character `_` (claude-code: CLAUDE_CODE__). The most
+#    specific scope wins first (a project's fnox.toml over the person's files), then the prefix
+#    within a scope: one `fnox list --sources` per call says which file declares each name.
+#
+#    A VAR no config declares is skipped quietly (the command runs as if unwrapped); one that is
+#    declared but does not resolve warns once per shell and the command runs without it. Without
+#    fnox on PATH at call time the command runs unwrapped. Wrapping again adds the VARs it does
+#    not have yet: two packages can each give one command a variable.
 #
 # 3. anfs_emit --once fnox.loaded, last: packages register what their tool reads,
 #      anfs_on fnox.loaded _git_secrets;  _git_secrets() { fnox_wrap gh GH_TOKEN; }
@@ -64,7 +72,7 @@ $imports]"
 
 fnox_wrap() {
   [ -z "${ZSH_VERSION-}" ] || emulate -L zsh
-  local cmd=${1-} def var vars=''
+  local cmd=${1-} def var vars='' pre old
   if [ $# -lt 2 ]; then
     echo "usage: fnox_wrap <command> <VAR>..." >&2
     return 2
@@ -77,36 +85,103 @@ fnox_wrap() {
     case $var in
       '' | [0-9]* | *[!A-Za-z0-9_]*) echo "fnox_wrap: '$var' is not a variable name" >&2; return 2 ;;
     esac
-    vars="$vars $var"
   done
+  # The prefix: the command upper-cased, every other character `_` (each shell's own syntax)
+  if [ -n "${ZSH_VERSION-}" ]; then eval 'pre=${(U)cmd}'; else eval 'pre=${cmd^^}'; fi
+  pre=${pre//[!A-Z0-9]/_}
   def=$(typeset -f "$cmd" 2>/dev/null) || def=''
   case $def in
-    *_fnox_wrap_run*) return 0 ;;
+    *_fnox_wrap_run*)
+      # Wrapped already: keep its VARs (`_fnox_wrap_run <cmd> <prefix> <VAR>... --`), add the new
+      old=${def#*_fnox_wrap_run }
+      old=${old%% --*}
+      old=${old#* }
+      old=" ${old#* } "
+      vars=$old
+      ;;
     '') eval "function _fnox_next_$cmd { command $cmd \"\$@\"; }" ;;
     *) eval "$(printf '%s\n' "$def" | sed "1s/^$cmd /_fnox_next_$cmd /")" ;;
   esac
+  for var in "$@"; do
+    case " $vars " in *" $var "*) ;; *) vars="$vars $var" ;; esac
+  done
+  [ "$vars" != "${old-}" ] || return 0
   # `function` keeps an alias of the same name from expanding in the definition
-  eval "function $cmd { _fnox_wrap_run $cmd$vars -- \"\$@\"; }"
+  eval "function $cmd { _fnox_wrap_run $cmd $pre $vars -- \"\$@\"; }"
 }
 
-# _fnox_wrap_run <command> <VAR>... -- <args>: what a wrapped command runs
+# What the config here declares, one `<name> <scope>` line per secret, from `fnox list --sources`.
+# The scope ranks the file that declares it: 0 for the generated global config and what it imports
+# (the person's files, other sources', imports.d/), else the length of the project directory's
+# path (fnox.toml, .config/fnox.toml, fnox.local.toml), so a nearer directory ranks higher.
+_fnox_wrap_declared() {
+  command fnox --no-color list --sources 2>/dev/null |
+    awk -v gen="${FNOX_CONFIG_DIR-}/config.toml" '
+      BEGIN {
+        global[gen] = 1
+        while ((getline l < gen) > 0)
+          if (l ~ /^  ".*",$/) {
+            l = substr(l, 4, length(l) - 5); gsub(/\\"/, "\"", l); gsub(/\\\\/, "\\", l)
+            global[l] = 1
+          }
+      }
+      NR == 1 { col = index($0, "Source File"); next }
+      $1 !~ /^[A-Za-z_][A-Za-z0-9_]*$/ { next }
+      {
+        rank = 0
+        if (col) {
+          src = substr($0, col)
+          if (match(src, /\.toml( |$)/)) src = substr(src, 1, RSTART + 4)
+          if (!(src in global)) {
+            sub(/\/[^\/]*$/, "", src); sub(/\/\.config$/, "", src)
+            rank = length(src) + 1
+          }
+        }
+        print $1, rank
+      }'
+}
+
+# _fnox_wrap_run <command> <prefix> <VAR>... -- <args>: what a wrapped command runs
 _fnox_wrap_run() {
   [ -z "${ZSH_VERSION-}" ] || emulate -L zsh
-  local _fw_cmd=$1 _fw_var _fw_val
+  local _fw_cmd=$1 _fw_pre=$2 _fw_var _fw_name _fw_val _fw_rv _fw_rp _fw_decl='' _fw_nl='
+'
   local -a _fw_env=()
-  shift
+  shift 2
+  if command -v fnox >/dev/null 2>&1; then
+    _fw_decl="$_fw_nl$(_fnox_wrap_declared)$_fw_nl"
+  fi
   while [ $# -gt 0 ] && [ "$1" != -- ]; do
     _fw_var=$1
     shift
-    command -v fnox >/dev/null 2>&1 || continue
-    if _fw_val=$(command fnox --if-missing error get "$_fw_var" 2>/dev/null); then
+    # Each name's scope, or nothing when no file declares it
+    _fw_rv='' _fw_rp=''
+    case $_fw_decl in *"$_fw_nl$_fw_var "*)
+      _fw_rv=${_fw_decl#*"$_fw_nl$_fw_var "}; _fw_rv=${_fw_rv%%"$_fw_nl"*} ;;
+    esac
+    case $_fw_decl in *"$_fw_nl${_fw_pre}__$_fw_var "*)
+      _fw_rp=${_fw_decl#*"$_fw_nl${_fw_pre}__$_fw_var "}; _fw_rp=${_fw_rp%%"$_fw_nl"*} ;;
+    esac
+    # The nearer scope wins; within one scope, the prefixed name
+    if [ -n "$_fw_rp" ] && { [ -z "$_fw_rv" ] || [ "$_fw_rp" -ge "$_fw_rv" ]; }; then
+      _fw_name=${_fw_pre}__$_fw_var
+    elif [ -n "$_fw_rv" ]; then
+      _fw_name=$_fw_var
+    else
+      continue
+    fi
+    if _fw_val=$(command fnox --if-missing error get "$_fw_name" 2>/dev/null); then
       _fw_env+=("$_fw_var=$_fw_val")
-    elif command fnox list 2>/dev/null | awk '{print $1}' | grep -qx "$_fw_var"; then
+    else
       case " ${_fnox_wrap_warned-} " in
-        *" $_fw_cmd:$_fw_var "*) ;;
+        *" $_fw_cmd:$_fw_name "*) ;;
         *)
-          _fnox_wrap_warned="${_fnox_wrap_warned-} $_fw_cmd:$_fw_var"
-          echo "fnox: $_fw_var did not resolve; $_fw_cmd runs without it (fnox check says why)" >&2
+          _fnox_wrap_warned="${_fnox_wrap_warned-} $_fw_cmd:$_fw_name"
+          if [ "$_fw_name" = "$_fw_var" ]; then
+            echo "fnox: $_fw_var did not resolve; $_fw_cmd runs without it (fnox check says why)" >&2
+          else
+            echo "fnox: $_fw_name did not resolve; $_fw_cmd runs without $_fw_var (fnox check says why)" >&2
+          fi
           ;;
       esac
     fi

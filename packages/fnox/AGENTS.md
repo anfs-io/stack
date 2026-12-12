@@ -13,6 +13,9 @@ home/.config/sh/20-tools/fnox.sh     the generated config (with imports.d/), fno
                                      $ANFS_SHELL, its completion, fconf (bash and zsh)
 home/.config/mise/conf.d/fnox.toml   fnox from mise (latest)
 tests/wrap.bats                      fnox.sh under bash 5.2+ and zsh, with a stub fnox
+tests/scope.bats                     fnox_wrap's prefix against a project's value, with the real fnox
+tests/precedence.bats                fnox's precedence and its prompt hook, with the real fnox
+tests/profiles.bats                  fnox's profiles (why the prefix and not a profile per command)
 ```
 
 The shell file is in `20-tools/` because fnox comes from mise, activated in `00-env/` (core/ppm's
@@ -33,13 +36,34 @@ file, need fnox on PATH.
 | generated | `$XDG_STATE_HOME/fnox/imports.d/<tool>.toml` (`vsm.toml`: a provider per account) | a tool, never the person | everywhere, imported after the package files |
 
 Ordinary ppm layering picks each package file: the highest-priority source that ships
-`<package>.toml` wins, whole. A package file is self-contained: its own `[providers.onepass]`
-block, and `provider = "onepass"` and `env = "exec"` on every secret. Self-contained because
-`fnox --config <file>` (onboarding, before any shell ran `fnox.sh`) must resolve it alone, and a
-file never depends on another package being installed; identical provider blocks in several
-imported files merge without complaint. `provider` is named because a project `fnox.toml` may
-configure a second provider, and a bare value then resolves through neither (fnox warns "not
-found" and exits 0). `env = "exec"` keeps fnox's prompt hook (`fnox activate`) from exporting it.
+`<package>.toml` wins, whole. A package file carries `provider = "<name>"` and `env = "exec"` on
+every secret, and today its own `[providers.onepass]` block; identical provider blocks in several
+imported files merge without complaint.
+
+**Precedence** (fnox 1.52, each rule a case in `tests/precedence.bats`):
+
+1. **Every secret names its provider.** A secret with no `provider` resolves through the only
+   provider when exactly one is configured. With two anywhere in what applies (a project's
+   `fnox.toml`, or vsm's providers in `imports.d/`), it resolves through neither: `fnox get` warns
+   "not found" and exits 0, `--if-missing error` exits 1, `fnox exec` leaves it out.
+   `default_provider` in any imported file would pick one; we name the provider instead.
+2. **The same name in two places:** a project's `fnox.toml` (or a nearer directory's) beats the
+   person's files; between the generated config's imports, **the first import wins** (the glob's
+   order: `config.toml`, the other `~/.config/fnox/*.toml` by name, then `imports.d/`), for
+   top-level and profile secrets alike.
+3. **A project's `[providers.<name>]` replaces the global provider of that name for every secret
+   in its tree**, the person's included, even with another type. Recorded for vsm's spaces: a
+   project must not name a provider after an account unless it means to redirect it.
+4. **The prompt hook** (`fnox activate`, a precmd hook in zsh, `PROMPT_COMMAND` in bash) resolves,
+   on entering a directory, every secret there with the default `env` (true): one provider fetch
+   each time the directory's config changes or the tree is entered again. It never resolves
+   `env = "exec"` or `env = false` secrets. So `env = "exec"` on every person's secret is what
+   keeps a `cd` from asking 1Password; a top-level `env = "exec"` in any imported file would make
+   it the default for every file, projects' included (tested, not applied).
+5. **fnox reads any `fnox.toml` where it runs.** In `~/.config/mise/conf.d/`, mise's `fnox.toml`
+   (this package's, which installs fnox) is read as a project config: every fnox command there
+   fails ("unknown field `tools`"), the prompt hook warns at each prompt, and a wrapped command runs
+   without its secrets.
 
 **The generated config.** fnox reads one global config, `$FNOX_CONFIG_DIR/config.toml`, and its
 `import` takes explicit paths (no globs; a missing file is an error). So `fnox.sh` writes
@@ -71,18 +95,59 @@ anfs_on fnox.loaded _git_secrets
 ```
 
 `--once` calls a handler registered after the emit at once, so load order does not matter;
-without this package the event never fires and the command stays as it was. The wrapper, per
-call: `fnox --if-missing error get VAR` for each VAR, then `( export VAR=...; <next> "$@" )`, a
-subshell so the values never reach the interactive shell. `<next>` is the function the command
-was before (`_fnox_next_<command>`), else `command <command>`. It is not `fnox exec -- <next>`:
-exec runs a program, not a shell function, and its status cannot tell fnox failing from the
-command failing. A VAR no config declares is skipped quietly; a declared one that fails warns
-once per shell (`fnox check` says why) and the command runs without it; without fnox on PATH the
-command runs as it is.
+without this package the event never fires and the command stays as it was. Wrapping a command
+again adds the VARs it does not have yet (a VAR it has adds nothing), so two packages can each
+give one command a variable; the wrapper and `_fnox_next_<command>` are made once.
+
+**A per-command value, by prefix.** For command `pi` and `ANTHROPIC_API_KEY`, the wrapper uses
+`PI__ANTHROPIC_API_KEY` when a file declares it, else `ANTHROPIC_API_KEY`, and exports the value as
+`ANTHROPIC_API_KEY` either way. The prefix is the command upper-cased with every other character
+`_` (`claude-code`: `CLAUDE_CODE__`); the double underscore marks the name as ours, so it is never
+a variable a tool reads itself (avante's `AVANTE_ANTHROPIC_API_KEY`). The most specific scope
+wins first, then the prefix within a scope: inside a project whose `fnox.toml` declares
+`ANTHROPIC_API_KEY`, pi gets the project's even when the person declares `PI__ANTHROPIC_API_KEY`;
+a project's own `PI__…` beats its plain one. A prefixed name that is declared but does not
+resolve warns and the command runs without the variable: the shared value is never used in its
+place. fnox's profiles were tried for this and do not fit (`tests/profiles.bats`; anfs-dev
+`units/secrets/01-contract/log.md`): a person's profile value beats a project's `fnox.toml`, and
+a profile no file names is an error.
+
+The wrapper, per call:
+
+1. `fnox list --sources` (no provider is called): which names are declared, and the file each
+   comes from. A file is the global scope when it is the generated config or one it imports
+   (read from the generated config, no fnox), else a project's, ranked by its directory (nearer
+   is longer; `.config/fnox.toml` counts as its parent). `tests/scope.bats` pins the format it
+   reads: the `Source File` column of the header, and a path ending in `.toml`.
+2. For each VAR, the name to use (above), or none when neither is declared: skipped quietly,
+   with no `get`.
+3. `fnox --if-missing error get <name>` for each chosen name, then
+   `( export VAR=...; <next> "$@" )`, a subshell so the values never reach the interactive shell.
+   `<next>` is the function the command was before (`_fnox_next_<command>`), else
+   `command <command>`. It is not `fnox exec -- <next>`: exec runs a program, not a shell
+   function, and its status cannot tell fnox failing from the command failing. A declared name
+   that fails warns once per shell (`fnox check` says why) and the command runs without it;
+   without fnox on PATH the command runs as it is.
+
+Cost (fnox 1.52, plain values, 10 runs × 2): a command wrapped with two VARs starts in about
+50 ms, about 15 ms each for the `list` and the two `get`s; a prefixed name costs nothing more,
+since the listing already says what is declared. The listing is not cached: a cache would have to
+follow every config file fnox finds from the current directory up, and 15 ms does not pay for
+that risk.
 
 Wrapped commands exist only in interactive shells. Scripts, GUI apps and `$EDITOR` launched by
-another program get no secret; a script that needs one calls `fnox get` or `fnox exec` itself
-(stack/git's `install.sh` reads `fnox --config ~/.config/fnox/git.toml get GH_TOKEN`).
+another program get no secret; a script that needs one calls `fnox get` or `fnox exec` itself,
+with the generated config: a values file read alone (`fnox --config <file>`) has no provider once
+the providers come from vsm's `imports.d/vsm.toml` ("No providers configured"). A script that may
+run before any shell (onboarding) sources `fnox.sh` in a child bash first, which writes the
+generated config and points fnox at it, and activates nothing without `ANFS_SHELL`:
+
+```bash
+ANFS_SHELL='' "$BASH" --norc --noprofile -c \
+  '. "$1" && exec fnox --if-missing error get GH_TOKEN' _ "$XDG_CONFIG_HOME/sh/20-tools/fnox.sh"
+```
+
+(stack/git's `install.sh` and `git-account`.)
 
 **Remote hosts** (ADR op-001, stack/op). The same package files are installed there and resolve
 through `op` authenticated by the service account token stack/op's ssh hook forwards from a
@@ -104,12 +169,13 @@ without it.
 ## Checking
 
 ```sh
-bats packages/fnox/tests/wrap.bats
+bats packages/fnox/tests                  # wrap.bats stubs fnox; the others run mise's fnox
 fnox config-files                         # the generated config, then what it imports
 printenv GH_TOKEN                         # empty in an interactive shell
 type gh; anfs_on --list fnox.loaded       # the wrapper; who registered
 fnox exec --only GH_TOKEN -- sh -c 'echo ${#GH_TOKEN}'
 ```
 
-fnox comes from mise at `latest`; `fnox exec --only`, `import` and the daemon's socket rules are
-fnox 1.52 behaviour, and the tests stub fnox, so check these by hand after a fnox upgrade.
+fnox comes from mise at `latest`. `precedence.bats`, `scope.bats` and `profiles.bats` run the real
+fnox (plain values and stub providers, no 1Password), so a fnox upgrade that changes a rule
+fails them. `fnox exec --only` and the daemon's socket rules are still checked by hand.
