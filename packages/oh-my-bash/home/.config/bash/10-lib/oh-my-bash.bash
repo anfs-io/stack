@@ -22,7 +22,9 @@ OSH_CACHE_DIR=$XDG_CACHE_HOME/oh-my-bash
 # custom plugins, aliases and themes, beside them
 OSH_CUSTOM=$XDG_CONFIG_HOME/oh-my-bash
 
-OSH_THEME=font
+# The theme: powerbash10k (p10k's look; needs a Nerd Font). Yours: OSH_THEME=<name> in an earlier
+# file, e.g. ~/.config/bash/00-env/*.bash, or the environment (`font` is oh-my-bash's own default)
+OSH_THEME=${OSH_THEME:-powerbash10k}
 plugins=(git ansible kubectl)
 aliases=(ls)
 # Only where nothing completes the command: not when it has a completion already (`complete -p`:
