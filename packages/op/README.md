@@ -52,7 +52,30 @@ Each service account is granted read on its own vault plus the shared vault, so
 a single forwarded token covers both a scope's secrets and the cross-cutting
 ones without a second token.
 
+## vsm's 1Password plugin
+
+This package ships vsm's `1password` type (stack/vsm: your accounts, vaults and the rules over
+them, on any backend), `~/.local/lib/vsm.d/op/1password.sh`. vsm loads it; you never run it.
+
+| vsm asks | the plugin runs |
+| --- | --- |
+| the accounts this device knows | `op account list` (`account_uuid`, `url`, `email`) |
+| whether an account can have service accounts | `op account get`: plan type `BUSINESS` or `TEAM` can, `INDIVIDUAL` or `FAMILY` cannot (one unlock) |
+| an account's vaults | `op vault list \| op vault get -` (names and descriptions) |
+| make, stamp a vault | `op vault create <name> --description "anfs: user, dev"`, `op vault edit --description` |
+| where working secrets must not be | `Private`, `Personal`, and every vault op types `PERSONAL` or `EVERYONE` (Shared) |
+| a reference's vault | `op://<vault>/<item>[/<section>]/<field>` |
+| fnox's provider | `type = "1password"`, `account = "<account uuid>"` |
+
+Every call names the account (`op --account <account uuid>`; `account list` aside) and runs as
+you, `env -u OP_SERVICE_ACCOUNT_TOKEN`; nothing secret is an argument. The stamp is the vault's
+description, since 1Password cannot tag a vault; vsm's `vaults.yml` stays the authority.
+
 ## Setting up a scope
+
+**opm is deprecated for your own (user-scope) vaults**: `vsm vault add` makes those. opm stays,
+unchanged, for the scopes it already manages (their service accounts and tokens), until vsm's
+spaces replace its scope lifecycle; then it goes.
 
 The defaults are opm's settings, documented in `~/.config/opm/opm.env` (shipped); set this
 machine's in `~/.config/opm/opm.local.env` (`opm config set NAME=value`), or in the environment,
@@ -229,7 +252,8 @@ the forwarded token remotely.
 |---|---|
 | `home/.config/sh/20-tools/op.sh` | `op` and `opm` completions, 1Password's ssh agent on macOS |
 | `home/.config/sh/20-tools/op-ssh.sh` | forwards the token: a handler for stack/ssh's `ssh.connecting` event, in bash and zsh |
-| `home/.local/bin/opm` | vault and service account lifecycle |
+| `home/.local/bin/opm` | vault and service account lifecycle (deprecated for the user scope: vsm) |
+| `home/.local/lib/vsm.d/op/1password.sh` | vsm's `1password` plugin (one link: `links:` in `package.yml`) |
 | `home/.config/opm/opm.env` | opm's settings, each with its default (`OPM_*`) |
 | `home/.ssh/config.d/99-op.conf` | `IdentityAgent` → 1Password SSH agent (macOS only: `links:` in `package.yml`) |
 | `home/.config/mise/conf.d/op.toml` | installs `op` on Linux (Linux only: `links:` in `package.yml`) |
@@ -240,9 +264,12 @@ the forwarded token remotely.
 ```bash
 bats packages/op/tests/ssh-hook.bats      # the token handler, under bash and zsh
 bats packages/op/tests/opm.bats  # provisioning, stubbed op
+bats packages/op/tests/vsm-plugin.bats    # vsm's plugin, and vsm's own suites with it
 ```
 
-Both run offline in under a second; nothing touches 1Password or the network.
+All run offline; nothing touches 1Password or the network. `vsm-plugin.bats` stubs `op` with
+canned op 2.39 JSON (`tests/vsm-plugin.bash`) and runs stack/vsm's suites against the plugin
+(`VSM_TEST_PLUGIN`), which takes about 20 seconds.
 
 ## Troubleshooting
 

@@ -1,4 +1,4 @@
-version: 0.1.11
+version: 0.2.0
 author: rjayroach
 description: 1Password, its CLI and ssh agent, with tokens forwarded to remote hosts
 categories: [pde]
@@ -12,10 +12,14 @@ depends:
   - ssh
   # fnox resolves the service account token; the handler is inert without it.
   - fnox
+  # vsm loads the 1password plugin this package ships (~/.local/lib/vsm.d/op/)
+  - vsm
 cask:
   macos: [1password, 1password-cli]
-# The 1Password agent socket is macOS's; the CLI from mise is Linux's (the cask has it on macOS)
+# The 1Password agent socket is macOS's; the CLI from mise is Linux's (the cask has it on macOS).
+# vsm.d/op is one link: vsm's 1password plugin
 links:
+  - .local/lib/vsm.d/op/
   - {path: .ssh/config.d/99-op.conf, platforms: [macos]}
   - {path: .config/mise/conf.d/op.toml, platforms: [linux]}
 onboard:

@@ -13,7 +13,8 @@ unset "${!OP_@}"
 not() { ! "$@"; }
 
 vsm_setup() {
-  VSM_PKG=$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)
+  # this file's package (another package's suite may load it: stack/op's)
+  VSM_PKG=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd -P)
   VSM="$VSM_PKG/home/.local/bin/vsm"
   STACK=$(cd "$VSM_PKG/../.." && pwd -P)
   local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}" t

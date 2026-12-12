@@ -16,7 +16,9 @@ agent, and forwards a service account token to remote hosts.
 ```
 home/.config/sh/20-tools/op.sh             anfs_complete op, opm; SSH_AUTH_SOCK on macOS
 home/.config/sh/20-tools/op-ssh.sh ssh.connecting handler: forwards the token (bash and zsh)
-home/.local/bin/opm                vault / service account lifecycle (bash)
+home/.local/bin/opm                vault / service account lifecycle (bash); deprecated for the
+                                   user scope (vsm), kept for existing scopes until vsm's spaces
+home/.local/lib/vsm.d/op/          vsm's 1password plugin, 1password.sh (one link)
 home/.ssh/config.d/99-op.conf      IdentityAgent -> 1Password agent socket (macOS only: links: in package.yml)
 home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in package.yml)
 install.sh                         sshd AcceptEnv drop-in
@@ -48,13 +50,31 @@ registration needs no guard: without stack/ssh the event never fires.
    it writes.
 5. **The token never enters argv.** Not in the ssh command line (SendEnv carries
    it), not in `op item create` (piped as JSON on stdin). argv is world-readable
-   via `ps`.
-6. **`opm` runs `op` via `env -u OP_SERVICE_ACCOUNT_TOKEN`**, so it
-   authenticates as the human even inside a provisioned directory.
+   via `ps`. The vsm plugin passes only names and stamps.
+6. **`opm` and the vsm plugin run `op` via `env -u OP_SERVICE_ACCOUNT_TOKEN`**,
+   so they authenticate as the human even inside a provisioned directory.
 7. **Every token item is tagged `$OPM_TAG` and carries scope metadata
    fields.** It is the only queryable index of what has been provisioned, because
    vaults and service accounts cannot be tagged. Do not stop writing the tag or
    the fields; `list` depends on them.
+8. **The vsm plugin names the account on every call** (`op --account <account
+   uuid>`; `op account list` aside). Two accounts can hold vaults of one name, and
+   without it op uses whichever account signed in last.
+
+## vsm's plugin
+
+`home/.local/lib/vsm.d/op/1password.sh` is the `1password` type of stack/vsm (whose README has
+the contract): what opm knows about 1Password, for vsm's user scope. vsm sources it; its
+functions are `vsm_1password_*`, its helpers `_vsm_1password_*`. It declares `vault_stamp` (the
+vault's description holds `anfs: <kind>, <purpose>`), not `remote_identity` (service accounts are
+vsm's spaces, later). opm is deprecated for the user scope and stays, unchanged, for the scopes it
+already manages, until vsm's spaces replace its lifecycle.
+
+Facts it relies on, from op 2.39's help and opm: `op account list --format json` gives
+`account_uuid`, `url`, `email` with no unlock; `op account get` gives the plan's `type` (one
+unlock); `op vault list` has no description, so `op vault list --format json | op vault get -`
+(an array, or a stream of objects, by version: read with `jq -s 'flatten(1)'`); `op vault create`
+takes `--description`, `op vault edit --description` changes it.
 
 ## Useful facts about the tools
 
@@ -77,7 +97,8 @@ registration needs no guard: without stack/ssh the event never fires.
 ```bash
 bats packages/op/tests/ssh-hook.bats   # under bash 5.2+ and zsh
 bats packages/op/tests/opm.bats
+bats packages/op/tests/vsm-plugin.bats # the plugin; stack/vsm's suites with it (~20 s)
 ```
 
-Offline, stubbed, under a second. Keep them that way — no test should require a
+Offline, stubbed; the first two under a second. Keep them that way — no test should require a
 1Password account or the network.
