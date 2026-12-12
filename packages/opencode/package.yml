@@ -1,4 +1,4 @@
-version: 0.1.4
+version: 0.2.0
 author: rjayroach
 description: opencode, the coding agent, installed by mise
 categories: [ai]
@@ -7,6 +7,13 @@ meta:
   # Provider keys opencode reads from the environment (its catalog, models.dev's `env` per provider):
   # the providers pi's list has too, under the same names. Not GITHUB_TOKEN (Copilot: gh's token
   # would reach opencode) nor the clouds' multi-variable credentials (AWS_*, Azure, Vertex).
+  #
+  # opencode's work runs in a long-lived background service (`opencode serve --service`), which
+  # reads the keys from its own environment, not the CLI's (a config's "{env:VAR}" too). So
+  # sh/10-lib/opencode.sh, a function fnox's wrapper chains to, starts the service under the
+  # wrapper, and restarts one started elsewhere (the desktop app, `command opencode`) once, saying
+  # so; $XDG_STATE_HOME/opencode/fnox-service.pid records the one it started. A changed key
+  # reaches the service after `opencode service restart` (through the wrapper).
   fnox:
     wrap:
       opencode: [ANTHROPIC_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, NVIDIA_API_KEY, GEMINI_API_KEY,

@@ -148,7 +148,10 @@ _fnox_wrap_declared() {
       }'
 }
 
-# _fnox_wrap_run <command> <prefix> <VAR>... -- <args>: what a wrapped command runs
+# _fnox_wrap_run <command> <prefix> <VAR>... -- <args>: what a wrapped command runs.
+# A function the wrapper chains to (a package's, defined before this file) can tell it runs under
+# the wrapper with at least one value exported: $_fnox_wrapping is the command's name there, set in
+# the subshell only. stack/opencode's starts its background service so.
 _fnox_wrap_run() {
   [ -z "${ZSH_VERSION-}" ] || emulate -L zsh
   local _fw_cmd=$1 _fw_pre=$2 _fw_var _fw_name _fw_val _fw_rv _fw_rp _fw_decl='' _fw_nl='
@@ -199,7 +202,7 @@ _fnox_wrap_run() {
     "_fnox_next_$_fw_cmd" "$@"
   else
     # A subshell: the values reach the command, and never this shell's environment
-    ( export "${_fw_env[@]}"; unset _fw_env; "_fnox_next_$_fw_cmd" "$@" )
+    ( export "${_fw_env[@]}"; unset _fw_env; _fnox_wrapping=$_fw_cmd; "_fnox_next_$_fw_cmd" "$@" )
   fi
 }
 
