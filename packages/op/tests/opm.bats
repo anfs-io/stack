@@ -49,6 +49,13 @@ case "$1 $2" in
 esac
 EOF
   chmod +x "$STUB/op"
+  # vsm: `account ls --json` from $OPLOG/vsm-accounts (none: no account); never the real one
+  cat > "$STUB/vsm" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == "account ls --json" ]] || exit 64
+cat "$OPLOG/vsm-accounts" 2>/dev/null || echo '[]'
+EOF
+  chmod +x "$STUB/vsm"
   PATH="$STUB:$PATH"
   export PATH
 }
@@ -172,15 +179,40 @@ EOF
   [[ "$output" == *"not reversible"* ]]
 }
 
-@test "link writes a fnox.toml that names the provider explicitly" {
+@test "link writes a fnox.toml that names the provider explicitly: opm's own, with vsm's default account" {
   cd "$BATS_TEST_TMPDIR"
+  printf '[{"account":"roteoh","id":"ACC1","default":"false"},{"account":"personal","id":"ACC2","default":"true"}]\n' > "$OPLOG/vsm-accounts"
   run "$PROV" link lgat --yes
   [ "$status" -eq 0 ]
   # Every secret names its provider, so it keeps resolving through 1Password
-  # if another provider is added to the file.
-  grep -q 'provider = "onepass"' fnox.toml
-  grep -q 'op://Private/lgat-sa-token/credential' fnox.toml
-  grep -q 'env = false' fnox.toml
+  # if another provider is added to the file. Its name is opm's, never an account's.
+  grep -q '^OP_SERVICE_ACCOUNT_TOKEN = { provider = "opm", value = "op://Private/lgat-sa-token/credential", env = false }' fnox.toml
+  grep -qx '\[providers.opm\]' fnox.toml
+  grep -qx 'account = "ACC2"' fnox.toml
+  grep -qx 'vault   = "lgat"' fnox.toml
+  grep -qx 'default_provider = "opm"' fnox.toml
+  not grep -q 'providers.personal' fnox.toml
+}
+
+@test "link: the only account vsm has; with none, no account line and a warning" {
+  cd "$BATS_TEST_TMPDIR"
+  printf '[{"account":"roteoh","id":"ACC1","default":"false"}]\n' > "$OPLOG/vsm-accounts"
+  run "$PROV" link lgat --yes
+  grep -qx 'account = "ACC1"' fnox.toml
+  rm "$OPLOG/vsm-accounts" fnox.toml
+  run "$PROV" link lgat --yes
+  [ "$status" -eq 0 ]
+  not grep -q '^account' fnox.toml
+  [[ "$output" == *"names no account"*"vsm init"* ]]
+}
+
+@test "link -n prints the same config" {
+  cd "$BATS_TEST_TMPDIR"
+  printf '[{"account":"roteoh","id":"ACC1","default":"true"}]\n' > "$OPLOG/vsm-accounts"
+  run "$PROV" link lgat --yes -n
+  [ "$status" -eq 0 ]
+  [ ! -e fnox.toml ]
+  [[ "$output" == *'[providers.opm]'*'account = "ACC1"'*'provider = "opm"'* ]]
 }
 
 @test "link will not clobber an existing config without --force" {

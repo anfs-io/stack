@@ -1,4 +1,4 @@
-version: 0.1.7
+version: 0.1.8
 author: rjayroach
 description: ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events
 categories: [pde]
@@ -7,10 +7,9 @@ onboard:
   steps:
     - name: key
       summary: An ssh key to be you with
-      after: [pm, pm-key]
     - name: access
       summary: Your agent's keys for logging in to this host
       after: [key]
   options:
-    - "--key KIND: The ssh key: existing, agent, local, op or skip"
+    - "--key KIND: The ssh key: existing, agent, local or skip"
     - "--authorize FINGERPRINT: In an ssh session, an agent key (or all) to add to this host's authorized_keys; may be repeated"

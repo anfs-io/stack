@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# The steps stack/git, stack/ssh and stack/op bring to `anfs onboard`: one walk through all of
-# them, since each reads what the others found (the key, the vault, who you are on GitHub).
-# The real anfs and ppm commands run in a temp $HOME with this clone as the stack source; gh, op
-# and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
+# The steps stack/git and stack/ssh bring to `anfs onboard`: one walk through both, since each
+# reads what the other found (the key, who you are on GitHub). stack/op brings none (removed in
+# secrets/03: secrets setup is vsm's). The real anfs and ppm commands run in a temp $HOME with
+# this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
 # Needs the anfs repo beside this one (sources/core or sources/anfs), or $ANFS_REPO.
 # Run: bats packages/git/tests/onboard.bats
 
@@ -51,8 +51,8 @@ setup() {
 
   USER_REPO="$SOURCES/user"
   ME=(-y --name "Ada L" --email ada@example.com)
-  PPMLOG="$ST/ppm.log" GHLOG="$ST/gh.log" OPLOG="$ST/op.log"
-  : > "$PPMLOG"; : > "$GHLOG"; : > "$OPLOG"
+  PPMLOG="$ST/ppm.log" GHLOG="$ST/gh.log"
+  : > "$PPMLOG"; : > "$GHLOG"
 
   # ppm: the real one for the plumbing. install records the package and links what onboard
   # relies on; file add moves the file into the package and links it back, as the real one does.
@@ -72,8 +72,6 @@ case "\$1 \$2" in
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
         user/anfs) ln -sf "$SOURCES/user/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
-        user/git) f="$SOURCES/user/packages/git/home/.config/fnox/git.toml"
-                  [ ! -f "\$f" ] || { mkdir -p "$HOME/.config/fnox"; ln -sf "\$f" "$HOME/.config/fnox/git.toml"; } ;;
       esac
     done ;;
 esac
@@ -111,29 +109,6 @@ SH
 
 installed() { local p; for p in "$@"; do touch "$INSTALLED/stack/$p.yml"; done; }
 
-# op: signed in, one vault (Dev). An ssh key or the github item exists once created.
-stub_op() {
-  export OP_SERVICE_ACCOUNT_TOKEN=ops_stub
-  pubkey vault >/dev/null
-  cat > "$STUBS/op" <<SH
-#!/bin/bash
-echo "\$*" >> "$OPLOG"
-case "\$1 \$2" in
-  "vault list") echo '[{"id":"v1","name":"Dev"}]' ;;
-  "item list") if [ -e "$ST/op-key" ]; then echo '[{"id":"k1"}]'; else echo '[]'; fi ;;
-  "item get") [ -e "$ST/op-github" ] ;;
-  "item create")
-    case "\$*" in
-      *"SSH Key"*) touch "$ST/op-key" ;;
-      *) cat > "$ST/op-github" ;;
-    esac ;;
-  read\ *) [ -e "$ST/op-key" ] && cat "$ST/key-vault.pub" ;;
-  *) exit 1 ;;
-esac
-SH
-  chmod +x "$STUBS/op"
-}
-
 # A real public key, labelled <name>
 pubkey() {
   ssh-keygen -q -t ed25519 -N "" -C "$1" -f "$ST/key-$1" >/dev/null
@@ -145,20 +120,25 @@ col() { awk -F'\t' -v s="$1" -v c="$2" '$1 == s { print $c }' <<< "$output"; }
 state() { col "$1" 3; }
 order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf "%s ", $1 }' <<< "$output"; }
 
-@test "not installed: the three are on offer, and bring no steps" {
+@test "not installed: git and ssh are on offer (op offers nothing), and bring no steps" {
   onboard --check
-  [[ "$(col packages 4)" == "on offer: stack/git stack/op stack/ssh (--install)" ]]
+  [[ "$(col packages 4)" == "on offer: stack/git stack/ssh (--install)" ]]
   [ "$(order)" = "shell packages repo " ]
 }
 
-@test "the steps of all three, in the order their before and after give" {
+@test "the steps of git and ssh, in the order their before and after give; op installed brings none" {
   installed git ssh op
-  stub_op
   onboard --check
-  [ "$(order)" = "shell packages identity pm pm-key key access github repo publish pm-github " ]
+  [ "$(order)" = "shell packages identity key access github repo publish " ]
   [ "$(col github 2)" = stack/git ]
   [ "$(col key 2)" = stack/ssh ]
-  [ "$(col pm 2)" = stack/op ]
+}
+
+@test "--key op is no kind any more" {
+  installed ssh
+  onboard -y key --key op
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--key is agent, existing, local or skip"* ]]
 }
 
 @test "git and ssh: identity, a key, GitHub, and a repo published to it" {
@@ -282,46 +262,4 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   onboard -y --authorize all access
   [ "$(state access)" = "n/a" ]
   [ ! -e "$HOME/.ssh/authorized_keys" ]
-}
-
-@test "1Password: the token goes into the vault, and gh is told to read it from there" {
-  installed git ssh op
-  stub_op
-  onboard "${ME[@]}" --vault Dev --key local --repo local
-  [ "$status" -eq 0 ]
-  [ "$(col pm 4)" = "1Password, vault Dev" ]
-  # On stdin, never as an argument
-  grep -q '"value":"gho_stubtoken"' "$ST/op-github"
-  not grep -q gho_stubtoken "$OPLOG"
-  grep -qF 'GH_TOKEN = { provider = "onepass", value = "op://Dev/github/token", env = "exec" }' "$USER_REPO/packages/git/home/.config/fnox/git.toml"
-  grep -qx "install user/git" "$PPMLOG"
-  [ -z "$(git -C "$USER_REPO" status --porcelain)" ]
-  [ "$(state pm-github)" = ok ]
-  # The key was asked for here (--key local), so 1Password's is not offered
-  [ "$(state pm-key)" = "n/a" ]
-  [ ! -e "$ST/op-key" ]
-
-  # The vault is read back from that file: a rerun needs no --vault
-  onboard --check
-  [ "$status" -eq 0 ]
-  [ "$(col pm 4)" = "1Password, vault Dev" ]
-}
-
-@test "1Password: --key op makes the key there, and the key step uses it" {
-  installed git ssh op
-  stub_op
-  onboard "${ME[@]}" --vault Dev --key op --repo local
-  [ "$status" -eq 0 ]
-  grep -q "^item create --category SSH Key .*--vault Dev --ssh-generate-key ed25519" "$OPLOG"
-  [ ! -e "$HOME/.ssh/id_ed25519" ]
-  [[ "$(col key 4)" == *"(1Password)" ]]
-  grep -qF "$(awk '{print $2}' "$ST/key-vault.pub")" "$ST/gh-keys"
-}
-
-@test "1Password: -y does not pick a vault for you" {
-  installed op
-  stub_op
-  onboard -y pm
-  [ "$status" -eq 64 ]
-  [[ "$output" == *"--vault"* ]]
 }

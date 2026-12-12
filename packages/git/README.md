@@ -7,8 +7,8 @@ ignore file.
 
 With stack/fnox, `gh` gets `GH_TOKEN` from 1Password when it runs and your shell never holds it
 (secrets: declared in `package.yml`, `meta.fnox.wrap`: `gh: [GH_TOKEN]`). The token is declared in
-your source's values file, `~/.config/fnox/<source>.toml`, which `anfs onboard`'s 1Password step
-writes. Without fnox, or without a value for it, `gh` uses its own login (`gh auth login`). See
+your source's values file, `~/.config/fnox/<source>.toml` (put the item in a vault with
+`vsm item add`, which prints the line). Without fnox, or without a value for it, `gh` uses its own login (`gh auth login`). See
 stack/fnox's README.
 
 ## Commands

@@ -13,8 +13,8 @@ post_install() {
 }
 
 # --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
-#   key      an ssh key to be you with: one another step found (1Password), one in ~/.ssh, one
-#            your forwarded agent holds, or a new one here
+#   key      an ssh key to be you with: one in ~/.ssh, one your forwarded agent holds, or a new one
+#            here
 #   access   in an ssh session: offer the agent's keys for this host's authorized_keys
 
 _ssh_fingerprint() { ssh-keygen -lf /dev/stdin <<< "$1" 2>/dev/null | awk '{print $2}'; }
@@ -42,18 +42,15 @@ onboard_key_detect() {
   local kind pubkey source k
   kind=$(onboard_opt key)
   case "$kind" in
-    ""|agent|existing|local|op) ;;
+    ""|agent|existing|local) ;;
     skip) onboard_state skip; onboard_detail "skipped (--key skip)"; return 0 ;;
-    *) echo "ppm: --key is agent, existing, local, op or skip, not '$kind'" >&2; exit 64 ;;
+    *) echo "ppm: --key is agent, existing, local or skip, not '$kind'" >&2; exit 64 ;;
   esac
-  # A step before this one may hold the key already (stack/op: one kept in 1Password)
-  pubkey=$(onboard_get pubkey) source=$(onboard_get key_source)
-  if [[ -z "$pubkey" && "$kind" != op ]]; then
-    for k in ${kind:-existing agent}; do
-      pubkey=$(_ssh_key_find "$k")
-      [[ -z "$pubkey" ]] || { source="$k"; break; }
-    done
-  fi
+  pubkey="" source=""
+  for k in ${kind:-existing agent}; do
+    pubkey=$(_ssh_key_find "$k")
+    [[ -z "$pubkey" ]] || { source="$k"; break; }
+  done
   if [[ -z "$pubkey" ]]; then
     onboard_detail "no ssh key${kind:+ ($kind)}"
     return 1
@@ -87,7 +84,7 @@ onboard_key() {
       return 0
       ;;
     *)
-      # agent, existing, op: there to be used, never made here
+      # agent, existing: there to be used, never made here
       return 1
       ;;
   esac

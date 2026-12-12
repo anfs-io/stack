@@ -1,12 +1,26 @@
-# op — 1Password credentials for local and remote work
+# op — 1Password plumbing for the tools that use it
 
-This package installs the 1Password CLI and desktop app, points ssh at the
-1Password SSH agent, and does the one thing fnox cannot do on its own: get a
-service account token to a remote host so the `op` CLI there can authenticate.
+**A plumbing package, not one you work with.** It installs and configures the 1Password CLI and
+desktop app, and provides what other tools use:
+
+- **vsm's `1password` plugin** (`~/.local/lib/vsm.d/op/`): how stack/vsm talks to 1Password;
+- **the 1Password ssh agent's config** (`~/.ssh/config.d/99-op.conf`, macOS);
+- **the ssh hook that forwards a service account token** to a remote host, the one thing fnox
+  cannot do on its own, so the `op` CLI there can authenticate;
+- **opm**, deprecated: kept only for the scopes it already manages, until vsm's spaces replace it.
+
+For your secrets, use vsm (stack/vsm's README): your accounts, vaults and items, and the fnox
+providers they become.
 
 **Secrets themselves are fnox's job.** A `fnox.toml` in a project or space
 directory declares what that directory needs; fnox resolves it through this same
 `op` CLI. There are no per-tool wrapper functions here.
+
+**Setting up your secrets is vsm's** (stack/vsm): `vsm init` finds your 1Password accounts and
+makes each a fnox provider, `vsm vault add` declares and makes the vaults your working secrets
+live in, and `vsm item add` makes an item there (its value never in argv) and prints the line for
+your values file (`~/.config/fnox/<source>.toml`, stack/fnox's README). This package no longer has
+`anfs onboard` steps; onboarding is being redesigned (anfs-dev's `units/onboarding.md`).
 
 ## How it works
 
@@ -177,33 +191,36 @@ old token still grants read access.
 
 ## fnox configuration
 
-Per package, in `~/.config/fnox/<package>.toml` — what a tool reads, from your layer of the
-package that owns it (stack/fnox's README; the 1Password onboarding step writes `git.toml`):
+Yours, in your source's values file, `~/.config/fnox/<source>.toml` (stack/fnox's README), on
+your account's provider, which vsm generates (`[providers.<account>]`, `type = "1password"`,
+`account = "<account uuid>"`); the file has no provider of its own:
 
 ```toml
-[providers.onepass]
-type = "1password"
-
 [secrets]
-GH_TOKEN = { provider = "onepass", value = "op://<vault>/github/token", env = "exec" }
+GH_TOKEN = { provider = "personal", value = "op://<vault>/github/token", env = "exec" }
 ```
 
 Per directory, in `fnox.toml` — written by `opm link`:
 
 ```toml
-[providers.onepass]
-type  = "1password"
-vault = "lgat"
+default_provider = "opm"
+
+[providers.opm]
+type    = "1password"
+account = "<account uuid>"     # vsm's default account; left out when vsm has none
+vault   = "lgat"
 
 [secrets]
-OP_SERVICE_ACCOUNT_TOKEN = { provider = "onepass", value = "op://Private/lgat-sa-token/credential", env = false }
-DATABASE_URL             = { provider = "onepass", value = "postgres/url", env = "exec" }
+OP_SERVICE_ACCOUNT_TOKEN = { provider = "opm", value = "op://Private/lgat-sa-token/credential", env = false }
+DATABASE_URL             = { provider = "opm", value = "postgres/url", env = "exec" }
 ```
 
-Both load (the package files through the config stack/fnox generates); the directory file wins
-on a key collision, and its `[providers.onepass]` replaces the package files' for every secret
-in that directory, theirs included (here: `vault = "lgat"`). `fnox config-files` shows what
-applies where, `fnox list --sources` which file each secret comes from.
+Both load (the values files through the config stack/fnox generates); the directory file wins
+on a key collision. Its provider is `opm`, not an account's name on purpose: a directory's
+`[providers.<name>]` replaces the global provider of that name for every secret in its tree,
+yours included, so one named `personal` would send your `GH_TOKEN` through a provider pinned to
+`vault = "lgat"`. `fnox config-files` shows what applies where, `fnox list --sources` which file
+each secret comes from.
 
 Three details matter:
 
@@ -212,7 +229,7 @@ Three details matter:
   a second one anywhere that applies (a directory's `fnox.toml`, vsm's
   providers), it resolves through neither: fnox warns "not found" and the
   command runs without it. (`fnox list` labels a bare value `stored value` and a
-  named one `provider (onepass)`.)
+  named one `provider (<name>)`.)
 - **`OP_SERVICE_ACCOUNT_TOKEN` belongs in a directory config, never the global
   one.** The ssh handler forwards whatever the current directory resolves; declared
   globally, it would be forwarded from everywhere, including to github.com.
@@ -284,7 +301,7 @@ tests check that no value reaches op's argv or the plugin's output.
 |---|---|
 | `op whoami` says not signed in | enable Settings → Developer → Integrate with 1Password CLI |
 | remote `printenv OP_SERVICE_ACCOUNT_TOKEN` is empty | `AcceptEnv` missing; check `sudo sshd -T \| grep -i acceptenv` on the remote. sshd drops unaccepted variables silently |
-| a secret does not resolve, and fnox says "not found" | more than one provider applies and the secret does not name `provider = "onepass"` |
+| a secret does not resolve, and fnox says "not found" | more than one provider applies and the secret does not name its provider (`provider = "<account>"`; `"opm"` in a linked directory) |
 | Touch ID prompts on `cd` into a directory | a secret there is missing `env = "exec"` |
 | the token is forwarded from directories it should not be | it is declared in the global config; move it to a `fnox.toml` |
 | `ssh` should not forward this time | `ssh --no-op <host>` |

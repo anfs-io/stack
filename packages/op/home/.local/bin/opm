@@ -465,15 +465,43 @@ cmd_list() {
   fi
 }
 
-print_fnox_snippet() {
-  cat <<EOF
-  [providers.onepass]
-  type  = "1password"
-  vault = "$NAME"
+# The directory's provider is opm's own, `opm`, never an account's name: a project's
+# [providers.<name>] replaces the global provider of that name for every secret in its tree, the
+# person's included (stack/fnox's AGENTS.md, Precedence 3). It names the account: vsm's default
+# (`vsm account ls --json`: the only account, else the one marked default), into OPM_ACCOUNT_ID;
+# empty when vsm is not installed or has none (op then uses the account signed in last).
+OPM_ACCOUNT_ID=""
+opm_account() {
+  local json
+  OPM_ACCOUNT_ID=""
+  command -v vsm >/dev/null 2>&1 || return 0
+  json=$(vsm account ls --json 2>/dev/null) || return 0
+  OPM_ACCOUNT_ID=$(printf '%s' "$json" | jq -r '
+    if type != "array" then ""
+    elif length == 1 then (.[0].id // "")
+    else ([.[] | select(.default == true or .default == "true")] | .[0].id // "") end' 2>/dev/null) ||
+    OPM_ACCOUNT_ID=""
+}
 
-  [secrets]
-  OP_SERVICE_ACCOUNT_TOKEN = { provider = "onepass", value = "op://$TOKEN_VAULT/${NAME}-sa-token/credential", env = false }
-EOF
+# The directory's whole fnox config but its header
+opm_fnox_body() {
+  printf 'default_provider = "opm"\n\n'
+  printf "# opm's own provider: an account's name here would replace yours in this tree\n"
+  printf '[providers.opm]\ntype    = "1password"\n'
+  [[ -z "$OPM_ACCOUNT_ID" ]] || printf 'account = "%s"\n' "$OPM_ACCOUNT_ID"
+  printf 'vault   = "%s"\n\n' "$NAME"
+  printf '[secrets]\n'
+  printf '# provider is named explicitly, so the secret keeps resolving through\n'
+  printf '# 1Password if another provider is added to this file.\n'
+  printf 'OP_SERVICE_ACCOUNT_TOKEN = { provider = "opm", value = "op://%s/%s-sa-token/credential", env = false }\n' \
+    "$TOKEN_VAULT" "$NAME"
+  printf '\n# Secrets for this scope. env = "exec" keeps them out of the ambient\n'
+  printf '# environment; `fnox exec -- <cmd>` provides them.\n'
+  printf '# DATABASE_URL = { provider = "opm", value = "postgres/url", env = "exec" }\n'
+}
+
+print_fnox_snippet() {
+  opm_fnox_body | sed 's/^/  /'
 }
 
 # Writes the directory's fnox.toml. The token is declared here rather than in the
@@ -492,7 +520,8 @@ token to remote hosts.")
     die "$target already exists (pass --force to overwrite)"
   fi
 
-  plan_add "WRITE  $PWD/fnox.toml (scope: $NAME)"
+  opm_account
+  plan_add "WRITE  $PWD/fnox.toml (scope: $NAME${OPM_ACCOUNT_ID:+, account $OPM_ACCOUNT_ID})"
   if (( ${#HOSTS[@]} )); then plan_add "RECORD hosts: ${HOSTS[*]}"; fi
   show_plan || return 0
   if (( DRY_RUN )); then say "--dry-run: nothing was written."; say ""; print_fnox_snippet; return 0; fi
@@ -505,17 +534,11 @@ token to remote hosts.")
     printf '# started here (editor, language server, agent) can read it. The ssh hook\n'
     printf '# in stack/op materialises it for the ssh process alone.\n'
     if (( ${#HOSTS[@]} )); then printf '#\n# Hosts this scope is used with: %s\n' "${HOSTS[*]}"; fi
-    printf '\ndefault_provider = "onepass"\n\n'
-    printf '[providers.onepass]\ntype  = "1password"\nvault = "%s"\n\n' "$NAME"
-    printf '[secrets]\n'
-    printf '# provider is named explicitly, so the secret keeps resolving through\n'
-    printf '# 1Password if another provider is added to this file.\n'
-    printf 'OP_SERVICE_ACCOUNT_TOKEN = { provider = "onepass", value = "op://%s/%s-sa-token/credential", env = false }\n' \
-      "$TOKEN_VAULT" "$NAME"
-    printf '\n# Secrets for this scope. env = "exec" keeps them out of the ambient\n'
-    printf '# environment; `fnox exec -- <cmd>` provides them.\n'
-    printf '# DATABASE_URL = { provider = "onepass", value = "postgres/url", env = "exec" }\n'
+    printf '\n'
+    opm_fnox_body
   } > "$target"
+  [[ -n "$OPM_ACCOUNT_ID" ]] ||
+    warn "$target names no account: vsm has none (vsm init), so op uses the account signed in last"
 
   say "Wrote $target"
   say ""

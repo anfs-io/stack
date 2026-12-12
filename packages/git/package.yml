@@ -1,4 +1,4 @@
-version: 0.1.11
+version: 0.1.12
 author: rjayroach
 description: git and gh, your git identity and GitHub account (git-account)
 categories: [pde]
@@ -18,7 +18,7 @@ onboard:
       summary: Your git name and email
     - name: github
       summary: Sign in to GitHub; your ssh key on your account
-      after: [pm, pm-key, key]
+      after: [key]
       before: [repo]
     - name: publish
       summary: Your git config in your repo; your repo on GitHub

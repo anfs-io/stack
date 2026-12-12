@@ -1,6 +1,6 @@
-version: 0.3.1
+version: 0.4.0
 author: rjayroach
-description: 1Password, its CLI and ssh agent, with tokens forwarded to remote hosts
+description: "1Password plumbing: the CLI, vsm's plugin, the ssh agent and token forwarding"
 categories: [pde]
 # macOS: the CLI ships as a cask next to the desktop app, for app integration and biometric unlock.
 # Linux: the CLI comes from mise (op.toml, linux only below) — hosts there use service account tokens,
@@ -22,16 +22,3 @@ links:
   - .local/lib/vsm.d/op/
   - {path: .ssh/config.d/99-op.conf, platforms: [macos]}
   - {path: .config/mise/conf.d/op.toml, platforms: [linux]}
-onboard:
-  offer: "1Password as your password manager: your ssh key and GitHub token kept in a vault"
-  steps:
-    - name: pm
-      summary: 1Password, and the vault for your credentials
-    - name: pm-key
-      summary: An ssh key kept in 1Password
-      after: [pm]
-    - name: pm-github
-      summary: Your GitHub token kept in 1Password
-      after: [github, repo, publish]
-  options:
-    - "--vault VAULT: The 1Password vault for your GitHub token and ssh key"

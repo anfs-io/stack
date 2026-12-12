@@ -1,7 +1,10 @@
-# op — 1Password credentials
+# op — 1Password plumbing
 
-Installs the 1Password CLI and desktop app, points ssh at the 1Password SSH
-agent, and forwards a service account token to remote hosts.
+A plumbing package, not person-facing. It installs and configures the 1Password CLI and desktop
+app, and provides what other tools use: vsm's `1password` plugin, the 1Password ssh agent's config,
+and the ssh hook that forwards a service account token to remote hosts. opm stays only as
+deprecated, for the scopes it already manages, until vsm's spaces. Anything person-facing about
+secrets is vsm's (stack/vsm): point there, never add it here.
 
 
 ## Division of responsibility
@@ -21,7 +24,7 @@ home/.local/bin/opm                vault / service account lifecycle (bash); dep
 home/.local/lib/vsm.d/op/          vsm's 1password plugin, 1password.sh (one link)
 home/.ssh/config.d/99-op.conf      IdentityAgent -> 1Password agent socket (macOS only: links: in package.yml)
 home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in package.yml)
-install.sh                         sshd AcceptEnv drop-in
+install.sh                         sshd AcceptEnv drop-in (no onboarding steps: invariant 8)
 ```
 
 `op-ssh.sh` registers `_op_ssh_hook` with `anfs_on ssh.connecting` (core/anfs's in-shell
@@ -43,12 +46,19 @@ registration needs no guard: without stack/ssh the event never fires.
 3. **The token is declared per directory, never globally.** The handler forwards
    whatever the current directory resolves; a global declaration forwards it
    everywhere, including to third-party hosts.
-4. **Every secret names its provider** (`provider = "onepass"`). A bare
+4. **Every secret names its provider** (`provider = "<account>"`, vsm's; `"opm"` in a directory
+   `opm link` wrote). A bare
    `{ value = "op://..." }` resolves through 1Password only while it is the one
    provider configured; a second one anywhere that applies (a directory's
    `fnox.toml`, vsm's providers) and it resolves through neither: fnox warns
    "not found" and exits 0 (stack/fnox's AGENTS.md, "Precedence", tested).
-   `opm link` names it on every secret it writes.
+   `opm link` names it on every secret it writes. Its provider is `opm`, never an account's name:
+   a directory's `[providers.<name>]` replaces the global provider of that name for every secret
+   in the tree (stack/fnox's AGENTS.md, Precedence 3). It names vsm's default account
+   (`account = "<id>"`, from `vsm account ls --json`).
+8. **No onboarding steps.** This package declares no `onboard:` (removed in secrets/03, the
+   person's decision): your accounts, vaults and items are vsm's (`vsm init`, `vsm vault add`,
+   `vsm item add`), and onboarding is being redesigned (anfs-dev `units/onboarding.md`).
 5. **The token never enters argv.** Not in the ssh command line (SendEnv carries
    it), not in `op item create` (piped as JSON on stdin). argv is world-readable
    via `ps`. The vsm plugin passes only names and stamps.
