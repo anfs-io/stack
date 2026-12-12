@@ -11,7 +11,7 @@ for your word. This package runs it on the **herdr** backend. The reasons for th
 | Piece | How |
 |---|---|
 | Firstmate repo at `meta.firstmate.ref` | `install.sh` clones it into `~/.local/share/firstmate/repo`, detached at that ref |
-| herdr, claude, node, git + gh, python | `depends:` (`herdr`, `claude`, `node`, `git`, `python`) |
+| herdr (the TUI), claude, node, git + gh, python | `depends:` (`herdr-tui`, `claude`, `node`, `git`, `python`) |
 | treehouse, no-mistakes | mise `github:` backend (`firstmate.toml`) |
 | tasks-axi, quota-axi, gh-axi, chrome-devtools-axi | mise `npm:` backend (`firstmate.toml`) |
 | jq; perl + shasum on Linux | `brew:` / `system:` (no ppm package exists for them) |

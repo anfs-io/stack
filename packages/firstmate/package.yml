@@ -1,8 +1,8 @@
-version: 0.1.4
+version: 0.1.5
 author: rjayroach
 description: Firstmate, a coding agent that runs and supervises crewmates, on herdr
 categories: [ai]
-depends: [herdr, claude, node, git, python]
+depends: [herdr-tui, claude, node, git, python]
 brew: [jq]
 system:
   debian: [perl]
