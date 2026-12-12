@@ -319,7 +319,7 @@ EOF
   [ "$output" = "kvm1"$'\n'"kvm2" ]
 }
 
-@test "completion, help and config never connect (zcomp runs completion zsh from every zsh)" {
+@test "completion, help and config never connect (anfs_complete runs completion from every shell)" {
   SSH_RC=255
   export SSH_RC
   run "$PIKVM" completion zsh

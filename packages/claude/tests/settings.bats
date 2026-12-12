@@ -205,7 +205,7 @@ sl() { jq -c '.statusLine // empty' "$S"; }
   [ "$status" -eq 0 ] && [ -n "$(sl)" ]
   # the plugin search paths and the marketplaces' clones are gone (agents/06's anfs-key)
   [ ! -e "$PKG/home/.config/claude" ]
-  not grep -qE 'plugins\.d|plugin-dir|marketplace' "$PKG/install.sh" "$PKG/home/.config/zsh/20-tools/claude.zsh" "$PKG/README.md"
+  not grep -qE 'plugins\.d|plugin-dir|marketplace' "$PKG/install.sh" "$PKG/home/.config/sh/20-tools/claude.sh" "$PKG/README.md"
   not grep -qE 'x_install|REPOS|PLUGINS_DIR' "$PKG/install.sh"
   run bash -c 'user_message() { :; }; source "$1/install.sh"; declare -F x_install' _ "$PKG"
   [ "$status" -ne 0 ]

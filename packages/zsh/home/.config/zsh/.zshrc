@@ -8,7 +8,7 @@
 
 # The early hook: a file a package ships to run first thing in an interactive shell, before any
 # snippet can print or read (stack/oh-my-zsh's is powerlevel10k's instant prompt). The bands are
-# too late for that: they load the whole ~/.config/sh/ tier first. Names no framework.
+# too late for that: any snippet from sh/00-env/ on may print or read. Names no framework.
 [[ -r ${ZDOTDIR:-$HOME/.config/zsh}/instant-prompt.zsh ]] && source ${ZDOTDIR:-$HOME/.config/zsh}/instant-prompt.zsh
 
 export ZSH_CONFIG="$HOME/.config/zsh"
@@ -25,12 +25,18 @@ export XDG_STATE_HOME=$HOME/.local/state
 export BIN_DIR=$HOME/.local/bin
 export LIB_DIR=$HOME/.local/lib
 
-# The base environment lives here, not in a snippet, because the snippet loop at the bottom
-# sources the portable ~/.config/sh/ tier first and those files guard on `command -v <tool>`:
-# PATH must already be complete when the first snippet loads. stack/bash's .bashrc does the same.
+# Which shell is loading the snippets: a ~/.config/sh/ file's one-word difference
+# (`mise activate $ANFS_SHELL`, core's anfs_complete). A shell variable, not exported: a child
+# shell of the other kind sets its own, and scripts never see a stale one.
+ANFS_SHELL=zsh
+typeset +x ANFS_SHELL
+
+# The base environment lives here, not in a snippet, because the snippets guard on
+# `command -v <tool>`: PATH must already be complete when the first one loads. stack/bash's
+# .bashrc does the same.
 
 # Put $target first on PATH, removing any existing occurrence so repeats can't duplicate it.
-# Packages call this from their own .zsh files (stack/ruby-tools, stack/solana), and stack/bash's
+# Packages call this from their snippets (stack/ruby, stack/go, stack/solana), and stack/bash's
 # .bashrc defines the same helper, so a portable ~/.config/sh/ snippet can call it in either
 # shell. Defined before the Homebrew block because that block calls it too.
 ensure_path() {
@@ -72,14 +78,19 @@ fi
 
 ensure_path "$BIN_DIR"
 
-# The snippets, in load order, into $reply: the portable tier, then the zsh-specific one (a
-# $SH_CONFIG file must not rely on a helper defined under $ZSH_CONFIG at source time; calling one
-# at runtime is fine). Within a tier, the band directories of ADR anfs-001 in order, each file one
+# The snippets, in load order, into $reply: band-major (ADR anfs-001, its 2026-12-12 addendum).
+# For each band of ADR anfs-001 in order, the portable tier's files and then the zsh-only tier's:
+# sh/00-env, zsh/00-env, sh/10-lib, zsh/10-lib, sh/20-tools, ... The band says when a file loads,
+# whichever tier it is in, so an alias in sh/20-tools/ still comes after a framework in
+# zsh/10-lib/, and mise, activated in 00-env/, is on PATH for every 20-tools/ guard. Each file one
 # level down; nothing else in a tier is loaded. zsrc reloads from the same list. Sourced here at
 # top level, not inside a function, so a snippet's typeset and setopt are global.
 _zsh_snippets() {
-  local -a bands=(00-env 10-lib 20-tools 30-ui 80-user 90-local)
-  reply=( $SH_CONFIG/$^bands/*.sh(N) $ZSH_CONFIG/$^bands/*.zsh(N) )
+  local band
+  reply=()
+  for band in 00-env 10-lib 20-tools 30-ui 80-user 90-local; do
+    reply+=( $SH_CONFIG/$band/*.sh(N) $ZSH_CONFIG/$band/*.zsh(N) )
+  done
 }
 setopt extended_glob
 _zsh_snippets
@@ -88,7 +99,7 @@ for file in $reply; do
 done
 unset file
 
-# compinit, once, after every snippet: the 20-tools/ files' zcomp calls have written their
+# compinit, once, after every snippet: the 20-tools/ files' anfs_complete calls have written their
 # completions into $PPM_FPATH by now, so a tool installed since the last shell completes in this
 # one. A compdef called before this was queued (10-lib/completion.zsh); a framework that ran
 # compinit itself is not run again.

@@ -1,4 +1,4 @@
-# ruby.sh — portable (bash and zsh); gem-local's completion is in .config/{zsh,bash}/20-tools/ruby.*
+# ruby.sh — ruby's environment, gem-local's completion and helpers (stack/ruby), in either shell.
 
 export RUBY_LOCAL_GEMS_HOME="$XDG_DATA_HOME/gems"
 
@@ -28,6 +28,8 @@ _ruby_rubylib() {
 }
 _ruby_rubylib
 unset -f _ruby_rubylib
+
+anfs_complete gem-local
 
 # Wrapper to handle `local-gems cd` since subshells can't change parent directory
 gem-local() {

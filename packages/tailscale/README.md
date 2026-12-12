@@ -143,7 +143,7 @@ vocabulary can express. `install_linux` gates on the binary being absent, then e
 unit separately, so a merely *stopped* daemon is started rather than reinstalled.
 
 **macOS** gets the `tailscale-app` cask. It has no `binary` stanza, so nothing lands on
-PATH; `tsm` resolves the CLI inside the bundle by absolute path, and `tailscale.zsh` defines
+PATH; `tsm` resolves the CLI inside the bundle by absolute path, and `tailscale.sh` defines
 a shell function so `tailscale` and its completions work interactively.
 
 ## Testing

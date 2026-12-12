@@ -164,7 +164,7 @@ ssh_open() {
 }
 
 # Every command that talks to the PiKVM: the line is read, so the connection can open. completion,
-# help and the config group are local: zcomp runs `pikvm completion zsh` from every new zsh (and
+# help and the config group are local: anfs_complete runs `pikvm completion <shell>` from every new shell (and
 # ppm install), which must never reach for the PiKVM
 cli_before_command() {
   case "$CLI_COMMAND" in completion|help|config\ *) return 0 ;; esac

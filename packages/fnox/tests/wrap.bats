@@ -12,6 +12,9 @@ setup() {
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"
   [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
+  # core/anfs's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
+  SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
+  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
   S="$BATS_TEST_TMPDIR/script"
   E="$BATS_TEST_TMPDIR/expected"
   STUB="$BATS_TEST_TMPDIR/bin"
@@ -52,7 +55,7 @@ EOF
 # XDG dirs the snippet reads
 script() {
   {
-    printf 'events=%q; fnox_sh=%q\n' "$EVENTS" "$FNOX_SH"
+    printf 'events=%q; fnox_sh=%q; . %q\n' "$EVENTS" "$FNOX_SH" "$SHELL_LIB"
     printf 'export XDG_CONFIG_HOME=%q XDG_STATE_HOME=%q\n' "$T/config" "$T/state"
     printf 'unset FNOX_CONFIG_DIR FNOX_DAEMON_SOCKET_DIR GH_TOKEN\n'
     cat

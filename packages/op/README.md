@@ -227,7 +227,7 @@ the forwarded token remotely.
 
 | | |
 |---|---|
-| `home/.config/zsh/20-tools/op.zsh` | `op` completions |
+| `home/.config/sh/20-tools/op.sh` | `op` and `opm` completions, 1Password's ssh agent on macOS |
 | `home/.config/sh/20-tools/op-ssh.sh` | forwards the token: a handler for stack/ssh's `ssh.connecting` event, in bash and zsh |
 | `home/.local/bin/opm` | vault and service account lifecycle |
 | `home/.config/opm/opm.env` | opm's settings, each with its default (`OPM_*`) |

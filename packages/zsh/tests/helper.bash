@@ -1,12 +1,26 @@
-# helper.bash — a temp HOME with packages' home/ trees linked in, and zsh -i run in it.
+# helper.bash — a temp HOME with packages' home/ trees linked in, and zsh -i or bash -i run in it.
 # Every XDG_* is inside the temp tree and the environment is cleared (env -i): this shell exports
 # the real XDG_* and Homebrew's variables. HOMEBREW_PREFIX points at nothing, so .zshrc does not
 # run brew shellenv and Homebrew's tools stay off PATH: a snippet whose tool is absent returns.
 
 STACK="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
 ZSH_BIN="$(command -v zsh)"
-# core's checkout (read only): its anfs-events.sh is what stack's snippets call anfs_on from
-CORE="${ANFS_TEST_CORE:-$HOME/.local/share/anfs/sources/core}"
+# The other sources (read only), the checkouts beside this one (a job's worktrees, or the live
+# sources), else the installed ones: core's anfs-events.sh and anfs-shell.sh are what stack's
+# snippets call anfs_on and anfs_complete from. ANFS_TEST_CORE overrides core's.
+_test_source() {
+  if [ -d "$STACK/../$1/packages" ]; then (cd "$STACK/../$1" && pwd)
+  else echo "$HOME/.local/share/anfs/sources/$1"; fi
+}
+CORE="${ANFS_TEST_CORE:-$(_test_source core)}"
+CNFS="$(_test_source cnfs)"
+RJAYROACH="$(_test_source rjayroach)"
+# bash 5.2+, the floor: Homebrew's (macOS's /bin/bash is 3.2), else the one on PATH
+BASH_BIN="$(command -v bash)"
+for _b in /opt/homebrew/bin/bash /home/linuxbrew/.linuxbrew/bin/bash; do
+  [ -x "$_b" ] && { BASH_BIN="$_b"; break; }
+done
+unset _b
 
 zsh_home() {
   T="$BATS_TEST_TMPDIR"
@@ -60,6 +74,12 @@ snippet() {
   cat > "$ZDOTDIR/$1/$2"
 }
 
+# The same in any tier: tier_snippet <sh|zsh|bash> <band> <file>
+tier_snippet() {
+  mkdir -p "$XDG_CONFIG_HOME/$1/$2"
+  cat > "$XDG_CONFIG_HOME/$1/$2/$3"
+}
+
 # Count compinit runs: a 00-env file that wraps the real compinit, logging each call
 count_compinit() {
   snippet 00-env 000-count-compinit.zsh <<'Z'
@@ -84,6 +104,52 @@ zrun() {
   stderr="$(cat "$errf")"
   lines=()
   while IFS= read -r l; do lines+=("$l"); done < "$outf"
+}
+
+# bash -i -c <script>, in the temp HOME with its .bashrc (stack/bash linked), as zrun. bash -i with
+# no terminal says it cannot set the terminal's process group and has no job control: those two
+# lines of bash's own are taken out of $stderr, nothing else is.
+brun() {
+  local outf="$BATS_TEST_TMPDIR/stdout" errf="$BATS_TEST_TMPDIR/stderr" l
+  status=0
+  env -i HOME="$HOME" USER="${USER:-test}" LOGNAME="${USER:-test}" TERM=dumb LANG=C.UTF-8 \
+    PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" HOMEBREW_PREFIX="$T/no-homebrew" \
+    XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
+    XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+    timeout 30 "$BASH_BIN" --rcfile "$HOME/.bashrc" -i -c "$1" </dev/null >"$outf" 2>"$errf" || status=$?
+  output="$(cat "$outf")"
+  stderr="$(grep -v -e 'cannot set terminal process group' -e 'no job control in this shell' "$errf" || true)"
+  lines=()
+  while IFS= read -r l; do lines+=("$l"); done < "$outf"
+}
+
+# Stubs on PATH for the tools whose output the snippets eval or cache: each prints a valid, empty
+# activation or completion for the shell it is asked for (its last argument), and podman says its
+# machine is running
+stub_tools() {
+  local t
+  for t in mise fzf podman ppm; do
+    cat > "$STUB/$t" <<STUB
+#!/bin/sh
+case "\$*" in
+  "machine inspect"*) echo running ;;
+  "completion zsh") printf '#compdef $t\n' ;;
+  "completion bash") printf 'complete -W "" $t\n' ;;
+  *) echo "# $t \$*" ;;
+esac
+STUB
+    chmod +x "$STUB/$t"
+  done
+}
+
+# Every package of the four sources, as a person with all of them installed: rjayroach's (the
+# user's layer) first, so its file wins a path two packages ship
+link_all_sources() {
+  local s
+  for s in "$RJAYROACH" "$CNFS" "$STACK" "$CORE"; do
+    [ -d "$s/packages" ] || skip "no checkout at $s"
+    link_source "$s" 3>>"$T/conflicts"
+  done
 }
 
 compinit_runs() { grep -c '^compinit' "$COMPINIT_LOG" || true; }

@@ -33,15 +33,17 @@ setup() {
   [ -d "$XDG_DATA_HOME/zsh/completions" ]
 }
 
-@test "zcomp writes into the completions directory and the command completes in the same shell" {
+@test "anfs_complete (core) writes into the completions directory and the command completes in the same shell" {
+  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
+  link_pkg "$CORE/packages/anfs" 3>/dev/null
   cat > "$STUB/mycmd" <<'SH'
 #!/bin/sh
 [ "$1 $2" = "completion zsh" ] || exit 1
 printf '#compdef mycmd\ncompadd alpha beta\n'
 SH
   chmod +x "$STUB/mycmd"
-  snippet 20-tools mycmd.zsh <<'Z'
-zcomp mycmd
+  tier_snippet sh 20-tools mycmd.sh <<'Z'
+anfs_complete mycmd
 compdef _mycmd othercmd
 Z
   zrun 'print -r -- $_comps[mycmd] $_comps[othercmd]; whence -v _mycmd'
@@ -51,6 +53,30 @@ Z
   [ "${lines[0]}" = "_mycmd _mycmd" ]
   [[ "${lines[1]}" == "_mycmd is an autoload shell function"* ]]
   [ "$(compinit_runs)" -eq 1 ]
+}
+
+@test "ANFS_SHELL is zsh, and not exported" {
+  zrun 'print -r -- $ANFS_SHELL; env | grep -c "^ANFS_SHELL=" || true'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = zsh ]
+  [ "${lines[1]}" = 0 ]
+}
+
+@test "the bands load band-major: sh/ then zsh/ in each band, band by band" {
+  tier_snippet sh 10-lib a.sh <<<'order+=(sh/10-lib)'
+  tier_snippet zsh 10-lib b.zsh <<<'order+=(zsh/10-lib)'
+  tier_snippet sh 20-tools c.sh <<<'order+=(sh/20-tools)'
+  tier_snippet zsh 00-env d.zsh <<<'order+=(zsh/00-env)'
+  tier_snippet sh 00-env e.sh <<<'typeset -ga order; order+=(sh/00-env)'
+  tier_snippet zsh 30-ui f.zsh <<<'order+=(zsh/30-ui)'
+  # not in a band: never loaded
+  tier_snippet sh . top.sh <<<'order+=(top)'
+  zrun 'print -r -- $order'
+  [ "$status" -eq 0 ]
+  [ "$output" = "sh/00-env zsh/00-env sh/10-lib zsh/10-lib sh/20-tools zsh/30-ui" ]
+  # zsrc reloads in the same order
+  zrun 'order=(); zsrc; print -r -- $order'
+  [ "$output" = "sh/00-env zsh/00-env sh/10-lib zsh/10-lib sh/20-tools zsh/30-ui" ]
 }
 
 @test "zsrc reloads every snippet and runs compinit again, without error" {
@@ -126,15 +152,5 @@ whence -w add-zsh-hook'
   [ -z "$output" ]
 }
 
-@test "every shipped snippet of stack, with core's, loads in plain zsh, tools absent" {
-  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
-  link_source "$STACK" zsh 3>>"$T/conflicts"
-  # core/podman's podman.zsh runs `podman machine start` with no guard on podman: left out
-  link_source "$CORE" podman 3>>"$T/conflicts"
-  zrun 'print ok'
-  echo "$stderr"
-  [ "$status" -eq 0 ]
-  [ "$output" = ok ]
-  [ -z "$stderr" ]
-  [ "$(compinit_runs)" -eq 1 ]
-}
+# Every shipped snippet of the four sources, in both shells, with and without the tools: bash's
+# portable.bats (packages/bash/tests).

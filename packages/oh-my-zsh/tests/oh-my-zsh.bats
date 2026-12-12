@@ -47,6 +47,25 @@ Z
   grep -qx 'ppm_fpath on fpath' "$OMZ_LOG"
 }
 
+@test "an alias oh-my-zsh also defines is ours: sh/20-tools/ loads after zsh/10-lib/ (band-major)" {
+  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
+  stub_omz
+  # oh-my-zsh's git plugin has its own gmv and gpl; stack/git's sh/20-tools/git.sh defines both
+  printf "alias gmv='git mv -v'\nalias gpl='git pull --rebase'\n" >> "$XDG_DATA_HOME/omz/oh-my-zsh.sh"
+  link_pkg "$CORE/packages/anfs" 3>/dev/null
+  link_pkg "$STACK/packages/git" 3>/dev/null
+  # and stack/rails frees oh-my-zsh's rails plugin's rp and rs
+  printf "alias rp='rails plugin'\nalias rs='rails server'\n" >> "$XDG_DATA_HOME/omz/oh-my-zsh.sh"
+  link_pkg "$STACK/packages/rails" 3>/dev/null
+  zrun 'alias gmv gpl gst; alias rp rs || print -r -- "rp rs unaliased"'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "${lines[0]}" = "gmv='git mv'" ]
+  [ "${lines[1]}" = "gpl='git pull'" ]
+  [ "${lines[2]}" = "gst='git status'" ]
+  [ "${lines[3]}" = "rp rs unaliased" ]
+}
+
 @test "compinit is not run twice: oh-my-zsh's, and .zshrc's is skipped" {
   stub_omz
   zrun 'print -r -- $_comps[fakeplugin] $_comps[git]'

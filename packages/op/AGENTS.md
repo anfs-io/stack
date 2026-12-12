@@ -14,7 +14,7 @@ agent, and forwards a service account token to remote hosts.
 ## Layout
 
 ```
-home/.config/zsh/20-tools/op.zsh            zcomp op — completions, nothing else
+home/.config/sh/20-tools/op.sh             anfs_complete op, opm; SSH_AUTH_SOCK on macOS
 home/.config/sh/20-tools/op-ssh.sh ssh.connecting handler: forwards the token (bash and zsh)
 home/.local/bin/opm                vault / service account lifecycle (bash)
 home/.ssh/config.d/99-op.conf      IdentityAgent -> 1Password agent socket (macOS only: links: in package.yml)

@@ -1,6 +1,6 @@
 # git
 
-git, gh and git-filter-repo; aliases and helpers in `git.zsh`, nvim's git plugins, a global
+git, gh and git-filter-repo; aliases and helpers in `git.sh` (zsh and bash), nvim's git plugins, a global
 ignore file.
 
 ## gh's token

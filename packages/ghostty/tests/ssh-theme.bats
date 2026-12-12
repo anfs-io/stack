@@ -13,6 +13,9 @@ setup() {
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"
   [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
+  # core/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
+  SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
+  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
   export GHOSTTY_SSHG_PROFILES="$BATS_TEST_TMPDIR/profiles.conf"
   cat > "$GHOSTTY_SSHG_PROFILES" <<'EOF'
 # a comment
@@ -30,7 +33,7 @@ EOF
 # The script on stdin, after the files and stubs that print what the terminal would be told
 script() {
   {
-    printf 'cd %q; . %q; . %q; . %q\n' "$BATS_TEST_TMPDIR/work/here" "$EVENTS" "$SSH_SH" "$THEME"
+    printf 'cd %q; . %q; . %q; . %q; . %q\n' "$BATS_TEST_TMPDIR/work/here" "$SHELL_LIB" "$EVENTS" "$SSH_SH" "$THEME"
     cat <<'SH'
 set_bg() { echo "bg $1"; }
 tab_title() { echo "title $1"; }

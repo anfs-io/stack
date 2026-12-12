@@ -40,7 +40,7 @@ fzf key bindings for bash and zsh, `tsa`/`bata`, `ip_addr` and a vi-mode `.input
 
 ### Git
 
-Installs a systemwide .gitignore and a few zsh aliases
+Installs a systemwide .gitignore and a few aliases and helpers (`gacp`, `git-status`), in zsh and bash
 
 ### Mise
 
@@ -93,4 +93,5 @@ Terminal Multiplexer and the ruby gem tmuxinator to set common window configurat
 ### Zsh
 
 Plain zsh, complete with no framework: completion, history in XDG state, options, keys, a fast
-prompt with the git branch, and zsh scripts that add cli shortcuts for common actions.
+prompt with the git branch, and `zsrc` to reload. Every package's aliases and functions are in the
+`sh/` tier, the same in zsh and bash.

@@ -1,6 +1,6 @@
 # claude
 
-Claude Code, installed by mise (`.config/mise/conf.d/claude.toml`), the `cc` shortcuts (`.config/zsh/20-tools/claude.zsh`), and anfs's coordinator adapter for Claude Code.
+Claude Code, installed by mise (`.config/mise/conf.d/claude.toml`), the `cc` shortcuts (`.config/sh/20-tools/claude.sh`, in zsh and bash), and anfs's coordinator adapter for Claude Code.
 
 ## The coordinator adapter
 

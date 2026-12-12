@@ -1,29 +1,5 @@
-# neovim
-
-export EDITOR=nvim
-
-nconf() {
-  local dir=$XDG_CONFIG_HOME/nvim/lua/plugins file="../../init.lua" ext="lua"
-  if [[ $# == 1 && "$1" == "options" ]]; then
-    dir=$dir/..
-  fi
-  load_conf "$@"
-}
-
-alias vi="nvim -p"
-
-# Open files in the current dir (or a given dir), each in its own tab.
-vid() {
-  if [[ $# -eq 0 ]]; then
-    vi ./*
-  elif [[ $# -eq 1 && -d "$1" ]]; then
-    vi "$1"/*
-  else
-    vi "$@"
-  fi
-}
-
-alias vif='nvim $(fzf -m --preview="bat --color=always {}")'
+# nvim.zsh — viall, zsh only: emulate, recursive globs with qualifiers. The rest of neovim's
+# shell setup is ~/.config/sh/20-tools/nvim.sh (stack/nvim).
 
 # Recursively open every matching regular file from the cwd down, each in its
 # own tab. Optional trailing arg is a basename glob (default: all files).

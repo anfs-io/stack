@@ -17,6 +17,9 @@ setup() {
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"
   [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
+  # core/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
+  SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
+  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
   STUB="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$STUB"
   BASH5=bash
@@ -54,10 +57,10 @@ run_ssh() {
   local -a cmd=("$BASH5" --norc --noprofile -c)
   [ "$sh" = bash ] || cmd=(zsh -f -c)
   PATH="$STUB:$PATH" BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR" run "${cmd[@]}" '
-    ARGV=$1; ENVF=$2; . "$3"; . "$4"; . "$5"; shift 5
+    ARGV=$1; ENVF=$2; . "$6"; . "$3"; . "$4"; . "$5"; shift 6
     _ssh_next() { printf "%s\n" "$*" > "$ARGV"; printf "%s\n" "${OP_SERVICE_ACCOUNT_TOKEN-UNSET}" > "$ENVF"; }
     ssh "$@"
-  ' _ "$ARGV" "$ENVF" "$EVENTS" "$SSH_SH" "$OP_SSH" "$@"
+  ' _ "$ARGV" "$ENVF" "$EVENTS" "$SSH_SH" "$OP_SSH" "$SHELL_LIB" "$@"
 }
 
 @test "no token declared: ssh runs unmodified and says nothing" {

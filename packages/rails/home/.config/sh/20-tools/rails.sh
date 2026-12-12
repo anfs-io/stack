@@ -1,5 +1,9 @@
-# rails.sh — portable (bash and zsh); generic Rails helpers for any app or engine.
-# The omz alias cleanup is in .config/zsh/20-tools/rails.zsh; cnfs-specific tooling is cnfs/rails's cnfs.sh
+# rails.sh — generic Rails helpers for any app or engine (stack/rails), in either shell.
+# cnfs-specific tooling is cnfs/rails's cnfs.sh.
+
+# oh-my-zsh's rails plugin aliases rp (plugin new) and rs (server); free the names. It loads in
+# zsh/10-lib/, before this band.
+unalias rp rs 2>/dev/null
 
 # Echo the nearest Rails app dir relative to $PWD:
 #   .           -> current dir is itself a Rails app (config/application.rb)

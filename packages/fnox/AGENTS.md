@@ -9,17 +9,17 @@ command that needs them. Nothing here exports a secret into an interactive shell
 ```
 package.yml
 home/.config/fnox/config.toml        settings for every host: [daemon]; no secrets
-home/.config/sh/20-tools/fnox.sh     the generated config, fnox_wrap, fnox.loaded (bash and zsh)
-home/.config/zsh/20-tools/fnox.zsh   fnox activate zsh, completions, fconf
-home/.config/bash/20-tools/fnox.bash fnox activate bash
+home/.config/sh/20-tools/fnox.sh     the generated config, fnox_wrap, fnox.loaded; fnox activate
+                                     $ANFS_SHELL, its completion, fconf (bash and zsh)
 home/.config/mise/conf.d/fnox.toml   fnox from mise (latest)
 tests/wrap.bats                      fnox.sh under bash 5.2+ and zsh, with a stub fnox
 ```
 
-The shell files are in `20-tools/` because fnox comes from mise, which each shell's tier
-activates in `00-env/` (core/ppm's `mise.zsh`, `mise.bash`): a `20-tools/` file of that tier loads after it. `fnox.sh` is in the
-`sh` tier, which loads before mise is active, so it never calls fnox at load time and its guard
-is this package's `config.toml`, not `command -v fnox`.
+The shell file is in `20-tools/` because fnox comes from mise, activated in `00-env/` (core/ppm's
+`sh/00-env/mise.sh`), and the rcs load band-major: every `00-env/` file before any `20-tools/` one.
+The secrets model's guard is still this package's `config.toml`, not `command -v fnox`
+(`fnox_wrap` asks for fnox at call time); only the activation and the completion, at the end of the
+file, need fnox on PATH.
 
 ## The secrets model
 

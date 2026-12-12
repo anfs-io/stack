@@ -32,6 +32,9 @@
 # so the first prompt adopts an ssh function defined after this file. Sourcing this file again
 # (zsrc) keeps the chain: the wrapper is never its own next.
 
+# ssh-key's completion (this package's tool)
+anfs_complete ssh-key
+
 command -v ssh >/dev/null 2>&1 || return 0
 
 _ssh_connect() {

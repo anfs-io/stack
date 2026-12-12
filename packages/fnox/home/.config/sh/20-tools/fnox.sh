@@ -25,9 +25,11 @@
 #      anfs_on fnox.loaded _git_secrets;  _git_secrets() { fnox_wrap gh GH_TOKEN; }
 #    and are called whichever loads first. Without this package the event never fires.
 #
-# fnox itself comes from mise, which the shell tiers activate after this tier, so the guard is
-# this package's shipped config, not `command -v fnox`. Activation (fnox's prompt hook) is
-# per-shell: zsh/20-tools/fnox.zsh, bash/20-tools/fnox.bash.
+# 4. fnox's prompt hook (`fnox activate $ANFS_SHELL`), its completion and fconf, at the end. fnox
+#    comes from mise, activated in 00-env/, which every rc loads before this band.
+#
+# The guard on 1-3 is this package's shipped config, not `command -v fnox`: fnox_wrap asks for
+# fnox at call time.
 
 [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/fnox/config.toml" ] || return 0
 
@@ -121,3 +123,14 @@ _fnox_state_config
 if command -v anfs_emit >/dev/null 2>&1; then
   anfs_emit --once fnox.loaded
 fi
+
+# Not without an rc's ANFS_SHELL (a script that sources this file alone)
+if [ -n "${ANFS_SHELL:-}" ] && command -v fnox >/dev/null 2>&1; then
+  eval "$(fnox activate "$ANFS_SHELL")"
+  anfs_complete fnox
+fi
+
+fconf() {
+  local dir=$XDG_CONFIG_HOME/fnox file="config.toml" ext="toml"
+  load_conf "$@"
+}

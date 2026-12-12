@@ -90,7 +90,7 @@ the chain: the wrapper is never its own `_ssh_next`.
 
 ## Other contents
 
-- `~/.config/zsh/20-tools/ssh-key.zsh` — `ssh-key`'s zsh completion (`zcomp`).
+- `ssh-key`'s completion, in zsh and bash: `anfs_complete ssh-key` in `ssh.sh`.
 - `install.sh` — optionally fetches `$HOME/.ssh/authorized_keys`:
   `PPM_SSH_AUTHORIZED_KEYS_URL=https://github.com/USER.keys ppm install ssh`
 - `tests/` — `wrapper.bats` (the wrapper and its events, under bash 5.2+ and zsh),

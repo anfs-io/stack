@@ -1,12 +1,12 @@
 # ~/.bashrc — bash config assembled from package-contributed snippets (stack/bash)
 #
-# Two tiers, sourced in this order:
-#   ~/.config/sh/<band>/*.sh        portable, shared with zsh
-#   ~/.config/bash/<band>/*.bash    bash-specific
-# Within a tier, the band directories of ADR anfs-001 in order (00-env/, 10-lib/, 20-tools/,
-# 30-ui/, 80-user/, 90-local/), the order stack/zsh's .zshrc loads in; nothing else in a tier is
-# loaded. A portable file must not rely on a helper defined in a bash-specific one at source
-# time; calling one at runtime is fine (that is how ppm's _ppm_shell_reload hook works).
+# Two tiers:
+#   ~/.config/sh/<band>/*.sh        portable, shared with zsh (most files)
+#   ~/.config/bash/<band>/*.bash    only what won't parse in zsh
+# loaded band-major (ADR anfs-001, its 2026-12-12 addendum): for each band in order (00-env/,
+# 10-lib/, 20-tools/, 30-ui/, 80-user/, 90-local/), its sh/ files and then its bash/ files, the
+# order stack/zsh's .zshrc loads in. Nothing else in a tier is loaded. Within a band, order must not
+# matter: a file never calls, as it loads, a function another file of its band defines.
 
 case $- in *i*) ;; *) return ;; esac   # interactive shells only
 
@@ -18,9 +18,15 @@ export XDG_STATE_HOME=$HOME/.local/state
 export BIN_DIR=$HOME/.local/bin
 export LIB_DIR=$HOME/.local/lib
 
+# Which shell is loading the snippets: a ~/.config/sh/ file's one-word difference
+# (`mise activate $ANFS_SHELL`, core's anfs_complete). A shell variable, not exported: a child
+# shell of the other kind sets its own, and scripts never see a stale one.
+ANFS_SHELL=bash
+export -n ANFS_SHELL
+
 # Put $target first on PATH, removing any existing occurrence so repeated sourcing can't
 # duplicate it. stack/zsh's .zshrc defines the same helper, so a portable ~/.config/sh/
-# snippet can call it in either shell (stack/ruby-tools and stack/solana already do from .zsh).
+# snippet can call it in either shell (stack/ruby, stack/go and stack/solana do).
 ensure_path() {
   local target="$1"
   # Strip target from start, middle, and end of PATH
@@ -97,13 +103,13 @@ if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
   unset _bc
 fi
 
-# Each tier's bands in order (see the top of this file). Listed first and sourced here at top
-# level, not inside a function, so a snippet's declare is global.
+# Band by band, sh/ then bash/ in each (see the top of this file). Listed first and sourced here at
+# top level, not inside a function, so a snippet's declare is global.
 _ppm_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
 _ppm_files=()
-for _ppm_tier in sh bash; do
-  for _ppm_band in 00-env 10-lib 20-tools 30-ui 80-user 90-local; do
+for _ppm_band in 00-env 10-lib 20-tools 30-ui 80-user 90-local; do
+  for _ppm_tier in sh bash; do
     _ppm_files+=("$HOME/.config/$_ppm_tier/$_ppm_band"/*."$_ppm_tier")
   done
 done

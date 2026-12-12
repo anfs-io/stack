@@ -1,7 +1,7 @@
 # 00-env/zsh.zsh — where zsh finds completions, and pager defaults (stack/zsh)
 
-# Generated completion files: zcomp (10-lib/aliases.zsh) writes _<cmd> here; core's anfs.zsh reads
-# it. Data, not cache, but regenerated on demand: zcomp's staleness check rewrites a missing or
+# Generated completion files: core/anfs's anfs_complete writes _<cmd> here; core's anfs.zsh reads
+# it. Data, not cache, but regenerated on demand: anfs_complete's staleness check rewrites a missing or
 # old file, so nothing is ever migrated into it. On fpath here, in 00-env, so that whoever runs
 # compinit (.zshrc's _zsh_compinit, or a framework's snippet in 10-lib) finds it whatever the
 # order of the files in a band.

@@ -58,7 +58,7 @@ STUB
   chmod +x "$T/sbin/ovm"
   cat > "$T/probe" <<PROBE
 PATH="$T/sbin:/usr/bin:/bin"; unset CDPATH
-. "$OVM_SH"; . "$ANFS_SH"
+. "${ANFS_SH%/*}/anfs-shell.sh"; . "$OVM_SH"; . "$ANFS_SH"
 try() { cd "$HOME"; "\$@"; rc=\$?; echo "\$rc \$(pwd)"; }
 try ovm cd ok; try ovm cd stale; try ovm cd nope; try ovm cd
 PROBE
@@ -90,7 +90,7 @@ PROBE
   ln -s "$OVM" "$BATS_TEST_TMPDIR/rbin/ovm"
   run bash --norc --noprofile -c "
     PATH=\"$BATS_TEST_TMPDIR/rbin:\$PATH\"; unset CDPATH
-    . \"$OVM_SH\"; . \"$ANFS_SH\"
+    . \"${ANFS_SH%/*}/anfs-shell.sh\"; . \"$OVM_SH\"; . \"$ANFS_SH\"
     try() { cd \"\$1\"; shift; \"\$@\" 2>/dev/null; echo \"\$? \$(pwd)\"; }
     try \"$HOME\" ovm cd notes; try \"$HOME\" ovm cd aaaaaaaaaa
     try \"$HOME/vaults/notes/prd\" ovm cd; try \"$HOME/elsewhere\" ovm cd
