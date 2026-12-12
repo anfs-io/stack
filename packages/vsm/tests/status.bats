@@ -36,11 +36,8 @@ uncommitted	ok	me: packages/vsm and packages/fnox committed" ]
 @test "a working secret in a private vault fails, naming the file, the secret and the vault" {
   mkdir -p "$XDG_CONFIG_HOME/fnox"
   cat > "$XDG_CONFIG_HOME/fnox/nvim.toml" <<EOF
-[providers.onepass]
-type = "1password"
-
 [secrets]
-AVANTE_ANTHROPIC_API_KEY = { provider = "onepass", value = "$(test_ref Private avante)", env = "exec" }
+AVANTE_ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref Private avante)", env = "exec" }
 GOOD = { provider = "roteoh", value = "$(test_ref rj-dev good)", env = "exec" }
 PLAIN = { value = "not a reference" }
 EOF

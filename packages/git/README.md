@@ -6,10 +6,10 @@ ignore file.
 ## gh's token
 
 With stack/fnox, `gh` gets `GH_TOKEN` from 1Password when it runs and your shell never holds it
-(secrets: declared in `package.yml`, `meta.fnox.wrap`: `gh: [GH_TOKEN]`). The token is declared in your own repo's
-layer of git, `packages/git/home/.config/fnox/git.toml` (`~/.config/fnox/git.toml`), which
-`anfs onboard`'s 1Password step writes. Without fnox, or without that file, `gh` uses its own
-login (`gh auth login`). See stack/fnox's README.
+(secrets: declared in `package.yml`, `meta.fnox.wrap`: `gh: [GH_TOKEN]`). The token is declared in
+your source's values file, `~/.config/fnox/<source>.toml`, which `anfs onboard`'s 1Password step
+writes. Without fnox, or without a value for it, `gh` uses its own login (`gh auth login`). See
+stack/fnox's README.
 
 ## Commands
 

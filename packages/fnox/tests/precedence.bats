@@ -54,16 +54,15 @@ generate() {
   fx bash --norc --noprofile -c '. "$1"' _ "$FNOX_SH"
 }
 
-# A values file as op's onboarding writes one: its own 1Password provider, a named and a bare secret
+# A source's values file (no provider block: a named and a bare secret), and vsm's import with the
+# one account's 1Password provider
 values() {
-  cat > "$CFG/git.toml" <<'EOF'
-[providers.onepass]
-type = "1password"
-
+  cat > "$CFG/me.toml" <<'EOF'
 [secrets]
-NAMED = { provider = "onepass", value = "op://v/named/token", env = "exec" }
+NAMED = { provider = "personal", value = "op://v/named/token", env = "exec" }
 BARE = { value = "op://v/bare/token", env = "exec" }
 EOF
+  printf '[providers.personal]\ntype = "1password"\n' > "$STATE/imports.d/vsm.toml"
 }
 
 @test "1. a secret with no provider: the only provider resolves it; with two anywhere, neither does" {
@@ -85,14 +84,14 @@ EOF
   # A named one still resolves
   run fx fnox --if-missing error get NAMED
   [ "$output" = "op:op://v/named/token" ]
-  # Or from imports.d (vsm's providers): the same, everywhere
+  # Or a second account in imports.d (vsm's providers): the same, everywhere
   cd "$T/home"
-  printf '[providers.roteoh]\ntype = "password-store"\n' > "$STATE/imports.d/vsm.toml"
+  printf '[providers.roteoh]\ntype = "password-store"\n' >> "$STATE/imports.d/vsm.toml"
   generate
   run fx fnox --if-missing error get BARE
   [ "$status" -eq 1 ]
   # default_provider, in any imported file, picks one
-  printf 'default_provider = "onepass"\n' > "$CFG/aa-default.toml"
+  printf 'default_provider = "personal"\n' > "$CFG/aa-default.toml"
   generate
   run fx fnox --if-missing error get BARE
   [ "$output" = "op:op://v/bare/token" ]

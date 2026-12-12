@@ -2,8 +2,8 @@
 # environment (stack/fnox, ADR anfs-001). Portable: bash 5.2 and zsh. See this package's AGENTS.md.
 #
 # 1. The global config fnox reads is generated: $XDG_STATE_HOME/fnox/config.toml imports the
-#    shipped ~/.config/fnox/config.toml, every other ~/.config/fnox/*.toml (one per package,
-#    from the user's layer of that package: git.toml, nvim.toml), then every
+#    shipped ~/.config/fnox/config.toml, every other ~/.config/fnox/*.toml (a values file per
+#    source, from its layer of this package: rjayroach.toml), then every
 #    $XDG_STATE_HOME/fnox/imports.d/*.toml (what a tool generates: vsm's providers, vsm.toml).
 #    fnox's `import` takes explicit paths only, hence the list. Rewritten only when the list changes; a shell start costs a glob
 #    and a read, no fnox. FNOX_CONFIG_DIR points fnox there, and FNOX_DAEMON_SOCKET_DIR gives the
@@ -61,8 +61,8 @@ _fnox_state_config() {
     imports="$imports  \"$q\",$nl"
   done
   local body="# Generated at shell start by stack/fnox's ~/.config/sh/20-tools/fnox.sh: do not edit.
-# fnox's global config (FNOX_CONFIG_DIR): ~/.config/fnox/config.toml, each package's
-# ~/.config/fnox/<package>.toml, then what tools generate in imports.d/ (vsm's providers).
+# fnox's global config (FNOX_CONFIG_DIR): ~/.config/fnox/config.toml, each source's values file
+# ~/.config/fnox/<source>.toml, then what tools generate in imports.d/ (vsm's providers).
 # Change those; this list follows them.
 import = [
 $imports]"

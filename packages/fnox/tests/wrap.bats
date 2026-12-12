@@ -35,7 +35,7 @@ case $1 in
     printf '%s\n' "${line#*=}" ;;
   list)
     echo " Key  Type"
-    for k in $FNOX_DECLARED; do echo " $k  provider (onepass)"; done ;;
+    for k in $FNOX_DECLARED; do echo " $k  provider (personal)"; done ;;
   *) exit 1 ;;
 esac
 EOF

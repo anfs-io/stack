@@ -108,10 +108,11 @@ Exit codes are core's: 64 usage, 69 missing (a plugin for a type), 73 exists, 77
 
 Each account becomes `[providers.<name>]` with its plugin's lines, in
 `$XDG_STATE_HOME/fnox/imports.d/vsm.toml`; stack/fnox's generated config imports every file of
-that directory after your package files. A secret names its account: `provider = "roteoh"`.
+that directory after your values files. A secret names its account: `provider = "roteoh"`.
 `vsm init` writes the file (only when it differs); `vsm status` says when it is not what
 `accounts.yml` gives (an edit by hand: run `vsm init`). An account whose type has no plugin gets a
-comment, no provider. Today's values files keep their own `[providers.onepass]` beside these.
+comment, no provider. These are the only providers: a values file (stack/fnox's README) has
+none of its own.
 
 ## References: where vsm reads them
 

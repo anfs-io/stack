@@ -16,19 +16,18 @@ each one to the command that needs it, when it runs. Your shell's environment ne
          pi: [ANTHROPIC_API_KEY, NVIDIA_API_KEY, OPENAI_API_KEY]
    ```
 
-2. **Put the value** in your values file, in your own repo's layer of the package that owns the
-   tool (`packages/git/home/.config/fnox/git.toml`, linked as `~/.config/fnox/git.toml`):
+2. **Put the value** in your values file, one per source, in your source's layer of this package
+   (`<source>/packages/fnox/home/.config/fnox/<source>.toml`, linked as
+   `~/.config/fnox/<source>.toml`):
 
    ```toml
-   [providers.onepass]
-   type = "1password"
-
    [secrets]
-   GH_TOKEN = { provider = "onepass", value = "op://<vault>/github/token", env = "exec" }
+   GH_TOKEN = { provider = "personal", value = "op://<vault>/github/token", env = "exec" }
    ```
 
-   `env = "exec"` is what keeps it out of your shell. `anfs onboard` writes this one for you
-   (the 1Password step).
+   `provider` is the account's provider: the account's name in vsm (below). The file has no
+   `[providers.*]` of its own. `env = "exec"` is what keeps it out of your shell. `anfs onboard`
+   writes `GH_TOKEN` for you (the 1Password step).
 
 3. **Open a new shell.** The first use asks 1Password (Touch ID); the fnox daemon remembers the
    value for four hours of idle time.
@@ -55,8 +54,8 @@ with the command's name, upper-cased, and two underscores in front:
 
 ```toml
 [secrets]
-ANTHROPIC_API_KEY = { provider = "onepass", value = "op://<vault>/anthropic/key", env = "exec" }
-PI__ANTHROPIC_API_KEY = { provider = "onepass", value = "op://<vault>/anthropic-pi/key", env = "exec" }
+ANTHROPIC_API_KEY = { provider = "personal", value = "op://<vault>/anthropic/key", env = "exec" }
+PI__ANTHROPIC_API_KEY = { provider = "personal", value = "op://<vault>/anthropic-pi/key", env = "exec" }
 ```
 
 `pi` then gets the second as `ANTHROPIC_API_KEY`, and every other tool the first. Characters other
@@ -65,9 +64,10 @@ project whose `fnox.toml` declares `ANTHROPIC_API_KEY`, the project's wins, for 
 
 ## Providers from vsm
 
-With stack/vsm, each of your accounts is a fnox provider of its own name (`roteoh`), written by
-`vsm init` to `~/.local/state/fnox/imports.d/vsm.toml`, which the generated config imports after
-your package files. A secret can then say `provider = "roteoh"`.
+With stack/vsm, each of your accounts is a fnox provider of its own name (`personal`, `roteoh`),
+written by `vsm init` to `~/.local/state/fnox/imports.d/vsm.toml`, which the generated config
+imports after your values files. These are the only providers: a secret names its account,
+`provider = "personal"`.
 
 ## A project's own secrets
 
@@ -89,10 +89,10 @@ shared vault.
 |---|---|
 | `fnox: GH_TOKEN did not resolve; gh runs without it` | `fnox check`: 1Password locked, or the item moved |
 | the tool runs without the secret, and no warning | no file declares it: `fnox list` |
-| a new package file is ignored | open a new shell (the list is rebuilt at shell start) |
+| a new values file is ignored | open a new shell (the list is rebuilt at shell start) |
 | a tool isn't wrapped (`type pi` is not a function) | `cat ~/.local/state/fnox/wraps`: not listed, `ppm install -f <package>` (or `ppm install -f fnox`); listed, the tool wasn't on PATH when the shell started: a new shell |
 | which files apply here? | `fnox config-files`; `fnox list --sources` for each secret's |
 | a tool gets the shared value, not its own | the per-tool name: `PI__…` for `pi`, two underscores; a project's plain one wins inside it |
 | every fnox command fails in one directory | a `fnox.toml` there that isn't fnox's (an old `~/.config/mise/conf.d/fnox.toml`: `ppm install -f fnox` replaces it with `fnox-tool.toml`) |
 
-`fconf` opens `~/.config/fnox/config.toml` (settings only; secrets go in the package files).
+`fconf` opens `~/.config/fnox/config.toml` (settings only; secrets go in your values file).

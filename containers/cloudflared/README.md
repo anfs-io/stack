@@ -18,8 +18,11 @@ Image, env names and links: `pcm show cloudflared`.
 
    ```toml
    [secrets]
-   CLOUDFLARE_API_TOKEN = { provider = "onepass", value = "op://<vault>/<item>/credential" }
+   CLOUDFLARE_API_TOKEN = { provider = "<account>", value = "op://<vault>/<item>/credential" }
    ```
+
+   `<account>` is the account's provider: its name in vsm (`vsm account list`), which vsm
+   generates for fnox.
 
 ## Publishing a service
 

@@ -19,6 +19,7 @@ tests/wraps.bats                     the declared wraps: install.sh's rebuild an
 tests/scope.bats                     fnox_wrap's prefix against a project's value, with the real fnox
 tests/precedence.bats                fnox's precedence and its prompt hook, with the real fnox
 tests/profiles.bats                  fnox's profiles (why the prefix and not a profile per command)
+tests/values.bats                    a source's values file on vsm's providers, and two sources' files, with the real fnox
 ```
 
 The shell file is in `20-tools/` because fnox comes from mise, activated in `00-env/` (core/ppm's
@@ -33,15 +34,17 @@ file, need fnox on PATH.
 
 | Layer | File | Shipped by | Applies |
 |---|---|---|---|
-| package | `~/.config/fnox/<package>.toml` (`git.toml`, `nvim.toml`) | the user's layer of that package (`<user repo>/packages/git/home/.config/fnox/git.toml`) | everywhere on the host, to the commands the packages declare (`meta.fnox.wrap`) |
-| project | `fnox.toml` in a directory or a parent (`opm link` writes one) | the project or space | that tree; wins over a package file on the same key |
+| source | `~/.config/fnox/<source>.toml` (`rjayroach.toml`, `rws.toml`): the values file | that source's layer of this package (`<source>/packages/fnox/home/.config/fnox/<source>.toml`) | everywhere on the host, to the commands the packages declare (`meta.fnox.wrap`) |
+| project | `fnox.toml` in a directory or a parent (`opm link` writes one) | the project or space | that tree; wins over a values file on the same key |
 | global settings | `~/.config/fnox/config.toml` | this package | `[daemon]` and comments only |
-| generated | `$XDG_STATE_HOME/fnox/imports.d/<tool>.toml` (`vsm.toml`: a provider per account) | a tool, never the person | everywhere, imported after the package files |
+| generated | `$XDG_STATE_HOME/fnox/imports.d/<tool>.toml` (`vsm.toml`: a provider per account) | a tool, never the person | everywhere, imported after the values files |
 
-Ordinary ppm layering picks each package file: the highest-priority source that ships
-`<package>.toml` wins, whole. A package file carries `provider = "<name>"` and `env = "exec"` on
-every secret, and today its own `[providers.onepass]` block; identical provider blocks in several
-imported files merge without complaint.
+A values file is named after its source, so two sources' files never replace each other; both
+load. It holds `[secrets]` only, every secret with `provider = "<account>"` (the account's
+provider, named after the account in vsm's `accounts.yml`) and `env = "exec"`, and no
+`[providers.*]`: the providers come from vsm's `imports.d/vsm.toml` (`tests/values.bats`). The
+source's layer (`<source>/packages/fnox`, a package.yml with `version` and `author`) has no
+`depends: [fnox]`: a layer depending on its own name is a cycle.
 
 **Precedence** (fnox 1.52, each rule a case in `tests/precedence.bats`):
 
@@ -76,11 +79,11 @@ imported files merge without complaint.
 `~/.config/fnox/*.toml`, then every `$XDG_STATE_HOME/fnox/imports.d/*.toml` (dangling links
 skipped), and exports
 `FNOX_CONFIG_DIR=$XDG_STATE_HOME/fnox`. It compares before writing, so a shell start with nothing
-changed is a glob and a file read. A new package file reaches the next shell (or `zsrc`).
+changed is a glob and a file read. A new values file reaches the next shell (or `zsrc`).
 `imports.d/` is this package's drop-in directory for config a tool generates: STATE, so the
 person's files stay in `~/.config/fnox/`. stack/vsm writes `vsm.toml` there, one
-`[providers.<account>]` per account in its `accounts.yml`; two providers of different names from
-two files both load (fnox 1.52, checked), so it sits beside the values files' own `onepass`.
+`[providers.<account>]` per account in its `accounts.yml`, the only providers the values files
+name; two providers of different names from two files both load (fnox 1.52, checked).
 Imported files carry everything: `[daemon]`, providers, secrets (fnox 1.52, checked).
 
 **The daemon** caches resolved values (`[daemon] enabled`, `idle_timeout` in `config.toml`). A
@@ -88,7 +91,7 @@ daemon resolves with the global config of the environment that started it, not t
 started without `FNOX_CONFIG_DIR` answers a name it does not know with nothing, and exit 0. So
 `fnox.sh` also exports `FNOX_DAEMON_SOCKET_DIR=$XDG_STATE_HOME/fnox/daemon`: daemons started from
 these shells listen there, and ones started elsewhere (no `FNOX_CONFIG_DIR`) keep fnox's default
-socket. A changed package file is picked up by a running daemon; `fnox daemon stop` discards the
+socket. A changed values file is picked up by a running daemon; `fnox daemon stop` discards the
 cache.
 
 **Declared wraps.** A package says which variables its command reads in its `package.yml`
@@ -190,8 +193,8 @@ that risk.
 
 Wrapped commands exist only in interactive shells. Scripts, GUI apps and `$EDITOR` launched by
 another program get no secret; a script that needs one calls `fnox get` or `fnox exec` itself,
-with the generated config: a values file read alone (`fnox --config <file>`) has no provider once
-the providers come from vsm's `imports.d/vsm.toml` ("No providers configured"). A script that may
+with the generated config: a values file read alone (`fnox --config <file>`) has no provider: the
+providers come from vsm's `imports.d/vsm.toml` ("No providers configured"). A script that may
 run before any shell (onboarding) sources `fnox.sh` in a child bash first, which writes the
 generated config and points fnox at it, and activates nothing without `ANFS_SHELL`:
 
@@ -202,7 +205,7 @@ ANFS_SHELL='' "$BASH" --norc --noprofile -c \
 
 (stack/git's `install.sh` and `git-account`.)
 
-**Remote hosts** (ADR op-001, stack/op). The same package files are installed there and resolve
+**Remote hosts** (ADR op-001, stack/op). The same values files are installed there and resolve
 through `op` authenticated by the service account token stack/op's ssh hook forwards from a
 linked directory. A service account cannot read a Private vault, so a secret in Private (say,
 avante's key) resolves on the workstation only; the wrapper warns once and runs the command
@@ -217,7 +220,7 @@ without it.
    `fnox exec --only GH_TOKEN -- sh -c 'echo ${#GH_TOKEN}'`.
 4. `fnox.sh` runs no fnox at load time.
 5. `fnox set --global` writes to the generated file, which the next change of the list
-   overwrites: change the package files instead.
+   overwrites: change the values files instead.
 
 ## Checking
 

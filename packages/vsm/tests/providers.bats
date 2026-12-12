@@ -45,19 +45,16 @@ EOF
   grep -q '^# bw: no plugin for type bitwarden' "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
 }
 
-@test "stack/fnox imports it: the real fnox loads both accounts' providers beside a values file's onepass" {
+@test "stack/fnox imports it: the real fnox loads both accounts' providers, the values file naming one" {
   fnox_on_path
   run "$VSM" init -y --add roteoh,personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]
-  # a values file as today's, with its own [providers.onepass]
+  # a source's values file: [secrets] only, on an account's provider
   mkdir -p "$XDG_CONFIG_HOME/fnox" "$HOME/work"
   printf '# no daemon in a test\n' > "$XDG_CONFIG_HOME/fnox/config.toml"
   cat > "$XDG_CONFIG_HOME/fnox/me.toml" <<'EOF'
-[providers.onepass]
-type = "1password"
-
 [secrets]
-SOME_KEY = { provider = "onepass", value = "op://Vault/item/field", env = "exec" }
+SOME_KEY = { provider = "personal", value = "op://Vault/item/field", env = "exec" }
 EOF
   cd "$HOME/work"
   run bash --norc --noprofile -c '
@@ -72,5 +69,5 @@ EOF
   [[ "$output" == *"/.local/state/fnox/imports.d/vsm.toml"* ]]
   [[ "$output" == *"/.config/fnox/me.toml"* ]]
   local providers=${output#*---}
-  [ "$(printf '%s\n' $providers | sort | xargs)" = "onepass personal roteoh" ]
+  [ "$(printf '%s\n' $providers | sort | xargs)" = "personal roteoh" ]
 }
