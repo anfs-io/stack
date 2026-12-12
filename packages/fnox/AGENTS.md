@@ -19,7 +19,7 @@ tests/wraps.bats                     the declared wraps: install.sh's rebuild an
 tests/scope.bats                     fnox_wrap's prefix against a project's value, with the real fnox
 tests/precedence.bats                fnox's precedence and its prompt hook, with the real fnox
 tests/profiles.bats                  fnox's profiles (why the prefix and not a profile per command)
-tests/values.bats                    a source's values file on vsm's providers, and two sources' files, with the real fnox
+tests/values.bats                    the values file (secrets.toml) on vsm's providers, a higher source's replacing a lower one's, with the real fnox
 tests/cache.bats                     the daemon's cache: lifetimes, what fetches again, which daemon (the real fnox, a stub op)
 ```
 
@@ -35,13 +35,17 @@ file, need fnox on PATH.
 
 | Layer | File | Shipped by | Applies |
 |---|---|---|---|
-| source | `~/.config/fnox/<source>.toml` (`rjayroach.toml`, `rws.toml`): the values file | that source's layer of this package (`<source>/packages/fnox/home/.config/fnox/<source>.toml`) | everywhere on the host, to the commands the packages declare (`meta.fnox.wrap`) |
+| source | `~/.config/fnox/secrets.toml`: the values file | the person's source's layer of this package (`<source>/packages/fnox/home/.config/fnox/secrets.toml`) | everywhere on the host, to the commands the packages declare (`meta.fnox.wrap`) |
 | project | `fnox.toml` in a directory or a parent (`opm link` writes one) | the project or space | that tree; wins over a values file on the same key |
 | global settings | `~/.config/fnox/config.toml` | this package | `[daemon]` and comments only |
 | generated | `$XDG_STATE_HOME/fnox/imports.d/<tool>.toml` (`vsm.toml`: a provider per account) | a tool, never the person | everywhere, imported after the values files |
 
-A values file is named after its source, so two sources' files never replace each other; both
-load. It holds `[secrets]` only, every secret with `provider = "<account>"` (the account's
+The values file has a standard name: one source per OS user holds it (a second organisation is
+another OS user, with its own `~/.config`), so no source name is needed (anfs-dev
+`units/secrets.md`, decision 5). Two sources that both ship it (only while anfs is developed) are
+ppm's layering: the higher source's file is linked, and replaces the lower one's whole, names not
+merged (`tests/values.bats`). `vsm secret add` writes entries into it in the person's checkout,
+changing nothing else in the file (stack/vsm's README). It holds `[secrets]` only, every secret with `provider = "<account>"` (the account's
 provider, named after the account in vsm's `accounts.yml`) and `env = "exec"`, and no
 `[providers.*]`: the providers come from vsm's `imports.d/vsm.toml` (`tests/values.bats`). The
 source's layer (`<source>/packages/fnox`, a package.yml with `version` and `author`) has no

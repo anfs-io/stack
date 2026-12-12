@@ -7,8 +7,8 @@ ignore file.
 
 With stack/fnox, `gh` gets `GH_TOKEN` from 1Password when it runs and your shell never holds it
 (secrets: declared in `package.yml`, `meta.fnox.wrap`: `gh: [GH_TOKEN]`). The token is declared in
-your source's values file, `~/.config/fnox/<source>.toml` (put the item in a vault with
-`vsm item add`, which prints the line). Without fnox, or without a value for it, `gh` uses its own login (`gh auth login`). See
+your values file, `~/.config/fnox/secrets.toml` (`vsm secret add GH_TOKEN --item github --field
+token` writes the line; without `--item` it makes the item first). Without fnox, or without a value for it, `gh` uses its own login (`gh auth login`). See
 stack/fnox's README.
 
 ## Commands

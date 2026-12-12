@@ -18,8 +18,8 @@ directory declares what that directory needs; fnox resolves it through this same
 
 **Setting up your secrets is vsm's** (stack/vsm): `vsm init` finds your 1Password accounts and
 makes each a fnox provider, `vsm vault add` declares and makes the vaults your working secrets
-live in, and `vsm item add` makes an item there (its value never in argv) and prints the line for
-your values file (`~/.config/fnox/<source>.toml`, stack/fnox's README). This package no longer has
+live in, and `vsm secret add` writes a secret into your values file (`~/.config/fnox/secrets.toml`,
+stack/fnox's README) from an item there, or makes the item first (its value never in argv). This package no longer has
 `anfs onboard` steps; onboarding is being redesigned (anfs-dev's `units/onboarding.md`).
 
 ## How it works
@@ -191,7 +191,7 @@ old token still grants read access.
 
 ## fnox configuration
 
-Yours, in your source's values file, `~/.config/fnox/<source>.toml` (stack/fnox's README), on
+Yours, in your values file, `~/.config/fnox/secrets.toml` (stack/fnox's README), on
 your account's provider, which vsm generates (`[providers.<account>]`, `type = "1password"`,
 `account = "<account uuid>"`); the file has no provider of its own:
 

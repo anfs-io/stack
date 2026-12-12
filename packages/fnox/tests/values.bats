@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# One values file per source (secrets/03-values): ~/.config/fnox/<source>.toml holds [secrets]
-# only, each naming an account's provider, and the provider comes from vsm's generated
-# $XDG_STATE_HOME/fnox/imports.d/vsm.toml. The real fnox (mise's, 1.52) must load that pair
-# through the generated config, and two sources' files side by side.
+# The values file (secrets/03-values; a standard name since vsm/04-secret): ~/.config/fnox/secrets.toml
+# holds [secrets] only, each naming an account's provider, and the provider comes from vsm's
+# generated $XDG_STATE_HOME/fnox/imports.d/vsm.toml. The real fnox (mise's, 1.52) must load that
+# pair through the generated config. Two sources that both ship secrets.toml are ppm's layering:
+# the higher one's file is the link, and replaces the lower one's whole.
 #
 # The real fnox in a temp HOME, every XDG_* and FNOX_CONFIG_DIR inside it, under `env -i`: no
 # config of the person's is read. The account's provider is fnox's `plain` type (the value is the
@@ -46,24 +47,29 @@ vsm_import() {
   } > "$STATE/imports.d/vsm.toml"
 }
 
-# A source's values file: [secrets] only, every secret on an account's provider, env = "exec"
+# A source's values file: [secrets] only, every secret on an account's provider, env = "exec".
+# Written in the source's layer of this package ($T/sources/<src>/packages/fnox/...), and linked as
+# ~/.config/fnox/secrets.toml as ppm links it (unless the link is there: a higher layer's).
 values() {
-  local src=$1 acct=$2 name
+  local src=$1 acct=$2 name f
   shift 2
+  f="$T/sources/$src/packages/fnox/home/.config/fnox/secrets.toml"
+  mkdir -p "${f%/*}"
   {
-    printf '# %s.toml: %s'"'"'s secrets; providers come from vsm\n\n[secrets]\n' "$src" "$src"
+    printf '# secrets.toml: %s'"'"'s secrets; providers come from vsm\n\n[secrets]\n' "$src"
     for name; do
       printf '%s = { provider = "%s", value = "%s-%s", env = "exec" }\n' "$name" "$acct" "$src" "$name"
     done
-  } > "$CFG/$src.toml"
+  } > "$f"
+  [[ -L "$CFG/secrets.toml" ]] || ln -s "$f" "$CFG/secrets.toml"
 }
 
 @test "a values file with no provider block resolves through vsm's generated provider" {
   values rjayroach acct KEY
-  [ "$(grep -c '^\[providers' "$CFG/rjayroach.toml")" = 0 ]
+  [ "$(grep -c '^\[providers' "$CFG/secrets.toml")" = 0 ]
   vsm_import acct
   generate
-  grep -qF "\"$CFG/rjayroach.toml\"" "$STATE/config.toml"
+  grep -qF "\"$CFG/secrets.toml\"" "$STATE/config.toml"
   grep -qF "\"$STATE/imports.d/vsm.toml\"" "$STATE/config.toml"
   run fx fnox --if-missing error get KEY
   [ "$status" -eq 0 ] && [ "$output" = rjayroach-KEY ]
@@ -73,7 +79,7 @@ values() {
   # list --sources names the values file, not the import
   run fx fnox --no-color list --sources
   [ "$status" -eq 0 ]
-  [[ "$output" == *KEY*"$CFG/rjayroach.toml"* ]]
+  [[ "$output" == *KEY*"$CFG/secrets.toml"* ]]
 }
 
 @test "without vsm's import the values file alone has no provider" {
@@ -94,29 +100,26 @@ values() {
   [[ "$output" == *"Provider 'acct' not configured"* ]]
 }
 
-@test "two sources' values files both load, each on its account" {
-  values rjayroach personal GH_TOKEN SHARED_A
-  values rws rws ANTHROPIC_API_KEY SHARED_B
+@test "two sources shipping secrets.toml: the higher one's replaces the lower one's whole" {
+  # ppm links the higher layer's file first and skips the lower one's (core's layering)
+  values rws rws ANTHROPIC_API_KEY KEY
+  values rjayroach personal GH_TOKEN KEY
+  [ "$(readlink "$CFG/secrets.toml")" = "$T/sources/rws/packages/fnox/home/.config/fnox/secrets.toml" ]
   vsm_import personal rws
   generate
-  run fx fnox --if-missing error get GH_TOKEN
-  [ "$output" = rjayroach-GH_TOKEN ]
+  # one values file is imported, not one per source
+  [ "$(grep -c '/fnox/secrets.toml"' "$STATE/config.toml")" = 1 ]
+  run fx fnox --if-missing error get KEY
+  [ "$output" = rws-KEY ]
   run fx fnox --if-missing error get ANTHROPIC_API_KEY
   [ "$output" = rws-ANTHROPIC_API_KEY ]
-  run fx fnox exec -- sh -c 'echo "$SHARED_A $SHARED_B"'
-  [ "${lines[${#lines[@]}-1]}" = "rjayroach-SHARED_A rws-SHARED_B" ]
+  # the lower source's names are not merged in
+  run fx fnox --if-missing error get GH_TOKEN
+  [ "$status" -ne 0 ]
+  [[ "$output" != *rjayroach-GH_TOKEN* ]]
   run fx fnox --no-color list --sources
-  [[ "$output" == *GH_TOKEN*"$CFG/rjayroach.toml"* ]]
-  [[ "$output" == *ANTHROPIC_API_KEY*"$CFG/rws.toml"* ]]
-}
-
-@test "two sources declaring the same name: the first file by name wins (the glob's order)" {
-  values rjayroach personal KEY
-  values rws rws KEY
-  vsm_import personal rws
-  generate
-  run fx fnox --if-missing error get KEY
-  [ "$output" = rjayroach-KEY ]
+  [[ "$output" == *ANTHROPIC_API_KEY*"$CFG/secrets.toml"* ]]
+  [[ "$output" != *GH_TOKEN* ]]
 }
 
 @test "no provider named onepass is left in stack (tsm's prereqs aside, rewritten with tsm; onepassword-cli is a group)" {

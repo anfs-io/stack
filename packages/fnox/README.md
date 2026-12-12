@@ -16,9 +16,9 @@ each one to the command that needs it, when it runs. Your shell's environment ne
          pi: [ANTHROPIC_API_KEY, NVIDIA_API_KEY, OPENAI_API_KEY]
    ```
 
-2. **Put the value** in your values file, one per source, in your source's layer of this package
-   (`<source>/packages/fnox/home/.config/fnox/<source>.toml`, linked as
-   `~/.config/fnox/<source>.toml`):
+2. **Put the value** in your values file, `~/.config/fnox/secrets.toml`, shipped by your source's
+   layer of this package (`<source>/packages/fnox/home/.config/fnox/secrets.toml`). `vsm secret
+   add` writes the line for you:
 
    ```toml
    [secrets]
@@ -26,8 +26,10 @@ each one to the command that needs it, when it runs. Your shell's environment ne
    ```
 
    `provider` is the account's provider: the account's name in vsm (below). The file has no
-   `[providers.*]` of its own. `env = "exec"` is what keeps it out of your shell. `vsm item add`
-   makes the item in a vault and prints its reference.
+   `[providers.*]` of its own. `env = "exec"` is what keeps it out of your shell. `vsm secret add
+   GH_TOKEN --item github --field token` writes this line from an item in one of your vaults (or
+   makes the item first: without `--item`, the value from a hidden prompt), and `vsm secret ls`
+   lists what you have and which commands get each.
 
 3. **Open a new shell.** The first use asks 1Password (Touch ID); the fnox daemon then keeps the
    value in memory (below, "The cache"), so the next run doesn't ask.
@@ -47,17 +49,18 @@ Every secret names its `provider`, and has `env = "exec"`: a secret with no prov
 through neither when two providers are configured, and one without `env = "exec"` is fetched by
 fnox's prompt hook whenever you `cd` into where it applies.
 
-## Your secrets: one file per source
+## Your secrets: secrets.toml
 
-Everything of yours is in one file, named after your source and shipped by its layer of this
-package: `<source>/packages/fnox/home/.config/fnox/<source>.toml` (a `package.yml` with `version`
-and `author` beside `home/`), linked as `~/.config/fnox/<source>.toml` by
-`ppm install <source>/fnox`. Another source's file (`rws.toml`) loads beside it and never
-replaces it; on the same name, the first file by name wins. A secret for a tool you have not
-installed costs nothing: nothing asks for it.
+Everything of yours is in one file, `~/.config/fnox/secrets.toml`, shipped by your source's layer
+of this package: `<source>/packages/fnox/home/.config/fnox/secrets.toml` (a `package.yml` with
+`version` and `author` beside `home/`), linked by `ppm install <source>/fnox`. One source per OS
+user holds it (a second organisation is another OS user), so it has a standard name. Should two
+sources ship it, ppm's layering decides: the higher source's file replaces the lower one's whole
+(the names are not merged). A secret for a tool you have not installed costs nothing: nothing asks
+for it.
 
 ```toml
-# ~/.config/fnox/rjayroach.toml: references only, never values; providers come from vsm
+# ~/.config/fnox/secrets.toml: references only, never values; providers come from vsm
 [secrets]
 GH_TOKEN                 = { provider = "personal", value = "op://rjayroach-dev/github/token", env = "exec" }
 ANTHROPIC_API_KEY        = { provider = "personal", value = "op://rjayroach-dev/Anthropic/credential", env = "exec" }
@@ -68,9 +71,11 @@ PI__ANTHROPIC_API_KEY    = { provider = "personal", value = "op://rjayroach-dev/
 ```
 
 Only `[secrets]`: no `[providers.*]` (vsm's are the only ones), every secret on an account
-(`provider = "<account>"`) with `env = "exec"`. Edit the file in your source and commit it; a new
-shell (or the next wrapped run) sees the change. `vsm status` checks that no reference points
-into a private vault and every vault is declared.
+(`provider = "<account>"`) with `env = "exec"`. `vsm secret add` writes an entry (and only that:
+your comments and layout stay); or edit the file in your source. Either way, commit it; the next
+wrapped run sees the change (a new file: a new shell). `vsm secret ls` lists the secrets, the item
+each points at and the commands that get it; `vsm status` checks that no reference points into a
+private vault and every vault is declared.
 
 ## One tool's own value
 
