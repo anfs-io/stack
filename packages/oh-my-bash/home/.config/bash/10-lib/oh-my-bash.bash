@@ -69,3 +69,7 @@ unset -v _anfs_omb_pc _anfs_omb_c
 # mise's (00-env), which runs mise's hooks on cd, and any a later snippet defines (whose
 # `cd() {` the alias would rewrite). It goes, with 2..9 (`cd -2` ...), which only its cd knows.
 unalias cd 2 3 4 5 6 7 8 9 2>/dev/null
+
+# Its shopt lib turns on noclobber (`>` refuses to replace a file). zsh doesn't, and our snippets and
+# tools write with a plain `>`: both shells behave the same with it off (decided 2026-12-12).
+set +o noclobber

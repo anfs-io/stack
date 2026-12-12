@@ -29,7 +29,7 @@ Your own oh-my-bash plugins, aliases, themes and `*.sh` go in `~/.config/oh-my-b
 - **cd.** oh-my-bash's `cd` alias (its directory stack, and `2`..`9`) is removed: it calls
   `builtin cd`, past mise's `cd` function.
 - **History, options, keys** are oh-my-bash's (stack/bash sets none): `histappend`, a large
-  history with `history -a` at each prompt, `noclobber`, `autocd`, `cdspell`, case-insensitive
+  history with `history -a` at each prompt, `autocd`, `cdspell`, case-insensitive
   completion, Up/Down prefix search.
 
 ## Updating

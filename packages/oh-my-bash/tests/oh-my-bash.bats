@@ -43,6 +43,7 @@ _omb_directories_cd() { builtin cd "\$@"; }
 alias cd='_omb_directories_cd' 1='cd -' 2='cd -2'
 _omb_theme_PROMPT_COMMAND() { PS1='stub> '; }
 PROMPT_COMMAND+=(_omb_theme_PROMPT_COMMAND)
+set -o noclobber
 B
 }
 
@@ -156,6 +157,14 @@ prompt='for _c in "${PROMPT_COMMAND[@]}"; do eval "$_c"; done'
   [[ "${lines[2]}" == *"2: not found" ]]
   [ "${lines[3]}" = "alias 1='cd -'" ]
   [ "${lines[4]}" = "my cd" ]
+}
+
+@test "noclobber, which oh-my-bash turns on, is off: > replaces a file, as in zsh" {
+  stub_omb
+  brun 'echo a > "$HOME/f"; echo b > "$HOME/f"; cat "$HOME/f"; [[ $- == *C* ]] && echo on || echo off'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = b ]
+  [ "${lines[1]}" = off ]
 }
 
 @test "removed (no checkout), the snippet still linked: the plain shell" {
