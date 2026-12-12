@@ -8,6 +8,7 @@ setup() {
   vsm_setup
   two_accounts
   std_accounts
+  providers_current
 }
 
 @test "account ls: the columns, and --json's keys" {

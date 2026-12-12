@@ -23,7 +23,7 @@ setup() { vsm_setup; }
   run "$VSM" help
   [ "$status" -eq 0 ]
   local c
-  for c in init account vault item stamp status config; do
+  for c in init account vault item secret stamp status config; do
     [[ "$output" == *"  $c"* ]] || { echo "no $c in: $output"; return 1; }
   done
   run "$VSM" vault

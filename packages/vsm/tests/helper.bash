@@ -197,6 +197,10 @@ EOF
 EOF
 }
 
+# fnox's providers as accounts.yml gives them: any vsm command writes them when they are not, and
+# says so on stderr (a test that reads a command's whole output settles them first)
+providers_current() { "$VSM" account ls >/dev/null 2>&1 || true; }
+
 # Commit the source's files
 src_commit() {
   git -C "$SRC" add -A

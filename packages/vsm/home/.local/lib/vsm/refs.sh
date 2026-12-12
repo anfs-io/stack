@@ -21,9 +21,11 @@
 #   VSM_R_TYPE VSM_R_VAULT VSM_R_ITEM VSM_R_REST   the plugin type and what its ref_parse gives
 #   VSM_R_ACCS   the account indexes it may be in, space-separated: the one its provider names,
 #                when that is an account of the type; else every account of the type
+# and VSM_R_FILES, every file read, in order (the person's, then the directory's), each
+# "<scope>\t<file>": what declares a name that is no reference (a plain value) is there too
 
 VSM_R_FILE=() VSM_R_SHOWN=() VSM_R_SCOPE=() VSM_R_NAME=() VSM_R_PROV=() VSM_R_REF=()
-VSM_R_TYPE=() VSM_R_VAULT=() VSM_R_ITEM=() VSM_R_REST=() VSM_R_ACCS=()
+VSM_R_TYPE=() VSM_R_VAULT=() VSM_R_ITEM=() VSM_R_REST=() VSM_R_ACCS=() VSM_R_FILES=()
 
 # The person's fnox files, one path per line, each once
 _vsm_fnox_person_files() {
@@ -109,10 +111,10 @@ _vsm_refs_file() {
 vsm_refs_read() {
   local dir="${1:-}" f
   VSM_R_FILE=() VSM_R_SHOWN=() VSM_R_SCOPE=() VSM_R_NAME=() VSM_R_PROV=() VSM_R_REF=()
-  VSM_R_TYPE=() VSM_R_VAULT=() VSM_R_ITEM=() VSM_R_REST=() VSM_R_ACCS=()
+  VSM_R_TYPE=() VSM_R_VAULT=() VSM_R_ITEM=() VSM_R_REST=() VSM_R_ACCS=() VSM_R_FILES=()
   local -a files=()
   mapfile -t files < <(_vsm_fnox_person_files)
-  for f in ${files[@]+"${files[@]}"}; do _vsm_refs_file "$f" person; done
+  for f in ${files[@]+"${files[@]}"}; do VSM_R_FILES+=("person"$'\t'"$f"); _vsm_refs_file "$f" person; done
   [[ -n "$dir" ]] || return 0
   # Checked here: _vsm_fnox_project_files runs in a subshell, where stopping would not stop vsm
   [[ -d "$dir" ]] || cli_usage_err "--dir: $dir is not a directory"
@@ -122,6 +124,7 @@ vsm_refs_read() {
   mapfile -t files < <(_vsm_fnox_project_files "$dir")
   for f in ${files[@]+"${files[@]}"}; do
     [[ -n "$f" && -z "${mine[$f]:-}" ]] || continue
+    VSM_R_FILES+=("project"$'\t'"$f")
     _vsm_refs_file "$f" project
   done
 }

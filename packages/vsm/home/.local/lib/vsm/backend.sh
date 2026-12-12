@@ -181,3 +181,34 @@ vsm_providers_write() {
     anfs_die "could not write $(anfs_display "$file")"
   REPLY=written
 }
+
+# Any command (not only init and config set): when the providers file is not what accounts.yml
+# and the settings give (missing, or stale: accounts.yml edited by hand or pulled), write it again
+# and say so once, on stderr (a list's output stays the list). No secret is touched: the file
+# holds providers only. Left alone, for vsm status to report: no ~/.config/vsm/accounts.yml (it is
+# not linked yet: writing would drop every provider), no account, an account whose type has no
+# plugin here (writing would drop its provider), a plugin or a setting that fails, and -n.
+# Usage: vsm_providers_refresh (after vsm_plugins_load and vsm_accounts_read)
+vsm_providers_refresh() {
+  local file want j state=stale
+  [[ -e "$VSM_CONFIG_HOME/accounts.yml" ]] && (( ${#VSM_A_NAME[@]} )) || return 0
+  for (( j = 0; j < ${#VSM_A_NAME[@]}; j++ )); do vsm_has_type "${VSM_A_TYPE[j]}" || return 0; done
+  vsm_providers_file; file=$REPLY
+  want=$(vsm_providers_render 2>/dev/null) && [[ -n "$want" ]] || return 0
+  if [[ -f "$file" ]]; then
+    [[ "$(< "$file")" != "$want" ]] || return 0
+  else
+    state=missing
+  fi
+  if ${CLI_OPT[dry-run]:-false}; then
+    anfs_info "fnox's providers, $(anfs_display "$file"), are $state (-n: not written)" >&2
+    return 0
+  fi
+  mkdir -p "${file%/*}"
+  if ! { printf '%s\n' "$want" > "$file.$$" && mv -f "$file.$$" "$file"; }; then
+    rm -f "$file.$$"
+    anfs_warn "could not write $(anfs_display "$file") (fnox's providers, $state)"
+    return 0
+  fi
+  anfs_info "Wrote $(anfs_display "$file"): fnox's providers were $state, not what accounts.yml and the cache settings give (no secret touched)" >&2
+}

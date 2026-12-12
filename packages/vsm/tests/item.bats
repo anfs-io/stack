@@ -27,6 +27,7 @@ EOF
   backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic credential sk-ant-SECRET1 username ""
   backend_item ACC1ROTEOH rj-dev ID-NV NVIDIA credential nv-SECRET2
   backend_item ACC1ROTEOH rj-dev ID-GH github token ghp-SECRET3 "valid from" "2026-01-01"
+  providers_current
 }
 
 # A fnox file of a package in source <dir> (stdin), linked into ~/.config/fnox as ppm would
@@ -162,7 +163,7 @@ EOF
   [[ "$output" == *"CREATE  item OpenAI in vault rj-dev (roteoh, $PT): $(test_ref rj-dev OpenAI)"* ]]
   [[ "$output" == *"Its reference: $(test_ref rj-dev OpenAI)"* ]]
   [[ "$output" == *"provider = \"roteoh\", value = \"$(test_ref rj-dev OpenAI)\", env = \"exec\""* ]]
-  [[ "$output" == *"vsm secret add will write it"* ]]
+  [[ "$output" == *"vsm secret add <NAME> --item OpenAI --vault rj-dev writes it"* ]]
   no_secret_in "$output"
   no_secret_in "$(plugin_argv)"
   # it reached the backend, the final newline dropped

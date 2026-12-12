@@ -10,6 +10,7 @@
 #   source.sh   the source vsm writes them in (it follows their links)
 #   backend.sh  what the backends say, the statuses, fnox's providers
 #   refs.sh     the fnox references to items, read from the files, never resolved
+#   secrets.sh  the person's fnox values file (secrets.toml), the commands that get a name
 # The README has the contract, the files' keys and the commands.
 set -euo pipefail
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
@@ -43,7 +44,7 @@ if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
 _VSM_ENV_TTL="${VSM_CACHE_TTL+t}${VSM_MAX_CACHE_TTL+m}"
 anfs_tool_paths vsm
 VSM_LIB_DIR=$(anfs_lib_dir vsm)
-for _vsm_lib in plugin files source backend refs; do
+for _vsm_lib in plugin files source backend refs secrets; do
   if [[ ! -f "$VSM_LIB_DIR/$_vsm_lib.sh" ]]; then
     echo "vsm: $VSM_LIB_DIR/$_vsm_lib.sh is missing; install stack/vsm again" >&2
     exit 69
@@ -156,12 +157,48 @@ reference by id gets the new id. Both vaults are declared, of one account;
   --opt "--account ACCOUNT: The account, when two declare the vault" \
   --opt "--dir DIR: Also list the references of the fnox.toml files that apply in DIR" \
   "${_vsm_act[@]}" --arg "item"
+cli_group secret "The fnox secrets your commands get, each from an item in a vault"
+cli_cmd "secret add" "Declare a secret in your fnox values file, from an item (or a new one)
+
+Writes NAME = { provider = \"<account>\", value = \"<reference>\", env = \"exec\" }
+into ~/.config/fnox/secrets.toml, in your source's checkout (its layer of stack/fnox:
+packages/fnox/home/.config/fnox/secrets.toml), adding the line and changing nothing
+else in the file, and says what to commit. --for CMD declares <CMD>__NAME, which
+CMD alone gets, as NAME (CMD upper-cased, other characters _).
+The reference is to --item, a title or an id: in --vault, else looked for in every
+declared vault; its field is --field, else the backend's default, and must be one
+the item has. Without --item, a new item titled as the secret is made in --vault
+first, its value from a hidden prompt at a terminal (asked twice) or from stdin, as
+vsm item add takes it: never an argument, never echoed, never logged.
+Warns when no installed package declares NAME for a command (stack/fnox's
+\$XDG_STATE_HOME/fnox/wraps): nothing would get it. A name your fnox files declare
+already is refused (73)." \
+  --opt "--for CMD: Only this command gets it (writes <CMD>__NAME)" \
+  --opt "--item ITEM: The item it points at (a title or an id); without it, a new item" \
+  --opt "--vault VAULT: The declared vault the item is in, or where the new one is made" \
+  --opt "--field FIELD: The item's field (default: the backend's, 1Password credential)" \
+  --opt "--account ACCOUNT: The account, when two declare the vault" \
+  "${_vsm_act[@]}" --arg "name"
+cli_cmd "secret list" "Your fnox secrets: the item each points at, the commands that get it
+
+One row per secret your fnox files declare whose value is a reference: SECRET,
+STATUS, FILE, ITEM (vault/item, as the reference names it), FOR (the commands that
+get it: those whose installed package declares the name, from stack/fnox's
+\$XDG_STATE_HOME/fnox/wraps; a <CMD>__NAME's command; a command that gets its own
+<CMD>__NAME is not FOR the shared one). STATUS is ok; missing (the vault has no such
+item); unwrapped (no command gets it); unchecked (the item could not be looked for:
+its vault is not declared, or not reachable); shadowed (another definition of the
+name wins: a nearer scope's, or the first of your files). --dir adds the project
+files fnox applies in a directory, whose names win there, as fnox's wrapper decides.
+--json adds the reference, the account and the scope (person, project)." --alias ls \
+  --opt "--dir DIR: Also the secrets of the fnox.toml files that apply in DIR" \
+  --table "SECRET:secret STATUS:status FILE:file ITEM:item FOR:for[] :reference :account :scope"
 cli_cmd status "The rules, checked: accounts, vaults, providers, references
 
 One row per check: CHECK STATUS DETAIL, STATUS ok, warn or fail; exit 1 when a
 check fails. account <name>: signed in. vault <name>: there and stamped.
 providers: fnox's providers file is what accounts.yml and the cache settings
-give (vsm init writes it).
+give (every vsm command writes it again when it is not).
 private vault: no secret in your fnox files points into a vault working secrets
 must not be in (Private, Personal): one row per secret that does.
 references: every reference is to a vault vaults.yml declares (warn: one row per
@@ -215,6 +252,11 @@ complete_account() { _vsm_names_in "$VSM_CONFIG_HOME/accounts.yml"; }
 complete_vault() { _vsm_names_in "$VSM_CONFIG_HOME/vaults.yml"; }
 complete_purpose() { printf '%s\n' $VSM_PURPOSES; }
 complete_kind() { printf 'user\n'; }
+complete_cmd() {
+  local f="$XDG_STATE_HOME/fnox/wraps" cmd rest
+  [[ -f "$f" ]] || return 0
+  while IFS=' ' read -r cmd rest; do [[ -z "$cmd" || "$cmd" == '#'* ]] || printf '%s\n' "$cmd"; done < "$f"
+}
 complete_source() {
   local d
   for d in "$ANFS_SOURCES_HOME"/*; do [[ -d "$d" ]] && printf '%s\n' "${d##*/}"; done
@@ -530,6 +572,7 @@ cmd_init() {
 cmd_account_list() {
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   local j
   for (( j = 0; j < ${#VSM_A_NAME[@]}; j++ )); do
     vsm_account_status "$j"
@@ -543,6 +586,7 @@ cmd_account_list() {
 cmd_vault_list() {
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   local v a type acct
   for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
@@ -571,6 +615,7 @@ cmd_vault_create() {
   local name="$1" v a stamp
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   _vsm_vault_find "$name" "${CLI_OPT[account]:-}" ||
     anfs_fail 1 "vault $name is not in vaults.yml: vsm vault add $name --purpose dev|ops"
@@ -603,6 +648,7 @@ cmd_vault_add() {
   vsm_plugins_load
   vsm_source_from_links || anfs_fail 1 "no vsm files yet: vsm init, then ppm install <source>/vsm"
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   _vsm_pick_account "${CLI_OPT[account]:-}"; a=$REPLY
   if _vsm_vault_find "$name" "${VSM_A_NAME[a]}"; then
@@ -656,6 +702,7 @@ cmd_stamp() {
   if ! $all && [[ -z "$name" ]]; then cli_usage_err "which vault? name one, or --all"; fi
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   local -a targets=() lines=()
   if $all; then
@@ -744,10 +791,30 @@ _vsm_read_value() {
   [[ -n "$_VSM_VALUE" ]] || anfs_fail 1 "no value given; nothing done"
 }
 
+# Make item <title> in vault <v> (in <field>; empty: the type's default), its value read as
+# _vsm_read_value reads it and handed to the plugin on stdin; REPLY: the new id (empty: the plugin
+# printed none). --trace is off while the value is in hand. Usage: _vsm_item_create <v> <title> <field>
+_vsm_item_create() {
+  local v="$1" title="$2" field="$3" a type out xt=false
+  a=${VSM_V_ACC[$1]} type=${VSM_A_TYPE[VSM_V_ACC[$1]]}
+  [[ $- != *x* ]] || xt=true
+  { set +x; } 2>/dev/null
+  _vsm_read_value "$title"
+  # The value on the plugin's stdin: printf is a builtin, so it is in no process's argv
+  if ! out=$(printf '%s' "$_VSM_VALUE" | vsm_call "$type" item_create "${VSM_A_ID[a]}" "${VSM_V_NAME[v]}" "$title" "$field"); then
+    _VSM_VALUE=""
+    anfs_die "the $type plugin could not create item $title in vault ${VSM_V_NAME[v]}"
+  fi
+  _VSM_VALUE=""
+  ! $xt || set -x
+  REPLY=${out%%$'\n'*}
+}
+
 cmd_item_list() {
   local want="${1:-}" dir="${CLI_OPT[dir]:-}" v a r k acct id title cat upd fields used status line
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
   vsm_refs_read "$dir"
@@ -809,6 +876,7 @@ cmd_item_add() {
   [[ "$field" != */* && "$field" != *$'\t'* && "$field" != *$'\n'* ]] || cli_usage_err "--field: no /, tab or newline"
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   _vsm_item_vault "$want" "${CLI_OPT[account]:-}"; v=$REPLY
   a=${VSM_V_ACC[v]} type=${VSM_A_TYPE[VSM_V_ACC[v]]}
@@ -822,22 +890,10 @@ cmd_item_add() {
   ref=$(vsm_call "$type" ref "$want" "$name" "$field") || anfs_die "the $type plugin could not write a reference"
   _vsm_plan "CREATE  item $name in vault $want (${VSM_A_NAME[a]}, $type): $ref" || return 0
   anfs_confirm "item add makes item $name in vault $want" "Create it?"
-  # --trace would print the value: off while it is in hand
-  local xt=false
-  [[ $- != *x* ]] || xt=true
-  { set +x; } 2>/dev/null
-  _vsm_read_value "$name"
-  # The value on the plugin's stdin: printf is a builtin, so it is in no process's argv
-  if ! out=$(printf '%s' "$_VSM_VALUE" | vsm_call "$type" item_create "${VSM_A_ID[a]}" "$want" "$name" "$field"); then
-    _VSM_VALUE=""
-    anfs_die "the $type plugin could not create item $name in vault $want"
-  fi
-  _VSM_VALUE=""
-  ! $xt || set -x
-  id=${out%%$'\n'*}
+  _vsm_item_create "$v" "$name" "$field"; id=$REPLY
   anfs_info "Created item $name in vault $want${id:+ ($id)}"
   anfs_info "Its reference: $ref"
-  anfs_info "In a fnox values file: <NAME> = { provider = \"${VSM_A_NAME[a]}\", value = \"$ref\", env = \"exec\" } (vsm secret add will write it)"
+  anfs_info "In a fnox values file: <NAME> = { provider = \"${VSM_A_NAME[a]}\", value = \"$ref\", env = \"exec\" } (vsm secret add <NAME> --item $name --vault $want writes it)"
   anfs_result item "$name" vault "$want" account "${VSM_A_NAME[a]}" id "$id" reference "$ref"
 }
 
@@ -848,6 +904,7 @@ cmd_item_move() {
   [[ "$from" != "$to" ]] || cli_usage_err "--from and --to are the same vault"
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   _vsm_item_vault "$to" "$acct"; tv=$REPLY
   a=${VSM_V_ACC[tv]} type=${VSM_A_TYPE[VSM_V_ACC[tv]]}
@@ -955,12 +1012,268 @@ cmd_item_move() {
   anfs_result item "$title" id "$newid" was "$id" from "$fromname" to "$to" rewritten "${#wrote[@]}" by_hand "$(( ${#left[@]} + ${#hand[@]} ))"
 }
 
+# --- secret ---------------------------------------------------------------------------------------
+
+# The header of a values file vsm creates
+_vsm_values_header() {
+  printf '# secrets.toml: your secrets for fnox (vsm secret add writes it; stack/fnox'"'"'s README, "Your\n'
+  printf '# secrets"). References only, never values: each secret names its account (provider = "<account>",\n'
+  printf "# vsm's providers) and has env = \"exec\". vsm writes this file in your source and never commits it.\n"
+}
+
+cmd_secret_add() {
+  local var="$1" cmd="${CLI_OPT[for]:-}" want="${CLI_OPT[item]:-}" vault="${CLI_OPT[vault]:-}"
+  local field="${CLI_OPT[field]:-}" acct="${CLI_OPT[account]:-}" name="$1" v a type ref title id="" fields=""
+  local new=false line
+  [[ "$var" =~ $VSM_VAR_RE && "$var" != *__* ]] ||
+    cli_usage_err "NAME: the variable a command reads, upper case letters, digits and _ (no __: --for writes the per-command name)"
+  if [[ -n "$cmd" ]]; then
+    [[ "$cmd" =~ $VSM_CMD_RE ]] || cli_usage_err "--for: a command (letters, digits, -, _ and .)"
+    vsm_cmd_prefix "$cmd"
+    name="${REPLY}__$var"
+  fi
+  [[ "$field" != */* && "$field" != *$'\t'* && "$field" != *$'\n'* ]] || cli_usage_err "--field: no /, tab or newline"
+  [[ "$want" != *$'\t'* && "$want" != *$'\n'* ]] || cli_usage_err "--item: no tab or newline"
+  vsm_plugins_load
+  vsm_accounts_read
+  vsm_providers_refresh
+  vsm_vaults_read
+  vsm_source ""
+  local vf
+  vsm_values_file; vf=$REPLY
+
+  # The same name in your files (the person's scope): refused; a project's is another scope
+  local f
+  local -a pfiles=()
+  mapfile -t pfiles < <(_vsm_fnox_person_files)
+  pfiles+=("$vf")
+  for f in "${pfiles[@]}"; do
+    vsm_secret_names "$f" | grep -qxF -- "$name" || continue
+    if [[ "$f" == "$vf" ]]; then REPLY=$(anfs_display "$f"); else _vsm_ref_shown "$f"; fi
+    anfs_fail 73 "$name is declared already, in $REPLY (vsm secret ls)"
+  done
+
+  # The item: an existing one, found and checked; else a new one, titled as the secret
+  if [[ -n "$want" ]]; then
+    local -a cands=() found=() fline=()
+    if [[ -n "$vault" ]]; then
+      _vsm_item_vault "$vault" "$acct"; cands=("$REPLY")
+    else
+      [[ -z "$acct" ]] || vsm_account_index "$acct" || anfs_fail 1 "no account $acct in accounts.yml (vsm account ls)"
+      for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
+        (( VSM_V_ACC[v] >= 0 )) || continue
+        [[ -z "$acct" || "${VSM_A_NAME[VSM_V_ACC[v]]}" == "$acct" ]] || continue
+        vsm_vault_status "$v"
+        [[ "$REPLY" == ok || "$REPLY" == unstamped ]] && cands+=("$v")
+      done
+    fi
+    for v in ${cands[@]+"${cands[@]}"}; do
+      _vsm_item_match "$v" "$want"
+      while IFS= read -r line; do
+        [[ -n "$line" ]] && found+=("$v") fline+=("$line")
+      done <<< "$REPLY"
+    done
+    if (( ${#found[@]} == 0 )); then
+      anfs_fail 1 "no item $want in ${vault:+vault $vault}${vault:-a declared vault${acct:+ of $acct}} (vsm item ls; without --item, vsm secret add makes one)"
+    fi
+    if (( ${#found[@]} > 1 )); then
+      local where="" k
+      for (( k = 0; k < ${#found[@]}; k++ )); do
+        vsm_tsv id title _ <<< "${fline[k]}"
+        where+="${where:+, }${VSM_V_NAME[found[k]]} ($id)"
+      done
+      anfs_fail 2 "item $want is more than one: $where; pass --vault, or name it by its id"
+    fi
+    v=${found[0]}
+    vsm_tsv id title _ _ fields <<< "${fline[0]}"
+    a=${VSM_V_ACC[v]} type=${VSM_A_TYPE[VSM_V_ACC[v]]}
+    # By its title, unless that would not tell it apart (two of that title) or a reference cannot
+    # hold it (a /): by its id
+    local nref=$title n=0 t
+    _vsm_item_match "$v" "$title"
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      vsm_tsv _ t _ <<< "$line"
+      [[ "$t" != "$title" ]] || n=$((n + 1))
+    done <<< "$REPLY"
+    (( n <= 1 )) && [[ "$title" != */* ]] || nref=$id
+    ref=$(vsm_call "$type" ref "${VSM_V_NAME[v]}" "$nref" "$field") || anfs_die "the $type plugin could not write a reference"
+    # The field must be one the item has (the plugin's default when --field is not given)
+    local rest
+    rest=$(vsm_call "$type" ref_parse "$ref") || anfs_die "the $type plugin could not read its own reference $ref"
+    vsm_tsv _ _ rest <<< "$rest"
+    rest=${rest%%\?*}
+    rest=${rest##*/}
+    rest=${rest//[[:space:]]/_}
+    [[ " $fields " == *" $rest "* ]] ||
+      anfs_fail 1 "item $title in vault ${VSM_V_NAME[v]} has no field ${rest:-?} with a value (its fields: ${fields:-none}): pass --field"
+  else
+    [[ -n "$vault" ]] || cli_usage_err "--item names the item it points at; without it, --vault is where a new one is made"
+    _vsm_item_vault "$vault" "$acct"; v=$REPLY
+    a=${VSM_V_ACC[v]} type=${VSM_A_TYPE[VSM_V_ACC[v]]}
+    title=$name new=true
+    _vsm_item_match "$v" "$title"
+    local t
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      vsm_tsv _ t _ <<< "$line"
+      [[ "$t" != "$title" ]] || anfs_fail 73 "vault $vault has an item titled $title already: vsm secret add $var${cmd:+ --for $cmd} --item $title --vault $vault"
+    done <<< "$REPLY"
+    ref=$(vsm_call "$type" ref "$vault" "$title" "$field") || anfs_die "the $type plugin could not write a reference"
+  fi
+
+  # Who will get it: a command whose installed package declares the variable
+  local wraps
+  wraps=$(anfs_display "$XDG_STATE_HOME/fnox/wraps")
+  vsm_wraps_read
+  if [[ -n "$cmd" ]]; then
+    [[ "${VSM_WRAPS[$cmd]:-}" == *" $var "* ]] ||
+      anfs_warn "no installed package declares $var for $cmd ($wraps): nothing will get $name"
+  else
+    vsm_wraps_reading "$var"
+    [[ -n "$REPLY" ]] || anfs_warn "no installed package declares $var for any command ($wraps): nothing will get it"
+  fi
+
+  # The file as it will be, checked as fnox will read it, before anything changes
+  vsm_values_line "$name" "${VSM_A_NAME[a]}" "$ref" || anfs_fail 1 "the reference $ref has a control character; nothing done"
+  line=$REPLY
+  local text="" out tmp ok=true pkgnew=false
+  if [[ -f "$vf" ]]; then IFS= read -r -d '' text < "$vf" || true; else text=$(_vsm_values_header); fi
+  [[ -f "$VSM_SRC_DIR/packages/fnox/package.yml" ]] || pkgnew=true
+  vsm_values_insert "$text" "$line"; out=$REPLY
+  tmp=$(mktemp "${TMPDIR:-/tmp}/vsm-values.XXXXXX")
+  printf '%s' "$out" > "$tmp"
+  vsm_values_check "$vf" "$tmp" "$name" "${VSM_A_NAME[a]}" "$ref" || ok=false
+  rm -f "$tmp"
+  $ok || anfs_fail 1 "nothing done: add $name to $(anfs_display "$vf") by hand: $line"
+
+  local -a lines=()
+  ! $new || lines+=("CREATE  item $title in vault ${VSM_V_NAME[v]} (${VSM_A_NAME[a]}, $type): $ref")
+  ! $pkgnew || lines+=("CREATE  $(anfs_display "$VSM_SRC_DIR/packages/fnox")/package.yml (your source's layer of stack/fnox)")
+  lines+=("ADD     $(anfs_display "$vf"): $line")
+  _vsm_plan "${lines[@]}" || return 0
+  if $new; then
+    anfs_confirm "secret add makes item $title in vault ${VSM_V_NAME[v]} and declares $name" "Go ahead?"
+    _vsm_item_create "$v" "$title" "$field"; id=$REPLY
+    anfs_info "Created item $title in vault ${VSM_V_NAME[v]}${id:+ ($id)}"
+  else
+    anfs_confirm "secret add declares $name in $(anfs_display "$vf")" "Write it?"
+  fi
+
+  local -a wrote=()
+  mkdir -p "${vf%/*}"
+  if $pkgnew; then
+    printf 'version: 0.1.0\nauthor: %s\n' "$VSM_SRC_ALIAS" > "$VSM_SRC_DIR/packages/fnox/package.yml"
+    wrote+=("packages/fnox/package.yml")
+  fi
+  # In place: the file (and its inode, which ~/.config's link reaches) stays, the line added
+  if ! printf '%s' "$out" > "$vf"; then
+    ! $new || anfs_warn "item $title is made: vsm secret add $var${cmd:+ --for $cmd} --item $title --vault ${VSM_V_NAME[v]} declares it"
+    anfs_die "could not write $(anfs_display "$vf")"
+  fi
+  wrote+=("$VSM_VALUES_SUFFIX")
+  anfs_info "Wrote $(anfs_display "$vf"): $name"
+  anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add ${wrote[*]} && git -C $(anfs_display "$VSM_SRC_DIR") commit"
+  # What fnox reads: ~/.config/fnox/secrets.toml, the link to this file
+  local link="$XDG_CONFIG_HOME/fnox/secrets.toml"
+  if [[ ! -e "$link" && ! -L "$link" ]]; then
+    anfs_info "Then link it: ppm install $VSM_SRC_ALIAS/fnox (a new shell reads it)"
+  elif ! _vsm_resolve "$link" || [[ "$REPLY" != "$vf" ]]; then
+    anfs_warn "$(anfs_display "$link") is not this file (it leads to $(anfs_display "${REPLY:-nowhere}")): fnox reads that one (ppm install $VSM_SRC_ALIAS/fnox)"
+  fi
+  anfs_result secret "$name" for "$cmd" item "$title" vault "${VSM_V_NAME[v]}" account "${VSM_A_NAME[a]}" \
+    reference "$ref" file "$vf" created "$new"
+}
+
+# The state of reference <r>'s item, into REPLY: found, missing (a declared vault of its account
+# does not have it, or is missing from the backend), unchecked (no declared vault of that name,
+# or none could be listed)
+_vsm_ref_item_state() {
+  local r="$1" a v line id title listed=false
+  for a in ${VSM_R_ACCS[r]}; do
+    for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
+      [[ "${VSM_V_ACC[v]}" == "$a" && "${VSM_V_NAME[v]}" == "${VSM_R_VAULT[r]}" ]] || continue
+      vsm_vault_status "$v"
+      case "$REPLY" in
+        missing) listed=true; continue ;;
+        ok|unstamped) ;;
+        *) continue ;;
+      esac
+      vsm_vault_items "$v" || continue
+      listed=true
+      while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        vsm_tsv id title _ <<< "$line"
+        [[ "$id" == "${VSM_R_ITEM[r]}" || "$title" == "${VSM_R_ITEM[r]}" ]] && { REPLY=found; return 0; }
+      done <<< "$REPLY"
+    done
+  done
+  if $listed; then REPLY=missing; else REPLY=unchecked; fi
+}
+
+cmd_secret_list() {
+  local dir="${CLI_OPT[dir]:-}" r e scope f n rk c pre var name
+  vsm_plugins_load
+  vsm_accounts_read
+  vsm_providers_refresh
+  vsm_vaults_read
+  [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
+  vsm_refs_read "$dir"
+  vsm_wraps_read
+
+  # Every name the files declare (plain values too), and the definition that wins: the nearer
+  # scope, then the first file (fnox's import order)
+  local -A best=() bestf=()
+  for e in ${VSM_R_FILES[@]+"${VSM_R_FILES[@]}"}; do
+    scope=${e%%$'\t'*} f=${e#*$'\t'}
+    vsm_scope_rank "$f" "$scope"; rk=$REPLY
+    while IFS= read -r n; do
+      [[ -n "$n" ]] || continue
+      if [[ -z "${best[$n]+set}" ]] || (( rk > best[$n] )); then best[$n]=$rk bestf[$n]=$f; fi
+    done < <(vsm_secret_names "$f")
+  done
+
+  local status forc state
+  {
+    for (( r = 0; r < ${#VSM_R_REF[@]}; r++ )); do
+      name=${VSM_R_NAME[r]}
+      [[ "$name" != profiles.* ]] || continue
+      forc=""
+      if [[ "${bestf[$name]:-}" != "${VSM_R_FILE[r]}" ]]; then
+        status=shadowed
+      else
+        # The commands that get this name, as fnox's wrapper picks (fnox.sh's _fnox_wrap_run)
+        for c in ${VSM_WRAP_CMDS[@]+"${VSM_WRAP_CMDS[@]}"}; do
+          vsm_cmd_prefix "$c"; pre=$REPLY
+          if [[ "$name" == "${pre}__"* ]]; then
+            var=${name#"${pre}__"}
+            [[ "${VSM_WRAPS[$c]}" == *" $var "* ]] || continue
+            [[ -z "${best[$var]+set}" ]] || (( best[$name] >= best[$var] )) || continue
+          else
+            [[ "${VSM_WRAPS[$c]}" == *" $name "* ]] || continue
+            [[ -z "${best[${pre}__$name]+set}" ]] || (( best[${pre}__$name] < best[$name] )) || continue
+          fi
+          forc+="${forc:+ }$c"
+        done
+        _vsm_ref_item_state "$r"; state=$REPLY
+        if [[ "$state" == missing ]]; then status=missing
+        elif [[ -z "$forc" ]]; then status=unwrapped
+        elif [[ "$state" == unchecked ]]; then status=unchecked
+        else status=ok; fi
+      fi
+      anfs_row "$name" "$status" "${VSM_R_SHOWN[r]}" "${VSM_R_VAULT[r]}/${VSM_R_ITEM[r]}" "$forc" \
+        "${VSM_R_REF[r]}" "${VSM_R_PROV[r]}" "${VSM_R_SCOPE[r]}"
+    done
+  } | anfs_table
+}
+
 # --- status ---------------------------------------------------------------------------------------
 
 cmd_status() {
   local dir="${CLI_OPT[dir]:-}"
   vsm_plugins_load
   vsm_accounts_read
+  vsm_providers_refresh
   vsm_vaults_read
   [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
   local -a rows=()

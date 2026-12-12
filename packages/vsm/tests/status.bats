@@ -48,19 +48,27 @@ EOF
   [ "$(grep -c '^private vault' <<< "$output")" = 1 ]
 }
 
-@test "the providers file: missing or stale fails; init writes it again" {
-  rm "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
-  run "$VSM" status
-  [ "$status" -eq 1 ]
-  [[ "$(field providers 3)" == *"missing: vsm init writes it"* ]]
-  run "$VSM" init
-  echo "# mine" >> "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
-  run "$VSM" status
-  [ "$(field providers 2)" = fail ]
-  [[ "$(field providers 3)" == *"stale, not what accounts.yml and VSM_CACHE_TTL"* ]]
-  run "$VSM" init
+@test "the providers file: missing or stale, status writes it again and says so; ok after" {
+  local f="$XDG_STATE_HOME/fnox/imports.d/vsm.toml" want
+  want=$(cat "$f")
+  rm "$f"
   run "$VSM" status
   [ "$status" -eq 0 ]
+  [[ "$output" == *"Wrote ~/.local/state/fnox/imports.d/vsm.toml: fnox's providers were missing"* ]]
+  [ "$(field providers 2)" = ok ]
+  [ "$(cat "$f")" = "$want" ]
+  echo "# mine" >> "$f"
+  run "$VSM" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fnox's providers were stale"* ]]
+  [ "$(cat "$f")" = "$want" ]
+  # one that cannot be written again (a type with no plugin here) stays stale, and fails
+  printf -- '- name: bw\n  type: bitwarden\n  id: B1\n' >> "$SRC_FILES/accounts.yml"
+  run "$VSM" status
+  [ "$status" -eq 1 ]
+  [ "$(field providers 2)" = fail ]
+  [[ "$(field providers 3)" == *"stale, not what accounts.yml and VSM_CACHE_TTL"* ]]
+  [ "$(cat "$f")" = "$want" ]
 }
 
 @test "accounts not signed in, a vault missing, unstamped or of an unknown account" {

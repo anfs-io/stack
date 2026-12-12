@@ -144,9 +144,15 @@ EOF
   std_accounts
   run "$VSM" init
   [ "$status" -eq 0 ]
+  # a setting from the environment: any command writes the providers with it, and says so
   VSM_CACHE_TTL=1h run "$VSM" status
-  [ "$(field providers 2)" = fail ]
-  [[ "$(field providers 3)" == *"stale"*"VSM_CACHE_TTL"*"vsm init writes it again"* ]]
+  [ "$(field providers 2)" = ok ]
+  [[ "$output" == *"fnox's providers were stale"* ]]
+  [ "$(block roteoh)" = "$(provider_lines ACC1ROTEOH 1h)" ]
+  # and back, without it
+  run "$VSM" account ls
+  [[ "$output" == *"fnox's providers were stale"* ]]
+  [ "$(block roteoh)" = "$(provider_lines ACC1ROTEOH 8h)" ]
   run "$VSM" config set VSM_CACHE_TTL=1h
   [ "$status" -eq 0 ]
   [[ "$output" == *"Wrote ~/.local/state/fnox/imports.d/vsm.toml"* ]]
@@ -174,4 +180,29 @@ EOF
   echo "$output"
   [ "$status" -eq 0 ]
   [[ "$output" == *roteoh* ]]
+}
+
+@test "any command writes missing or stale providers, said once; not with -n, nor before accounts.yml is linked" {
+  local f="$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
+  std_accounts
+  run "$VSM" vault ls
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "fnox's providers were missing" <<< "$output")" = 1 ]
+  [ "$(block roteoh)" = "$(provider_lines ACC1ROTEOH 8h)" ]
+  run "$VSM" vault ls
+  [[ "$output" != *"fnox's providers"* ]]
+  # -n changes nothing, and says so
+  echo "# mine" >> "$f"
+  run "$VSM" vault add rj-dev --purpose dev -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fnox's providers, ~/.local/state/fnox/imports.d/vsm.toml, are stale (-n: not written)"* ]]
+  grep -qx '# mine' "$f"
+  # the list's own output stays clean: the note is on stderr
+  run bash -c '"$1" account ls 2>/dev/null' _ "$VSM"
+  [ "$(wc -l <<< "$output" | xargs)" = 2 ]
+  [[ "$output" != *"providers"* ]]
+  # no ~/.config/vsm/accounts.yml (not linked yet): nothing written, so nothing dropped
+  rm "$f" "$XDG_CONFIG_HOME/vsm/accounts.yml"
+  run "$VSM" vault ls
+  [ ! -e "$f" ]
 }
