@@ -17,6 +17,18 @@ setup() {
   [ -z "$stderr" ]
 }
 
+@test "plain bash: no framework, bash's own prompt, and PROMPT_COMMAND only what snippets add" {
+  tier_snippet sh 20-tools hook.sh <<<'_t_hook() { :; }; PROMPT_COMMAND+=(_t_hook)'
+  brun 'echo "$PS1"; declare -p PROMPT_COMMAND; echo "${OSH-none}"; alias | wc -l; declare -F | grep -c _omb_ || true'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "${lines[0]}" = '\s-\v\$ ' ]
+  [ "${lines[1]}" = 'declare -a PROMPT_COMMAND=([0]="_t_hook")' ]
+  [ "${lines[2]}" = none ]
+  [ "$(echo "${lines[3]}" | tr -d ' ')" = 0 ]
+  [ "${lines[4]}" = 0 ]
+}
+
 @test "ANFS_SHELL is bash, and not exported" {
   brun 'echo "$ANFS_SHELL"; env | grep -c "^ANFS_SHELL=" || true'
   [ "$status" -eq 0 ]

@@ -51,6 +51,11 @@ in `home/.config/mise/conf.d/<tool>.toml`. Node is `core/node`.
 
 Installs the latest neovim and adds many common plugins along with a sensible configuration
 
+### Oh My Bash
+
+oh-my-bash, its `font` theme, a few plugins and aliases on top of stack/bash, at a pinned commit.
+Removing it leaves the plain shell.
+
 ### Oh My Zsh
 
 oh-my-zsh, its plugins and the powerlevel10k prompt on top of stack/zsh, each at a pinned commit.
