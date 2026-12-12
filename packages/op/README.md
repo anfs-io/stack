@@ -33,7 +33,7 @@ adding a credential never means touching the ssh path.
 
 - 1Password desktop app, with **Settings → Developer → Integrate with 1Password
   CLI** enabled. `op whoami` must print an account.
-- A 1Password plan with service accounts (Teams or Business).
+- A 1Password account (any plan, Families included, can have service accounts).
 - `jq`, for `opm`.
 
 ## Vault layout
@@ -60,7 +60,7 @@ them, on any backend), `~/.local/lib/vsm.d/op/1password.sh`. vsm loads it; you n
 | vsm asks | the plugin runs |
 | --- | --- |
 | the accounts this device knows | `op account list` (`account_uuid`, `url`, `email`) |
-| whether an account can have service accounts | `op account get`: plan type `BUSINESS` or `TEAM` can, `INDIVIDUAL` or `FAMILY` cannot (one unlock) |
+| whether an account can have service accounts | `op account get`: every known plan type (`BUSINESS`, `TEAM`, `INDIVIDUAL`, `FAMILY`) can; an unknown one is warned about and taken as cannot (one unlock) |
 | an account's vaults | `op vault list \| op vault get -` (names and descriptions) |
 | make, stamp a vault | `op vault create <name> --description "anfs: user, dev"`, `op vault edit --description` |
 | where working secrets must not be | `Private`, `Personal`, and every vault op types `PERSONAL` or `EVERYONE` (Shared) |

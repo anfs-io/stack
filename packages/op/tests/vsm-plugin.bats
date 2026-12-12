@@ -74,7 +74,7 @@ done
 ACC2PERSONAL	my.1password.com	me@personal.example	unknown" ]
 }
 
-@test "account_info: Business and Teams can have remote identities; Individual and Families cannot" {
+@test "account_info: every 1Password plan can have remote identities (Business, Teams, Individual, Families)" {
   backend_account ACC3TEAM team.1password.com t@x.example teams
   backend_account ACC4FAM fam.1password.com f@x.example families
   plug vsm_1password_account_info ACC1ROTEOH
@@ -82,9 +82,9 @@ ACC2PERSONAL	my.1password.com	me@personal.example	unknown" ]
   plug vsm_1password_account_info ACC3TEAM
   [ "$output" = "true	TEAM" ]
   plug vsm_1password_account_info ACC2PERSONAL
-  [ "$output" = "false	INDIVIDUAL" ]
+  [ "$output" = "true	INDIVIDUAL" ]
   plug vsm_1password_account_info ACC4FAM
-  [ "$output" = "false	FAMILY" ]
+  [ "$output" = "true	FAMILY" ]
   plug vsm_1password_account_info NOSUCH
   [ "$status" -ne 0 ]
 }

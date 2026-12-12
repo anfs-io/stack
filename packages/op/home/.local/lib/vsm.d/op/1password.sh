@@ -44,8 +44,8 @@ vsm_1password_account_info() {
   json=$(_vsm_1password_op "$1" account get --format json) || return 1
   type=$(jq -r '.type // ""' <<< "$json")
   case "${type^^}" in
-    *BUSINESS*|*TEAM*|*ENTERPRISE*) printf 'true\t%s\n' "$type" ;;
-    *INDIVIDUAL*|*FAMIL*|*PERSONAL*) printf 'false\t%s\n' "$type" ;;
+    # Every 1Password plan can have service accounts: a FAMILY account here has them (2026-12-12)
+    *BUSINESS*|*TEAM*|*ENTERPRISE*|*INDIVIDUAL*|*FAMIL*|*PERSONAL*) printf 'true\t%s\n' "$type" ;;
     *)
       echo "1password: account $1 has plan type '${type:-none}', which this plugin does not know: remote false" >&2
       printf 'false\t%s\n' "$type" ;;
