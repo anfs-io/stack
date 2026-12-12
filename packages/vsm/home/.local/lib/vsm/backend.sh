@@ -2,7 +2,7 @@
 # What vsm asks the backends, once per process, and what it makes of it: the accounts each type
 # sees, each account's vaults, a vault's status, and fnox's providers.
 
-declare -gA _VSM_SEEN=() _VSM_SEEN_OK=() _VSM_VL=() _VSM_VL_OK=() _VSM_PRIV=()
+declare -gA _VSM_SEEN=() _VSM_SEEN_OK=() _VSM_VL=() _VSM_VL_OK=() _VSM_PRIV=() _VSM_IT=() _VSM_IT_OK=()
 
 # The accounts a type's backend sees (its plugin's `accounts`), TSV id url email remote, into
 # REPLY; 1 when the plugin failed
@@ -78,6 +78,29 @@ vsm_private_vaults() {
     _VSM_PRIV[$j]=$(vsm_call "${VSM_A_TYPE[j]}" private_vaults "${VSM_A_ID[j]}" || true)
   fi
   REPLY=${_VSM_PRIV[$j]}
+}
+
+# A vault's items (its plugin's `item_list`, a JSON array), as TSV, one per line, into REPLY:
+#   id title category updated fields (the labels, space-separated; a space in a label is _)
+# 1 when the plugin failed or gave what is not such an array (said). The plugin never gives a
+# value; none could reach this either: only those five keys are read.
+# Usage: vsm_vault_items <vault index>
+vsm_vault_items() {
+  local v="$1" a="${VSM_V_ACC[$1]}" out
+  if [[ -z "${_VSM_IT_OK[$v]:-}" ]]; then
+    _VSM_IT[$v]="" _VSM_IT_OK[$v]=1
+    if ! out=$(vsm_call "${VSM_A_TYPE[a]}" item_list "${VSM_A_ID[a]}" "${VSM_V_NAME[v]}"); then
+      anfs_warn "vault ${VSM_V_NAME[v]}: the ${VSM_A_TYPE[a]} plugin could not list its items"
+    elif ! out=$(yq -p json -o yaml -r '.[] | [(.id // "" | tostring), (.title // "" | tostring),
+        (.category // "" | tostring), (.updated // "" | tostring),
+        ((.fields // []) | map(tostring | sub("\s+"; "_")) | join(" "))] | join("\t")' <<< "$out" 2>/dev/null); then
+      anfs_warn "vault ${VSM_V_NAME[v]}: the ${VSM_A_TYPE[a]} plugin's item list is not a JSON array of items"
+    else
+      _VSM_IT[$v]=$out _VSM_IT_OK[$v]=0
+    fi
+  fi
+  REPLY=${_VSM_IT[$v]}
+  return "${_VSM_IT_OK[$v]}"
 }
 
 # --- fnox's providers (decision 6) ----------------------------------------------------------------

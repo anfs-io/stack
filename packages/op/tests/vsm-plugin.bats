@@ -156,3 +156,120 @@ Personal" ]
   [ "$output" = 'type = "1password"
 account = "ACC1ROTEOH"' ]
 }
+
+@test "item_list: id, title, category, the labels of fields with a value, updated; never a value" {
+  backend_vault ACC1ROTEOH rj-dev "anfs: user, dev"
+  backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic credential sk-ant-SECRET1 username "" "valid from" 2026-01-01
+  backend_item ACC1ROTEOH rj-dev ID-GH github token "ghp-SECRET2"
+  plug vsm_1password_item_list ACC1ROTEOH rj-dev
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"id":"ID-ANT","title":"Anthropic","category":"API_CREDENTIAL","fields":["credential","valid from"],"updated":"2026-12-01T10:00:00Z"},{"id":"ID-GH","title":"github","category":"API_CREDENTIAL","fields":["token"],"updated":"2026-12-01T10:00:00Z"}]' ]
+  [[ "$output" != *SECRET* ]]
+  # op item get - had them: the stub's items carry their values, as op's do
+  grep -qx 'op --account ACC1ROTEOH item list --vault rj-dev --format json' "$OPLOG"
+  grep -qx 'op --account ACC1ROTEOH item get - --format json' "$OPLOG"
+  # an empty vault: [] and no second call
+  backend_vault ACC1ROTEOH empty ""
+  : > "$OPLOG"
+  plug vsm_1password_item_list ACC1ROTEOH empty
+  [ "$output" = "[]" ]
+  not grep -q 'item get' "$OPLOG"
+}
+
+@test "item_create: an API Credential, its value on op's stdin in the template, never in argv; prints the id only" {
+  backend_vault ACC1ROTEOH rj-dev "anfs: user, dev"
+  run "$BASH5" -c 'set -euo pipefail; vsm_plugin() { :; }; source "$1"; printf "%s" "$2" | vsm_1password_item_create ACC1ROTEOH rj-dev OpenAI' \
+    _ "$PLUGIN" 'sk-"q\SECRET3'
+  [ "$status" -eq 0 ]
+  [ "$output" = ITEM1 ]
+  grep -qx 'op --account ACC1ROTEOH item create --vault rj-dev --format json -' "$OPLOG"
+  not grep -q SECRET "$OPLOG"
+  [ "$(backend_value ACC1ROTEOH rj-dev OpenAI)" = 'sk-"q\SECRET3' ]
+  [ "$(cut -f3 "$VSM_TEST_BACKEND/items/ACC1ROTEOH/rj-dev.tsv")" = API_CREDENTIAL ]
+  # another field; and no value: refused before op runs
+  run "$BASH5" -c 'set -euo pipefail; vsm_plugin() { :; }; source "$1"; printf "%s" "t-SECRET4" | vsm_1password_item_create ACC1ROTEOH rj-dev gh token' _ "$PLUGIN"
+  [ "$output" = ITEM2 ]
+  [ "$(backend_value ACC1ROTEOH rj-dev gh token)" = t-SECRET4 ]
+  : > "$OPLOG"
+  run "$BASH5" -c 'set -euo pipefail; vsm_plugin() { :; }; source "$1"; vsm_1password_item_create ACC1ROTEOH rj-dev none </dev/null' _ "$PLUGIN"
+  [ "$status" -ne 0 ]
+  [ ! -s "$OPLOG" ]
+}
+
+@test "item_move: op item move between the vaults; the new id, from op's answer or looked up by title" {
+  backend_vault ACC1ROTEOH Private "" private
+  backend_vault ACC1ROTEOH rj-dev "anfs: user, dev"
+  backend_item ACC1ROTEOH Private ID-GH github token ghp-SECRET5
+  plug vsm_1password_item_move ACC1ROTEOH ID-GH Private rj-dev
+  [ "$status" -eq 0 ]
+  [ "$output" = ITEM1 ]
+  grep -qx 'op --account ACC1ROTEOH item move ID-GH --current-vault Private --destination-vault rj-dev --format json' "$OPLOG"
+  [ "$(backend_value ACC1ROTEOH rj-dev github token)" = ghp-SECRET5 ]
+  # op printing nothing for the move
+  touch "$VSM_TEST_BACKEND/op-move-quiet"
+  plug vsm_1password_item_move ACC1ROTEOH ITEM1 rj-dev Private
+  [ "$status" -eq 0 ]
+  [ "$output" = ITEM2 ]
+  grep -qx 'op --account ACC1ROTEOH item get github --vault Private --format json' "$OPLOG"
+  not grep -q SECRET "$OPLOG"
+  plug vsm_1password_item_move ACC1ROTEOH NOSUCH Private rj-dev
+  [ "$status" -ne 0 ]
+}
+
+@test "ref_parse and ref: vault, item and the rest (section, field, attribute) as written" {
+  plug vsm_1password_ref_parse "op://rj-dev/github/section one/token?attribute=otp"
+  [ "$output" = $'rj-dev\tgithub\tsection one/token?attribute=otp' ]
+  plug vsm_1password_ref_parse "op://My Vault/abc123/credential"
+  [ "$output" = $'My Vault\tabc123\tcredential' ]
+  for ref in "fake://V/i/f" "op://V/i" "op:///i/f" "plain"; do
+    plug vsm_1password_ref_parse "$ref"
+    [ "$status" -ne 0 ] || { echo "took $ref"; return 1; }
+  done
+  plug vsm_1password_ref rj-dev Anthropic
+  [ "$output" = "op://rj-dev/Anthropic/credential" ]
+  plug vsm_1password_ref rj-dev github "section one/token?attribute=otp"
+  [ "$output" = "op://rj-dev/github/section one/token?attribute=otp" ]
+}
+
+@test "vsm's item commands through op: every call names the account; no value in argv or output" {
+  export OP_SERVICE_ACCOUNT_TOKEN=ops_SECRET_FORWARDED
+  std_accounts
+  backend_vault ACC1ROTEOH rj-dev "anfs: user, dev"
+  backend_vault ACC1ROTEOH rj-ops "anfs: user, ops"
+  vsm_file vaults.yml <<'EOF'
+- name: rj-dev
+  account: roteoh
+  kind: user
+  purpose: dev
+- name: rj-ops
+  account: roteoh
+  kind: user
+  purpose: ops
+EOF
+  run bash -c 'printf "%s" "v-SECRET6" | "$1" item add OpenAI --vault rj-dev -y' _ "$VSM"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"op://rj-dev/OpenAI/credential"* ]]
+  run "$VSM" item ls
+  [ "$status" -eq 0 ]
+  [ "$output" = "OpenAI	unused	rj-dev	roteoh	credential	2026-12-12T00:00:00Z	-" ]
+  run "$VSM" item mv OpenAI --to rj-ops -y
+  [ "$status" -eq 0 ]
+  run "$VSM" item ls
+  [ "$(field OpenAI 3)" = rj-ops ]
+  local line
+  while IFS= read -r line; do
+    case $line in
+      token=*) [ "$line" = "token=" ] || { echo "the token reached: $line"; return 1; } ;;
+      "op account list --format json") ;;
+      *) [[ "$line" =~ ^op\ --account\ (ACC1ROTEOH|ACC2PERSONAL)\  ]] || { echo "no --account: $line"; return 1; } ;;
+    esac
+  done < "$OPLOG"
+  not grep -q SECRET "$OPLOG"
+  [ "$(backend_value ACC1ROTEOH rj-ops OpenAI)" = v-SECRET6 ]
+}
+
+@test "no jq in the plugin or its test stub: op's JSON is read with yq" {
+  # a call, not a comment that names it
+  run bash -c 'grep -nwE jq "$@" | grep -vE "^[^:]+:[0-9]+:[[:space:]]*#"' _ "$PLUGIN" "$BATS_TEST_DIRNAME/vsm-plugin.bash"
+  [ -z "$output" ] || { echo "$output"; return 1; }
+}

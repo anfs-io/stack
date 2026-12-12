@@ -79,7 +79,19 @@ name: roteoh
 EOF
   run "$VSM" account ls
   [ "$status" -eq 1 ]
-  [[ "$output" == *"$A:1: not a list of entries"* ]]
+  [[ "$output" == *"$A:1: unknown key 'name' (accounts.yml has: accounts, ignore)"* ]]
+  vsm_file accounts.yml <<'EOF'
+accounts: roteoh
+EOF
+  run "$VSM" account ls
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$A:1: accounts: not a list of entries"* ]]
+  vsm_file accounts.yml <<'EOF'
+"just a string"
+EOF
+  run "$VSM" account ls
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$A:1: not a list of accounts"* ]]
   vsm_file accounts.yml <<'EOF'
 - roteoh
 EOF

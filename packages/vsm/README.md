@@ -15,26 +15,33 @@ vsm init                      # your accounts, from the backends: asks which to 
 ppm install <source>/vsm      # links the files init made in your source (init -y runs it)
 vsm vault add rjayroach-dev --purpose dev
 vsm vault add rjayroach-ops --purpose ops
+vsm item ls                   # the items in those vaults, and the fnox secrets that use each
 vsm status
 ```
 
 ## Your files
 
-Two lists, `~/.config/vsm/accounts.yml` and `vaults.yml`, linked from your source's layer of this
+Two files, `~/.config/vsm/accounts.yml` and `vaults.yml`, linked from your source's layer of this
 package (`<source>/packages/vsm/home/.config/vsm/`). vsm follows the link and writes the file in
 your source's checkout, keeping its comments and order; it never writes `~/.config` and never
 commits. Every write says which file changed and what to commit, and `vsm status` lists what is
-not committed. A missing file is an empty list.
+not committed. A missing file is empty.
 
 ```yaml
 # accounts.yml
-- name: roteoh                 # the short name: --account roteoh, and the fnox provider's name
-  type: 1password              # the plugin
-  id: <account uuid>           # what the plugin names the account by (op --account <id>)
-  url: roteoh.1password.com    # for people
-  remote: true                 # it can have remote identities (service accounts): from the backend
-  default: true                # the account a command means when none is named
+accounts:
+  - name: roteoh               # the short name: --account roteoh, and the fnox provider's name
+    type: 1password            # the plugin
+    id: <account uuid>         # what the plugin names the account by (op --account <id>)
+    url: roteoh.1password.com  # for people
+    remote: true               # it can have remote identities (service accounts): from the backend
+    default: true              # the account a command means when none is named
+ignore:                        # accounts vsm init no longer offers (declined): backend ids
+  - <account uuid>
 ```
+
+`accounts.yml`'s first form, a plain list of accounts (no `accounts:`, no `ignore:`), is still
+read; the next write (`vsm init`) puts `accounts:` before its first entry, keeping its comments.
 
 | Key | |
 | --- | --- |
@@ -44,6 +51,7 @@ not committed. A missing file is an empty list.
 | `url` | optional, for people |
 | `remote` | `true`/`false` (default `false`): `vsm init` records the backend's answer |
 | `default` | `true` on at most one account |
+| `ignore:` (top level) | a list of backend ids: `vsm init` declined, not offered again (`--all` offers them) |
 
 ```yaml
 # vaults.yml
@@ -81,13 +89,16 @@ an argument.
 
 | Command | Does |
 | --- | --- |
-| `vsm init [--source S] [--add A,B] [--default A]` | Asks each plugin for the accounts its backend sees and, for each one not in `accounts.yml`: add it? its short name (suggested: the address's first label; none for `my.1password.com`)? Then the default, when there are several. `remote` comes from the backend (`account_info`). The first time it creates `<source>/packages/vsm/` (`package.yml`, both files) and says to `ppm install <source>/vsm` (`-y` runs it). Every time, it writes fnox's providers. Without a terminal: `--add roteoh,personal=<id\|url\|email>` (a `NAME=` names an account with no suggestion) and `--default` (else 64). The source: the one the files link into; else `--source`, `VSM_SOURCE`, or the one source `anfs src list` marks `list: user` (several: 64, naming them) |
+| `vsm init [--source S] [--add A,B] [--default A] [--all]` | Asks each plugin for the accounts its backend sees and, for each one not in `accounts.yml` nor in its `ignore:`: add it? its short name (suggested: the address's first label; none for `my.1password.com`)? Then the default, when there are several. One declined goes on `ignore:` and is not offered again, at a terminal or without one (no 64 for it); `--all` offers those again, and `--add` takes one off the list. The first time, with nothing added, nothing is recorded (there is no file yet). `remote` comes from the backend (`account_info`). The first time it creates `<source>/packages/vsm/` (`package.yml`, both files) and says to `ppm install <source>/vsm` (`-y` runs it). Every time, it writes fnox's providers. Without a terminal: `--add roteoh,personal=<id\|url\|email>` (a `NAME=` names an account with no suggestion) and `--default` (else 64). The source: the one the files link into; else `--source`, `VSM_SOURCE`, or the one source `anfs src list` marks `list: user` (several: 64, naming them) |
 | `vsm account ls` | `ACCOUNT STATUS TYPE URL REMOTE DEFAULT`, `--json` adds `id`. STATUS: `signed in` (the backend sees it), `not signed in`, `no plugin`, `unreachable` |
 | `vsm vault ls` | `VAULT STATUS ACCOUNT TYPE KIND PURPOSE`, `--json` adds `description`. STATUS: `ok`, `missing` (not in the backend), `unstamped` (the stamp absent or another, where the type stamps), `unknown account`, `no plugin`, `unreachable` |
 | `vsm vault create <name> [--account A]` | A declared vault that is `missing`, made with its stamp. There already: 73. Not declared: 1 |
 | `vsm vault add <name> --purpose dev\|ops [--kind user] [--account A] [-f]` | The entry into `vaults.yml`, then the vault made (or only stamped, when it is there). The rule: a user vault's account must be `remote: true`, or vsm says why and stops (`-f` adds it anyway). Declared already: 73 |
 | `vsm stamp <vault>\|--all` | Stamps vaults made by hand (`unstamped`) |
-| `vsm status` | One row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`); `providers` current; `private vault`: a row per secret in `~/.config/fnox/*.toml` whose reference points into a vault its type says working secrets must not be in (Private, Personal); `uncommitted`: the source's `packages/vsm` and `packages/fnox` (`warn`) |
+| `vsm item ls [VAULT] [--dir DIR]` | One row per item of every declared vault (or the one named), through its plugin: `ITEM STATUS VAULT ACCOUNT FIELDS UPDATED USED_BY`, `--json` adds `id` and `category`, with `fields` and `used_by` arrays. `FIELDS`: the names of the fields that hold something, never a value (a space in one is `_`). `USED_BY`: `<file>:<NAME>`, every fnox secret whose reference names the item, by title or id (below). STATUS: `ok` (used), `unused`, `missing` (a reference to an item the vault does not have: `ITEM` is the title or id it names). A vault that is missing or unreachable is said and skipped. `--account=roteoh` (the list's filter) shows one account's |
+| `vsm item add NAME --vault V [--field F] [--account A]` | Makes an item (1Password: an API Credential, field `credential`) in a declared vault. The value: a hidden prompt at a terminal, asked twice; else all of stdin, one final newline dropped. Never an argument, never echoed, never logged; it goes to the plugin on its stdin. A title the vault has: 73; a `/` in it: 64. Prints the reference for a fnox values file (`vsm secret add` will write it, later) |
+| `vsm item mv ITEM --to V [--from V] [--account A] [--dir DIR]` | Moves an item (by title or id) between two declared vaults of one account, then rewrites the references to it. The plan: the move, and each reference, `REWRITE` (a file whose `~/.config/fnox` link leads into your source: edited, the reference string only, so comments and layout stay) or `BY HAND` (a project's `fnox.toml`, another source's file). A reference by id gets the new id. `--from` is needed only when more than one declared vault has the title (2). The target has the title already, or the item is there: 73. A type whose plugin has no `item_move`: 69. Says what to commit, and that a running fnox daemon may hold the old value (`fnox daemon clear`, not run) |
+| `vsm status [--dir DIR]` | One row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`); `providers` current; `private vault`: a row per secret in your fnox files whose reference points into a vault its type says working secrets must not be in (Private, Personal); `references` (`warn`): a row per reference to a vault `vaults.yml` does not declare (one already a `private vault` row aside); `uncommitted`: the source's `packages/vsm` and `packages/fnox` (`warn`). `--dir`: the project files fnox applies there are checked too |
 | `vsm config` | `VSM_ACCOUNT`, `VSM_SOURCE` (`~/.config/vsm/vsm.env`) |
 
 Exit codes are core's: 64 usage, 69 missing (a plugin for a type), 73 exists, 77 needs a terminal,
@@ -101,6 +112,24 @@ that directory after your package files. A secret names its account: `provider =
 `vsm init` writes the file (only when it differs); `vsm status` says when it is not what
 `accounts.yml` gives (an edit by hand: run `vsm init`). An account whose type has no plugin gets a
 comment, no provider. Today's values files keep their own `[providers.onepass]` beside these.
+
+## References: where vsm reads them
+
+vsm reads a secret's reference as its file writes it (`value = "op://rjayroach-dev/Anthropic/credential"`),
+through its plugin's `ref_parse`, and never resolves it: no value is read, and a value that is no
+reference of any type is dropped as it is read. The files:
+
+- **yours**: every `~/.config/fnox/*.toml`, `$XDG_STATE_HOME/fnox/imports.d/*.toml`, and what
+  stack/fnox's generated config (`$FNOX_CONFIG_DIR/config.toml`) imports. Every definition is
+  read, also one another file's of the same name shadows (so `item mv` leaves none behind). Shown
+  by name: `pi.toml`.
+- **a directory's** (`--dir`): `fnox list --sources` run there with an empty global config, so it
+  names only the directory's project files (`fnox.toml`, `.config/fnox.toml`, `fnox.local.toml`,
+  their parents', what they import). Shown by path. Without fnox on PATH: 69.
+
+Top-level secrets and profiles' (`profiles.<profile>.<NAME>`). A reference names an account by its
+secret's provider when that is an account of the reference's type; else (a values file's own
+`onepass`) it may be in any account of the type.
 
 ## Plugins: the contract
 
@@ -124,7 +153,7 @@ to read a TSV line keeping empty fields. TSV fields are separated by one tab.
 
 | Function | Prints / does | Required |
 | --- | --- | --- |
-| `vsm_<t>_capabilities` | what the backend does natively, one per line: `vault_stamp` (a vault can show its stamp), `remote_identity` (later) | yes |
+| `vsm_<t>_capabilities` | what the backend does natively, one per line: `vault_stamp` (a vault can show its stamp), `item_move` (it moves an item between vaults), `remote_identity` (later) | yes |
 | `vsm_<t>_accounts` | the accounts the backend sees, TSV `id url email remote` (`true`, `false`, `unknown`) | yes |
 | `vsm_<t>_account_info <id>` | TSV `remote plan`: `true`/`false`, and the plan as the backend names it | yes |
 | `vsm_<t>_vault_list <id>` | the account's vaults, TSV `name description` | yes |
@@ -132,6 +161,11 @@ to read a TSV line keeping empty fields. TSV fields are separated by one tab.
 | `vsm_<t>_vault_stamp <id> <name> <stamp>` | sets the stamp | with `vault_stamp` |
 | `vsm_<t>_private_vaults <id>` | the vaults working secrets must not be in, one per line | yes |
 | `vsm_<t>_ref_vault <reference>` | the vault a secret reference of this type points into; non-zero for a reference that is not this type's | yes |
+| `vsm_<t>_ref_parse <reference>` | TSV `vault item rest`: the item as written (a title or an id), the rest as written after it (1Password: `[section/]field[?attribute=…]`); non-zero for a reference that is not this type's | yes |
+| `vsm_<t>_ref <vault> <item> [rest]` | the reference to write; no rest: the type's default field (1Password: `credential`) | yes |
+| `vsm_<t>_item_list <id> <vault>` | the vault's items, one JSON array of `{id, title, category, fields, updated}`, `fields` the labels of the fields that hold something. Never a value: the plugin drops them before printing | yes |
+| `vsm_<t>_item_create <id> <vault> <title> [field]` | the value on stdin (never an argument); makes the item, the value in `field` (default: the type's), and prints its id | yes |
+| `vsm_<t>_item_move <id> <item id> <from> <to>` | moves it, and prints its id after the move (it may change). A backend with no native move: create then delete, in the plugin, deleting only once the create is confirmed | with `item_move` |
 | `vsm_<t>_provider <id>` | the fnox provider block's lines for the account (`type = "1password"`, `account = "<id>"`) | yes |
 | `vsm_<t>_vault_keys` | the type's own keys in `vaults.yml`, one per line | no |
 
@@ -148,8 +182,12 @@ A temp HOME with every `XDG_*` inside it, a fake source checkout (a git repo) as
 source, stubs for `anfs` (`src list --json`), `ppm` and `op` (which fails: the real one must
 never run), and a PATH without `~/.local/bin`, mise's shims or Homebrew's `bin`. The plugin is
 `tests/fake/fake.sh` (type `fake`), backed by files in the temp HOME (`tests/helper.bash`'s
-`backend_*`). A suite selects another plugin with `VSM_TEST_PLUGIN=<its plugin.bash>`, which
-defines `PT`, `plugin_setup`, `test_ref` and `provider_lines`: stack/op runs this whole suite
+`backend_*`: accounts, vaults, items with their values). The fake plugin records every item
+operation's arguments, and the tests check no value is among them, nor in any output. A `jq` that
+fails is first on PATH: vsm and its plugins read JSON with yq. A suite selects another plugin with
+`VSM_TEST_PLUGIN=<its plugin.bash>`, which defines `PT`, `plugin_setup`, `test_ref`,
+`provider_lines` and `plugin_argv`: stack/op runs this whole suite
 against the 1password plugin, its `op` stub serving the same backend files. `providers.bats`
-runs the real fnox, when it is on PATH, to check that it loads the generated providers.
+runs the real fnox, when it is on PATH, to check that it loads the generated providers, and
+`item.bats` and `status.bats` to check `--dir` (plain values in the temp HOME).
 Answers "at a terminal" are piped in with `ANFS_TEST_TERMINAL=1`, core's convention.

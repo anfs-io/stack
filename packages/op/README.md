@@ -34,7 +34,7 @@ adding a credential never means touching the ssh path.
 - 1Password desktop app, with **Settings → Developer → Integrate with 1Password
   CLI** enabled. `op whoami` must print an account.
 - A 1Password account (any plan, Families included, can have service accounts).
-- `jq`, for `opm`.
+- `jq`, for `opm` (the vsm plugin reads op's JSON with `yq`, which core installs).
 
 ## Vault layout
 
@@ -64,11 +64,15 @@ them, on any backend), `~/.local/lib/vsm.d/op/1password.sh`. vsm loads it; you n
 | an account's vaults | `op vault list \| op vault get -` (names and descriptions) |
 | make, stamp a vault | `op vault create <name> --description "anfs: user, dev"`, `op vault edit --description` |
 | where working secrets must not be | `Private`, `Personal`, and every vault op types `PERSONAL` or `EVERYONE` (Shared) |
-| a reference's vault | `op://<vault>/<item>[/<section>]/<field>` |
+| a reference's vault, item, the rest | `op://<vault>/<item>[/<section>]/<field>[?attribute=…]` |
+| a vault's items | `op item list --vault <v> \| op item get -`, straight into `yq`, which keeps each item's id, title, category, `updated_at` and the labels of the fields that hold something: no value is kept or printed |
+| make an item | `op item create --vault <v> --format json -`, an `API_CREDENTIAL` whose JSON template (title, the field, its value) is on op's stdin; op's answer is read for the id only |
+| move an item | `op item get <id> --vault <from>` (its title), then `op item move <id> --current-vault <from> --destination-vault <to>`: a copy in `<to>` with a new id, the original to Recently Deleted. The new id from op's answer, else `op item get <title> --vault <to>` |
 | fnox's provider | `type = "1password"`, `account = "<account uuid>"` |
 
 Every call names the account (`op --account <account uuid>`; `account list` aside) and runs as
-you, `env -u OP_SERVICE_ACCOUNT_TOKEN`; nothing secret is an argument. The stamp is the vault's
+you, `env -u OP_SERVICE_ACCOUNT_TOKEN`; nothing secret is an argument. op's JSON is read with `yq`
+(no `jq`). The stamp is the vault's
 description, since 1Password cannot tag a vault; vsm's `vaults.yml` stays the authority.
 
 ## Setting up a scope
@@ -270,8 +274,9 @@ bats packages/op/tests/vsm-plugin.bats    # vsm's plugin, and vsm's own suites w
 ```
 
 All run offline; nothing touches 1Password or the network. `vsm-plugin.bats` stubs `op` with
-canned op 2.39 JSON (`tests/vsm-plugin.bash`) and runs stack/vsm's suites against the plugin
-(`VSM_TEST_PLUGIN`), which takes about 20 seconds.
+canned op 2.39 JSON (`tests/vsm-plugin.bash`, items with their values, as op prints them) and runs
+stack/vsm's suites against the plugin (`VSM_TEST_PLUGIN`), which takes about 50 seconds. Its
+tests check that no value reaches op's argv or the plugin's output.
 
 ## Troubleshooting
 

@@ -29,6 +29,7 @@ account personal	ok	signed in (my.1password.com)
 vault rj-dev	ok	in roteoh
 providers	ok	~/.local/state/fnox/imports.d/vsm.toml
 private vault	ok	no secret in ~/.config/fnox/*.toml is in a private vault
+references	ok	every reference in ~/.config/fnox/*.toml is to a declared vault
 uncommitted	ok	me: packages/vsm and packages/fnox committed" ]
 }
 
@@ -106,4 +107,46 @@ EOF
   echo x > "$SRC/packages/fnox/new.toml"
   run "$VSM" status
   [[ "$(field uncommitted 3)" == *"packages/fnox/"* ]]
+}
+
+@test "references: a secret in a vault vaults.yml does not declare is a warning naming file, name and vault" {
+  backend_vault ACC1ROTEOH rjayroach "" ""
+  mkdir -p "$XDG_CONFIG_HOME/fnox"
+  cat > "$XDG_CONFIG_HOME/fnox/git.toml" <<EOF
+[secrets]
+GH_TOKEN = { provider = "roteoh", value = "$(test_ref rjayroach github token)", env = "exec" }
+GOOD = { provider = "roteoh", value = "$(test_ref rj-dev good)", env = "exec" }
+AVANTE = { provider = "onepass", value = "$(test_ref Private avante)", env = "exec" }
+PLAIN = { provider = "plain", value = "plain-SECRET" }
+EOF
+  run "$VSM" status
+  # the private one fails (and is not a references row too); the undeclared one warns
+  [ "$status" -eq 1 ]
+  [ "$(field references 2)" = warn ]
+  [ "$(field references 3)" = "git.toml: GH_TOKEN is in vault rjayroach, which vaults.yml does not declare" ]
+  [ "$(grep -c '^references' <<< "$output")" = 1 ]
+  [[ "$output" != *plain-SECRET* ]]
+  # declared, it is clean
+  rm "$XDG_CONFIG_HOME/fnox/git.toml"
+  run "$VSM" status
+  [ "$status" -eq 0 ]
+  [ "$(field references 2)" = ok ]
+}
+
+@test "status --dir: the project's fnox.toml is checked too (the real fnox); default: the person's files only" {
+  fnox_on_path
+  mkdir -p "$HOME/proj/sub"
+  cat > "$HOME/proj/fnox.toml" <<EOF
+[secrets]
+PROJ = { provider = "roteoh", value = "$(test_ref elsewhere item)" }
+LEAK = { provider = "roteoh", value = "$(test_ref Private item)" }
+EOF
+  cd "$HOME/proj/sub"
+  run "$VSM" status
+  [ "$status" -eq 0 ]
+  [ "$(field references 2)" = ok ]
+  run "$VSM" status --dir .
+  [ "$status" -eq 1 ]
+  [ "$(field references 3)" = "~/proj/fnox.toml: PROJ is in vault elsewhere, which vaults.yml does not declare" ]
+  [ "$(field 'private vault' 3)" = "~/proj/fnox.toml: LEAK is in Private (move it to your dev or ops vault)" ]
 }

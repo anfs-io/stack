@@ -29,7 +29,7 @@ setup() {
   [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/vsm"* ]]
   grep -q '^version: 0.1.0$' "$SRC/packages/vsm/package.yml"
   grep -q '^description: ' "$SRC/packages/vsm/package.yml"
-  [ "$(yq -r '.[] | [.name, .type, .id, .url, .remote, (.default // "-")] | join(" ")' "$SRC_FILES/accounts.yml")" = \
+  [ "$(yq -r '.accounts[] | [.name, .type, .id, .url, .remote, (.default // "-")] | join(" ")' "$SRC_FILES/accounts.yml")" = \
     "roteoh $PT ACC1ROTEOH roteoh.1password.com true true
 personal $PT ACC2PERSONAL my.1password.com false -" ]
   [ "$(yq -r 'length' "$SRC_FILES/vaults.yml")" = 0 ]
@@ -65,7 +65,7 @@ roteoh
 EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"lower case letters, digits"* ]]
-  [ "$(yq -r '.[] | .name + " " + ((.default // false) | tostring)' "$SRC_FILES/accounts.yml")" = "roteoh true
+  [ "$(yq -r '.accounts[] | .name + " " + ((.default // false) | tostring)' "$SRC_FILES/accounts.yml")" = "roteoh true
 personal false" ]
   # not printed: ppm install ran (-y)
   grep -qx 'ppm install me/vsm' "$STUBLOG"
@@ -78,9 +78,9 @@ y
 work
 EOF
   [ "$status" -eq 0 ]
-  [ "$(yq -r '.[].name' "$SRC_FILES/accounts.yml")" = work ]
+  [ "$(yq -r '.accounts[].name' "$SRC_FILES/accounts.yml")" = work ]
   # one account: no default asked for
-  [ "$(yq -r '.[0].default // "none"' "$SRC_FILES/accounts.yml")" = none ]
+  [ "$(yq -r '.accounts[0].default // "none"' "$SRC_FILES/accounts.yml")" = none ]
   rm -rf "$SRC/packages/vsm"
   ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<< "y"
   [ "$status" -eq 1 ]
@@ -100,9 +100,9 @@ roteoh
 EOF
   [ "$status" -eq 0 ]
   [[ "$output" != *"Add roteoh.1password.com"* ]]
-  [ "$(yq -r '.[].name' "$SRC_FILES/accounts.yml" | xargs)" = "roteoh personal" ]
+  [ "$(yq -r '.accounts[].name' "$SRC_FILES/accounts.yml" | xargs)" = "roteoh personal" ]
   grep -q '# a comment of mine' "$SRC_FILES/accounts.yml"
-  [ "$(yq -r '.[] | select(.default) | .name' "$SRC_FILES/accounts.yml")" = roteoh ]
+  [ "$(yq -r '.accounts[] | select(.default) | .name' "$SRC_FILES/accounts.yml")" = roteoh ]
   # not the first time: no install
   [ "$(grep -c 'ppm install' "$STUBLOG")" = 1 ]
   # and once more: nothing new, nothing asked
@@ -126,7 +126,7 @@ EOF
   [ "$status" -eq 64 ]
   run "$VSM" init -y --add personal=me@personal.example
   [ "$status" -eq 0 ]
-  [ "$(yq -r '.[].id' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
+  [ "$(yq -r '.accounts[].id' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
 }
 
 @test "the source: the one user source; several need --source or VSM_SOURCE (64, naming them)" {
@@ -148,7 +148,7 @@ EOF
   printf '[]\n' > "$ANFS_SRC_JSON"
   run "$VSM" init -y --add personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]
-  [ "$(yq -r '.[].name' "$SRC_FILES/accounts.yml" | xargs)" = "roteoh personal" ]
+  [ "$(yq -r '.accounts[].name' "$SRC_FILES/accounts.yml" | xargs)" = "roteoh personal" ]
 }
 
 @test "an account the backend cannot read is not added; a backend that cannot list is warned of" {
@@ -162,4 +162,72 @@ EOF
   run "$VSM" init
   [ "$status" -eq 0 ]
   [[ "$output" == *"could not list its accounts"* ]]
+}
+
+@test "a declined account is recorded (ignore:) and not offered again; --all offers it; --add takes it" {
+  run "$VSM" init -y --add roteoh
+  [ "$status" -eq 0 ]
+  vsm_link_files
+  # at a terminal: no to my.1password.com
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<< "n"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"IGNORE  account my.1password.com (me@personal.example, $PT): not offered again (vsm init --all)"* ]]
+  [ "$(yq -r '.ignore | join(" ")' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
+  # not asked again; without a terminal no 64 for it
+  run "$VSM" init
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Declined before, not offered (vsm init --all offers them): my.1password.com"* ]]
+  [[ "$output" == *"No new accounts."* ]]
+  # --all asks again; declined again, the list is as it was
+  ANFS_TEST_TERMINAL=1 run "$VSM" init --all -y <<< "n"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Add my.1password.com"* ]]
+  [ "$(yq -r '.ignore | join(" ")' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
+  # --add takes it, and it leaves the list
+  run "$VSM" init -y --add personal=ACC2PERSONAL --default roteoh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ADD     account personal: $PT, my.1password.com, remote false (individual), declined before"* ]]
+  [ "$(yq -r '.accounts[].name' "$SRC_FILES/accounts.yml" | xargs)" = "roteoh personal" ]
+  [ "$(yq -r '.ignore // "none"' "$SRC_FILES/accounts.yml")" = none ]
+}
+
+@test "accounts.yml's first form, a plain list, is read; the next write makes it the map, comments kept" {
+  std_accounts
+  yq -i 'del(.[1])' "$SRC_FILES/accounts.yml"
+  run "$VSM" account ls
+  [ "$status" -eq 0 ]
+  [ "$(field roteoh 2)" = "signed in" ]
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<< "n"
+  [ "$status" -eq 0 ]
+  [ "$(head -1 "$SRC_FILES/accounts.yml")" = "# my accounts" ]
+  [ "$(yq -r '.accounts[].name' "$SRC_FILES/accounts.yml")" = roteoh ]
+  [ "$(yq -r '.ignore[]' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
+  run "$VSM" account ls
+  [ "$status" -eq 0 ]
+  [ "$(field roteoh 2)" = "signed in" ]
+}
+
+@test "the first time, a declined account is not recorded (there is no accounts.yml yet)" {
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<< "n
+n"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Not recorded as declined: there is no accounts.yml yet"* ]]
+  [ ! -e "$SRC/packages/vsm" ]
+}
+
+@test "accounts.yml's ignore: checked on read, with its line" {
+  vsm_file accounts.yml <<'EOF'
+# mine
+accounts:
+- name: roteoh
+  type: fake
+  id: A1
+ignore:
+- [nested]
+colour: blue
+EOF
+  run "$VSM" account ls
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"accounts.yml:7: ignore: an account id"* ]]
+  [[ "$output" == *"accounts.yml:8: unknown key 'colour'"* ]]
 }

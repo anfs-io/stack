@@ -8,9 +8,11 @@
 # a letter or a digit turned into _ (1password: vsm_1password_accounts). The README has the
 # contract.
 
-# The operations every plugin defines; vault_stamp is required when its capabilities say
-# vault_stamp, vault_keys is optional (the type's own keys in vaults.yml)
-VSM_PLUGIN_REQUIRED="capabilities accounts account_info vault_list vault_create private_vaults ref_vault provider"
+# The operations every plugin defines. A capability's operation is required when the plugin's
+# capabilities say it (VSM_PLUGIN_CAPS_OPS: vault_stamp, item_move); vault_keys is optional (the
+# type's own keys in vaults.yml)
+VSM_PLUGIN_REQUIRED="capabilities accounts account_info vault_list vault_create private_vaults ref_vault ref_parse ref item_list item_create provider"
+VSM_PLUGIN_CAPS_OPS="vault_stamp item_move"
 
 declare -gA VSM_PLUGIN_FILE=() VSM_PLUGIN_FN=() VSM_PLUGIN_CAPS=()
 VSM_TYPES=()
@@ -71,9 +73,11 @@ vsm_plugins_load() {
         done
         if declare -F "${fn}capabilities" >/dev/null; then
           VSM_PLUGIN_CAPS[$type]=" $("${fn}capabilities" | tr '\n' ' ') "
-          if [[ "${VSM_PLUGIN_CAPS[$type]}" == *" vault_stamp "* ]] && ! declare -F "${fn}vault_stamp" >/dev/null; then
-            VSM_PLUGIN_ERRORS+=("$_VSM_LOADING: type $type says vault_stamp and does not define ${fn}vault_stamp")
-          fi
+          for op in $VSM_PLUGIN_CAPS_OPS; do
+            if [[ "${VSM_PLUGIN_CAPS[$type]}" == *" $op "* ]] && ! declare -F "$fn$op" >/dev/null; then
+              VSM_PLUGIN_ERRORS+=("$_VSM_LOADING: type $type says $op and does not define $fn$op")
+            fi
+          done
         fi
       done
     done
@@ -96,13 +100,17 @@ vsm_can() {
   [[ "${VSM_PLUGIN_CAPS[$1]:-}" == *" $2 "* ]]
 }
 
-# Run a plugin's operation for a type: its output and status, as the plugin gives them
+# Run a plugin's operation for a type: its output and status, as the plugin gives them. An item_*
+# operation runs untraced (--trace): an item's value may pass through the plugin's variables.
 # Usage: vsm_call <type> <op> [args...]
 vsm_call() {
-  local type="$1" op="$2"
+  local type="$1" op="$2" _vsm_rc=0 _vsm_xt=false
   shift 2
   vsm_has_type "$type" || anfs_fail 69 "no plugin for type $type (its backend's package ships one)"
-  "${VSM_PLUGIN_FN[$type]}$op" "$@"
+  if [[ "$op" == item_* && $- == *x* ]]; then _vsm_xt=true; { set +x; } 2>/dev/null; fi
+  "${VSM_PLUGIN_FN[$type]}$op" "$@" || _vsm_rc=$?
+  ! $_vsm_xt || set -x
+  return "$_vsm_rc"
 }
 
 # True when the type defines an optional operation

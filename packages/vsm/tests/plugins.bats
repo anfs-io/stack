@@ -15,7 +15,7 @@ plugin() {
 # Every required operation of a type, defined trivially (its function prefix as the argument)
 all_ops() {
   local op
-  for op in capabilities accounts account_info vault_list vault_create private_vaults ref_vault provider; do
+  for op in capabilities accounts account_info vault_list vault_create private_vaults ref_vault ref_parse ref item_list item_create provider; do
     printf '%s%s() { return 0; }\n' "$1" "$op"
   done
 }
@@ -113,4 +113,57 @@ EOF
   [ "$(field coll 2)" = "no plugin" ]
   run "$VSM" vault create coll -y
   [ "$status" -eq 69 ]
+}
+
+@test "item_move is required only of a type that says it; without it, item mv says so and stops (69)" {
+  { echo 'vsm_plugin nomove'; all_ops vsm_nomove_; echo 'vsm_nomove_capabilities() { echo item_move; }'; } | plugin nm nm.sh
+  run "$VSM" account ls
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"type nomove says item_move and does not define vsm_nomove_item_move"* ]]
+  rm -r "$HOME/.local/lib/vsm.d/nm"
+  {
+    echo 'vsm_plugin plain'
+    all_ops vsm_plain_
+    echo 'vsm_plain_vault_list() { printf "a\t\nb\t\n"; }'
+    echo 'vsm_plain_item_list() { printf "[{\"id\":\"I1\",\"title\":\"x\",\"fields\":[]}]\n"; }'
+  } | plugin plain plain.sh
+  vsm_file accounts.yml <<'EOF'
+- name: kp
+  type: plain
+  id: P1
+  remote: true
+EOF
+  vsm_file vaults.yml <<'EOF'
+- name: a
+  kind: user
+  purpose: dev
+- name: b
+  kind: user
+  purpose: dev
+EOF
+  run "$VSM" item mv x --to b -y
+  [ "$status" -eq 69 ]
+  [[ "$output" == *"type plain cannot move items"* ]]
+}
+
+@test "a plugin's item list that is not a JSON array of items is said, and the vault skipped" {
+  {
+    echo 'vsm_plugin plain'
+    all_ops vsm_plain_
+    echo 'vsm_plain_vault_list() { printf "a\t\n"; }'
+    echo 'vsm_plain_item_list() { echo "not json {"; }'
+  } | plugin plain plain.sh
+  vsm_file accounts.yml <<'EOF'
+- name: kp
+  type: plain
+  id: P1
+EOF
+  vsm_file vaults.yml <<'EOF'
+- name: a
+  kind: user
+  purpose: dev
+EOF
+  run "$VSM" item ls
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"vault a: the plain plugin's item list is not a JSON array of items"* ]]
 }

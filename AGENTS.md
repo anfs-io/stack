@@ -92,7 +92,8 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remo
 | `opm list` | `scope`, `shared`, `service_account`, `token_item`, `token_vault`, `provisioned` |
 | `vsm account list` | `account` (the short name: `--account`'s, the fnox provider's), `status` (`signed in`: the backend sees it; `not signed in`; `no plugin`: no package ships one for its type; `unreachable`: the plugin could not list its accounts), `type`, `url`, `remote` (`true`: it can have remote identities), `default`, `id` (what the backend calls it; `--json` only) |
 | `vsm vault list` | `vault`, `status` (`ok`, `missing`: not in the backend, `unstamped`: the stamp absent or another, where the type stamps, `unknown account`, `no plugin`, `unreachable`), `account`, `type`, `kind` (`user`, `space`), `purpose` (`dev`, `ops`), `description` (the backend's; `--json` only) |
-| `vsm status` | `check` (`accounts`, `account <name>`, `vault <name>`, `providers`, `private vault`, `uncommitted`), `status` (`ok`, `warn`, `fail`; exit 1 on a `fail`), `detail` |
+| `vsm item list` | `item` (the title; a `missing` row: the title or id a reference names), `status` (`ok`: a fnox secret refers to it; `unused`; `missing`: a reference to an item the vault does not have), `vault`, `account`, `fields` (a list: the names of the fields that hold something, never a value), `updated`, `used_by` (a list: `<file>:<NAME>`), `id`, `category` (the last two `--json` only) |
+| `vsm status` | `check` (`accounts`, `account <name>`, `vault <name>`, `providers`, `private vault`, `references`, `uncommitted`), `status` (`ok`, `warn`, `fail`; exit 1 on a `fail`), `detail` |
 
 ## Harness adapters
 

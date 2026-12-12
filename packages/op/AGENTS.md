@@ -67,15 +67,26 @@ registration needs no guard: without stack/ssh the event never fires.
 `home/.local/lib/vsm.d/op/1password.sh` is the `1password` type of stack/vsm (whose README has
 the contract): what opm knows about 1Password, for vsm's user scope. vsm sources it; its
 functions are `vsm_1password_*`, its helpers `_vsm_1password_*`. It declares `vault_stamp` (the
-vault's description holds `anfs: <kind>, <purpose>`), not `remote_identity` (service accounts are
-vsm's spaces, later). opm is deprecated for the user scope and stays, unchanged, for the scopes it
+vault's description holds `anfs: <kind>, <purpose>`) and `item_move`, not `remote_identity`
+(service accounts are vsm's spaces, later). opm is deprecated for the user scope and stays, unchanged, for the scopes it
 already manages, until vsm's spaces replace its lifecycle.
 
 Facts it relies on, from op 2.39's help and opm: `op account list --format json` gives
 `account_uuid`, `url`, `email` with no unlock; `op account get` gives the plan's `type` (one
 unlock); `op vault list` has no description, so `op vault list --format json | op vault get -`
-(an array, or a stream of objects, by version: read with `jq -s 'flatten(1)'`); `op vault create`
-takes `--description`, `op vault edit --description` changes it.
+(an array, or a stream of objects, by version: read with `yq ea '[.] | flatten(1)'`); `op vault
+create` takes `--description`, `op vault edit --description` changes it. Items: `op item list
+--vault` has no fields, so its list goes to `op item get -`, whose items carry their values, piped
+straight into `yq`, which keeps the labels only; `op item create -` takes the item's JSON template
+on stdin (the value never in argv; op's answer, which has it, is read for `.id` only); `op item
+move <item> --current-vault --destination-vault` (alias `mv`) makes a copy with a **new id** and
+deletes the original (to Recently Deleted); whether it prints the item is not checked, so the
+plugin falls back to `op item get <title> --vault <to>`.
+
+The plugin reads JSON with `yq` (mikefarah 4.52, which core installs), never `jq`: a literal after
+an empty `select` still comes out in yq, so select into an array first and `map` after it (`[.[]
+| select(...)] | map(...)`), and yq has no `if/then`. `vsm-plugin.bats` checks there is no jq
+call, and vsm's test helper puts a `jq` that fails first on PATH.
 
 ## Useful facts about the tools
 
@@ -91,14 +102,15 @@ takes `--description`, `op vault edit --description` changes it.
   `--description`/`--icon`, and `op vault list` filters only by
   `--group`/`--user`/`--permission`.
 - `op item list --format json | op item get -` is 1Password's documented way to
-  fetch many items in one call; use it rather than a loop.
+  fetch many items in one call; use it rather than a loop. Its output has every
+  field's value, concealed ones included: never print it or keep it in a variable.
 
 ## Testing
 
 ```bash
 bats packages/op/tests/ssh-hook.bats   # under bash 5.2+ and zsh
 bats packages/op/tests/opm.bats
-bats packages/op/tests/vsm-plugin.bats # the plugin; stack/vsm's suites with it (~20 s)
+bats packages/op/tests/vsm-plugin.bats # the plugin; stack/vsm's suites with it (~50 s)
 ```
 
 Offline, stubbed; the first two under a second. Keep them that way — no test should require a

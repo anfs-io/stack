@@ -99,12 +99,16 @@ Terminal Multiplexer and the ruby gem tmuxinator to set common window configurat
 
 Your vaults and secrets for fnox, on any backend through a plugin per backend (stack/op ships
 1Password's). `vsm init` records your accounts in your source and gives fnox a provider per
-account; `vsm vault add` declares and makes the vaults working secrets live in; `vsm status`
+account; `vsm vault add` declares and makes the vaults working secrets live in; `vsm item`
+lists, adds and moves the items in them, each beside the fnox secrets that use it; `vsm status`
 checks the rules, such as no working secret in Private. See `packages/vsm/README.md`.
 
 ```bash
 vsm init                                  # your accounts, from the backends
 vsm vault add rjayroach-dev --purpose dev
+vsm item ls                               # items, their fields' names, who uses them
+vsm item add OpenAI --vault rjayroach-dev # the value at a hidden prompt, or piped in
+vsm item mv github --to rjayroach-dev     # and the references to it rewritten
 vsm status
 ```
 

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # vsm's two files, ~/.config/vsm/accounts.yml and vaults.yml: read, checked, written.
 #
-# Both are lists of maps, linked from the person's source (<source>/packages/vsm/home/.config/
-# vsm/). A missing file is an empty list. Every key is checked on read: an unknown key, a missing
-# or malformed value, a duplicate, each an error naming the file and the line. A vault naming an
-# account accounts.yml does not have is a warning, and the vault's status is `unknown account`.
+# Linked from the person's source (<source>/packages/vsm/home/.config/vsm/). vaults.yml is a list
+# of maps; accounts.yml is a map, `accounts:` (the list) and `ignore:` (the backend ids of accounts
+# vsm init no longer offers), and read in its first form too, a plain list of accounts, which the
+# next write turns into the map. A missing file is empty. Every key is checked on read: an unknown
+# key, a missing or malformed value, a duplicate, each an error naming the file and the line. A
+# vault naming an account accounts.yml does not have is a warning, and the vault's status is
+# `unknown account`.
 #
 # What is read is left in arrays, one index per entry:
-#   accounts: VSM_A_NAME VSM_A_TYPE VSM_A_ID VSM_A_URL VSM_A_REMOTE VSM_A_DEFAULT VSM_A_LINE
+#   accounts: VSM_A_NAME VSM_A_TYPE VSM_A_ID VSM_A_URL VSM_A_REMOTE VSM_A_DEFAULT VSM_A_LINE;
+#             VSM_A_IGNORE (the ignored ids)
 #   vaults:   VSM_V_NAME VSM_V_ACCOUNT (as written) VSM_V_ACC (the account's index; -1: none)
 #             VSM_V_KIND VSM_V_PURPOSE VSM_V_EXTRA (the type's own keys, "k=v" per line) VSM_V_LINE
 
@@ -19,6 +23,7 @@ VSM_PURPOSES="dev ops"
 VSM_NAME_RE='^[a-z0-9][a-z0-9_-]*$'
 
 VSM_A_NAME=() VSM_A_TYPE=() VSM_A_ID=() VSM_A_URL=() VSM_A_REMOTE=() VSM_A_DEFAULT=() VSM_A_LINE=()
+VSM_A_IGNORE=()
 VSM_V_NAME=() VSM_V_ACCOUNT=() VSM_V_ACC=() VSM_V_KIND=() VSM_V_PURPOSE=() VSM_V_EXTRA=() VSM_V_LINE=()
 
 vsm_accounts_file() { REPLY="$VSM_CONFIG_HOME/accounts.yml"; }
@@ -38,23 +43,40 @@ _vsm_line_offset() {
   REPLY=$n
 }
 
+# The YAML type of a file's top node, into REPLY (!!null: no file, or empty). Stops on a file that
+# is not YAML.
+_vsm_yaml_top() {
+  local out
+  REPLY='!!null'
+  [[ -f "$1" ]] || return 0
+  out=$(yq 'type' "$1" 2>&1) || anfs_die "$(anfs_display "$1"): not YAML: ${out##*: }"
+  REPLY=$out
+}
+
 # The file's entries as rows, into _VSM_ROWS: "<index>\t<line>\t<key>\t<yaml type>\t<value>",
-# one per entry (key empty: the entry itself) and one per key of a map. Stops on a file that is
-# not YAML or not a list.
+# one per entry (key empty: the entry itself) and one per key of a map. The entries are the top
+# list, or the list at <path> (.accounts) when one is given. Stops on a file that is not YAML, or
+# where the entries are not a list.
+# Usage: _vsm_yaml_rows <file> [path]
 _vsm_yaml_rows() {
-  local file="$1" shown top out off
+  local file="$1" base="${2:-.}" shown top out off
   shown=$(anfs_display "$file")
   _VSM_ROWS=()
   [[ -f "$file" ]] || return 0
-  top=$(yq 'type' "$file" 2>&1) || anfs_die "$shown: not YAML: ${top##*: }"
+  _vsm_yaml_top "$file"
+  if [[ "$base" != . ]]; then
+    top=$(yq "$base | type" "$file") || anfs_die "$shown: could not be read"
+  else
+    top=$REPLY
+  fi
   case "$top" in
     '!!null') return 0 ;;
     '!!seq') ;;
-    *) anfs_die "$shown:1: not a list of entries" ;;
+    *) top=${base#.}; anfs_die "$shown:1: ${top:+$top: }not a list of entries" ;;
   esac
-  out=$(yq -r '(.[] | [(path|.[0]), line, "", type, ""] | @tsv),
-    (.[] | (path|.[0]) as $i | . as $e | select(type == "!!map") | keys | .[] |
-      [$i, line, ., ($e[.] | type), ($e[.] | select(type != "!!seq" and type != "!!map") | tostring) // ""] | @tsv)' "$file") ||
+  out=$(yq -r "(${base}[] | [(path|.[-1]), line, \"\", type, \"\"] | @tsv),
+    (${base}[] | (path|.[-1]) as \$i | . as \$e | select(type == \"!!map\") | keys | .[] |
+      [\$i, line, ., (\$e[.] | type), (\$e[.] | select(type != \"!!seq\" and type != \"!!map\") | tostring) // \"\"] | @tsv)" "$file") ||
     anfs_die "$shown: could not be read"
   _vsm_line_offset "$file"; off=$REPLY
   local i l k t v
@@ -78,14 +100,48 @@ _vsm_errs_report() {
 # True for a word in a space-separated list
 _vsm_in() { [[ " $2 " == *" $1 "* ]]; }
 
-# Read accounts.yml into the VSM_A_* arrays
+# Read accounts.yml into the VSM_A_* arrays: the map (accounts:, ignore:) or the plain list
 vsm_accounts_read() {
-  local file shown row i l k t v n=-1 j
+  local file shown row i l k t v n=-1 j base=.
   vsm_accounts_file; file=$REPLY
   shown=$(anfs_display "$file")
   VSM_A_NAME=() VSM_A_TYPE=() VSM_A_ID=() VSM_A_URL=() VSM_A_REMOTE=() VSM_A_DEFAULT=() VSM_A_LINE=()
+  VSM_A_IGNORE=()
   _VSM_ERRS=()
-  _vsm_yaml_rows "$file"
+  _vsm_yaml_top "$file"
+  case "$REPLY" in
+    '!!null'|'!!seq') ;;
+    '!!map')
+      base=.accounts
+      _vsm_line_offset "$file"; local off=$REPLY out
+      # yq: an empty select still lets a literal after it through, so no select before one here
+      out=$(yq -r '(keys | .[] | ["key", line, .] | @tsv), (["ignore", (.ignore | line), (.ignore | type)] | @tsv)' "$file") ||
+        anfs_die "$shown: could not be read"
+      local what itype=""
+      while vsm_tsv what l v; do
+        case "$what" in
+          key)
+            [[ "$v" == accounts || "$v" == ignore ]] ||
+              _vsm_err "$shown" "$((l + off))" "unknown key '$v' (accounts.yml has: accounts, ignore)" ;;
+          ignore) itype=$v; [[ "$itype" == '!!null' ]] || [[ "$itype" == '!!seq' ]] ||
+              _vsm_err "$shown" "$((l + off))" "ignore is a list of account ids" ;;
+        esac
+      done <<< "$out"
+      if [[ "$itype" == '!!seq' ]]; then
+        out=$(yq -r '.ignore[] | [line, type, ((. | tostring) // "")] | @tsv' "$file") || anfs_die "$shown: could not be read"
+        while vsm_tsv l t v; do
+          [[ -n "$l" ]] || continue
+          if [[ "$t" == '!!seq' || "$t" == '!!map' || "$t" == '!!null' || -z "$v" ]]; then
+            _vsm_err "$shown" "$((l + off))" "ignore: an account id (what the backend calls it)"
+          else
+            VSM_A_IGNORE+=("$v")
+          fi
+        done <<< "$out"
+      fi
+      ;;
+    *) anfs_die "$shown:1: not a list of accounts, nor a map of accounts: and ignore:" ;;
+  esac
+  _vsm_yaml_rows "$file" "$base"
   local -A have=()
   for row in "${_VSM_ROWS[@]}"; do
     vsm_tsv i l k t v <<< "$row"
@@ -243,18 +299,60 @@ vsm_stamp_of() {
 # Always into the source's checkout (vsm_source), never ~/.config (a link). yq -i keeps the
 # file's comments and order.
 
+# accounts.yml in its map form (accounts:, ignore:): a plain list gets an `accounts:` line before
+# its first node, so its comments and layout stay. Usage: vsm_accounts_upgrade <file>
+vsm_accounts_upgrade() {
+  local file="$1" line out="" done=false
+  _vsm_yaml_top "$file"
+  case "$REPLY" in
+    '!!map') return 0 ;;
+    '!!null'|'!!seq') ;;
+    *) anfs_die "$(anfs_display "$file"):1: not a list of accounts" ;;
+  esac
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if ! $done && [[ ! "$line" =~ ^[[:space:]]*(#.*)?$ && "$line" != --- ]]; then
+      done=true
+      if [[ "$line" =~ ^\[[[:space:]]*\][[:space:]]*(#.*)?$ ]]; then line="accounts: $line"
+      else out+="accounts:"$'\n'; fi
+    fi
+    out+="$line"$'\n'
+  done < "$file"
+  $done || out+="accounts: []"$'\n'
+  printf '%s' "$out" > "$file"
+}
+
 # Append an account. Usage: vsm_accounts_add <file> <name> <type> <id> <url> <remote>
 vsm_accounts_add() {
+  vsm_accounts_upgrade "$1"
   VSM_W_NAME=$2 VSM_W_TYPE=$3 VSM_W_ID=$4 VSM_W_URL=$5 VSM_W_REMOTE=$6 \
-    yq -i '. += [{"name": strenv(VSM_W_NAME), "type": strenv(VSM_W_TYPE), "id": strenv(VSM_W_ID),
+    yq -i '.accounts += [{"name": strenv(VSM_W_NAME), "type": strenv(VSM_W_TYPE), "id": strenv(VSM_W_ID),
                   "url": strenv(VSM_W_URL), "remote": (strenv(VSM_W_REMOTE) == "true")}] |
-           del(.[] | select(.url == "") | .url)' "$1"
+           del(.accounts[] | select(.url == "") | .url)' "$1"
 }
 
 # Make <name> the one default account. Usage: vsm_accounts_default <file> <name>
 vsm_accounts_default() {
-  VSM_W_NAME=$2 yq -i '(.[] | select(.name == strenv(VSM_W_NAME))).default = true |
-    del(.[] | select(.name != strenv(VSM_W_NAME)) | .default)' "$1"
+  vsm_accounts_upgrade "$1"
+  VSM_W_NAME=$2 yq -i '(.accounts[] | select(.name == strenv(VSM_W_NAME))).default = true |
+    del(.accounts[] | select(.name != strenv(VSM_W_NAME)) | .default)' "$1"
+}
+
+# Ignore an account id (init offers it no more), or take it off the list (an empty list goes)
+# Usage: vsm_accounts_ignore <file> <id>; vsm_accounts_unignore <file> <id>
+vsm_accounts_ignore() {
+  vsm_accounts_upgrade "$1"
+  VSM_W_ID=$2 yq -i '.ignore = ((.ignore // []) + [strenv(VSM_W_ID)] | unique)' "$1"
+}
+vsm_accounts_unignore() {
+  vsm_accounts_upgrade "$1"
+  VSM_W_ID=$2 yq -i '.ignore = ((.ignore // []) - [strenv(VSM_W_ID)]) | del(.ignore | select(length == 0))' "$1"
+}
+
+# True when an account id is on the ignore list
+vsm_account_ignored() {
+  local id
+  for id in ${VSM_A_IGNORE[@]+"${VSM_A_IGNORE[@]}"}; do [[ "$id" != "$1" ]] || return 0; done
+  return 1
 }
 
 # Append a vault. Usage: vsm_vaults_add <file> <name> <account> <kind> <purpose>

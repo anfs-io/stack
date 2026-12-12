@@ -1,5 +1,5 @@
 # vsm's suites: a temp HOME with every XDG_* inside it, a fake source checkout (a git repo), the
-# plugin under test (the fake one, or VSM_TEST_PLUGIN's), and stubs for anfs, ppm and op. PATH
+# plugin under test (the fake one, or VSM_TEST_PLUGIN's), and stubs for anfs, ppm, op and jq. PATH
 # holds the stubs and the few tools vsm runs, never ~/.local/bin, mise's shims or Homebrew's bin
 # (where the real op is). No backend, no network.
 
@@ -23,7 +23,8 @@ vsm_setup() {
   # The tools vsm and the stubs use, found before PATH changes
   TOOLS="$BATS_TEST_TMPDIR/tools"
   mkdir -p "$TOOLS"
-  for t in yq jq git script fnox; do
+  # no jq: vsm and its plugins read JSON with yq (core installs it); a jq call fails here
+  for t in yq git script fnox; do
     command -v "$t" >/dev/null 2>&1 && ln -sf "$(command -v "$t")" "$TOOLS/$t"
   done
   # fnox only for the test that asks for it (fnox_on_path)
@@ -66,7 +67,14 @@ echo "REAL-OP-GUARD $*" >> "$STUBLOG"
 echo "op must not run in this suite" >&2
 exit 99
 EOF
-  chmod +x "$STUB/anfs" "$STUB/ppm" "$STUB/op"
+  # jq: never (macOS has /usr/bin/jq on PATH; this stub comes first)
+  cat > "$STUB/jq" <<'EOF'
+#!/usr/bin/env bash
+echo "JQ-GUARD $*" >> "$STUBLOG"
+echo "jq must not run: vsm reads JSON with yq" >&2
+exit 99
+EOF
+  chmod +x "$STUB/anfs" "$STUB/ppm" "$STUB/op" "$STUB/jq"
 
   # The person's source: a git checkout in the sources directory
   SRC="$XDG_DATA_HOME/anfs/sources/me"
@@ -109,7 +117,37 @@ backend_desc() {
   done < "$VSM_TEST_BACKEND/vaults/$1.tsv"
   return 1
 }
-# backend_down accounts|vaults|info: listing them, or reading an account, fails
+# backend_item <account id> <vault> <id> <title> [<label> <value>]...: an item, its fields' values
+backend_item() {
+  local a="$1" v="$2" line
+  line="$3"$'\t'"$4"$'\tAPI_CREDENTIAL\t2026-12-01T10:00:00Z'
+  shift 4
+  while (( $# )); do line+=$'\t'"$1"$'\t'"${2:-}"; shift 2 || shift; done
+  mkdir -p "$VSM_TEST_BACKEND/items/$a"
+  printf '%s\n' "$line" >> "$VSM_TEST_BACKEND/items/$a/$v.tsv"
+}
+# backend_items <account id> <vault>: the items there, "id title" a line
+backend_items() {
+  local f="$VSM_TEST_BACKEND/items/$1/$2.tsv"
+  [[ -f "$f" ]] || return 0
+  cut -f1,2 "$f" | tr '\t' ' '
+}
+# backend_value <account id> <vault> <title> [label]: a field's value (default credential)
+backend_value() {
+  local f="$VSM_TEST_BACKEND/items/$1/$2.tsv" line i
+  local -a c
+  [[ -f "$f" ]] || return 1
+  while IFS= read -r line; do
+    line=${line//$'\t'/$'\x1f'}
+    IFS=$'\x1f' read -ra c <<< "$line"
+    [[ "${c[1]}" == "$3" ]] || continue
+    for (( i = 4; i < ${#c[@]}; i += 2 )); do
+      [[ "${c[i]}" == "${4:-credential}" ]] && { printf '%s\n' "${c[i+1]:-}"; return 0; }
+    done
+  done < "$f"
+  return 1
+}
+# backend_down accounts|vaults|info|items: listing them, or reading an account, fails
 backend_down() { touch "$VSM_TEST_BACKEND/down-$1"; }
 
 # Two accounts the backend sees: roteoh (Business) and a personal one on my.1password.com
