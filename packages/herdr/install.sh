@@ -1,0 +1,120 @@
+# stack/herdr — herdr-core (`hc`)
+#
+# herdr-core comes from its vendor installer (https://releases.herdr.dev/core/install.sh): no brew
+# formula, no mise registry entry and no GitHub release assets exist (remote-agents/01, fact 1). It
+# writes ~/.local/bin/herdr-core and ~/.local/bin/hc, and on macOS the signed `Herdr Core.app`
+# under ~/.local/share/herdr-core. No service: the core starts when hc or the app needs it.
+#
+# HERDR_CORE_MIN is a minimum, not an exact pin: the Herdr app (stack/herdr-app) and `hc update`
+# move the core forward, and that is fine. post_install runs the installer only when no core is
+# installed or the installed one is older, so it never downgrades.
+#
+# Removal stops the core only when the person says so (it ends every terminal in it), then takes
+# out what the installer wrote. The core's state (~/.local/state/herdr-core) and config
+# (~/.config/herdr-core) are the person's: kept.
+
+HERDR_CORE_MIN=0.1.23
+HERDR_CORE_INSTALLER="${HERDR_CORE_INSTALLER:-https://releases.herdr.dev/core/install.sh}"
+
+# The installed core's version (x.y.z), or nothing. ~/.local/bin/herdr-core first, then a
+# herdr-core or an hc on PATH whose --version says `hc x.y.z` (some window managers ship an hc).
+_herdr_installed_version() {
+  local bin v
+  for bin in "$HOME/.local/bin/herdr-core" "$(command -v herdr-core 2>/dev/null)" "$(command -v hc 2>/dev/null)"; do
+    [[ -n "$bin" && -x "$bin" ]] || continue
+    v=$("$bin" --version 2>/dev/null) || continue
+    if [[ "$v" =~ ^hc\ ([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}"
+      return 0
+    fi
+  done
+}
+
+# <a> <b>: true when version a >= b (x.y.z, numeric per part)
+_herdr_version_ge() {
+  local IFS=. i
+  local -a a=($1) b=($2)
+  for i in 0 1 2; do
+    (( 10#${a[i]:-0} > 10#${b[i]:-0} )) && return 0
+    (( 10#${a[i]:-0} < 10#${b[i]:-0} )) && return 1
+  done
+  return 0
+}
+
+# Downloads the vendor installer and runs it for HERDR_CORE_MIN into ~/.local/bin. A download
+# that fails is said, not run.
+_herdr_run_installer() {
+  local tmp rc=0
+  tmp=$(mktemp -d) || { ppm_fail "stack/herdr: no temp directory for the herdr-core installer"; return 1; }
+  if ! curl -fsSL "$HERDR_CORE_INSTALLER" -o "$tmp/install.sh"; then
+    rm -rf "$tmp"
+    ppm_fail "stack/herdr: could not download the herdr-core installer ($HERDR_CORE_INSTALLER)"
+    return 1
+  fi
+  HC_VERSION="$HERDR_CORE_MIN" HC_INSTALL_DIR="$HOME/.local/bin" sh "$tmp/install.sh" || rc=$?
+  rm -rf "$tmp"
+  if (( rc != 0 )); then
+    ppm_fail "stack/herdr: the herdr-core installer failed (above); see https://github.com/herdrdev/herdr-core"
+    return 1
+  fi
+}
+
+post_install() {
+  local have
+  have=$(_herdr_installed_version)
+  if [[ -n "$have" ]] && _herdr_version_ge "$have" "$HERDR_CORE_MIN"; then
+    debug "herdr-core $have is at least $HERDR_CORE_MIN: left as it is"
+  else
+    _herdr_run_installer || return 0
+    have=$(_herdr_installed_version)
+  fi
+  user_message "herdr-core ${have:-?} (hc). It starts when hc or the Herdr app needs it; no service.
+Start an agent through your shell, so its keys (fnox) apply: hca pi, hca --bg --name fix claude.
+The app: ppm install herdr-app. More: the README (ppm show herdr)."
+}
+
+# True when a herdr-core of this user is running: its core (`hc serve`) or a holder that keeps
+# terminals (`herdr-core hold`).
+_herdr_core_running() {
+  pgrep -u "$(id -u)" -f '(^|/)(hc|herdr-core) (serve|hold)( |$)' >/dev/null 2>&1
+}
+
+# A reinstall (ppm install -r) runs the remove hooks to re-link: the core stays.
+_herdr_reinstalling() { ${keep_tracker:-false}; }
+
+pre_remove() {
+  _herdr_reinstalling && return 0
+  _herdr_core_running || return 0
+  local answer=n
+  if ${CLI_OPT[yes]:-false}; then
+    answer=y
+  elif [[ -t 0 ]]; then
+    read -r -p "herdr-core is running: stopping it ends every terminal and agent in it (kept ones come back at its next start). Stop it? [y/N] " answer
+  else
+    echo "stack/herdr: herdr-core is running; removing it stops the core, which ends every terminal in it. Pass -y to stop it, or stop it yourself (hc server stop)." >&2
+    return 1
+  fi
+  if [[ "$answer" != [yY]* ]]; then
+    echo "stack/herdr: herdr-core left running, nothing removed" >&2
+    return 1
+  fi
+  "$HOME/.local/bin/herdr-core" server stop >/dev/null 2>&1 || hc server stop >/dev/null 2>&1 || true
+}
+
+post_remove() {
+  _herdr_reinstalling && return 0
+  if _herdr_core_running; then
+    user_message "herdr-core is still running, so its files stay: ~/.local/bin/hc, ~/.local/bin/herdr-core, ~/.local/share/herdr-core.
+Stop it (hc server stop) and delete them to finish."
+    return 0
+  fi
+  local hc="$HOME/.local/bin/hc" target
+  # hc only when it is the installer's link to herdr-core, not another program's hc
+  if [[ -L "$hc" ]]; then
+    target=$(readlink "$hc")
+    case "$target" in herdr-core | */herdr-core) rm -f "$hc" ;; esac
+  fi
+  rm -f "$HOME/.local/bin/herdr-core"
+  rm -rf "$HOME/.local/share/herdr-core"
+  user_message "herdr-core removed. Its state (~/.local/state/herdr-core) and config (~/.config/herdr-core) are kept; delete them to forget its terminals and settings."
+}
