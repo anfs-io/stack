@@ -4,12 +4,9 @@ The Herdr desktop app: spaces, tabs and panes, with every agent's state (working
 idle) in the sidebar. It runs on herdr-core, from stack/herdr. It draws; the core runs the
 terminals, so closing the window leaves them running.
 
-**ppm installs nothing here.** There is no cask, and the app updates itself. Get it from
-https://herdr.dev/download/, or:
-
-```sh
-curl -fsSL https://releases.herdr.dev/app/install.sh | sh
-```
+**ppm installs the app with its vendor installer** (`https://releases.herdr.dev/app/install.sh`;
+there is no cask) when `~/Applications/Herdr.app` is missing: no sudo. An installed app is left
+alone, since it updates itself. If the download fails, get it from https://herdr.dev/download/.
 
 | What | Where |
 |---|---|
@@ -30,7 +27,9 @@ macOS-only for now.
   - `"off"` or `"notify"`, if you chose one, is kept.
   - The app writes `auto` as no key at all, so choosing Auto in its Settings lasts only until the
     next `ppm install herdr-app`.
-- **Removing it** takes the key out again if it still says `notify`, and leaves the app installed.
+- **Removing it** deletes `~/Applications/Herdr.app` and its `~/.local/bin/herdr-app` link, and takes
+  the key out again if it still says `notify`. It refuses while the app is running (quit it first;
+  its terminals keep running in herdr-core). herdr-core stays: it's stack/herdr's.
 
 ## Starting agents
 
@@ -40,5 +39,6 @@ line, use `hca` (stack/herdr's README, "the launch rule").
 
 ## Tests
 
-`timeout 300 bats packages/herdr-app/tests </dev/null`, run in a temp HOME. They check the settings
-merge (other keys kept, a missing file, a file that isn't JSON) and the removal.
+`timeout 300 bats packages/herdr-app/tests </dev/null`, run in a temp HOME. They check the install
+(a curl stub), the settings merge (other keys kept, a missing file, a file that isn't JSON) and the
+removal.

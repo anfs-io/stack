@@ -1,6 +1,6 @@
-version: 0.1.1
+version: 0.2.0
 author: rjayroach
-description: "The Herdr desktop app on herdr-core: where to get it; it notifies of updates"
+description: "The Herdr desktop app on herdr-core: installed from its vendor script; it notifies of updates"
 categories: [ai]
 # macOS only for now (the app has Linux builds too, for later). Apple silicon: no Intel build.
 platforms: [macos]

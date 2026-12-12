@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # install.sh: one key, "updates": "notify", in the app's own settings.json: set when missing or
 # auto, every other key kept, a person's off/notify kept, a file that is not JSON left alone; the
-# removal takes out only our "notify". Nothing is installed.
+# removal takes out only our "notify"; the app installed from its vendor installer (a curl stub)
+# when missing, and removed with the package.
 # Run: timeout 300 bats packages/herdr-app/tests </dev/null
 
 not() { ! "$@"; }
@@ -10,7 +11,18 @@ setup() {
   PKG="$BATS_TEST_DIRNAME/.."
   HOME=$(mkdir -p "$BATS_TEST_TMPDIR/home" && cd "$BATS_TEST_TMPDIR/home" && pwd -P)
   export HOME
-  unset XDG_CONFIG_HOME HERDR_APP_HOME
+  unset XDG_CONFIG_HOME HERDR_APP_HOME HERDR_APP_BUNDLE
+  # curl stub: "downloads" an installer that makes the app bundle (or fails, with CURL_FAIL)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat > "$BATS_TEST_TMPDIR/bin/curl" <<'SH'
+#!/bin/sh
+echo "curl $*" >> "$HOME/curl.log"
+[ -n "$CURL_FAIL" ] && exit 22
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+printf 'mkdir -p "$HOME/Applications/Herdr.app/Contents/MacOS"\n' > "$out"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/curl"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   SETTINGS="$HOME/.config/herdr-app/settings.json"
 }
 
@@ -29,9 +41,9 @@ key() { yq -p json -o json -r "$1" "$SETTINGS"; }
   [ "$status" -eq 0 ]
   [ "$(key '.updates')" = notify ]
   [ "$(key 'keys | length')" = 1 ]
-  [[ "$output" == *"https://herdr.dev/download/"* ]]
-  [[ "$output" == *"curl -fsSL https://releases.herdr.dev/app/install.sh | sh"* ]]
-  [[ "$output" == *"~/Applications/Herdr.app (Apple silicon only)"* ]]
+  [ -d "$HOME/Applications/Herdr.app" ]
+  grep -q "releases.herdr.dev/app/install.sh" "$HOME/curl.log"
+  [[ "$output" == *"installed in ~/Applications/Herdr.app"* ]]
   [[ "$output" == *"uses stack/herdr's herdr-core"* ]]
   [[ "$output" == *"set \"updates\": \"notify\" in $SETTINGS"* ]]
 }
@@ -114,8 +126,37 @@ JSON
   [ "$(key '.updates')" = notify ]
 }
 
-@test "install.sh installs nothing: no download, no app" {
-  # a command at the start of a line (the install line is only in user_message's text)
-  not grep -nE '^[[:space:]]*(curl|brew|open|cp|ln|sh|ditto) ' "$PKG/install.sh"
-  not grep -q "^cask\|^brew" "$PKG/package.yml"
+@test "an installed app is left alone: no download" {
+  mkdir -p "$HOME/Applications/Herdr.app"
+  run hook post_install
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/curl.log" ]
+  [[ "$output" == *"is installed (~/Applications/Herdr.app); it updates itself"* ]]
+}
+
+@test "a failed download is said, the settings still set" {
+  CURL_FAIL=1 run hook post_install
+  [ ! -d "$HOME/Applications/Herdr.app" ]
+  [[ "$output" == *"fail: stack/herdr-app: could not download"* ]]
+  [[ "$output" == *"not installed: get it from https://herdr.dev/download/"* ]]
+  [ "$(key '.updates')" = notify ]
+}
+
+@test "remove deletes the app and its herdr-app link, not another program's; a reinstall keeps it" {
+  mkdir -p "$HOME/Applications/Herdr.app/Contents/MacOS" "$HOME/.local/bin"
+  ln -s "$HOME/Applications/Herdr.app/Contents/MacOS/Herdr" "$HOME/.local/bin/herdr-app"
+  KEEP_TRACKER=true run hook post_remove
+  [ -d "$HOME/Applications/Herdr.app" ]
+  run hook post_remove
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/Applications/Herdr.app" ]
+  [ ! -L "$HOME/.local/bin/herdr-app" ]
+  [[ "$output" == *"herdr-core and its terminals stay"* ]]
+  ln -s /usr/bin/true "$HOME/.local/bin/herdr-app"
+  run hook post_remove
+  [ -L "$HOME/.local/bin/herdr-app" ]
+}
+
+@test "package.yml is valid YAML" {
+  yq '.description' "$PKG/package.yml" >/dev/null
 }
