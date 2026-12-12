@@ -133,18 +133,21 @@ onboard_publish_detect() {
 }
 
 onboard_publish() {
-  local dir url login list name=anfs config="$XDG_CONFIG_HOME/git/config"
+  local dir url login list name=anfs config="$XDG_CONFIG_HOME/git/config" alias
   ! onboard_publish_detect || return 0
   dir=$(onboard_user_repo)
+  # Your repo's alias: the one its own user.list gives it (ppm_user_repo, ppm 0.2.16), else user
+  alias="$PPM_USER_REPO_ALIAS"
+  ! declare -F ppm_user_repo >/dev/null || alias=$(ppm_user_repo)
 
   if _git_config_loose "$dir" && onboard_propose "Keep your git config in your repo (${dir/#$HOME/~}/packages/git)"; then
     mkdir -p "$dir/packages/git"
     printf 'version: 0.1.0\nauthor: %s\n' "$(id -un)" > "$dir/packages/git/package.yml"
     # Moves the file into the package and stows it back from there
-    if "$BIN_DIR/ppm" file add "$PPM_USER_REPO_ALIAS/git" "$config"; then
+    if "$BIN_DIR/ppm" file add "$alias/git" "$config"; then
       onboard_commit "$dir" "git: my config"
     else
-      ppm_fail "ppm file add $PPM_USER_REPO_ALIAS/git $config failed; your git config is where it was"
+      ppm_fail "ppm file add $alias/git $config failed; your git config is where it was"
     fi
   fi
 
@@ -158,12 +161,12 @@ onboard_publish() {
     onboard_propose "Create the private repo github.com/$login/$name and push ${dir/#$HOME/~} to it" || return 1
     onboard_commit "$dir" "anfs onboard: the user source"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
-      anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $PPM_USER_REPO_ALIAS, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
+      anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
     # Listed by its URL from here on; written through the link, into the repo's own copy
-    list=$(awk -v dir="$dir" -v url="$url" -v alias="$PPM_USER_REPO_ALIAS" \
+    list=$(awk -v dir="$dir" -v url="$url" -v alias="$alias" \
       '$1 == dir && $NF == alias { print url "  " alias; next } { print }' "$ANFS_USER_LIST")
     printf '%s\n' "$list" > "$ANFS_USER_LIST"
-    onboard_commit "$dir" "user.list: the user source is $url"
+    onboard_commit "$dir" "user.list: the $alias source is $url"
     git -C "$dir" push -q || ppm_fail "git push failed in $dir; push it by hand"
   fi
   onboard_publish_detect

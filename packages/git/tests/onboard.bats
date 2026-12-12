@@ -71,7 +71,7 @@ case "\$1 \$2" in
       mkdir -p "$INSTALLED/\${arg%%/*}"
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
-        user/anfs) ln -sf "$SOURCES/user/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
+        */anfs) ln -sf "$SOURCES/\${arg%%/*}/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
       esac
     done ;;
 esac
@@ -192,6 +192,25 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   onboard -y --repo new publish
   [ "$status" -eq 0 ]
   [ "$(head -n 1 "$HOME/.config/anfs/user.list")" = "git@github.com:octo/anfs.git  user" ]
+}
+
+@test "a repo you have, listed by its own alias: your git config goes into that repo, not 'user'" {
+  installed git ssh
+  local mine="$HOME/mine"
+  mkdir -p "$mine/packages/anfs/home/.config/anfs"
+  printf 'version: 0.1.0\n' > "$mine/packages/anfs/package.yml"
+  printf '%s  mine\n' "$mine" > "$mine/packages/anfs/home/.config/anfs/user.list"
+  git -C "$mine" init -q
+  git -C "$mine" add -A
+  git -C "$mine" -c user.name=t -c user.email=t@t commit -qm init
+  onboard "${ME[@]}" --key local --repo "$mine"
+  [ "$status" -eq 0 ]
+  grep -qx "install -f mine/anfs" "$PPMLOG"
+  grep -q "^file add mine/git " "$PPMLOG"
+  not grep -q "user/" "$PPMLOG"
+  [ -f "$mine/packages/git/home/.config/git/config" ]
+  [ ! -e "$USER_REPO" ]
+  [ "$(state publish)" = ok ]
 }
 
 @test "identity alone: git is told, in ~/.config/git where a package can own it" {
