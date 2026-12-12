@@ -47,6 +47,31 @@ Every secret names its `provider`, and has `env = "exec"`: a secret with no prov
 through neither when two providers are configured, and one without `env = "exec"` is fetched by
 fnox's prompt hook whenever you `cd` into where it applies.
 
+## Your secrets: one file per source
+
+Everything of yours is in one file, named after your source and shipped by its layer of this
+package: `<source>/packages/fnox/home/.config/fnox/<source>.toml` (a `package.yml` with `version`
+and `author` beside `home/`), linked as `~/.config/fnox/<source>.toml` by
+`ppm install <source>/fnox`. Another source's file (`rws.toml`) loads beside it and never
+replaces it; on the same name, the first file by name wins. A secret for a tool you have not
+installed costs nothing: nothing asks for it.
+
+```toml
+# ~/.config/fnox/rjayroach.toml: references only, never values; providers come from vsm
+[secrets]
+GH_TOKEN                 = { provider = "personal", value = "op://rjayroach-dev/github/token", env = "exec" }
+ANTHROPIC_API_KEY        = { provider = "personal", value = "op://rjayroach-dev/Anthropic/credential", env = "exec" }
+AVANTE_ANTHROPIC_API_KEY = { provider = "personal", value = "op://rjayroach-dev/Anthropic/credential", env = "exec" }
+NVIDIA_API_KEY           = { provider = "personal", value = "op://rjayroach-dev/NVIDIA/api-key", env = "exec" }
+# pi alone gets another key, as ANTHROPIC_API_KEY (below)
+PI__ANTHROPIC_API_KEY    = { provider = "personal", value = "op://rjayroach-dev/Anthropic-pi/credential", env = "exec" }
+```
+
+Only `[secrets]`: no `[providers.*]` (vsm's are the only ones), every secret on an account
+(`provider = "<account>"`) with `env = "exec"`. Edit the file in your source and commit it; a new
+shell (or the next wrapped run) sees the change. `vsm status` checks that no reference points
+into a private vault and every vault is declared.
+
 ## One tool's own value
 
 A secret is shared by every tool that reads its name. To give one tool its own, declare it again
@@ -113,6 +138,7 @@ shared vault.
 | a new values file is ignored | open a new shell (the list is rebuilt at shell start) |
 | a tool isn't wrapped (`type pi` is not a function) | `cat ~/.local/state/fnox/wraps`: not listed, `ppm install -f <package>` (or `ppm install -f fnox`); listed, the tool wasn't on PATH when the shell started: a new shell |
 | a wrapped command waits on 1Password again | the cache: `fnox --if-missing error daemon status --verbose` (not plain `daemon status`, which shows another daemon); "The cache" above says what fetches again |
+| `opencode` lists no Anthropic or NVIDIA model | its background service was started without your keys: the wrapper restarts one it did not start, saying so; after a key changed, `opencode service restart` |
 | which files apply here? | `fnox config-files`; `fnox list --sources` for each secret's |
 | a tool gets the shared value, not its own | the per-tool name: `PI__…` for `pi`, two underscores; a project's plain one wins inside it |
 | every fnox command fails in one directory | a `fnox.toml` there that isn't fnox's (an old `~/.config/mise/conf.d/fnox.toml`: `ppm install -f fnox` replaces it with `fnox-tool.toml`) |
