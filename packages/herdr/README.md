@@ -51,6 +51,11 @@ either way.
 `--parent`, `--timeout`, `--keep` and the rest go to `hc run`. `HCA_SHELL` picks another shell
 than `$SHELL`; with `--on`, give the other machine's path to it.
 
+**After the core restarts** (`hc server stop`/`start`, a reboot), a kept terminal (an app pane, or
+`hca --keep`) comes back as a shell in the same folder, not as the agent (tested 2026-12-12 with
+pi). That shell is yours, so the keys apply: start the agent again, `pi -c` to continue its last
+session. A terminal from `hc run`/`hca` without `--keep` ends with the core.
+
 A template (`~/.config/herdr-core/templates/<name>.md`):
 
 ```markdown
