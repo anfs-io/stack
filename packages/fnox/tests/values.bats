@@ -118,3 +118,12 @@ values() {
   run fx fnox --if-missing error get KEY
   [ "$output" = rjayroach-KEY ]
 }
+
+@test "no provider named onepass is left in stack (tsm's prereqs aside, rewritten with tsm; onepassword-cli is a group)" {
+  local stack hits
+  stack=$(cd "$PKG/../.." && pwd)
+  hits=$(grep -rn --exclude-dir=.git --exclude='CHANGELOG*' -e onepass "$stack/packages" "$stack/AGENTS.md" |
+    grep -v 'onepassword-cli' | grep -v '/packages/tailscale/home/.local/lib/tsm/prereqs.sh:' |
+    grep -v '/packages/fnox/tests/values.bats:' || true)
+  [ -z "$hits" ] || { echo "$hits"; return 1; }
+}
