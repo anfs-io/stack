@@ -9,7 +9,7 @@ command that needs them. Nothing here exports a secret into an interactive shell
 ```
 package.yml
 home/.config/fnox/config.toml        settings for every host: [daemon]; no secrets
-home/.config/sh/20-tools/fnox.sh     the generated config, fnox_wrap, fnox.loaded; fnox activate
+home/.config/sh/20-tools/fnox.sh     the generated config (with imports.d/), fnox_wrap, fnox.loaded; fnox activate
                                      $ANFS_SHELL, its completion, fconf (bash and zsh)
 home/.config/mise/conf.d/fnox.toml   fnox from mise (latest)
 tests/wrap.bats                      fnox.sh under bash 5.2+ and zsh, with a stub fnox
@@ -30,6 +30,7 @@ file, need fnox on PATH.
 | package | `~/.config/fnox/<package>.toml` (`git.toml`, `nvim.toml`) | the user's layer of that package (`<user repo>/packages/git/home/.config/fnox/git.toml`) | everywhere on the host, to the command the package wraps |
 | project | `fnox.toml` in a directory or a parent (`opm link` writes one) | the project or space | that tree; wins over a package file on the same key |
 | global settings | `~/.config/fnox/config.toml` | this package | `[daemon]` and comments only |
+| generated | `$XDG_STATE_HOME/fnox/imports.d/<tool>.toml` (`vsm.toml`: a provider per account) | a tool, never the person | everywhere, imported after the package files |
 
 Ordinary ppm layering picks each package file: the highest-priority source that ships
 `<package>.toml` wins, whole. A package file is self-contained: its own `[providers.onepass]`
@@ -42,10 +43,15 @@ found" and exits 0). `env = "exec"` keeps fnox's prompt hook (`fnox activate`) f
 
 **The generated config.** fnox reads one global config, `$FNOX_CONFIG_DIR/config.toml`, and its
 `import` takes explicit paths (no globs; a missing file is an error). So `fnox.sh` writes
-`$XDG_STATE_HOME/fnox/config.toml`, an `import` of the shipped `config.toml` and every other
-`~/.config/fnox/*.toml` (dangling links skipped), and exports
+`$XDG_STATE_HOME/fnox/config.toml`, an `import` of the shipped `config.toml`, every other
+`~/.config/fnox/*.toml`, then every `$XDG_STATE_HOME/fnox/imports.d/*.toml` (dangling links
+skipped), and exports
 `FNOX_CONFIG_DIR=$XDG_STATE_HOME/fnox`. It compares before writing, so a shell start with nothing
 changed is a glob and a file read. A new package file reaches the next shell (or `zsrc`).
+`imports.d/` is this package's drop-in directory for config a tool generates: STATE, so the
+person's files stay in `~/.config/fnox/`. stack/vsm writes `vsm.toml` there, one
+`[providers.<account>]` per account in its `accounts.yml`; two providers of different names from
+two files both load (fnox 1.52, checked), so it sits beside the values files' own `onepass`.
 Imported files carry everything: `[daemon]`, providers, secrets (fnox 1.52, checked).
 
 **The daemon** caches resolved values (`[daemon] enabled`, `idle_timeout` in `config.toml`). A

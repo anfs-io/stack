@@ -2,9 +2,10 @@
 # environment (stack/fnox, ADR anfs-001). Portable: bash 5.2 and zsh. See this package's AGENTS.md.
 #
 # 1. The global config fnox reads is generated: $XDG_STATE_HOME/fnox/config.toml imports the
-#    shipped ~/.config/fnox/config.toml and every other ~/.config/fnox/*.toml (one per package,
-#    from the user's layer of that package: git.toml, nvim.toml). fnox's `import` takes explicit
-#    paths only, hence the list. Rewritten only when the list changes; a shell start costs a glob
+#    shipped ~/.config/fnox/config.toml, every other ~/.config/fnox/*.toml (one per package,
+#    from the user's layer of that package: git.toml, nvim.toml), then every
+#    $XDG_STATE_HOME/fnox/imports.d/*.toml (what a tool generates: vsm's providers, vsm.toml).
+#    fnox's `import` takes explicit paths only, hence the list. Rewritten only when the list changes; a shell start costs a glob
 #    and a read, no fnox. FNOX_CONFIG_DIR points fnox there, and FNOX_DAEMON_SOCKET_DIR gives the
 #    daemons started with that config their own sockets: a daemon resolves with the global config
 #    it was started with, so one started without FNOX_CONFIG_DIR must not answer these shells.
@@ -39,7 +40,7 @@ _fnox_state_config() {
   local src="${XDG_CONFIG_HOME:-$HOME/.config}/fnox" dir="${XDG_STATE_HOME:-$HOME/.local/state}/fnox"
   local f q imports='' nl='
 '
-  for f in "$src/config.toml" "$src"/*.toml; do
+  for f in "$src/config.toml" "$src"/*.toml "$dir"/imports.d/*.toml; do
     case $f in "$src/config.toml") [ -z "$imports" ] || continue ;; esac
     [ -f "$f" ] || continue   # a dangling link: fnox fails on a missing import
     q=${f//\\/\\\\}
@@ -47,8 +48,9 @@ _fnox_state_config() {
     imports="$imports  \"$q\",$nl"
   done
   local body="# Generated at shell start by stack/fnox's ~/.config/sh/20-tools/fnox.sh: do not edit.
-# fnox's global config (FNOX_CONFIG_DIR): ~/.config/fnox/config.toml and each package's
-# ~/.config/fnox/<package>.toml. Change those; this list follows them.
+# fnox's global config (FNOX_CONFIG_DIR): ~/.config/fnox/config.toml, each package's
+# ~/.config/fnox/<package>.toml, then what tools generate in imports.d/ (vsm's providers).
+# Change those; this list follows them.
 import = [
 $imports]"
   if [ ! -f "$dir/config.toml" ] || [ "$(< "$dir/config.toml")" != "$body" ]; then

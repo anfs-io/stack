@@ -19,7 +19,7 @@ Packages are flat. A package's groups are `categories: [...]` in its package.yml
 utils); a new category needs no directory, only packages that declare it. `depends:` uses bare
 names.
 
-A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<package>/`, linked as one directory (`links: [.local/lib/<tool>.d/<package>/]`; core AGENTS.md, "Linking"); never in the tool's own `~/.local/lib/<tool>/`. Here: `stack/ruby`'s ppm extension, `~/.local/lib/ppm.d/ruby/ruby.sh` (`install_gem`, for other packages' hooks), and `stack/claude`'s wsm extension, `~/.local/lib/wsm.d/claude/` (the adapter and its settings writer, below: it implements wsm's contract, the spaces, `wsm lease`, `wsm listen --hook` and the policy `wsm install` records). A tool a stack package ships (ovm) has its own `~/.local/lib/<tool>/`, one link.
+A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<package>/`, linked as one directory (`links: [.local/lib/<tool>.d/<package>/]`; core AGENTS.md, "Linking"); never in the tool's own `~/.local/lib/<tool>/`. Here: `stack/ruby`'s ppm extension, `~/.local/lib/ppm.d/ruby/ruby.sh` (`install_gem`, for other packages' hooks), `stack/claude`'s wsm extension, `~/.local/lib/wsm.d/claude/` (the adapter and its settings writer, below: it implements wsm's contract, the spaces, `wsm lease`, `wsm listen --hook` and the policy `wsm install` records), and a backend's vsm plugin, `~/.local/lib/vsm.d/<package>/<type>.sh` (stack/vsm's README has the contract). A tool a stack package ships (ovm) has its own `~/.local/lib/<tool>/`, one link.
 
 Every package says what it is for in one line, `description:` in its package.yml (under ~80 characters; core AGENTS.md, package.yml): `ppm show` prints it and the ui shows it on hovering the package's name. A new package gets one.
 
@@ -35,7 +35,7 @@ every one (`#NAME=default`, prefixed with the tool's name); a machine's values g
 `<tool>.local.env` beside it (core's AGENTS.md, "Configuration"), and has the `config` group:
 it sources `config.sh` when core has it and calls `anfs_config_declare` before `cli_standard`
 (`! declare -F anfs_config_declare >/dev/null || anfs_config_declare`). remotefs, ventoy, pikvm, tsm,
-opm and ovm do. Core's AGENTS.md has the
+opm, ovm and vsm do. Core's AGENTS.md has the
 rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log");
 `packages/ventoy/home/.local/bin/ventoy` is the model, and each tool has `tests/*.bats`
 (`bats packages/<name>/tests </dev/null`). A tool's `cd` is core's pattern too: `cli_cmd cd` whose
@@ -50,7 +50,7 @@ and what a pmm machine names in `media:`. The `iso` group (`list`, `catalogs`, `
 with one call (`anfs_iso_cli`); its keys are in core's table.
 
 On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, `pikvm`, `ssh-key`
-(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian) and `chorus` (chorus). Not yet:
+(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus) and `vsm` (vsm). Not yet:
 `rpi-imager`, `firstmate`.
 
 | Command | Keys |
@@ -88,6 +88,9 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remo
 | `chorus hooks status` | `harness` (`claude-code`, `opencode`, `pi`), `status` (the adapter's: `ok`, `untested` (the harness's version outside `tested`), `failed` (`--probe`: the harness does not load it), `missing`, `outdated`, `invalid`, `refused`; `not installed`: no package declares the harness and nothing of ours is there), `package` (the installed packages that declare the harness's `meta.agent`; null: none), `version` (the harness's `--version`; null: unknown), `tested` (the versions the adapter was tested with; null: none declared), `adapter` (the adapter's file: Claude Code's settings writer, the others' `chorus.ts`), `target` (where it is written: `~/.claude/settings.json`, or the link in the harness's plugin or extension directory), `loaded`, `error` (`--probe`: `active` or `failed`, and the harness's reason; the last four `--json` only) |
 | `chorus list` | `name` (the path from the directory listed, without `.md`), `path`, `plans` (the sibling directory's plan count; null: none), then every frontmatter key of the document (a list is an array): the table is NAME STATUS PLANS OBJECTIVE |
 | `opm list` | `scope`, `shared`, `service_account`, `token_item`, `token_vault`, `provisioned` |
+| `vsm account list` | `account` (the short name: `--account`'s, the fnox provider's), `status` (`signed in`: the backend sees it; `not signed in`; `no plugin`: no package ships one for its type; `unreachable`: the plugin could not list its accounts), `type`, `url`, `remote` (`true`: it can have remote identities), `default`, `id` (what the backend calls it; `--json` only) |
+| `vsm vault list` | `vault`, `status` (`ok`, `missing`: not in the backend, `unstamped`: the stamp absent or another, where the type stamps, `unknown account`, `no plugin`, `unreachable`), `account`, `type`, `kind` (`user`, `space`), `purpose` (`dev`, `ops`), `description` (the backend's; `--json` only) |
+| `vsm status` | `check` (`accounts`, `account <name>`, `vault <name>`, `providers`, `private vault`, `uncommitted`), `status` (`ok`, `warn`, `fail`; exit 1 on a `fail`), `detail` |
 
 ## Harness adapters
 

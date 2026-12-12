@@ -35,6 +35,12 @@ the fnox daemon remembers the value for four hours of idle time.
 Wrapped today: `gh` (`GH_TOKEN`, stack/git), `nvim` (`AVANTE_ANTHROPIC_API_KEY`, stack/nvim) and `pi`
 (`ANTHROPIC_API_KEY`, stack/pi).
 
+## Providers from vsm
+
+With stack/vsm, each of your accounts is a fnox provider of its own name (`roteoh`), written by
+`vsm init` to `~/.local/state/fnox/imports.d/vsm.toml`, which the generated config imports after
+your package files. A secret can then say `provider = "roteoh"`.
+
 ## A project's own secrets
 
 A `fnox.toml` in a directory applies there and below, and wins over the files above on the

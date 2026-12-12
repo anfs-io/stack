@@ -95,6 +95,19 @@ ssh_umount host
 
 Terminal Multiplexer and the ruby gem tmuxinator to set common window configurations for projects
 
+### Vsm
+
+Your vaults and secrets for fnox, on any backend through a plugin per backend (stack/op ships
+1Password's). `vsm init` records your accounts in your source and gives fnox a provider per
+account; `vsm vault add` declares and makes the vaults working secrets live in; `vsm status`
+checks the rules, such as no working secret in Private. See `packages/vsm/README.md`.
+
+```bash
+vsm init                                  # your accounts, from the backends
+vsm vault add rjayroach-dev --purpose dev
+vsm status
+```
+
 ### Zsh
 
 Plain zsh, complete with no framework: completion, history in XDG state, options, keys, a fast

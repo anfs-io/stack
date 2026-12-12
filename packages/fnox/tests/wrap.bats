@@ -19,7 +19,7 @@ setup() {
   E="$BATS_TEST_TMPDIR/expected"
   STUB="$BATS_TEST_TMPDIR/bin"
   T="$BATS_TEST_TMPDIR/t"
-  mkdir -p "$STUB" "$T/config/fnox" "$T/state"
+  mkdir -p "$STUB" "$T/config/fnox" "$T/state" "$T/home" "$T/data" "$T/cache"
   echo '[daemon]' > "$T/config/fnox/config.toml"
   # fnox: `--if-missing error get VAR` prints VAR's line of $FNOX_VALUES (VAR=value), else fails;
   # `list` prints a table of $FNOX_DECLARED's names. Each call is logged.
@@ -51,12 +51,13 @@ EOF
   [ -x "${HOMEBREW_PREFIX:-/nonexistent}/bin/bash" ] && BASH5="$HOMEBREW_PREFIX/bin/bash"
 }
 
-# The script on stdin, after lines that set $events and $fnox_sh (the files to source) and the
-# XDG dirs the snippet reads
+# The script on stdin, after lines that set $events and $fnox_sh (the files to source), a temp
+# HOME and every XDG dir inside the test's directory
 script() {
   {
     printf 'events=%q; fnox_sh=%q; . %q\n' "$EVENTS" "$FNOX_SH" "$SHELL_LIB"
-    printf 'export XDG_CONFIG_HOME=%q XDG_STATE_HOME=%q\n' "$T/config" "$T/state"
+    printf 'export HOME=%q XDG_CONFIG_HOME=%q XDG_STATE_HOME=%q XDG_DATA_HOME=%q XDG_CACHE_HOME=%q\n' \
+      "$T/home" "$T/config" "$T/state" "$T/data" "$T/cache"
     printf 'unset FNOX_CONFIG_DIR FNOX_DAEMON_SOCKET_DIR GH_TOKEN\n'
     cat
   } > "$S"
@@ -224,6 +225,30 @@ import = [
 ]
 unchanged
 4
+OUT
+  both
+}
+
+@test "a tool's drop-in in imports.d is imported after the package files; a dangling one is skipped" {
+  printf '[secrets]\n' > "$T/config/fnox/git.toml"
+  script <<'SH'
+. "$events"
+mkdir -p "$XDG_STATE_HOME/fnox/imports.d"
+printf '[providers.roteoh]\ntype = "1password"\n' > "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
+ln -s "$XDG_STATE_HOME/fnox/imports.d/gone.toml" "$XDG_STATE_HOME/fnox/imports.d/dangling.toml"
+. "$fnox_sh"
+sed -n '/^import/,$p' "$FNOX_CONFIG_DIR/config.toml" | sed "s|$XDG_CONFIG_HOME|C|; s|$XDG_STATE_HOME|S|"
+rm "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
+. "$fnox_sh"
+grep -c 'imports.d/.*\.toml",' "$FNOX_CONFIG_DIR/config.toml" || true
+SH
+  expect <<'OUT'
+import = [
+  "C/fnox/config.toml",
+  "C/fnox/git.toml",
+  "S/fnox/imports.d/vsm.toml",
+]
+0
 OUT
   both
 }
