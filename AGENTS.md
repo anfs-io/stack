@@ -47,9 +47,10 @@ is the one here.
 
 `isos/isos.yml` is this source's ISO catalog (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`
 downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
-and what a pmm machine names in `media:`. The `iso` group (`list`, `catalogs`, `update`, `show`, `pull`, `add`,
-`remove`, `path`, `prune`) is core's, written once and adopted by `anfs`, `pmm` and `ventoy`
-with one call (`anfs_iso_cli`); its keys are in core's table.
+and what a pmm machine names in `media:`. The catalog and the store have one command, core's
+`iso` (core/anfs's `bin/iso`, the only caller of `anfs_iso_cli`: `ls`, `pull`, `rm`, `path`,
+`prune`, `catalog ls|show|add|rm|update`, `src ls|path|cd`); `ventoy` calls `lib/anfs/iso.sh`'s
+functions, not its commands. Its keys are in core's table.
 
 On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, `pikvm`, `ssh-key`
 (ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus) and `vsm` (vsm). Not yet:
