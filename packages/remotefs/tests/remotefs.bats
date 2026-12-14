@@ -242,18 +242,18 @@ Options:
   [ "$output" = "$HOME/mnt" ]
 }
 
-@test "--json: what a command did, one object per label, and nothing else" {
+@test "--json: what a command did, a result per label, and nothing else (JSON Lines)" {
   run env -u ANFS_TABLE "$RFS" add web1 --json
-  [ "$output" = "{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/mnt/web1\"}" ]
+  [ "$output" = "{\"result\":{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/mnt/web1\"}}" ]
   "$RFS" add web2
   run "$RFS" mount --all --json
-  [ "${lines[0]}" = "{\"label\":\"web1\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"mounted\"}" ]
-  [ "${lines[1]}" = "{\"label\":\"web2\",\"mountpoint\":\"$HOME/mnt/web2\",\"state\":\"mounted\"}" ]
+  [ "${lines[0]}" = "{\"result\":{\"label\":\"web1\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"mounted\"}}" ]
+  [ "${lines[1]}" = "{\"result\":{\"label\":\"web2\",\"mountpoint\":\"$HOME/mnt/web2\",\"state\":\"mounted\"}}" ]
   [ "${#lines[@]}" -eq 2 ]
   run "$RFS" umount web1 --json
-  [ "$output" = "{\"label\":\"web1\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"unmounted\"}" ]
+  [ "$output" = "{\"result\":{\"label\":\"web1\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"unmounted\"}}" ]
   run "$RFS" remove web2 -f --json
-  [ "$output" = "{\"label\":\"web2\",\"removed\":\"true\"}" ]
+  [ "$output" = "{\"result\":{\"label\":\"web2\",\"removed\":true}}" ]
 }
 
 @test "cd: the shell function mounts and changes directory; the command alone cannot" {

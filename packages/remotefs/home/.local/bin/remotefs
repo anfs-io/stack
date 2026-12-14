@@ -375,7 +375,7 @@ cmd_remove() {
     fi
     L="$label" yq -i 'del(.[strenv(L)])' "$REMOTEFS_CONFIG"
     say "Removed $label"
-    anfs_result label "$label" removed true
+    anfs_result label "$label" removed? true
   done
 }
 

@@ -91,7 +91,7 @@ pcm provision --as partitia/shop authentik slug=shop \
 pcm provision --as partitia/shop authentik slug=shop \
   redirect=http://localhost:3000/auth/callback \
   'redirect_regex=http://[a-z0-9-]+\.localhost:3000/auth/callback'   # every tenant subdomain
-pcm provision --json authentik slug=shop redirect=...    # the keys as a JSON object
+pcm provision --json authentik slug=shop redirect=...    # the keys: the {"result":{...}} line
 pcm deprovision --as partitia/shop authentik slug=shop
 ```
 
