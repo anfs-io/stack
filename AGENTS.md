@@ -27,6 +27,9 @@ A package whose command reads secrets (API keys, tokens) declares the variables 
 
 ## Tools shipped by packages
 
+A new tool starts from core's generator, `anfs tool new <name> --source stack`, and any tool is
+held to the standard's mechanical rules with `anfs tool check <package>` (core's AGENTS.md,
+"Writing a tool: anfs tool"); core's `anfs-tool` skill has the rules that need judgement.
 A script a package puts in `~/.local/bin` is an anfs tool like the core ones: it sources
 `~/.local/lib/anfs/{bash,paths,log,cli,table}.sh`, declares its commands with `cli_cmd`, prints
 lists through `anfs_table`, and speaks through `anfs_info`/`anfs_warn`/`anfs_die`. Help, the check
