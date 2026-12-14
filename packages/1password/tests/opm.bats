@@ -231,8 +231,11 @@ EOF
   printf 'vault:lgat\n' > "$OPLOG/existing"
   run "$PROV" status lgat
   [ "$status" -eq 0 ]
-  [[ "$output" == *"vault lgat"*"present"* ]]
-  [[ "$output" == *"MISSING"* ]]
+  [[ "$output" == *"vault lgat"$'\t'"present"$'\t'* ]]
+  [[ "$output" == *"item lgat-sa-token"$'\t'"missing"$'\t'* ]]
+  run "$PROV" status lgat --json
+  [ "$(yq -p json -r '.[0] | [.check, .status] | join(",")' <<< "$output")" = "vault lgat,present" ]
+  [ "$(yq -p json -r '.[2].check' <<< "$output")" = "service account lgat-sa" ]
 }
 
 @test "destroy revokes a rotated account, whose name is not literally <name>-sa" {

@@ -83,8 +83,9 @@ cli_cmd create "Vault + service account + token" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
 cli_cmd list "Every scope opm has provisioned" --alias ls \
   --table "SCOPE:scope SHARED:shared SERVICE-ACCOUNT:service_account TOKEN-ITEM:token_item TOKEN-VAULT:token_vault PROVISIONED:provisioned"
-cli_cmd status "What exists today" \
-  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" --arg "[name]"
+cli_cmd status "What exists today: CHECK STATUS DETAIL, a row per piece of the scope" \
+  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" --arg "[name]" \
+  --table "CHECK:check STATUS:status DETAIL:detail"
 cli_cmd rotate "New token, then revoke the old service account" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
 cli_cmd remove "Remove token item, service account and vault" --alias rm --alias destroy \
@@ -331,11 +332,14 @@ cmd_status() {
   [[ -n $NAME ]] || die "a name is required"
   local sa="${NAME}-sa" item="${NAME}-sa-token"
 
-  printf '%-22s %s\n' "vault $NAME"   "$(vault_exists "$NAME"   && echo present || echo MISSING)"
-  printf '%-22s %s\n' "vault $SHARED" "$(vault_exists "$SHARED" && echo present || echo MISSING)"
+  # a list (lib/anfs/table.sh), as vsm status: the piece, present or missing, what was found
   local found; found=$(sa_names "$NAME" | tr '\n' ' ')
-  printf '%-22s %s\n' "sa $sa"        "${found:-MISSING}"
-  printf '%-22s %s\n' "item $item"    "$(item_exists  "$item" "$TOKEN_VAULT" && echo "present in $TOKEN_VAULT" || echo MISSING)"
+  {
+    anfs_row "vault $NAME" "$(vault_exists "$NAME" && echo present || echo missing)" ""
+    anfs_row "vault $SHARED" "$(vault_exists "$SHARED" && echo present || echo missing)" ""
+    anfs_row "service account $sa" "$([[ -n "$found" ]] && echo present || echo missing)" "${found% }"
+    anfs_row "item $item" "$(item_exists "$item" "$TOKEN_VAULT" && echo present || echo missing)" "in $TOKEN_VAULT"
+  } | anfs_table
 }
 
 # Order matters: the replacement token is stored before the old account is

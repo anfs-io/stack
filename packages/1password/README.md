@@ -137,7 +137,7 @@ confirmation, `--dry-run` prints the plan and exits.
 |---|---|
 | `opm list` | every scope this tool has provisioned |
 | `opm create <name>` | vault, service account, token item |
-| `opm status <name>` | what exists today |
+| `opm status <name>` | what exists today: CHECK STATUS DETAIL (present, missing), a row per piece; `--json` |
 | `opm rotate <name>` | new account and token, then revoke the old |
 | `opm remove <name>` | remove token item, account and vault (`rm`, `destroy`) |
 | `opm link <name>` | write `./fnox.toml` for this directory |
