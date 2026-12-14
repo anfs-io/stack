@@ -168,23 +168,27 @@ dup: second\r
   mkdir -p units/gamma/01-x
   run chorus show units/gamma.md
   [ "$status" -eq 0 ]
-  [ "$output" = "name: gamma
-path: ~/units/gamma.md
-plans: 1
+  # lib/anfs/detail.sh: the single values in the header (an empty one left out), then the plans,
+  # each list and each multi-line value a section
+  [ "$output" = "Name: gamma
+Path: ~/units/gamma.md
+Objective: Third
+
+Plans:
   - 01-x
-objective: Third
-tags:
+
+Tags:
   - a
   - b
-notes: |
+
+Notes:
   one
-  two
-status:" ]
+  two" ]
   run chorus show units/beta
-  [ "$output" = "name: beta
-path: ~/units/beta.md
-objective: The second: quoted
-status: Merged 2026-10-23" ]
+  [ "$output" = "Name: beta
+Path: ~/units/beta.md
+Objective: The second: quoted
+Status: Merged 2026-10-23" ]
   run chorus show units/gamma --json
   [ "$output" = '{"name":"gamma","path":"'"$HOME"'/units/gamma.md","plans":"1","objective":"Third","tags":["a","b"],"notes":"one\ntwo","status":null}' ]
 }

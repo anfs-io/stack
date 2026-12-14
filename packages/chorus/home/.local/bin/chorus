@@ -79,14 +79,16 @@ NAME STATUS PLANS OBJECTIVE. --json: every frontmatter key, and name, path, plan
   --alias ls \
   --opt "-r --recursive: Also the documents in the directories below it (a unit's plans)" \
   --arg "[path]" --table "NAME:name STATUS:status PLANS:plans OBJECTIVE:objective"
-cli_cmd show "Every frontmatter field of one document (a file, or its path without .md)" --arg "path"
+cli_cmd show "Every frontmatter field of one document (a file, or its path without .md)" --arg "path" \
+  --detail "name:Name path plans[] fields{}" --detail-json records
 
 cli_group project "The projects chorus manages (~/.config/chorus/projects/<name>.yml)"
 cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
 A project file that cannot be read is a warning naming it, and is left out." \
   --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file"
 cli_cmd "project show" "One project: its file, source, level and repos (each with its git
-common directory, by which its worktrees are matched)" --arg "project"
+common directory, by which its worktrees are matched)" --arg "project" \
+  --detail "project:Name file level source{} source.type:Source_type source.path:Source repos[path,common]"
 cli_cmd "project add" "Write a project's file: its source, the repos it governs, its level
 Paths are made absolute; one under your home is written with ~. A repo that is not a git
 repository yet, or a source that does not exist, is a warning: the file is written anyway." \
@@ -101,10 +103,10 @@ cli_cmd check "Whether <path> is in a governed repo, and may be changed now
 Prints one line per finding (nothing when it is not governed, or allowed); --json:
 {path, project, repo, branch, default, verdict, level, reason, brief, skip}. verdict is
 \"not governed\", \"allowed\", \"warn\" or \"block\". Exit 1 for block; 0 otherwise. A path
-that does not exist yet is checked by where it will go." --arg "path"
+that does not exist yet is checked by where it will go." --arg "path" --detail text
 cli_cmd brief "What an agent should know on starting in <dir> (default .)
 The project, its source and level, the repo and branch and what check would say, what the
-project expects. Nothing outside every project." --arg "[dir]"
+project expects. Nothing outside every project." --arg "[dir]" --detail text
 
 cli_group skip "Let changes on a project's default branches through, for a while" --default new
 cli_cmd "skip new" "Let changes through for a while (default 1h, at most 24h), recorded
@@ -501,32 +503,28 @@ cmd_show() {
     printf '\n'
     return 0
   fi
-  printf 'name: %s\n' "$name"
-  printf 'path: %s\n' "$(anfs_display "$path")"
-  if [[ -n "$plans" ]]; then
-    printf 'plans: %s\n' "$plans"
-    for item in ${PLANS[@]+"${PLANS[@]}"}; do printf '  - %s\n' "$item"; done
-  fi
+  # the text (lib/anfs/detail.sh): name and path, the single values, then the plans, the lists
+  # and the multi-line values, each a section; --json is _json_doc's (every key as written)
+  anfs_field name "$name"
+  anfs_field path "$path"
   IFS="$US" read -ra keys <<< "${DOC_KEYS[0]}" || true
   for key in "${keys[@]}"; do
     kind="${DOC_KIND["0$US$key"]}" val="${DOC_VAL["0$US$key"]}"
-    case "$kind" in
-      n) printf '%s:\n' "$key" ;;
-      l)
-        printf '%s:\n' "$key"
-        if [[ -n "$val" ]]; then
-          IFS="$RS" read -ra items <<< "$val" || true
-          for item in "${items[@]}"; do printf '  - %s\n' "$item"; done
-        fi ;;
-      *)
-        if [[ "$val" == *"$GS"* ]]; then
-          printf '%s: |\n' "$key"
-          while IFS= read -r item; do printf '  %s\n' "$item"; done <<< "${val//$GS/$'\n'}"
-        else
-          printf '%s: %s\n' "$key" "$val"
-        fi ;;
-    esac
+    [[ "$kind" != l && "$val" != *"$GS"* ]] || continue
+    [[ "$kind" == n ]] || anfs_field "fields.$key" "$val"
   done
+  anfs_items plans ${PLANS[@]+"${PLANS[@]}"}
+  for key in "${keys[@]}"; do
+    kind="${DOC_KIND["0$US$key"]}" val="${DOC_VAL["0$US$key"]}"
+    if [[ "$kind" == l ]]; then
+      items=()
+      [[ -z "$val" ]] || IFS="$RS" read -ra items <<< "$val" || true
+      anfs_items "fields.$key" ${items[@]+"${items[@]}"}
+    elif [[ "$kind" != n && "$val" == *"$GS"* ]]; then
+      anfs_block "fields.$key" "${val//$GS/$'\n'}"
+    fi
+  done
+  anfs_detail
 }
 
 # --- Projects -----------------------------------------------------------------------------
@@ -1004,35 +1002,20 @@ cmd_project_show() {
   i="$REPLY"
   IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
   IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
-  if anfs_json_on; then
-    printf '{'
-    _anfs_json_str project; printf ':'; _anfs_json_str "${P_NAME[$i]}"
-    printf ','; _anfs_json_str file; printf ':'; _anfs_json_str "${P_FILE[$i]}"
-    printf ','; _anfs_json_str level; printf ':'; _anfs_json_str "${P_LEVEL[$i]}"
-    printf ',"source":{"type":'; _anfs_json_str "${P_STYPE[$i]}"
-    printf ',"path":'; _anfs_json_str "${P_SPATH[$i]}"; printf '}'
-    printf ',"repos":['
-    for n in "${!rs[@]}"; do
-      (( n == 0 )) || printf ','
-      printf '{"path":'; _anfs_json_str "${rs[$n]}"
-      printf ',"common":'
-      if [[ -n "${cs[$n]:-}" ]]; then _anfs_json_str "${cs[$n]}"; else printf 'null'; fi
-      printf '}'
-    done
-    printf ']}\n'
-    return 0
-  fi
-  printf 'project: %s\n' "${P_NAME[$i]}"
-  printf 'file: %s\n' "$(anfs_display "${P_FILE[$i]}")"
-  printf 'level: %s\n' "${P_LEVEL[$i]}"
-  printf 'source: %s (%s)\n' "$(anfs_display "${P_SPATH[$i]}")" "${P_STYPE[$i]}"
-  printf 'repos:\n'
+  anfs_field project "${P_NAME[$i]}"
+  anfs_field file "${P_FILE[$i]}"
+  anfs_field level "${P_LEVEL[$i]}"
+  anfs_field source.path "${P_SPATH[$i]}"
+  anfs_field source.type "${P_STYPE[$i]}"
+  # each repo with its git common directory (how its worktrees are matched); none: not a repo
   for n in "${!rs[@]}"; do
-    r="$(anfs_display "${rs[$n]}")"
-    if [[ -n "${cs[$n]:-}" ]]; then printf '  - %s (%s)\n' "$r" "$(anfs_display "${cs[$n]}")"
-    else printf '  - %s (not a git repository)\n' "$r"
+    if [[ -n "${cs[$n]:-}" ]]; then
+      anfs_entry repos "${rs[$n]}" "$(anfs_display "${cs[$n]}")" "common=${cs[$n]}"
+    else
+      anfs_entry repos "${rs[$n]}" "not a git repository"
     fi
   done
+  anfs_detail
 }
 
 # A path as the file writes it: absolute (logical), ~ for home, a JSON string (YAML reads it)

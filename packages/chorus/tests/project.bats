@@ -29,11 +29,20 @@ setup() { chorus_setup; }
 
   run chorus project show anfs
   [ "$status" -eq 0 ]
-  [[ "$output" == *"level: warn"* && "$output" == *"source: ~/docs (chorus)"* ]]
-  [[ "$output" == *"  - ~/core (~/core/.git)"* ]]
+  [ "$output" = "Name: anfs
+File: ~/.config/chorus/projects/anfs.yml
+Level: warn
+Source: ~/docs
+Source type: chorus
+
+Repos:
+  - ~/core  (~/core/.git)
+  - ~/stack  (~/stack/.git)" ]
   run chorus project show anfs --json
   [ "$(jf "$output" '.repos[1].common')" = "$HOME/stack/.git" ]
   [ "$(jf "$output" '.source.path')" = "$HOME/docs" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "project,file,level,source,repos" ]
+  [ "$(jf "$output" '.repos[0] | [keys_unsorted[]] | join(",")')" = "path,common" ]
 }
 
 @test "add: the level defaults to block; a repo not cloned yet and a missing source warn, written anyway" {
@@ -43,7 +52,7 @@ setup() { chorus_setup; }
   [[ "$output" == *"~/later: not a git repository (yet): written anyway"* ]]
   grep -qx 'level: block' .config/chorus/projects/p.yml
   run chorus project show p
-  [[ "$output" == *"  - ~/later (not a git repository)"* ]]
+  [[ "$output" == *"  - ~/later  (not a git repository)"* ]]
   # cloned later: the cache is read again, and the repo is governed
   repo later
   run chorus check later/f
