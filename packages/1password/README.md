@@ -1,9 +1,9 @@
-# op — 1Password plumbing for the tools that use it
+# 1password — 1Password plumbing for the tools that use it
 
 **A plumbing package, not one you work with.** It installs and configures the 1Password CLI and
 desktop app, and provides what other tools use:
 
-- **vsm's `1password` plugin** (`~/.local/lib/vsm.d/op/`): how stack/vsm talks to 1Password;
+- **vsm's `1password` plugin** (`~/.local/lib/vsm.d/1password/`): how stack/vsm talks to 1Password;
 - **the 1Password ssh agent's config** (`~/.ssh/config.d/99-op.conf`, macOS);
 - **the ssh hook that forwards a service account token** to a remote host, the one thing fnox
   cannot do on its own, so the `op` CLI there can authenticate;
@@ -11,6 +11,12 @@ desktop app, and provides what other tools use:
 
 For your secrets, use vsm (stack/vsm's README): your accounts, vaults and items, and the fnox
 providers they become.
+
+**Renamed from `op`** (0.6.0, 2026-12-14): a package is named after its product. The `op` CLI,
+`opm` and its `opm.env` keep their names. On a machine that had `stack/op`, install this first,
+then let the old one go: `ppm install -y stack/1password && ppm remove -y stack/op`. In that order
+the casks (`1password`, `1password-cli`) stay: a cask is uninstalled on remove only when no other
+installed package records or declares it.
 
 **Secrets themselves are fnox's job.** A `fnox.toml` in a project or space
 directory declares what that directory needs; fnox resolves it through this same
@@ -69,7 +75,7 @@ ones without a second token.
 ## vsm's 1Password plugin
 
 This package ships vsm's `1password` type (stack/vsm: your accounts, vaults and the rules over
-them, on any backend), `~/.local/lib/vsm.d/op/1password.sh`. vsm loads it; you never run it.
+them, on any backend), `~/.local/lib/vsm.d/1password/1password.sh`. vsm loads it; you never run it.
 
 | vsm asks | the plugin runs |
 | --- | --- |
@@ -243,7 +249,7 @@ Three details matter:
 ## Remote hosts
 
 ```bash
-ppm install op fnox ssh
+ppm install 1password fnox ssh
 ```
 
 `op` comes from mise on Linux, `fnox` from mise everywhere. The package's
@@ -276,7 +282,7 @@ the forwarded token remotely.
 | `home/.config/sh/20-tools/op.sh` | `op` and `opm` completions, 1Password's ssh agent on macOS |
 | `home/.config/sh/20-tools/op-ssh.sh` | forwards the token: a handler for stack/ssh's `ssh.connecting` event, in bash and zsh |
 | `home/.local/bin/opm` | vault and service account lifecycle (deprecated for the user scope: vsm) |
-| `home/.local/lib/vsm.d/op/1password.sh` | vsm's `1password` plugin (one link: `links:` in `package.yml`) |
+| `home/.local/lib/vsm.d/1password/1password.sh` | vsm's `1password` plugin (one link: `links:` in `package.yml`) |
 | `home/.config/opm/opm.env` | opm's settings, each with its default (`OPM_*`) |
 | `home/.ssh/config.d/99-op.conf` | `IdentityAgent` → 1Password SSH agent (macOS only: `links:` in `package.yml`) |
 | `home/.config/mise/conf.d/op.toml` | installs `op` on Linux (Linux only: `links:` in `package.yml`) |
@@ -285,9 +291,9 @@ the forwarded token remotely.
 ## Testing
 
 ```bash
-bats packages/op/tests/ssh-hook.bats      # the token handler, under bash and zsh
-bats packages/op/tests/opm.bats  # provisioning, stubbed op
-bats packages/op/tests/vsm-plugin.bats    # vsm's plugin, and vsm's own suites with it
+bats packages/1password/tests/ssh-hook.bats      # the token handler, under bash and zsh
+bats packages/1password/tests/opm.bats  # provisioning, stubbed op
+bats packages/1password/tests/vsm-plugin.bats    # vsm's plugin, and vsm's own suites with it
 ```
 
 All run offline; nothing touches 1Password or the network. `vsm-plugin.bats` stubs `op` with

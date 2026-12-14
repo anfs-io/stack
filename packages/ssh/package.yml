@@ -1,4 +1,4 @@
-version: 0.2.0
+version: 0.2.1
 author: rjayroach
 description: "ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events"
 categories: [pde]

@@ -56,7 +56,7 @@ and what a pmm machine names in `media:`. The catalog and the store have one com
 `prune`, `catalog ls|show|add|rm|update`, `src ls|path|cd`); `ventoy` calls `lib/anfs/iso.sh`'s
 functions, not its commands. Its keys are in core's table.
 
-On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (op), `remotefs`, `pikvm`, `ssh-key`
+On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (1password), `remotefs`, `pikvm`, `ssh-key`
 (ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus) and `vsm` (vsm). Not yet:
 `rpi-imager`, `firstmate`.
 

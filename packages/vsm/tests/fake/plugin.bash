@@ -1,5 +1,5 @@
 # The plugin vsm's suites run against (tests/helper.bash): the fake one, in tests/fake/fake.sh.
-# A suite selects another with VSM_TEST_PLUGIN=<its plugin.bash> (stack/op's runs them with the
+# A suite selects another with VSM_TEST_PLUGIN=<its plugin.bash> (stack/1password's runs them with the
 # 1password plugin), which defines the same five things.
 
 # The type, as accounts.yml names it

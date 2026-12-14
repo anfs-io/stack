@@ -24,6 +24,19 @@ ppm install @pde
 ```
 
 
+### 1Password
+
+Installs the 1Password CLI and desktop app, points ssh at the 1Password SSH agent so private
+keys stay off the filesystem, and forwards a service account token to remote hosts so the `op`
+there can authenticate. Secrets themselves are declared in fnox; `opm` creates and
+rotates the vaults and service accounts. See `packages/1password/README.md`.
+
+```bash
+opm create lgat          # vault + service account + token
+cd ~/spaces/lgat && opm link lgat
+ssh vm1                           # credentials follow you to the remote
+```
+
 ### Chorus
 
 Installs the latest neovim and adds many common plugins along with a sensible configuration
@@ -61,23 +74,10 @@ Removing it leaves the plain shell.
 oh-my-zsh, its plugins and the powerlevel10k prompt on top of stack/zsh, each at a pinned commit.
 Removing it leaves the plain shell.
 
-### Op
-
-Installs the 1Password CLI and desktop app, points ssh at the 1Password SSH agent so private
-keys stay off the filesystem, and forwards a service account token to remote hosts so the `op`
-there can authenticate. Secrets themselves are declared in fnox; `opm` creates and
-rotates the vaults and service accounts. See `packages/op/README.md`.
-
-```bash
-opm create lgat          # vault + service account + token
-cd ~/spaces/lgat && opm link lgat
-ssh vm1                           # credentials follow you to the remote
-```
-
 ### SSH
 
 - Wraps `ssh` once, in bash and zsh, and fires `ssh.connecting` and `ssh.disconnected`: packages
-  extend ssh by registering with `anfs_on` (op forwards its token, ghostty themes the terminal),
+  extend ssh by registering with `anfs_on` (1password forwards its token, ghostty themes the terminal),
   rather than each defining a competing wrapper or a separate command you have to remember to
   type. See `packages/ssh/README.md`.
 - Mounting directories on remote hosts over ssh is its own package: `remotefs` (utils)
@@ -97,7 +97,7 @@ Terminal Multiplexer and the ruby gem tmuxinator to set common window configurat
 
 ### Vsm
 
-Your vaults and secrets for fnox, on any backend through a plugin per backend (stack/op ships
+Your vaults and secrets for fnox, on any backend through a plugin per backend (stack/1password ships
 1Password's). `vsm init` records your accounts in your source and gives fnox a provider per
 account; `vsm vault add` declares and makes the vaults working secrets live in; `vsm item`
 lists, adds and moves the items in them, each beside the fnox secrets that use it; `vsm status`

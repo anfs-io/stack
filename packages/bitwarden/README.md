@@ -2,7 +2,7 @@
 
 **A plumbing package, not one you work with.** It installs the Bitwarden CLI (`bw`, Homebrew's
 `bitwarden-cli`, on macOS and Linux) and declares itself a vsm backend
-(`meta: {vsm: {backend: bitwarden}}`), so vsm's onboarding offers it beside stack/op's 1Password
+(`meta: {vsm: {backend: bitwarden}}`), so vsm's onboarding offers it beside stack/1password's 1Password
 (`ppm list --all --meta vsm.backend`). Having both installed is normal; neither bootstraps the
 other.
 

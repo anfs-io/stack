@@ -3,7 +3,7 @@
 # through stack/ssh's wrapper (sh/20-tools/ssh.sh; its own tests are packages/ssh/tests). Each case
 # runs under bash 5.2+ (Homebrew's when present) and under `zsh -f`. Everything is stubbed: no
 # network, no 1Password, no real ssh.
-# Run: bats packages/op/tests/ssh-hook.bats
+# Run: bats packages/1password/tests/ssh-hook.bats
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
 # its last line (bash's errexit ignores a negated command); a call to not fails it anywhere.
@@ -12,7 +12,7 @@ not() { ! "$@"; }
 setup() {
   REPO="$BATS_TEST_DIRNAME/../../.."
   SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
-  OP_SSH="$REPO/packages/op/home/.config/sh/20-tools/op-ssh.sh"
+  OP_SSH="$REPO/packages/1password/home/.config/sh/20-tools/op-ssh.sh"
   # core/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"

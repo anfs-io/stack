@@ -1,10 +1,10 @@
-version: 0.1.0
+version: 0.1.1
 author: rjayroach
 description: "Bitwarden plumbing: the bw CLI and vsm's onboarding for it (plugin: vsm/05)"
 categories: [pde]
 # bitwarden-cli is a plain formula, so the same on macOS and Linux
 brew: [bitwarden-cli]
-# fnox resolves the secrets; vsm is what Bitwarden is a backend of. Never 1Password (stack/op):
+# fnox resolves the secrets; vsm is what Bitwarden is a backend of. Never 1Password (stack/1password):
 # each backend bootstraps itself (anfs-dev's units/vsm/05-bitwarden)
 depends:
   - fnox

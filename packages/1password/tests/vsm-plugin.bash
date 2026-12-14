@@ -22,7 +22,7 @@ OP_PKG=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd -P)
 PT=1password
 
 plugin_setup() {
-  ln -s "$OP_PKG/home/.local/lib/vsm.d/op" "$HOME/.local/lib/vsm.d/op"
+  ln -s "$OP_PKG/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password"
   export OPLOG="$BATS_TEST_TMPDIR/op.log"
   : > "$OPLOG"
   cat > "$STUB/op" <<'EOF'

@@ -1,4 +1,4 @@
-# op — 1Password plumbing
+# 1password — 1Password plumbing
 
 A plumbing package, not person-facing. It installs and configures the 1Password CLI and desktop
 app, and provides what other tools use: vsm's `1password` plugin, the 1Password ssh agent's config,
@@ -21,7 +21,7 @@ home/.config/sh/20-tools/op.sh             anfs_complete op, opm; SSH_AUTH_SOCK 
 home/.config/sh/20-tools/op-ssh.sh ssh.connecting handler: forwards the token (bash and zsh)
 home/.local/bin/opm                vault / service account lifecycle (bash); deprecated for the
                                    user scope (vsm), kept for existing scopes until vsm's spaces
-home/.local/lib/vsm.d/op/          vsm's 1password plugin, 1password.sh (one link)
+home/.local/lib/vsm.d/1password/   vsm's 1password plugin, 1password.sh (one link)
 home/.ssh/config.d/99-op.conf      IdentityAgent -> 1Password agent socket (macOS only: links: in package.yml)
 home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in package.yml)
 install.sh                         sshd AcceptEnv drop-in (no onboarding steps: invariant 8)
@@ -74,7 +74,7 @@ registration needs no guard: without stack/ssh the event never fires.
 
 ## vsm's plugin
 
-`home/.local/lib/vsm.d/op/1password.sh` is the `1password` type of stack/vsm (whose README has
+`home/.local/lib/vsm.d/1password/1password.sh` is the `1password` type of stack/vsm (whose README has
 the contract): what opm knows about 1Password, for vsm's user scope. vsm sources it; its
 functions are `vsm_1password_*`, its helpers `_vsm_1password_*`. It declares `vault_stamp` (the
 vault's description holds `anfs: <kind>, <purpose>`) and `item_move`, not `remote_identity`
@@ -118,9 +118,9 @@ call, and vsm's test helper puts a `jq` that fails first on PATH.
 ## Testing
 
 ```bash
-bats packages/op/tests/ssh-hook.bats   # under bash 5.2+ and zsh
-bats packages/op/tests/opm.bats
-bats packages/op/tests/vsm-plugin.bats # the plugin; stack/vsm's suites with it (~50 s)
+bats packages/1password/tests/ssh-hook.bats   # under bash 5.2+ and zsh
+bats packages/1password/tests/opm.bats
+bats packages/1password/tests/vsm-plugin.bats # the plugin; stack/vsm's suites with it (~50 s)
 ```
 
 Offline, stubbed; the first two under a second. Keep them that way — no test should require a

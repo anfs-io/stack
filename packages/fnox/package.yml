@@ -1,4 +1,4 @@
-version: 0.4.6
+version: 0.4.7
 author: rjayroach
 description: fnox, for secrets resolved per directory (1Password and others)
 categories: [pde]

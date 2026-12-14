@@ -13,7 +13,7 @@ unset "${!OP_@}"
 not() { ! "$@"; }
 
 vsm_setup() {
-  # this file's package (another package's suite may load it: stack/op's)
+  # this file's package (another package's suite may load it: stack/1password's)
   VSM_PKG=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd -P)
   VSM="$VSM_PKG/home/.local/bin/vsm"
   STACK=$(cd "$VSM_PKG/../.." && pwd -P)

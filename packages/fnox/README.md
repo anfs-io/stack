@@ -136,7 +136,7 @@ where you are, and `fnox list --sources` which file each secret comes from.
 
 ## Remote hosts
 
-Install the same packages there. With stack/op, ssh from a directory linked with `opm link`
+Install the same packages there. With stack/1password, ssh from a directory linked with `opm link`
 forwards a 1Password service account token, and fnox on the far side resolves the same files
 with it. A service account cannot read your Private vault, so keep what remote hosts need in a
 shared vault.

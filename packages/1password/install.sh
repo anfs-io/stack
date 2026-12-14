@@ -50,7 +50,7 @@ _op_sshd_accept_env() {
     return 0
   fi
 
-  printf '# ppm stack/op: accept the service account token forwarded by the ssh hook\n%s\n' "$_OP_ACCEPT_ENV" \
+  printf '# ppm stack/1password: accept the service account token forwarded by the ssh hook\n%s\n' "$_OP_ACCEPT_ENV" \
     | sudo -n tee "$_OP_SSHD_DROPIN" >/dev/null || { user_message "Could not write $_OP_SSHD_DROPIN"; return 0; }
   sudo -n chmod 0644 "$_OP_SSHD_DROPIN" 2>/dev/null
 

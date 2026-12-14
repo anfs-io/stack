@@ -4,7 +4,7 @@
 # vsm knows your backend accounts (~/.config/vsm/accounts.yml), the vaults working secrets live in
 # (vaults.yml) and the rules that hold over them, so nobody hand-writes a fnox provider block or
 # a vault policy. A backend is a plugin, shipped by its package in ~/.local/lib/vsm.d/<package>/
-# (stack/op's 1password); vsm's own libraries are ~/.local/lib/vsm/:
+# (stack/1password's 1password); vsm's own libraries are ~/.local/lib/vsm/:
 #   plugin.sh   finding, registering and calling plugins
 #   files.sh    accounts.yml and vaults.yml: read, checked, written
 #   source.sh   the source vsm writes them in (it follows their links)
@@ -237,8 +237,8 @@ cli_help_epilogue() {
   cat <<'EOF'
 Your files: ~/.config/vsm/accounts.yml and vaults.yml, linked from your source's
 packages/vsm/ (vsm init makes them). vsm writes them there and never commits.
-Plugins: ~/.local/lib/vsm.d/<package>/<type>.sh, one per backend (stack/op:
-1password).
+Plugins: ~/.local/lib/vsm.d/<package>/<type>.sh, one per backend
+(stack/1password: 1password).
 EOF
 }
 

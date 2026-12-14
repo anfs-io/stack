@@ -3,14 +3,14 @@
 vsm knows your backend accounts, the vaults your working secrets live in and the rules that hold
 over them, so nobody hand-writes a fnox provider block, a secret reference or a vault policy. It is
 generic: a backend (1Password, and later Bitwarden or KeePass) is a plugin its own package ships.
-stack/op ships the 1Password one.
+stack/1password ships the 1Password one.
 
 The design is `units/vsm.md` in anfs-dev's docs; this README is what is built.
 
 ## Getting started
 
 ```sh
-ppm install vsm op            # vsm, and the 1Password plugin
+ppm install vsm 1password     # vsm, and the 1Password plugin
 vsm init                      # your accounts, from the backends: asks which to add, and their names
 ppm install <source>/vsm      # links the files init made in your source (init -y runs it)
 vsm vault add rjayroach-dev --purpose dev
@@ -181,7 +181,7 @@ generate: a project's own, `opm link`'s `opm`) it may be in any account of the t
 
 A backend's package ships `home/.local/lib/vsm.d/<package>/<type>.sh`, linked as one directory
 (`links: [.local/lib/vsm.d/<package>/]`), and declares itself in its package.yml as
-`meta: {vsm: {backend: <type>}}` (stack/op: `1password`). That is how vsm's onboarding step
+`meta: {vsm: {backend: <type>}}` (stack/1password: `1password`). That is how vsm's onboarding step
 (`anfs onboard`'s `backend`, `install.sh`) finds the backends before any is installed: its
 question's choices are `ppm list --all --meta vsm.backend`, and the pick is installed. vsm sources every `~/.local/lib/vsm.d/*/*.sh`, by
 package then file, when a command needs the backends (not for help or completion). A file
@@ -237,7 +237,7 @@ operation's arguments, and the tests check no value is among them, nor in any ou
 the temp HOME's state; the value of a new item goes through stdin or the terminal, as `item add`'s. A `jq` that
 fails is first on PATH: vsm and its plugins read JSON with yq. A suite selects another plugin with
 `VSM_TEST_PLUGIN=<its plugin.bash>`, which defines `PT`, `plugin_setup`, `test_ref`,
-`provider_lines` and `plugin_argv`: stack/op runs this whole suite
+`provider_lines` and `plugin_argv`: stack/1password runs this whole suite
 against the 1password plugin, its `op` stub serving the same backend files. `providers.bats`
 runs the real fnox, when it is on PATH, to check that it loads the generated providers, and
 `item.bats` and `status.bats` to check `--dir` (plain values in the temp HOME).

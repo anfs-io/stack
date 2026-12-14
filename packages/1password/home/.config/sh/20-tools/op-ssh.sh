@@ -1,4 +1,4 @@
-# op-ssh.sh — forward the 1Password service account token to the remote host (stack/op).
+# op-ssh.sh — forward the 1Password service account token to the remote host (stack/1password).
 # Portable: bash 5.2 and zsh.
 #
 # A handler for stack/ssh's ssh.connecting event, so plain `ssh` carries the token: there is no

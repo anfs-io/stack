@@ -241,8 +241,8 @@ ANFS_SHELL='' "$BASH" --norc --noprofile -c \
 
 (stack/git's `install.sh` and `git-account`.)
 
-**Remote hosts** (ADR op-001, stack/op). The same values files are installed there and resolve
-through `op` authenticated by the service account token stack/op's ssh hook forwards from a
+**Remote hosts** (ADR op-001, stack/1password). The same values files are installed there and resolve
+through `op` authenticated by the service account token stack/1password's ssh hook forwards from a
 linked directory. A service account cannot read a Private vault, so a secret in Private (say,
 avante's key) resolves on the workstation only; the wrapper warns once and runs the command
 without it.
@@ -251,7 +251,7 @@ without it.
 
 1. No secret is exported into an interactive shell: package secrets are `env = "exec"` and reach
    a command through `fnox_wrap` only.
-2. Never declare `OP_SERVICE_ACCOUNT_TOKEN` outside a directory `fnox.toml` (stack/op's AGENTS.md).
+2. Never declare `OP_SERVICE_ACCOUNT_TOKEN` outside a directory `fnox.toml` (stack/1password's AGENTS.md).
 3. Never print a value while checking one: `fnox check`, `fnox list`, or a length,
    `fnox exec --only GH_TOKEN -- sh -c 'echo ${#GH_TOKEN}'`.
 4. `fnox.sh` runs no fnox at load time.

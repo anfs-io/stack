@@ -532,7 +532,7 @@ token to remote hosts.")
     printf '# Written by %s on %s.\n#\n' "$CLI_TOOL" "$(date +%Y-%m-%d)"
     printf '# env = false on the token keeps it out of the environment, so nothing\n'
     printf '# started here (editor, language server, agent) can read it. The ssh hook\n'
-    printf '# in stack/op materialises it for the ssh process alone.\n'
+    printf '# in stack/1password materialises it for the ssh process alone.\n'
     if (( ${#HOSTS[@]} )); then printf '#\n# Hosts this scope is used with: %s\n' "${HOSTS[*]}"; fi
     printf '\n'
     opm_fnox_body

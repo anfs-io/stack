@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # The steps stack/git and stack/ssh bring to `anfs onboard`: one walk through both, since each
-# reads what the other found (the key, who you are on GitHub). stack/op brings none (removed in
+# reads what the other found (the key, who you are on GitHub). stack/1password brings none (removed in
 # secrets/03: secrets setup is vsm's). The real anfs and ppm commands run in a temp $HOME with
 # this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
 # Needs the anfs repo beside this one (sources/core or sources/anfs), or $ANFS_REPO.
@@ -74,7 +74,7 @@ case "\$1 \$2" in
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
         */anfs) ln -sf "$SOURCES/\${arg%%/*}/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
-        stack/op) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/stack/packages/op/home/.local/lib/vsm.d/op" "$HOME/.local/lib/vsm.d/op" ;;
+        stack/1password) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/stack/packages/1password/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password" ;;
       esac
     done ;;
 esac
@@ -123,14 +123,14 @@ col() { awk -F'\t' -v s="$1" -v c="$2" '$1 == s { print $c }' <<< "$output"; }
 state() { col "$1" 3; }
 order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf "%s ", $1 }' <<< "$output"; }
 
-@test "not installed: bitwarden, git, ssh and vsm are on offer (op offers nothing), and bring no steps" {
+@test "not installed: bitwarden, git, ssh and vsm are on offer (1password offers nothing), and bring no steps" {
   onboard --check
   [[ "$(col packages 4)" == "on offer: stack/bitwarden stack/git stack/ssh stack/vsm (--install)" ]]
   [ "$(order)" = "shell packages repo " ]
 }
 
-@test "the steps of git and ssh, in the order their before and after give; op installed brings none" {
-  installed git ssh op
+@test "the steps of git and ssh, in the order their before and after give; 1password installed brings none" {
+  installed git ssh 1password
   onboard --check
   [ "$(order)" = "shell packages identity key access github repo publish " ]
   [ "$(col github 2)" = stack/git ]
@@ -306,9 +306,9 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "vsm: its backends are the packages the sources declare (meta.vsm.backend), installed when picked" {
   installed vsm
-  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '2'
-  [[ "$output" == *"1) stack/bitwarden"*"bitwarden"*"2) stack/op"*"1password"* ]]
-  grep -qx "install --by manual stack/op" "$PPMLOG"
+  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '1'
+  [[ "$output" == *"1) stack/1password"*"1password"*"2) stack/bitwarden"*"bitwarden"* ]]
+  grep -qx "install --by manual stack/1password" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [[ "$(col backend 4)" == "1password (next: vsm init, your accounts)" ]]
   : > "$PPMLOG"
@@ -329,7 +329,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect <<< $'-\n4\n1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n'
   [ "$status" -eq 0 ]
   local f="$HOME/.config/anfs/answers.yml"
-  [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "stack/bitwarden stack/op" ]
+  [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "stack/1password stack/bitwarden" ]
   [ "$(yq -r '.answers."bitwarden-email"' "$f")" = ada@example.com ]
   [ "$(yq -r '.answers."bitwarden-unattended"' "$f")" = yes ]
   [ "$(yq -r '.answers."bitwarden-client-id"' "$f")" = user.ab12-cd ]
@@ -342,8 +342,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "vsm: applying both backends installs both; bitwarden's step is a stub until vsm/05" {
   installed vsm
-  onboard -y --repo skip --backend stack/op --backend stack/bitwarden --bitwarden-email ada@example.com
-  grep -qx "install --by manual stack/op stack/bitwarden" "$PPMLOG"
+  onboard -y --repo skip --backend stack/1password --backend stack/bitwarden --bitwarden-email ada@example.com
+  grep -qx "install --by manual stack/1password stack/bitwarden" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [ "$(state bitwarden)" = optional ]
   [[ "$(col bitwarden 4)" == "Bitwarden integration: vsm/05 (not built yet)"* ]]

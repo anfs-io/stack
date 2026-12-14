@@ -6,7 +6,7 @@ ssh config fragments into `~/.ssh/config.d/`, and wraps `ssh` so packages extend
 
 The `Include` is appended to your own `~/.ssh/config` (once; ssh dictates the file): the one
 edit of a person's config file an install makes, accepted in core's AGENTS.md ("Where files
-go"). Fragments are linked files (stack/op's `99-op.conf`, core/pmm's `05-pmm.conf`, which only
+go"). Fragments are linked files (stack/1password's `99-op.conf`, core/pmm's `05-pmm.conf`, which only
 includes pmm's state file of running machines); nothing writes into `config.d/` as it runs.
 
 ## ssh events
@@ -76,7 +76,7 @@ the chain: the wrapper is never its own `_ssh_next`.
 
 | Package | `ssh.connecting` | `ssh.disconnected` |
 |---|---|---|
-| stack/op | forwards `OP_SERVICE_ACCOUNT_TOKEN` to the remote | |
+| stack/1password | forwards `OP_SERVICE_ACCOUNT_TOKEN` to the remote | |
 | stack/ghostty | per-host background colour and tab title | puts them back |
 
 `anfs_on --list ssh.connecting` shows what is registered in this shell.

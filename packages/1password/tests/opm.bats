@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # opm, against a stubbed `op`. No network, no 1Password account.
-# Run: bats packages/op/tests/opm.bats
+# Run: bats packages/1password/tests/opm.bats
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
 # its last line (bash's errexit ignores a negated command); a call to not fails it anywhere.

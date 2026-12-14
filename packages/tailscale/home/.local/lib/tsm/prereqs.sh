@@ -37,7 +37,7 @@ ${bold}3. Store the secret in 1Password${nc}
      TS_AUTHKEY = { provider = "onepass", value = "op://<vault>/tailscale-oauth/credential", env = "exec" }
 
    ${dim}A bare value = "op://..." resolves through the 1Password provider too; naming
-   provider matters only when more than one provider is configured. See stack/op's README.${nc}
+   provider matters only when more than one provider is configured. See stack/1password's README.${nc}
 
 $(_prereq_ssh_acl_section "$bold" "$dim" "$nc")
 
