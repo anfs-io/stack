@@ -65,10 +65,12 @@ cli_cmd set "Reconcile an already-joined node with the config (no re-auth)" \
   --opt "-n --dry-run: Print what would run; touch nothing" \
   --opt "-y --yes: Do not ask"
 cli_cmd status "Tailnet status for this node; what follows goes on to tailscale status" \
-  --passthrough --arg "[word...]"
-cli_cmd show "Render the flags the config produces, secret masked"
+  --passthrough --arg "[word...]" --detail text
+cli_cmd show "Render the flags the config produces, secret masked" \
+  --detail "hostname:Name config join set ownership tags[]:- join_flags[]:- set_flags[]:-"
 cli_cmd prereqs "The manual tailnet setup, plus what can be checked from here"
-cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode"
+cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode" \
+  --detail "config cache tailscale version daemon key_handoff key_handoff_forced?:- fnox fnox_config:- prereq_ack:Prereq_ack"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -199,15 +201,24 @@ cmd_show() {
   load_config
   check_unknown_keys
   build_join_flags
-  printf 'config:  %s\n' "$(anfs_display "$TSM_CONFIG")"
-  printf 'join:    tailscale up --auth-key=<TS_AUTHKEY> %s\n' "${TS_FLAGS[*]:-}"
+  # lib/anfs/detail.sh; the flags as lists in --json, the ownership a word and what it means
+  local -a join_flags
+  join_flags=(${TS_FLAGS[@]+"${TS_FLAGS[@]}"})
+  anfs_field hostname "$CFG_HOSTNAME"
+  anfs_field config "$TSM_CONFIG"
+  anfs_field join "tailscale up --auth-key=<TS_AUTHKEY> ${TS_FLAGS[*]:-}"
   build_flags
-  printf 'set:     tailscale set %s\n' "${TS_FLAGS[*]:-}"
+  anfs_field set "tailscale set ${TS_FLAGS[*]:-}"
   if [[ -n "$CFG_TAGS" ]]; then
-    printf '\nThis node will be TAGGED (%s): owned by the tailnet, key expiry disabled.\n' "$CFG_TAGS"
+    anfs_field ownership tagged "$CFG_TAGS: owned by the tailnet, key expiry disabled"
   else
-    printf '\nThis node will be USER-OWNED: its key expires in 180 days and needs a browser to renew.\n'
+    anfs_field ownership user-owned "its key expires in 180 days and needs a browser to renew"
   fi
+  # shellcheck disable=SC2086 # the tags, one word each
+  anfs_items tags $CFG_TAGS
+  anfs_items join_flags ${join_flags[@]+"${join_flags[@]}"}
+  anfs_items set_flags ${TS_FLAGS[@]+"${TS_FLAGS[@]}"}
+  anfs_detail
 }
 
 cmd_status() {
@@ -217,29 +228,41 @@ cmd_status() {
 }
 
 cmd_info() {
-  printf 'config:      %s%s\n' "$(anfs_display "$TSM_CONFIG")" "$([[ -f "$TSM_CONFIG" ]] || printf ' (missing)')"
-  printf 'cache:       %s\n' "$(anfs_display "$TSM_CACHE")"
-  printf 'tailscale:   %s\n' "${TAILSCALE_BIN:-not found}"
+  # lib/anfs/detail.sh
+  anfs_field config "$TSM_CONFIG" "$([[ -f "$TSM_CONFIG" ]] || echo missing)"
+  anfs_field cache "$TSM_CACHE"
+  anfs_field --text "${TAILSCALE_BIN:-not found}" tailscale "${TAILSCALE_BIN:-}"
   if [[ -n "${TAILSCALE_BIN:-}" ]]; then
-    printf 'version:     %s\n' "$("$TAILSCALE_BIN" version 2>/dev/null | head -1)"
-    printf 'daemon:      %s\n' "$(daemon_ready && echo 'responding' || echo 'not responding')"
-    printf 'key handoff: %s%s\n' "$(authkey_mode)" \
-      "$([[ -n "${TSM_AUTHKEY_MODE:-}" ]] && printf ' (forced by TSM_AUTHKEY_MODE)' || printf ' (probed)')"
+    anfs_field version "$("$TAILSCALE_BIN" version 2>/dev/null | head -1)"
+    anfs_field daemon "$(daemon_ready && echo 'responding' || echo 'not responding')"
+    if [[ -n "${TSM_AUTHKEY_MODE:-}" ]]; then
+      anfs_field key_handoff "$(authkey_mode)" "forced by TSM_AUTHKEY_MODE"
+      anfs_field key_handoff_forced true
+    else
+      anfs_field key_handoff "$(authkey_mode)" "probed"
+      anfs_field key_handoff_forced false
+    fi
   fi
   if command -v fnox >/dev/null 2>&1; then
-    printf 'fnox:        %s' "$(fnox version 2>/dev/null | head -1 || echo installed)"
-    uses_fnox && printf ' (config in %s)' "$TSM_FNOX_DIR"
-    printf '\n'
+    local fv
+    fv=$(fnox version 2>/dev/null | head -1 || echo installed)
+    if uses_fnox; then
+      anfs_field fnox "${fv:-installed}" "config in $(anfs_display "$TSM_FNOX_DIR")"
+      anfs_field fnox_config "$TSM_FNOX_DIR"
+    else
+      anfs_field fnox "${fv:-installed}"
+    fi
   else
-    printf 'fnox:        not installed (export TS_AUTHKEY by hand)\n'
+    anfs_field --text "not installed" fnox "" "export TS_AUTHKEY by hand"
   fi
   if [[ -f "$TSM_CONFIG" ]] && load_config 2>/dev/null; then
     if ack_is_current; then
-      printf 'prereq ack:  %s\n' "$(awk -F= '$1=="acknowledged_at"{print $2}' "$(ack_file)" 2>/dev/null)"
+      anfs_field prereq_ack "$(awk -F= '$1=="acknowledged_at"{print $2}' "$(ack_file)" 2>/dev/null)"
     else
-      printf 'prereq ack:  none for this config (tsm join will ask)\n'
+      anfs_field --text none prereq_ack "" "for this config: tsm join will ask"
     fi
   fi
+  anfs_detail
 }
 
 # Already joined? `tailscale status --json` reports BackendState: Running, Stopped,

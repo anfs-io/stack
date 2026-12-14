@@ -66,7 +66,27 @@ EOF
 
 ack() { "$TSM" join --yes </dev/null >/dev/null 2>&1 || true; }
 
+# A path as the text shows it: ~ for $HOME (lib/anfs/detail.sh)
+disp() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+
 # --- flag translation ------------------------------------------------------
+
+@test "show: Name: first, the commands, the ownership; --json the flags as lists" {
+  run "$TSM" show
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "Name: testbox" ]
+  [ "${lines[1]}" = "Config: $(disp "$XDG_CONFIG_HOME")/tailscale/config.yml" ]
+  [[ "${lines[2]}" == "Join: tailscale up --auth-key=<TS_AUTHKEY> "*"--hostname=testbox"* ]]
+  [[ "${lines[3]}" == "Set: tailscale set "* ]]
+  [[ "${lines[4]}" == "Ownership: tagged (tag:server: owned by the tailnet, key expiry disabled)" ]]
+  run "$TSM" show --json
+  [ "$(yq -p json -r '.hostname' <<< "$output")" = testbox ]
+  [ "$(yq -p json -r '.ownership' <<< "$output")" = tagged ]
+  [ "$(yq -p json -r '.tags | join(",")' <<< "$output")" = "tag:server" ]
+  [ "$(yq -p json -r '.join_flags[] | select(. == "--hostname=testbox")' <<< "$output")" = "--hostname=testbox" ]
+  [ "$(yq -p json -r '.set_flags[] | select(test("advertise-tags"))' <<< "$output")" = "" ]
+}
+
 
 @test "config keys become tailscale flags" {
   run "$TSM" show
@@ -83,7 +103,7 @@ ack() { "$TSM" join --yes </dev/null >/dev/null 2>&1 || true; }
 
 @test "tags are join-only and never reach tailscale set" {
   run "$TSM" show
-  local setline; setline="$(echo "$output" | grep '^set:')"
+  local setline; setline="$(echo "$output" | grep '^Set:')"
   [[ "$setline" != *"advertise-tags"* ]]
 }
 
@@ -237,7 +257,11 @@ ack() { "$TSM" join --yes </dev/null >/dev/null 2>&1 || true; }
   # `tailscale status` exits non-zero when logged out; under pipefail that once read
   # as a dead daemon, which would block the very first join.
   run "$TSM" info
-  [[ "$output" == *"daemon:      responding"* ]]
+  [[ "$output" == *"Daemon: responding"* ]]
+  run "$TSM" info --json
+  [ "$(yq -p json -r '.daemon' <<< "$output")" = responding ]
+  [ "$(yq -p json -r '.key_handoff_forced' <<< "$output")" = false ]
+  [ "$(yq -p json -r '.config' <<< "$output")" = "$XDG_CONFIG_HOME/tailscale/config.yml" ]
 }
 
 # --- misc ------------------------------------------------------------------
@@ -299,8 +323,8 @@ ack() { "$TSM" join --yes </dev/null >/dev/null 2>&1 || true; }
 
 @test "the tailnet config is under TSM_TAILSCALE_HOME; tsm's own cache under ~/.cache/tsm" {
   run "$TSM" info
-  [[ "$output" == *"config:      $XDG_CONFIG_HOME/tailscale/config.yml"* ]]
-  [[ "$output" == *"cache:       $XDG_CACHE_HOME/tsm"* ]]
+  [[ "$output" == *"Config: $(disp "$XDG_CONFIG_HOME")/tailscale/config.yml"* ]]
+  [[ "$output" == *"Cache: $(disp "$XDG_CACHE_HOME")/tsm"* ]]
   mkdir -p "$TMP/elsewhere"
   write_config other
   mv "$XDG_CONFIG_HOME/tailscale/config.yml" "$TMP/elsewhere/config.yml"
@@ -313,7 +337,7 @@ ack() { "$TSM" join --yes </dev/null >/dev/null 2>&1 || true; }
   mkdir -p "$XDG_CONFIG_HOME/tsm"
   printf 'TSM_AUTHKEY_MODE=argv\n' > "$XDG_CONFIG_HOME/tsm/tsm.local.env"
   run "$TSM" info
-  [[ "$output" == *"(forced by TSM_AUTHKEY_MODE)"* ]]
+  [[ "$output" == *"Key handoff: argv (forced by TSM_AUTHKEY_MODE)"* ]]
   rm "$XDG_CONFIG_HOME/tsm/tsm.local.env"
   run "$TSM" info
   [[ "$output" == *"(probed)"* ]]
