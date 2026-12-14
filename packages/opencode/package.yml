@@ -1,9 +1,14 @@
-version: 0.2.0
+version: 0.2.1
 author: rjayroach
 description: opencode, the coding agent, installed by mise
 categories: [ai]
 meta:
   agent: opencode
+  # opencode reads the shared folders itself (~/.agents, ~/.claude; .agents, .claude and .opencode
+  # from the cwd up): a source's skill linked in .agents/skills needs no link of its own
+  skills:
+    user: ~/.agents/skills
+    project: .agents/skills
   # Provider keys opencode reads from the environment (its catalog, models.dev's `env` per provider):
   # the providers pi's list has too, under the same names. Not GITHUB_TOKEN (Copilot: gh's token
   # would reach opencode) nor the clouds' multi-variable credentials (AWS_*, Azure, Vertex).

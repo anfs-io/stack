@@ -1,9 +1,14 @@
-version: 0.1.4
+version: 0.1.5
 author: rjayroach
 description: pi, the coding agent, installed by mise
 categories: [ai]
 meta:
   agent: pi
+  # pi reads ~/.agents/skills and .agents/skills (cwd up to the repository root) itself, following
+  # linked skill directories (pi's docs/skills.md): no link of its own
+  skills:
+    user: ~/.agents/skills
+    project: .agents/skills
   # Every provider key pi reads from the environment: the table in pi's docs/providers.md (pi 1.9),
   # providers with one key. stack/fnox wraps pi with them; one no fnox file declares costs nothing.
   fnox:
