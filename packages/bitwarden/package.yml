@@ -1,7 +1,7 @@
-version: 0.2.0
+version: 0.3.0
 author: rjayroach
 title: Bitwarden
-description: "Bitwarden plumbing: the bw CLI and vsm's onboarding for it (plugin: vsm/05)"
+description: "Bitwarden plumbing: the bw CLI, vsm's plugin, unlock and its session agent"
 categories: [pde]
 # bitwarden-cli is a plain formula, so the same on macOS and Linux
 brew: [bitwarden-cli]
@@ -10,12 +10,17 @@ brew: [bitwarden-cli]
 depends:
   - fnox
   - vsm
+# vsm.d/bitwarden is vsm's bitwarden plugin; lib/bitwarden the library the plugin and the tool
+# share (the session, the keychain)
+links:
+  - .local/lib/vsm.d/bitwarden/
+  - .local/lib/bitwarden/
 # A vsm backend: vsm's onboarding offers the packages that declare one (ppm list --meta vsm.backend)
 meta:
   vsm:
     backend: bitwarden
-# anfs onboard's step (install.sh): only declared for now, so `anfs onboard --collect` asks it;
-# applying it is a stub until vsm/05 builds the plugin and the real bw login, unlock and keychain.
+# anfs onboard's step (install.sh): only declared, so `anfs onboard --collect` asks it; applying it
+# is still a stub (out of vsm/05's scope: bitwarden login, apikey set and unlock do it by hand).
 # What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text")
 onboard:
   offer: "Bitwarden, for the passwords and keys your tools use"

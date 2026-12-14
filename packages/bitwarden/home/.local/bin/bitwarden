@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+# bitwarden — your Bitwarden login and its session, for vsm and fnox (stack/bitwarden)
+#
+# An anfs tool (core's libraries: help, the check of the line, completion, --json, -d, --version,
+# the log, the exit codes). What it keeps and where, the session's life and the agent: its
+# library, ~/.local/lib/bitwarden/session.sh, and the package's README. anfs-dev's
+# units/vsm/05-bitwarden has the decisions (6, 7): the master password is typed to bw itself, once
+# a session, and never kept; the session is kept in the OS keychain until `bitwarden lock`, its
+# timeout (BITWARDEN_SESSION_TTL), logout or a restart; the API key, for logging in again without
+# 2FA, is kept there too, never in a file.
+set -euo pipefail
+# A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+
+if [[ ! -f "$HOME/.local/lib/anfs/table.sh" ]]; then
+  echo "bitwarden: ~/.local/lib/anfs is missing or out of date; install core/anfs again" >&2
+  exit 69
+fi
+# The bash floor, first: re-execs under bash 5 when this is macOS's 3.2 (lib/anfs/bash.sh)
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/bash.sh"
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/paths.sh"
+for _lib in log.sh cli.sh table.sh config.sh; do
+  # shellcheck source=/dev/null
+  source "$ANFS_LIB_DIR/$_lib"
+done
+unset _lib
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/bitwarden/session.sh"
+
+# bitwarden's directories and its settings (~/.config/bitwarden/bitwarden.env, then
+# bitwarden.local.env, the environment over both)
+anfs_tool_paths bitwarden
+
+CLI_TOOL=bitwarden
+CLI_DESCRIPTION="Your Bitwarden login and its session, for vsm and fnox"
+CLI_COMMON="status unlock lock login"
+
+_bw_profile_opt=(--opt "--profile PROFILE: bw's login to use (default: BITWARDEN_PROFILE, else default)")
+cli_cmd status "Locked or unlocked, and until when" \
+  "${_bw_profile_opt[@]}" \
+  --example "bitwarden status" \
+  --detail "account profile state until left server agent api_key:API_key"
+cli_cmd unlock "Unlock: bw asks your master password; kept until it ends
+
+bw itself asks for the master password (never kept). Its session is kept in this
+machine's keychain, where fnox and vsm read it, until bitwarden lock, its
+timeout (BITWARDEN_SESSION_TTL, 12h), logout or a restart. Needs a terminal." \
+  "${_bw_profile_opt[@]}" --example "bitwarden unlock"
+cli_cmd lock "End the session now (bw lock, the keychain's copy)" \
+  --example "bitwarden lock"
+cli_cmd login "Log in to Bitwarden, at a terminal or with --apikey
+
+At a terminal, bw asks your email, master password and 2FA, and the session is
+kept as unlock keeps it. --apikey logs in with the API key in the keychain
+(bitwarden apikey set), no 2FA, and leaves it locked: bitwarden unlock next." \
+  --opt "--apikey: With the API key kept in the keychain" \
+  "${_bw_profile_opt[@]}" --arg "[email]" \
+  --example "bitwarden login me@example.com" --example "bitwarden login --apikey"
+cli_cmd logout "Log out of Bitwarden (the session ends first)" "${_bw_profile_opt[@]}"
+cli_group apikey "The API key, kept in the keychain"
+cli_cmd "apikey set" "Keep the API key in the keychain: the secret from a prompt or stdin
+
+On the Bitwarden website: Settings, Security, Keys, View API key. The secret is
+asked hidden at a terminal, else read from stdin; never an argument or a file." \
+  --opt "--client-id ID: Its client_id (user.<uuid>); asked when not given" \
+  --example "printf %s \"\$SECRET\" | bitwarden apikey set --client-id user.0f3a… -y"
+cli_cmd "apikey rm" "Forget the API key: its keychain entries ended"
+cli_cmd agent "The session agent, run by its service
+
+Run by the service stack/bitwarden installs (launchd io.anfs.bitwarden, systemd
+anfs-bitwarden.service), not by hand. Starting (login), it ends a session left
+from before; it checks the timeout each 30 seconds; stopped (logout), it locks."
+anfs_config_declare
+cli_standard
+
+# --- helpers --------------------------------------------------------------------------------------
+
+_bw_profile() { REPLY=${CLI_OPT[profile]:-${BITWARDEN_PROFILE:-default}}; }
+
+_bw_terminal() { [[ -t 0 || "${ANFS_TEST_TERMINAL:-}" == 1 ]]; }
+
+# The session's timeout in seconds, into REPLY (0: none)
+_bw_ttl() {
+  local t="${BITWARDEN_SESSION_TTL:-12h}"
+  bitwarden_seconds "$t" || anfs_die "BITWARDEN_SESSION_TTL '$t': a duration like 30m, 12h, 1d (s m h d), or none"
+}
+
+# A time, for people: today's HH:MM, else the date too
+_bw_when() {
+  local e="$1" day
+  day=$(date -r "$e" +%F 2>/dev/null || date -d "@$e" +%F)
+  if [[ "$day" == "$(date +%F)" ]]; then date -r "$e" +%H:%M 2>/dev/null || date -d "@$e" +%H:%M
+  else date -r "$e" '+%F %H:%M' 2>/dev/null || date -d "@$e" '+%F %H:%M'; fi
+}
+
+_bw_iso() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# A number of seconds as 3h12m
+_bw_left() {
+  local s="$1" h m
+  (( s > 0 )) || { REPLY=0m; return; }
+  h=$(( s / 3600 )) m=$(( (s % 3600 + 59) / 60 ))
+  if (( m == 60 )); then h=$((h + 1)) m=0; fi
+  if (( h && m )); then REPLY="${h}h${m}m"; elif (( h )); then REPLY="${h}h"; else REPLY="${m}m"; fi
+}
+
+# bw with no BW_SESSION in its environment (it asks, or it reports locked)
+_bw_bare() { ( unset BW_SESSION; bitwarden_bw "$@" ); }
+
+# bw status for a profile (with the kept session, when there is one), into the BW_ST_* variables
+_bw_status() {
+  local p="$1" json sess=""
+  BW_ST_STATE="" BW_ST_EMAIL="" BW_ST_SERVER=""
+  ! bitwarden_session "$p" 2>/dev/null || sess=$REPLY
+  if [[ -n "$sess" ]]; then
+    json=$(BW_SESSION="$sess" bitwarden_bw "$p" --nointeraction status) || return 1
+  else
+    json=$(_bw_bare "$p" --nointeraction status) || return 1
+  fi
+  local line
+  line=$(yq -p json -o yaml -r '[(.status // ""), (.userEmail // ""), (.serverUrl // "" | sub("^[a-z]+://"; "") | sub("/.*$"; ""))] | join("\t")' <<< "$json") || return 1
+  IFS=$'\t' read -r BW_ST_STATE BW_ST_EMAIL BW_ST_SERVER <<< "$line"
+  [[ -n "$BW_ST_SERVER" ]] || BW_ST_SERVER=bitwarden.com
+}
+
+# The service: io.anfs.bitwarden (launchd) or anfs-bitwarden.service (systemd), its state into REPLY
+_bw_agent_state() {
+  if [[ ! -f "$ANFS_LIB_DIR/service.sh" ]]; then REPLY=unknown; return 0; fi
+  # shellcheck source=/dev/null
+  source "$ANFS_LIB_DIR/service.sh"
+  bitwarden_service_spec
+  anfs_service_state BITWARDEN_SVC
+  case "$REPLY" in
+    running*) REPLY=running ;;
+  esac
+}
+
+# Keep a session (stdin) for a profile: the keychain, the record, fnox's side; its end into REPLY
+# (epoch seconds, 0: none). 1 when the keychain would not take it.
+_bw_keep() {
+  local p="$1" ttl until=0
+  _bw_ttl; ttl=$REPLY
+  (( ttl == 0 )) || until=$(( $(date +%s) + ttl ))
+  bitwarden_kc_set BW_SESSION || return 1
+  bitwarden_state_write "$p" "$until"
+  bitwarden_fnox_import
+  [[ "$REPLY" != written ]] || anfs_info "Wrote ~/.local/state/fnox/imports.d/bitwarden.toml: fnox reads the session from the keychain (a new shell picks it up)"
+  REPLY=$until
+}
+
+_bw_said_until() {
+  local until="$1" what="$2"
+  if (( until == 0 )); then anfs_info "$what, until bitwarden lock (BITWARDEN_SESSION_TTL=none)"
+  else anfs_info "$what until $(_bw_when "$until") (bitwarden lock ends it sooner)"; fi
+  _bw_agent_state
+  [[ "$REPLY" == running || "$REPLY" == unknown ]] ||
+    anfs_warn "the agent that ends it at its timeout is $REPLY (ppm install bitwarden writes it); until it runs, bitwarden lock ends it"
+}
+
+# --- commands -------------------------------------------------------------------------------------
+
+cmd_status() {
+  local p now left="" until=""
+  bitwarden_need_bw || exit 69
+  _bw_profile; p=$REPLY
+  _bw_status "$p" || anfs_die "bw status failed for profile $p"
+  local state=$BW_ST_STATE
+  case "$state" in unauthenticated) state="logged out" ;; esac
+  if bitwarden_state_read && [[ "$BW_S_PROFILE" == "$p" ]] && [[ "$BW_ST_STATE" == unlocked ]]; then
+    if [[ "$BW_S_UNTIL" =~ ^[1-9][0-9]*$ ]]; then
+      now=$(date +%s)
+      until=$BW_S_UNTIL
+      _bw_left $(( until - now )); left=$REPLY
+    fi
+  fi
+  _bw_agent_state; local agent=$REPLY
+  local key=none
+  ! bitwarden_kc_get BW_CLIENTID >/dev/null 2>&1 || key=kept
+  anfs_field account "${BW_ST_EMAIL:-$p}"
+  anfs_field profile "$p"
+  anfs_field state "$state"
+  if [[ -n "$until" ]]; then anfs_field --text "$(_bw_when "$until")" until "$(_bw_iso "$until")"
+  elif [[ "$BW_ST_STATE" == unlocked ]]; then anfs_field --text "bitwarden lock" until ""
+  else anfs_field until ""; fi
+  anfs_field left "$left"
+  anfs_field server "$BW_ST_SERVER"
+  anfs_field agent "$agent"
+  anfs_field api_key "$key"
+  anfs_detail
+}
+
+cmd_unlock() {
+  local p s
+  bitwarden_need_bw || exit 69
+  _bw_profile; p=$REPLY
+  _bw_ttl
+  _bw_terminal || anfs_fail 77 "bw asks for your master password: run bitwarden unlock at a terminal"
+  _bw_status "$p" || anfs_die "bw status failed for profile $p"
+  [[ "$BW_ST_STATE" != unauthenticated ]] || anfs_fail_next 1 "bitwarden login" "not logged in to Bitwarden (profile $p)"
+  # Another profile's session ends first: fnox reads one
+  if bitwarden_state_read && [[ "$BW_S_PROFILE" != "$p" ]]; then bitwarden_lock; fi
+  # bw asks the password itself, on the terminal; --raw prints the session alone
+  s=$(_bw_bare "$p" unlock --raw) || { s=""; anfs_fail 1 "bw did not unlock"; }
+  [[ "$s" =~ ^[A-Za-z0-9+/=._-]+$ ]] || { s=""; anfs_fail 1 "bw printed no session"; }
+  _bw_keep "$p" < <(printf '%s' "$s") ||
+    { s=""; bitwarden_lock; anfs_fail 1 "the keychain did not take the session: locked again, nothing left unlocked"; }
+  local until=$REPLY
+  # bw's copy of the vault, fresh
+  BW_SESSION="$s" bitwarden_bw "$p" --nointeraction sync >/dev/null 2>&1 || anfs_warn "bw sync failed: what bw shows may be old"
+  s=""
+  _bw_said_until "$until" "Unlocked ${BW_ST_EMAIL:-$p}"
+  anfs_result profile "$p" state unlocked until "$( (( until )) && _bw_iso "$until")"
+}
+
+cmd_lock() {
+  bitwarden_lock
+  anfs_info "Locked: the session is ended (bw lock), and fnox's cache cleared"
+  anfs_result state locked
+}
+
+cmd_login() {
+  local p email="${1:-}" s
+  bitwarden_need_bw || exit 69
+  _bw_profile; p=$REPLY
+  _bw_status "$p" || anfs_die "bw status failed for profile $p"
+  if [[ "$BW_ST_STATE" != unauthenticated ]]; then
+    anfs_info "Logged in already: ${BW_ST_EMAIL:-profile $p} ($BW_ST_STATE)"
+    return 0
+  fi
+  [[ "$p" == default ]] || { bitwarden_appdata "$p"; mkdir -p "$REPLY"; }
+  if [[ -n "${BITWARDEN_SERVER:-}" ]]; then
+    bitwarden_bw "$p" --nointeraction config server "$BITWARDEN_SERVER" >/dev/null || anfs_die "bw config server $BITWARDEN_SERVER failed"
+  fi
+  if ${CLI_OPT[apikey]:-false}; then
+    local id secret
+    id=$(bitwarden_kc_get BW_CLIENTID) || anfs_fail_next 1 "bitwarden apikey set" "no API key in the keychain"
+    secret=$(bitwarden_kc_get BW_CLIENTSECRET) || anfs_fail_next 1 "bitwarden apikey set" "no API key secret in the keychain"
+    # in bw's environment only
+    BW_CLIENTID="$id" BW_CLIENTSECRET="$secret" bitwarden_bw "$p" --nointeraction login --apikey >/dev/null ||
+      { secret=""; anfs_fail 1 "bw login --apikey failed"; }
+    secret=""
+    _bw_status "$p" || true
+    anfs_info "Logged in as ${BW_ST_EMAIL:-profile $p} with the API key; locked: bitwarden unlock"
+    anfs_result profile "$p" state locked
+    return 0
+  fi
+  _bw_terminal || anfs_fail 77 "bw asks your password and 2FA: run bitwarden login at a terminal, or bitwarden login --apikey"
+  _bw_ttl
+  if bitwarden_state_read; then bitwarden_lock; fi
+  s=$(_bw_bare "$p" login ${email:+"$email"} --raw) || { s=""; anfs_fail 1 "bw did not log in"; }
+  [[ "$s" =~ ^[A-Za-z0-9+/=._-]+$ ]] || { s=""; anfs_fail 1 "bw printed no session"; }
+  _bw_keep "$p" < <(printf '%s' "$s") ||
+    { s=""; bitwarden_lock; anfs_fail 1 "the keychain did not take the session: locked again, nothing left unlocked"; }
+  local until=$REPLY
+  s=""
+  _bw_status "$p" || true
+  _bw_said_until "$until" "Logged in and unlocked ${BW_ST_EMAIL:-$p}"
+  anfs_result profile "$p" state unlocked until "$( (( until )) && _bw_iso "$until")"
+}
+
+cmd_logout() {
+  local p
+  bitwarden_need_bw || exit 69
+  _bw_profile; p=$REPLY
+  bitwarden_lock
+  bitwarden_bw "$p" --nointeraction logout >/dev/null 2>&1 || true
+  anfs_info "Logged out (profile $p)"
+  anfs_result profile "$p" state "logged out"
+}
+
+cmd_apikey_set() {
+  local id="${CLI_OPT[client-id]:-}" secret again
+  if [[ -z "$id" ]]; then
+    _bw_terminal || cli_usage_err "--client-id is needed without a terminal"
+    read -r -p "Your API key's client_id (user.…): " id
+  fi
+  [[ "$id" =~ ^(user|organization)\.[0-9A-Fa-f-]+$ ]] || cli_usage_err "--client-id: user.<uuid>, as the website shows it"
+  if _bw_terminal; then
+    printf 'Its client_secret (hidden): ' >&2
+    IFS= read -rs secret || true
+    printf '\nAgain: ' >&2
+    IFS= read -rs again || true
+    printf '\n' >&2
+    [[ "$secret" == "$again" ]] || { secret="" again=""; anfs_fail 1 "the two differ; nothing kept"; }
+    again=""
+  else
+    IFS= read -r -d '' secret || true
+    secret=${secret%$'\n'}
+  fi
+  [[ -n "$secret" ]] || anfs_fail 1 "no client_secret given; nothing kept"
+  printf '%s' "$id" | bitwarden_kc_set BW_CLIENTID || { secret=""; anfs_die "could not keep the API key in the keychain"; }
+  printf '%s' "$secret" | bitwarden_kc_set BW_CLIENTSECRET || { secret=""; anfs_die "could not keep the API key in the keychain"; }
+  secret=""
+  anfs_info "Kept the API key ($id) in this machine's keychain: bitwarden login --apikey uses it"
+  anfs_result client_id "$id" kept true
+}
+
+cmd_apikey_rm() {
+  bitwarden_kc_end BW_CLIENTID
+  bitwarden_kc_end BW_CLIENTSECRET
+  anfs_info "The API key is no longer kept here"
+  anfs_result kept false
+}
+
+# The service's loop. Starting, a session from before (another login, a restart) is ended; then
+# each 30 seconds, one past its timeout is; stopped (logout, shutdown), the session is ended.
+cmd_agent() {
+  _bw_agent_stop() { bitwarden_state_read && bitwarden_lock; exit 0; }
+  trap _bw_agent_stop TERM INT HUP
+  if bitwarden_state_read; then
+    anfs_info "a session from before this agent started: locked"
+    bitwarden_lock
+  fi
+  local tick="${BITWARDEN_AGENT_TICK:-30}"
+  while true; do
+    sleep "$tick" &
+    wait $! || true
+    if bitwarden_state_ended && [[ -n "$REPLY" ]]; then
+      anfs_info "the session ended ($REPLY): locked"
+      bitwarden_lock
+    fi
+    [[ -z "${BITWARDEN_AGENT_ONCE:-}" ]] || return 0
+  done
+}
+
+cli_dispatch "$@"

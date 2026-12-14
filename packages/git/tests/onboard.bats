@@ -343,13 +343,13 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   not grep -q install "$PPMLOG"
 }
 
-@test "vsm: applying both backends installs both; bitwarden's step is a stub until vsm/05" {
+@test "vsm: applying both backends installs both; bitwarden's step is still a stub (by hand: bitwarden login)" {
   installed vsm
   onboard -y --repo skip --backend stack/1password --backend stack/bitwarden --bitwarden-email ada@example.com
   grep -qx "install --by manual stack/1password stack/bitwarden" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [ "$(state bitwarden)" = optional ]
-  [[ "$(col bitwarden 4)" == "Bitwarden integration: vsm/05 (not built yet)"* ]]
+  [[ "$(col bitwarden 4)" == "Bitwarden onboarding: not applied yet (bitwarden login, then bitwarden unlock)"* ]]
 }
 
 @test "github and publish are confirm questions: --github and --publish, no skips the step" {

@@ -40,7 +40,7 @@ every one (`#NAME=default`, prefixed with the tool's name); a machine's values g
 `<tool>.local.env` beside it (core's AGENTS.md, "Configuration"), and has the `config` group:
 it sources `config.sh` when core has it and calls `anfs_config_declare` before `cli_standard`
 (`! declare -F anfs_config_declare >/dev/null || anfs_config_declare`). remotefs, ventoy, pikvm, tsm,
-opm, ovm and vsm do. Core's AGENTS.md has the
+opm, ovm, vsm and bitwarden do. Core's AGENTS.md has the
 rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log");
 core's `packages/ppm/home/.local/bin/ppm` is the model (its help, topics, lists and per-item
 output: units/cli/03), and each tool has `tests/*.bats`
@@ -57,7 +57,7 @@ and what a pmm machine names in `media:`. The catalog and the store have one com
 functions, not its commands. Its keys are in core's table.
 
 On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (1password), `remotefs`, `pikvm`, `ssh-key`
-(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus) and `vsm` (vsm). Not yet:
+(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus), `vsm` (vsm) and `bitwarden` (bitwarden). Not yet:
 `rpi-imager`, `firstmate`.
 
 | Command | Keys |
