@@ -71,7 +71,8 @@ cli_cmd mount "Mount what is not mounted yet" --alias up \
 cli_cmd umount "Unmount" --alias down \
   --opt "-a --all: Every mount that is mounted" \
   --opt "-f --force: Even when it is busy or not answering" --arg "[label...]"
-cli_cmd show "The definition, the sshfs command it makes, and its state" --arg "label"
+cli_cmd show "The definition, the sshfs command it makes, and its state" --arg "label" \
+  --detail "label:Name remote mountpoint state options[] command argv[]:-"
 cli_cmd path "Print a mount's mountpoint, or where mounts go by default" --arg "[label]"
 cli_cmd cd "Change to a mountpoint, mounting it first; no label: where mounts go (requires\n~/.config/sh/20-tools/remotefs.sh)" --arg "[label]"
 cli_cmd edit "Open the definitions in \$EDITOR"
@@ -408,12 +409,17 @@ cmd_show() {
   local -a argv
   load_mount "$1"
   mapfile -t argv < <(sshfs_argv)
-  printf 'label:       %s\n' "$M_LABEL"
-  printf 'remote:      %s\n' "$M_REMOTE"
-  printf 'mountpoint:  %s\n' "$M_MOUNTPOINT"
-  printf 'options:     %s\n' "${M_OPTIONS[*]:--}"
-  printf 'state:       %s\n' "$(state_of "$M_MOUNTPOINT")"
-  printf 'command:     %s\n' "${argv[*]}"
+  # lib/anfs/detail.sh: the list's keys (label, remote, mountpoint, state), then the options and
+  # the command (its words in --json: argv); a path under $HOME with ~ in the text (06's A7)
+  local cmd="${argv[*]}"
+  anfs_field label "$M_LABEL"
+  anfs_field remote "$M_REMOTE"
+  anfs_field mountpoint "$M_MOUNTPOINT"
+  anfs_field state "$(state_of "$M_MOUNTPOINT")"
+  anfs_field --text "${cmd//"$HOME"\//\~/}" command "$cmd"
+  anfs_items argv "${argv[@]}"
+  anfs_items options ${M_OPTIONS[@]+"${M_OPTIONS[@]}"}
+  anfs_detail
 }
 
 cmd_path() {

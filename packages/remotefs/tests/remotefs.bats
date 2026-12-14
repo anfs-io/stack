@@ -101,8 +101,21 @@ stub() {
   [ "$status" -eq 0 ]
   [ "$(yq -r '.web1-logs.mountpoint' "$CONFIG")" = "~/logs" ]
   run "$RFS" show web1-logs
-  [[ "$output" == *"options:     ro Port=2222"* ]]
-  [[ "$output" == *"command:     sshfs web1:/var/log $HOME/logs -o ro -o Port=2222"* ]]
+  [ "$output" = "Name: web1-logs
+Remote: web1:/var/log
+Mountpoint: ~/logs
+State: unmounted
+Command: sshfs web1:/var/log ~/logs -o ro -o Port=2222
+
+Options:
+  - ro
+  - Port=2222" ]
+  # --json: the list's keys, then options, command and its words, paths whole
+  run "$RFS" show web1-logs --json
+  [ "$(yq -p json -o json -I0 'keys' <<< "$output")" = '["label","remote","mountpoint","state","options","command","argv"]' ]
+  [ "$(yq -p json -r '.mountpoint' <<< "$output")" = "$HOME/logs" ]
+  [ "$(yq -p json -r '.argv[2]' <<< "$output")" = "$HOME/logs" ]
+  [ "$(yq -p json -r '.options | join(",")' <<< "$output")" = "ro,Port=2222" ]
 }
 
 @test "add refuses a label that exists, one that is not a label, a remote that is not one" {
