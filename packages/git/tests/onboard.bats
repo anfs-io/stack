@@ -58,7 +58,7 @@ setup() {
   # relies on; file add moves the file into the package and links it back, as the real one does.
   cat > "$HOME/.local/bin/ppm" <<SH
 #!/bin/bash
-if [ "\$1" = __onboard ]; then exec "$repo/packages/ppm/home/.local/bin/ppm" "\$@"; fi
+if [ "\$1" = __onboard ] || [ "\$1" = list ]; then exec "$repo/packages/ppm/home/.local/bin/ppm" "\$@"; fi
 echo "\$*" >> "$PPMLOG"
 case "\$1 \$2" in
   "file add")
@@ -66,12 +66,15 @@ case "\$1 \$2" in
     mkdir -p "\${dest%/*}" && mv "\$4" "\$dest" && ln -s "\$dest" "\$4" ;;
   install\ *)
     shift
+    by=""
     for arg in "\$@"; do
-      case "\$arg" in -*) continue ;; esac
+      [ "\$by" != next ] || { by="\$arg"; continue; }
+      case "\$arg" in --by) by=next; continue ;; -*) continue ;; esac
       mkdir -p "$INSTALLED/\${arg%%/*}"
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
         */anfs) ln -sf "$SOURCES/\${arg%%/*}/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
+        stack/op) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/stack/packages/op/home/.local/lib/vsm.d/op" "$HOME/.local/lib/vsm.d/op" ;;
       esac
     done ;;
 esac
@@ -120,9 +123,9 @@ col() { awk -F'\t' -v s="$1" -v c="$2" '$1 == s { print $c }' <<< "$output"; }
 state() { col "$1" 3; }
 order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf "%s ", $1 }' <<< "$output"; }
 
-@test "not installed: git and ssh are on offer (op offers nothing), and bring no steps" {
+@test "not installed: git, ssh and vsm are on offer (op offers nothing), and bring no steps" {
   onboard --check
-  [[ "$(col packages 4)" == "on offer: stack/git stack/ssh (--install)" ]]
+  [[ "$(col packages 4)" == "on offer: stack/git stack/ssh stack/vsm (--install)" ]]
   [ "$(order)" = "shell packages repo " ]
 }
 
@@ -299,4 +302,24 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   onboard -y --authorize all access
   [ "$(state access)" = "n/a" ]
   [ ! -e "$HOME/.ssh/authorized_keys" ]
+}
+
+@test "vsm: its backends are the packages the sources declare (meta.vsm.backend), installed when picked" {
+  installed vsm
+  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '1'
+  [[ "$output" == *"1) stack/op"*"1password"* ]]
+  grep -qx "install --by manual stack/op" "$PPMLOG"
+  [ "$(state backend)" = ok ]
+  [[ "$(col backend 4)" == "1password (next: vsm init, your accounts)" ]]
+  : > "$PPMLOG"
+  onboard -y backend
+  [ "$(state backend)" = ok ]
+  not grep -q install "$PPMLOG"
+}
+
+@test "vsm: -y alone picks no backend" {
+  installed vsm
+  onboard -y backend
+  [ "$(state backend)" = todo ]
+  not grep -q "install" "$PPMLOG"
 }

@@ -1,4 +1,4 @@
-version: 0.4.0
+version: 0.5.0
 author: rjayroach
 description: "1Password plumbing: the CLI, vsm's plugin, the ssh agent and token forwarding"
 categories: [pde]
@@ -16,6 +16,11 @@ depends:
   - vsm
 cask:
   macos: [1password, 1password-cli]
+# A vsm backend: vsm's onboarding offers the packages that declare one (ppm list --meta
+# vsm.backend), from the sources, installed or not
+meta:
+  vsm:
+    backend: 1password
 # The 1Password agent socket is macOS's; the CLI from mise is Linux's (the cask has it on macOS).
 # vsm.d/op is one link: vsm's 1password plugin
 links:

@@ -1,6 +1,6 @@
-version: 0.5.0
+version: 0.6.0
 author: rjayroach
-description: Your vaults and secrets for fnox, on any backend, a plugin per backend (vsm)
+description: "Your vaults and secrets for fnox, on any backend, a plugin per backend (vsm)"
 categories: [pde]
 # fnox reads the providers vsm generates ($XDG_STATE_HOME/fnox/imports.d/vsm.toml)
 depends:
@@ -9,3 +9,19 @@ depends:
 # ~/.local/lib/vsm is one link: vsm's libraries. Backends' plugins are their packages',
 # ~/.local/lib/vsm.d/<package>/ (stack/op's 1password)
 links: [.local/lib/vsm/]
+# anfs onboard's step (install.sh): a backend, picked from the packages the sources offer that
+# declare meta.vsm.backend (stack/op: 1password), and installed; vsm init then reads its accounts
+onboard:
+  offer: "Your vaults and secrets for fnox (vsm), on 1Password or another backend"
+  steps:
+    - name: backend
+      summary: Where your secrets are kept, a backend's package
+      after: [identity]
+      questions:
+        - name: backend
+          type: select
+          kind: PACKAGE
+          prompt: Where your secrets are kept (a backend's package, installed for vsm)
+          choices: {run: [ppm, list, --all, --meta, vsm.backend, "--columns=package,value"]}
+          check: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+          installs: true
