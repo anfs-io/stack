@@ -1,4 +1,4 @@
-version: 0.7.0
+version: 0.8.0
 author: rjayroach
 title: Secrets for your tools
 description: "Your vaults and secrets for fnox, on any backend, a plugin per backend (vsm)"

@@ -108,12 +108,13 @@ an argument.
 | `vsm vault create <name> [--account A]` | A declared vault that is `missing`, made with its stamp. There already: 73. Not declared: 1 |
 | `vsm vault add <name> --purpose dev\|ops [--kind user] [--account A] [-f]` | The entry into `vaults.yml`, then the vault made (or only stamped, when it is there). The rule: a user vault's account must be `remote: true`, or vsm says why and stops (`-f` adds it anyway). Declared already: 73 |
 | `vsm stamp <vault>\|--all` | Stamps vaults made by hand (`unstamped`) |
+| `vsm vault record <vault> [--account A]` | A type with a provider per vault (`vault_provider`: Bitwarden): writes the vault's own keys, as its plugin finds them in the backend (`vault_record`: Bitwarden's `collection`), into the source's `vaults.yml`, then fnox's providers; says what to commit. `vault add` and `vault create` do it themselves; this is for a vault made by hand, or one whose keys were lost |
 | `vsm item ls [VAULT] [--dir DIR]` | One row per item of every declared vault (or the one named), through its plugin: `ITEM STATUS VAULT ACCOUNT FIELDS UPDATED USED_BY`, `--json` adds `id` and `category`, with `fields` and `used_by` arrays. `FIELDS`: the names of the fields that hold something, never a value (a space in one is `_`). `USED_BY`: `<file>:<NAME>`, every fnox secret whose reference names the item, by title or id (below). STATUS: `ok` (used), `unused`, `missing` (a reference to an item the vault does not have: `ITEM` is the title or id it names). A vault that is missing or unreachable is said and skipped. `--account=roteoh` (the list's filter) shows one account's |
 | `vsm item add NAME --vault V [--field F] [--account A]` | Makes an item (1Password: an API Credential, field `credential`) in a declared vault. The value: a hidden prompt at a terminal, asked twice; else all of stdin, one final newline dropped. Never an argument, never echoed, never logged; it goes to the plugin on its stdin. A title the vault has: 73; a `/` in it: 64. Prints the reference for a fnox values file (`vsm secret add <NAME> --item NAME --vault V` writes it) |
 | `vsm item mv ITEM --to V [--from V] [--account A] [--dir DIR]` | Moves an item (by title or id) between two declared vaults of one account, then rewrites the references to it. The plan: the move, and each reference, `REWRITE` (a file whose `~/.config/fnox` link leads into your source: edited, the reference string only, so comments and layout stay) or `BY HAND` (a project's `fnox.toml`, another source's file). A reference by id gets the new id. `--from` is needed only when more than one declared vault has the title (2). The target has the title already, or the item is there: 73. A type whose plugin has no `item_move`: 69. Says what to commit, and that a running fnox daemon may hold the old value (`fnox daemon clear`, not run) |
 | `vsm secret add NAME [--for CMD] [--item ITEM] [--vault V] [--field F] [--account A]` | Writes `NAME = { provider = "<account>", value = "<reference>", env = "exec" }` into your values file (above), and says what to commit; the first time it makes the file and the fnox layer's `package.yml` and says to `ppm install <source>/fnox`. `--for CMD`: the name is `<CMD>__NAME` (CMD upper-cased, other characters `_`: `--for claude-code` writes `CLAUDE_CODE__NAME`), which CMD alone gets, as `NAME` (stack/fnox's prefix rule). NAME is a variable (`A-Z`, `0-9`, `_`; no `__`: 64). The reference: `--item`, a title or an id, in `--vault` or looked for in every declared vault (none: 1; in two: 2, naming them); by its title, or its id when the title is not unique in the vault; its field `--field` or the type's default, which the item must have (1, listing its fields). Without `--item`: a new item, titled as the secret (`NAME`, or `<CMD>__NAME`), in `--vault` (required: 64; the title there already: 73), its value taken as `item add` takes it. Warns when no installed package declares NAME for any command, or for CMD (stack/fnox's `~/.local/state/fnox/wraps`): nothing would get it. A name any of your fnox files declares already: 73 (a project's `fnox.toml` is another scope). A vault the type keeps for the person (`private_vaults`: Private, Personal), even a declared one: 1 (decision 7; `vsm item mv` the item first). The new file is checked before anything changes, by fnox when it is on PATH (yq takes TOML fnox refuses) and by yq (the entry as meant, every other one unchanged); one that fails is left as it was (1, with the line to add by hand) |
 | `vsm secret ls [--dir DIR]` | One row per secret your fnox files declare whose value is a reference (a plain value is no item's; profiles' are left out): `SECRET STATUS FILE ITEM FOR`, `--json` adds `reference`, `account` (its provider, as written) and `scope` (`person`, `project`), with `for` an array. `ITEM`: `vault/item` as the reference names it. `FOR`: the commands that get the name, from `~/.local/state/fnox/wraps` and stack/fnox's rule (the nearer scope first, then `<CMD>__NAME` over `NAME` within a scope): `pi` is not FOR `ANTHROPIC_API_KEY` when `PI__ANTHROPIC_API_KEY` is declared as near. STATUS: `ok`; `missing` (a declared vault of its account lacks the item, or is missing from the backend); `unwrapped` (no command gets it); `unchecked` (its vault is not declared, or could not be listed); `shadowed` (another definition of the name wins: a nearer scope's, or the first of your files). `--dir`: the project files fnox applies there too (with the real fnox, as `item ls --dir`), whose names win there. `vsm item ls`'s `USED_BY` is the other end |
-| `vsm status [--dir DIR]` | One row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`); `providers` current; `private vault`: a row per secret in your fnox files whose reference points into a vault its type says working secrets must not be in (Private, Personal); `references` (`warn`): a row per reference to a vault `vaults.yml` does not declare (one already a `private vault` row aside); `uncommitted`: the source's `packages/vsm` and `packages/fnox` (`warn`). `--dir`: the project files fnox applies there are checked too |
+| `vsm status [--dir DIR]` | One row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`), and for a type with a provider per vault its keys recorded (`warn`: `vsm vault record`); `providers` current; `private vault`: a row per secret in your fnox files whose reference points into a vault its type says working secrets must not be in (Private, Personal); `references` (`warn`): a row per reference to a vault `vaults.yml` does not declare (one already a `private vault` row aside); `uncommitted`: the source's `packages/vsm` and `packages/fnox` (`warn`). `--dir`: the project files fnox applies there are checked too |
 | `vsm config` | `VSM_ACCOUNT`, `VSM_SOURCE`, `VSM_CACHE_TTL`, `VSM_MAX_CACHE_TTL` (`~/.config/vsm/vsm.env`). `set` or `unset` of a cache setting writes fnox's providers again |
 
 Exit codes are core's: 64 usage, 69 missing (a plugin for a type), 73 exists, 77 needs a terminal,
@@ -134,6 +135,15 @@ daemon fetches each value once more (its cache is keyed on the config's content)
 then would drop every provider), with an account whose type has no plugin here (it would drop
 that provider), when a plugin or a setting fails, and with `-n` (said: `-n: not written`). An
 account whose type has no plugin gets a comment, no provider (`vsm init` writes that). These are the only providers: a values file (stack/fnox's README) has none of its own.
+
+**A provider per vault.** A type whose reference names no vault (Bitwarden: fnox's `<item>/<field>`,
+the vault is the provider's `collection`) says `vault_provider`: its account gets no provider, and
+each declared vault of it gets `[providers.<account>-<vault>]` (the vault's name lower-cased,
+any character but `a-z 0-9 _ -` a `-`: `roteoh-rj-dev`), from its plugin's lines given the vault
+and its keys in `vaults.yml` (`collection: <id>`, which `vault add` records). A secret into that
+vault names that provider (`vsm secret add` writes it); `item mv` rewrites the provider, the value
+staying. A vault whose keys are not recorded gets a comment naming `vsm vault record`, and an
+account with no declared vault one saying so. (anfs-dev's units/vsm/05-bitwarden, decided 6.)
 
 **fnox's cache.** fnox's daemon (stack/fnox's `[daemon]`) keeps a resolved value until the daemon
 exits, which it does after `idle_timeout` with no request (8h, stack/fnox's `config.toml`: as long
@@ -202,7 +212,7 @@ to read a TSV line keeping empty fields. TSV fields are separated by one tab.
 
 | Function | Prints / does | Required |
 | --- | --- | --- |
-| `vsm_<t>_capabilities` | what the backend does natively, one per line: `vault_stamp` (a vault can show its stamp), `item_move` (it moves an item between vaults), `remote_identity` (later) | yes |
+| `vsm_<t>_capabilities` | what the backend does natively, one per line: `vault_stamp` (a vault can show its stamp), `item_move` (it moves an item between vaults), `vault_provider` (its references name no vault: a fnox provider per vault, above), `remote_identity` (later) | yes |
 | `vsm_<t>_accounts` | the accounts the backend sees, TSV `id url email remote` (`true`, `false`, `unknown`) | yes |
 | `vsm_<t>_account_info <id>` | TSV `remote plan`: `true`/`false`, and the plan as the backend names it | yes |
 | `vsm_<t>_vault_list <id>` | the account's vaults, TSV `name description` | yes |
@@ -210,13 +220,14 @@ to read a TSV line keeping empty fields. TSV fields are separated by one tab.
 | `vsm_<t>_vault_stamp <id> <name> <stamp>` | sets the stamp | with `vault_stamp` |
 | `vsm_<t>_private_vaults <id>` | the vaults working secrets must not be in, one per line | yes |
 | `vsm_<t>_ref_vault <reference>` | the vault a secret reference of this type points into; non-zero for a reference that is not this type's | yes |
-| `vsm_<t>_ref_parse <reference>` | TSV `vault item rest`: the item as written (a title or an id), the rest as written after it (1Password: `[section/]field[?attribute=…]`); non-zero for a reference that is not this type's | yes |
+| `vsm_<t>_ref_parse <reference> <provider> [vault]` | TSV `vault item rest`: the item as written (a title or an id), the rest as written after it (1Password: `[section/]field[?attribute=…]`); non-zero for a reference that is not this type's. `provider`: the secret's provider as written. `vault`: for a `vault_provider` type, the declared vault whose provider it is (vsm calls it only then) | yes |
 | `vsm_<t>_ref <vault> <item> [rest]` | the reference to write; no rest: the type's default field (1Password: `credential`) | yes |
 | `vsm_<t>_item_list <id> <vault>` | the vault's items, one JSON array of `{id, title, category, fields, updated}`, `fields` the labels of the fields that hold something. Never a value: the plugin drops them before printing | yes |
 | `vsm_<t>_item_create <id> <vault> <title> [field]` | the value on stdin (never an argument); makes the item, the value in `field` (default: the type's), and prints its id | yes |
 | `vsm_<t>_item_move <id> <item id> <from> <to>` | moves it, and prints its id after the move (it may change). A backend with no native move: create then delete, in the plugin, deleting only once the create is confirmed | with `item_move` |
-| `vsm_<t>_provider <id> <cache_ttl> <max_cache_ttl>` | the fnox provider block's lines for the account (`type = "1password"`, `account = "<id>"`), and `cache_ttl = "<d>"`, `max_cache_ttl = "<d>"` for each lifetime given (vsm resolved and checked them; empty: leave the key out) | yes |
+| `vsm_<t>_provider <id> <cache_ttl> <max_cache_ttl> [vault key=value...]` | the fnox provider block's lines for the account (`type = "1password"`, `account = "<id>"`), and `cache_ttl = "<d>"`, `max_cache_ttl = "<d>"` for each lifetime given (vsm resolved and checked them; empty: leave the key out). For a `vault_provider` type: the vault's, given its name and its keys from `vaults.yml` (non-zero when one it needs is not there) | yes |
 | `vsm_<t>_vault_keys` | the type's own keys in `vaults.yml`, one per line | no |
+| `vsm_<t>_vault_record <id> <vault>` | TSV `key value` lines: what `vaults.yml` keeps of the vault, found in the backend (Bitwarden: `collection <id>`) | with `vault_provider` |
 
 A capability the type does not declare is unsupported: vsm does not imitate it. A type without
 `vault_stamp` has no stamp; `vaults.yml` alone says what a vault is.
@@ -236,9 +247,14 @@ operation's arguments, and the tests check no value is among them, nor in any ou
 `secret.bats` writes the person's values file in the fake source and stack/fnox's wraps file in
 the temp HOME's state; the value of a new item goes through stdin or the terminal, as `item add`'s. A `jq` that
 fails is first on PATH: vsm and its plugins read JSON with yq. A suite selects another plugin with
-`VSM_TEST_PLUGIN=<its plugin.bash>`, which defines `PT`, `plugin_setup`, `test_ref`,
-`provider_lines` and `plugin_argv`: stack/1password runs this whole suite
-against the 1password plugin, its `op` stub serving the same backend files. `providers.bats`
+`VSM_TEST_PLUGIN=<its plugin.bash>`, which defines `PT`, `plugin_setup`, `test_ref`, `test_prov`,
+`test_change`, `test_remote`, `test_vault_keys`, `TEST_FIELD`, `TEST_CATEGORY`,
+`TEST_MOVE_NEW_ID`, `TEST_REF_UNDECLARED`, `provider_lines` and `plugin_argv` (and may define
+`plugin_account_added`; `tests/fake/plugin.bash` documents each): stack/1password runs this whole
+suite against the 1password plugin, its `op` stub serving the same backend files; stack/bitwarden
+runs it against the bitwarden plugin, leaving out (`--filter-tags`, its `PLUGIN_SKIP_TAGS`) the
+tests tagged for what a provider-per-vault type does otherwise (`vsm:account-provider`,
+`vsm:stamp`, `vsm:private-by-kind`, `vsm:ref-by-any-provider`, `vsm:ref-undeclared`). `providers.bats`
 runs the real fnox, when it is on PATH, to check that it loads the generated providers, and
 `item.bats` and `status.bats` to check `--dir` (plain values in the temp HOME).
 Answers "at a terminal" are piped in with `ANFS_TEST_TERMINAL=1`, core's convention.

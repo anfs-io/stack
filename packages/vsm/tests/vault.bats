@@ -33,6 +33,7 @@ personal	signed in	$PT	my.1password.com	false	false" ]
   [ "$(field roteoh 2)" = unreachable ]
 }
 
+# bats test_tags=vsm:stamp
 @test "vault ls: ok, missing, unstamped, unreachable; the columns and --json's keys" {
   backend_vault ACC1ROTEOH rj-dev "anfs: user, dev"
   backend_vault ACC1ROTEOH rj-ops "made by hand"
@@ -63,6 +64,7 @@ rj-new	missing	roteoh	$PT	user	dev" ]
   [ "$(field rj-dev 2)" = unreachable ]
 }
 
+# bats test_tags=vsm:stamp
 @test "vault add: the entry in the source's vaults.yml (comments kept), the vault made with its stamp" {
   run "$VSM" vault add rj-dev --purpose dev -y
   [ "$status" -eq 0 ]
@@ -93,6 +95,7 @@ rj-new	missing	roteoh	$PT	user	dev" ]
   [ "$(yq -r 'length' "$SRC_FILES/vaults.yml")" = 0 ]
 }
 
+# bats test_tags=vsm:stamp
 @test "vault add: the rule, an account that cannot have remote identities, and -f" {
   run "$VSM" vault add p-dev --purpose dev --account personal -y
   [ "$status" -eq 1 ]
@@ -121,6 +124,7 @@ rj-new	missing	roteoh	$PT	user	dev" ]
   [[ "$output" == *"which account?"* ]]
 }
 
+# bats test_tags=vsm:stamp
 @test "vault add: a vault already in the backend is stamped, not made again" {
   backend_vault ACC1ROTEOH rj-dev "made by hand"
   run "$VSM" vault add rj-dev --purpose dev -y
@@ -130,6 +134,7 @@ rj-new	missing	roteoh	$PT	user	dev" ]
   [ "$(backend_desc ACC1ROTEOH rj-dev)" = "anfs: user, dev" ]
 }
 
+# bats test_tags=vsm:stamp
 @test "vault create: a declared vault that is missing; 73 when it is there; 1 when undeclared" {
   vsm_file vaults.yml <<'EOF'
 # mine
@@ -152,6 +157,7 @@ EOF
   [[ "$output" == *"vsm vault add nosuch"* ]]
 }
 
+# bats test_tags=vsm:stamp
 @test "stamp: one vault, or --all; a missing one is refused" {
   backend_vault ACC1ROTEOH rj-dev ""
   backend_vault ACC1ROTEOH rj-ops "old"

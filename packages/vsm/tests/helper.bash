@@ -6,7 +6,11 @@
 # A person's or a run's variables never reach a test
 unset ANFS_WORK ANFS_WORK_SAID ANFS_RUN ANFS_AS ANFS_ACTOR ANFS_SPACE ANFS_EVENTS_SPOOL
 unset "${!CLAUDE@}"
+# every VSM_* but the plugin a suite runs against (stack/1password's and stack/bitwarden's nested
+# runs set it; unset with the rest, they ran the fake plugin until vsm/05)
+_VSM_TEST_PLUGIN_KEEP=${VSM_TEST_PLUGIN:-}
 unset "${!VSM_@}"
+[[ -z "$_VSM_TEST_PLUGIN_KEEP" ]] || export VSM_TEST_PLUGIN=$_VSM_TEST_PLUGIN_KEEP
 unset "${!OP_@}"
 
 # not <command> [args...]: succeeds when the command fails (a bare `! cmd` only counts last)
@@ -96,8 +100,12 @@ EOF
 
 # --- The backend, the same for every plugin ------------------------------------------------------
 
-# backend_account <id> <url> <email> <plan: business, teams, individual, families>
-backend_account() { printf '%s\t%s\t%s\t%s\n' "$@" >> "$VSM_TEST_BACKEND/accounts.tsv"; }
+# backend_account <id> <url> <email> <plan: business, teams, individual, families> (and the plugin's
+# plugin_account_added, when it has one: bitwarden's makes bw's directory for the profile)
+backend_account() {
+  printf '%s\t%s\t%s\t%s\n' "$@" >> "$VSM_TEST_BACKEND/accounts.tsv"
+  ! declare -F plugin_account_added >/dev/null || plugin_account_added "$1"
+}
 # backend_vault <account id> <name> [description] [kind: private, shared]
 backend_vault() { printf '%s\t%s\t%s\n' "$2" "${3:-}" "${4:-}" >> "$VSM_TEST_BACKEND/vaults/$1.tsv"; }
 # vsm's own TSV reader (lib/vsm/plugin.sh: empty fields kept), for the backend's files
@@ -132,7 +140,8 @@ backend_items() {
   [[ -f "$f" ]] || return 0
   cut -f1,2 "$f" | tr '\t' ' '
 }
-# backend_value <account id> <vault> <title> [label]: a field's value (default credential)
+# backend_value <account id> <vault> <title> [label]: a field's value (default: the plugin's
+# TEST_FIELD, where an item keeps its value when no field is named)
 backend_value() {
   local f="$VSM_TEST_BACKEND/items/$1/$2.tsv" line i
   local -a c
@@ -142,7 +151,7 @@ backend_value() {
     IFS=$'\x1f' read -ra c <<< "$line"
     [[ "${c[1]}" == "$3" ]] || continue
     for (( i = 4; i < ${#c[@]}; i += 2 )); do
-      [[ "${c[i]}" == "${4:-credential}" ]] && { printf '%s\n' "${c[i+1]:-}"; return 0; }
+      [[ "${c[i]}" == "${4:-$TEST_FIELD}" ]] && { printf '%s\n' "${c[i+1]:-}"; return 0; }
     done
   done < "$f"
   return 1

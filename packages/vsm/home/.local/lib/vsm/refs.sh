@@ -20,7 +20,8 @@
 #   VSM_R_PROV   its provider; VSM_R_REF the reference
 #   VSM_R_TYPE VSM_R_VAULT VSM_R_ITEM VSM_R_REST   the plugin type and what its ref_parse gives
 #   VSM_R_ACCS   the account indexes it may be in, space-separated: the one its provider names,
-#                when that is an account of the type; else every account of the type
+#                when that is an account of the type (or, for a vault_provider type, the account
+#                of the vault whose provider it names); else every account of the type
 # and VSM_R_FILES, every file read, in order (the person's, then the directory's), each
 # "<scope>\t<file>": what declares a name that is no reference (a plain value) is there too
 
@@ -87,11 +88,20 @@ _vsm_refs_file() {
   while vsm_tsv name prov val; do
     [[ -n "$name" && -n "$val" && "$name" != *. ]] || continue
     for t in "${VSM_TYPES[@]}"; do
-      parsed=$(vsm_call "$t" ref_parse "$val" 2>/dev/null) || continue
+      # A type whose provider names the vault (vault_provider): only through one of its vaults'
+      # providers, the vault given to ref_parse; another type's reference names its vault itself
+      if vsm_can "$t" vault_provider; then
+        [[ -n "${_VSM_VPROV[$prov]:-}" && "${VSM_A_TYPE[${_VSM_VPROV[$prov]%%/*}]}" == "$t" ]] || continue
+        parsed=$(vsm_call "$t" ref_parse "$val" "$prov" "${_VSM_VPROV[$prov]#*/}" 2>/dev/null) || continue
+      else
+        parsed=$(vsm_call "$t" ref_parse "$val" "$prov" 2>/dev/null) || continue
+      fi
       vsm_tsv vault item rest <<< "$parsed"
       [[ -n "$vault" && -n "$item" ]] || continue
       accs=""
-      if vsm_account_index "$prov" && [[ "${VSM_A_TYPE[REPLY]}" == "$t" ]]; then
+      if [[ -n "${_VSM_VPROV[$prov]:-}" ]] && vsm_can "$t" vault_provider; then
+        accs=${_VSM_VPROV[$prov]%%/*}
+      elif vsm_account_index "$prov" && [[ "${VSM_A_TYPE[REPLY]}" == "$t" ]]; then
         accs=$REPLY
       else
         for (( j = 0; j < ${#VSM_A_NAME[@]}; j++ )); do
@@ -109,7 +119,15 @@ _vsm_refs_file() {
 # Read the references: the person's files, and <dir>'s project files when one is given (accounts
 # and plugins first). Usage: vsm_refs_read [dir]
 vsm_refs_read() {
-  local dir="${1:-}" f
+  local dir="${1:-}" f v
+  # The vaults' own providers (vault_provider types): provider name -> "<account index>/<vault>"
+  declare -gA _VSM_VPROV=()
+  [[ -n "${_VSM_VAULTS_READ:-}" ]] || vsm_vaults_read
+  for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
+    (( VSM_V_ACC[v] >= 0 )) && vsm_can "${VSM_A_TYPE[VSM_V_ACC[v]]}" vault_provider || continue
+    vsm_vault_provider "$v"
+    _VSM_VPROV[$REPLY]="${VSM_V_ACC[v]}/${VSM_V_NAME[v]}"
+  done
   VSM_R_FILE=() VSM_R_SHOWN=() VSM_R_SCOPE=() VSM_R_NAME=() VSM_R_PROV=() VSM_R_REF=()
   VSM_R_TYPE=() VSM_R_VAULT=() VSM_R_ITEM=() VSM_R_REST=() VSM_R_ACCS=() VSM_R_FILES=()
   local -a files=()
@@ -159,5 +177,40 @@ vsm_ref_rewrite() {
   done
   REPLY=$n
   (( n )) || return 0
+  printf '%s' "$out" > "$file"
+}
+
+# Rewrite one secret's entry (a one-line inline table) for a type whose provider names the vault
+# (vault_provider): in the entry's line only, the provider "<old provider>" -> "<new provider>" and
+# the reference "<old>" (or '<old>') -> "<new>"; the rest of the file as it was, written in place.
+# <name> is the secret as refs.sh names it (NAME, or profiles.<profile>.NAME). REPLY: 1 when the
+# entry was rewritten, 0 when its line was not found as one line (by hand).
+# Usage: vsm_entry_rewrite <file> <name> <old provider> <new provider> <old ref> <new ref>
+vsm_entry_rewrite() {
+  local file="$1" name="$2" op="$3" np="$4" oref="$5" nref="$6" table="secrets" key line cur="" q out="" done=0
+  key=$name
+  if [[ "$name" == profiles.*.* ]]; then
+    key=${name##*.}
+    table="profiles.${name#profiles.}"
+    table="${table%.*}.secrets"
+  fi
+  local -a lines=()
+  mapfile -t lines < "$file"
+  for line in ${lines[@]+"${lines[@]}"}; do
+    if [[ "$line" =~ ^[[:space:]]*\[([^]]+)\][[:space:]]*(#.*)?$ ]]; then
+      cur=${BASH_REMATCH[1]//[[:space:]]/}
+      cur=${cur//\"/}
+    elif (( ! done )) && [[ "$cur" == "$table" && "$line" =~ ^[[:space:]]*[\"\']?"$key"[\"\']?[[:space:]]*= ]] &&
+         [[ "$line" == *"\"$op\""* || "$line" == *"'$op'"* ]]; then
+      for q in '"' "'"; do
+        [[ "$oref" == "$nref" ]] || line=${line//"$q$oref$q"/"$q$nref$q"}
+        line=${line//"$q$op$q"/"$q$np$q"}
+      done
+      done=1
+    fi
+    out+="$line"$'\n'
+  done
+  REPLY=$done
+  (( done )) || return 0
   printf '%s' "$out" > "$file"
 }

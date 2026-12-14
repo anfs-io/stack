@@ -194,6 +194,18 @@ EOF
 
 test_ref() { printf 'op://%s/%s/%s\n' "$1" "$2" "${3:-credential}"; }
 
+# The provider a secret into <vault> of <account> names: the account's
+test_prov() { printf '%s\n' "$1"; }
+
+# The field an item holds its value in when none is named; the category of backend_item's items
+TEST_FIELD=credential TEST_CATEGORY=API_CREDENTIAL
+
+# What vsm init says of an account of plan <plan>: every 1Password plan can have service accounts
+test_remote() {
+  case "$1" in business) echo "remote true (BUSINESS)" ;; teams) echo "remote true (TEAM)" ;;
+    individual) echo "remote true (INDIVIDUAL)" ;; families) echo "remote true (FAMILY)" ;; esac
+}
+
 # provider_lines <id> [cache_ttl] [max_cache_ttl]: the plugin's lines for an account
 provider_lines() {
   printf 'type = "1password"\naccount = "%s"\n' "$1"
@@ -203,3 +215,14 @@ provider_lines() {
 
 # The arguments of every op call (the value must never be there)
 plugin_argv() { grep -v '^token=' "$OPLOG" 2>/dev/null || true; }
+
+# How item mv shows a reference's change, <from> -> <to> (an account roteoh's):
+# test_change <from vault> <to vault> <item> [field] [the item after the move]
+test_change() { printf '%s -> %s\n' "$(test_ref "$1" "$3" "${4:-}")" "$(test_ref "$2" "${5:-$3}" "${4:-}")"; }
+
+# Whether a move gives the item a new id; whether a reference into an undeclared vault is read
+TEST_MOVE_NEW_ID=true TEST_REF_UNDECLARED=true
+
+# The type's own keys of a declared vault, as vaults.yml lines (vsm vault record writes them):
+# test_vault_keys <account id> <vault>
+test_vault_keys() { :; }

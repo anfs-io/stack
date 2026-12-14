@@ -118,6 +118,12 @@ says why and stops (-f adds it anyway)." \
   --opt "--account ACCOUNT: The account (default: VSM_ACCOUNT, the only one, the default)" \
   --opt "-f --force: Add it to an account that cannot have remote identities" \
   "${_vsm_act[@]}" --arg "vault"
+cli_cmd "vault record" "Record a vault's own keys from the backend in vaults.yml
+
+For a backend whose fnox provider is per vault (Bitwarden: a collection's id),
+the keys the provider needs; vault add and vault create record them. Commit it." \
+  --opt "--account ACCOUNT: The account, when two declare the name" \
+  "${_vsm_act[@]}" --arg "vault"
 cli_cmd stamp "Stamp vaults the backend shows no stamp on (made by hand)" \
   --opt "--all: Every unstamped vault" \
   --opt "--account ACCOUNT: The account, when two declare the name" \
@@ -163,6 +169,7 @@ cli_group secret "The fnox secrets your commands get, each from an item in a vau
 cli_cmd "secret add" "Declare a secret in your fnox values file, from an item (or a new one)
 
 Writes NAME = { provider = \"<account>\", value = \"<reference>\", env = \"exec\" }
+(the provider is the vault's, <account>-<vault>, where the reference names no vault: Bitwarden)
 into ~/.config/fnox/secrets.toml, in your source's checkout (its layer of stack/fnox:
 packages/fnox/home/.config/fnox/secrets.toml), adding the line and changing nothing
 else in the file, and says what to commit. --for CMD declares <CMD>__NAME, which
@@ -589,8 +596,8 @@ cmd_account_list() {
 cmd_vault_list() {
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   local v a type acct
   for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
     vsm_vault_status "$v"
@@ -618,8 +625,8 @@ cmd_vault_create() {
   local name="$1" v a stamp
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   _vsm_vault_find "$name" "${CLI_OPT[account]:-}" ||
     anfs_fail 1 "vault $name is not in vaults.yml: vsm vault add $name --purpose dev|ops"
   v=$REPLY
@@ -630,11 +637,14 @@ cmd_vault_create() {
   esac
   a=${VSM_V_ACC[v]}
   vsm_stamp_of "$v"; stamp=$REPLY
-  _vsm_plan "CREATE  vault $name in ${VSM_A_NAME[a]} (${VSM_A_TYPE[a]}), stamped '$stamp'" || return 0
+  local -a plan=("CREATE  vault $name in ${VSM_A_NAME[a]} (${VSM_A_TYPE[a]}), stamped '$stamp'")
+  ! vsm_can "${VSM_A_TYPE[a]}" vault_provider || plan+=("RECORD  its ${VSM_A_TYPE[a]} keys in vaults.yml")
+  _vsm_plan "${plan[@]}" || return 0
   anfs_confirm "vault create makes vault $name in ${VSM_A_NAME[a]}" "Create it?"
   vsm_call "${VSM_A_TYPE[a]}" vault_create "${VSM_A_ID[a]}" "$name" "$stamp" ||
     anfs_die "the ${VSM_A_TYPE[a]} plugin could not create vault $name"
   anfs_info "Created vault $name in ${VSM_A_NAME[a]}"
+  ! vsm_can "${VSM_A_TYPE[a]}" vault_provider || _vsm_vault_record "$v"
   anfs_result vault "$name" account "${VSM_A_NAME[a]}" status created
 }
 
@@ -651,8 +661,8 @@ cmd_vault_add() {
   vsm_plugins_load
   vsm_source_from_links || anfs_fail 1 "no vsm files yet: vsm init, then ppm install <source>/vsm"
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   _vsm_pick_account "${CLI_OPT[account]:-}"; a=$REPLY
   if _vsm_vault_find "$name" "${VSM_A_NAME[a]}"; then
     anfs_fail_next 73 "vsm vault ls" "vault $name of ${VSM_A_NAME[a]} is in vaults.yml already"
@@ -678,6 +688,7 @@ cmd_vault_add() {
     state=stamp
     lines+=("STAMP   vault $name, there already: '$stamp'")
   fi
+  ! vsm_can "${VSM_A_TYPE[a]}" vault_provider || lines+=("RECORD  its ${VSM_A_TYPE[a]} keys in vaults.yml")
   _vsm_plan "${lines[@]}" || return 0
   anfs_confirm "vault add declares vault $name and makes it in ${VSM_A_NAME[a]}" "Go ahead?"
   local -a wrote=()
@@ -694,7 +705,51 @@ cmd_vault_add() {
         anfs_die_next "vsm stamp $name" "the ${VSM_A_TYPE[a]} plugin could not stamp vault $name"
       anfs_info "Stamped vault $name" ;;
   esac
+  if vsm_can "${VSM_A_TYPE[a]}" vault_provider; then
+    vsm_vaults_read
+    _vsm_vault_find "$name" "${VSM_A_NAME[a]}" && _vsm_vault_record "$REPLY"
+  fi
   anfs_result vault "$name" account "${VSM_A_NAME[a]}" status "${state:-created}"
+}
+
+# Record vault <v>'s own keys from the backend (vault_provider: the keys its fnox provider needs)
+# in the source's vaults.yml, and say what to commit. Usage: _vsm_vault_record <vault index>
+_vsm_vault_record() {
+  local v="$1" a="${VSM_V_ACC[$1]}" name="${VSM_V_NAME[$1]}" out k val vfile
+  vsm_source_from_links || anfs_fail 1 "no vsm files yet: vsm init, then ppm install <source>/vsm"
+  vfile="$VSM_SRC_FILES/vaults.yml"
+  out=$(vsm_call "${VSM_A_TYPE[a]}" vault_record "${VSM_A_ID[a]}" "$name") ||
+    anfs_die_next "vsm vault record $name" "the ${VSM_A_TYPE[a]} plugin could not read vault $name's keys"
+  while vsm_tsv k val; do
+    [[ -n "$k" ]] || continue
+    vsm_vaults_set_key "$vfile" "$name" "${VSM_V_ACCOUNT[v]}" "$k" "$val" ||
+      anfs_die "could not write $k into $(anfs_display "$vfile")"
+    anfs_info "Recorded vault $name's $k in $(anfs_display "$vfile")"
+  done <<< "$out"
+  anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add packages/vsm && git -C $(anfs_display "$VSM_SRC_DIR") commit"
+  vsm_vaults_read
+  vsm_providers_write
+  [[ "$REPLY" != written ]] || anfs_info "Wrote $(anfs_display "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"): the vault's fnox provider"
+}
+
+cmd_vault_record() {
+  local name="$1" v a
+  vsm_plugins_load
+  vsm_accounts_read
+  vsm_vaults_read
+  vsm_providers_refresh
+  _vsm_vault_find "$name" "${CLI_OPT[account]:-}" ||
+    anfs_fail 1 "vault $name is not in vaults.yml: vsm vault add $name --purpose dev|ops"
+  v=$REPLY
+  _vsm_vault_usable "$v"
+  [[ "$REPLY" != missing ]] || anfs_fail 1 "vault $name is missing from the backend: vsm vault create $name"
+  a=${VSM_V_ACC[v]}
+  vsm_can "${VSM_A_TYPE[a]}" vault_provider ||
+    { anfs_info "type ${VSM_A_TYPE[a]} has one provider per account: vault $name has nothing to record"; return 0; }
+  _vsm_plan "RECORD  vault $name's ${VSM_A_TYPE[a]} keys in vaults.yml" || return 0
+  anfs_confirm "vault record writes vault $name's keys into vaults.yml" "Record them?"
+  _vsm_vault_record "$v"
+  anfs_result vault "$name" account "${VSM_A_NAME[a]}" status recorded
 }
 
 # --- stamp ----------------------------------------------------------------------------------------
@@ -705,8 +760,8 @@ cmd_stamp() {
   if ! $all && [[ -z "$name" ]]; then cli_usage_err "which vault? name one, or --all"; fi
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   local -a targets=() lines=()
   if $all; then
     for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
@@ -817,8 +872,8 @@ cmd_item_list() {
   local want="${1:-}" dir="${CLI_OPT[dir]:-}" v a r k acct id title cat upd fields used status line
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
   vsm_refs_read "$dir"
   local -a vaults=()
@@ -879,8 +934,8 @@ cmd_item_add() {
   [[ "$field" != */* && "$field" != *$'\t'* && "$field" != *$'\n'* ]] || cli_usage_err "--field: no /, tab or newline"
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   _vsm_item_vault "$want" "${CLI_OPT[account]:-}"; v=$REPLY
   a=${VSM_V_ACC[v]} type=${VSM_A_TYPE[VSM_V_ACC[v]]}
   _vsm_item_match "$v" "$name"
@@ -896,7 +951,8 @@ cmd_item_add() {
   _vsm_item_create "$v" "$name" "$field"; id=$REPLY
   anfs_info "Created item $name in vault $want${id:+ ($id)}"
   anfs_info "Its reference: $ref"
-  anfs_info "In a fnox values file: <NAME> = { provider = \"${VSM_A_NAME[a]}\", value = \"$ref\", env = \"exec\" } (vsm secret add <NAME> --item $name --vault $want writes it)"
+  vsm_vault_provider "$v"
+  anfs_info "In a fnox values file: <NAME> = { provider = \"$REPLY\", value = \"$ref\", env = \"exec\" } (vsm secret add <NAME> --item $name --vault $want writes it)"
   anfs_result item "$name" vault "$want" account "${VSM_A_NAME[a]}" id "$id" reference "$ref"
 }
 
@@ -907,8 +963,8 @@ cmd_item_move() {
   [[ "$from" != "$to" ]] || cli_usage_err "--from and --to are the same vault"
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   _vsm_item_vault "$to" "$acct"; tv=$REPLY
   a=${VSM_V_ACC[tv]} type=${VSM_A_TYPE[VSM_V_ACC[tv]]}
   vsm_can "$type" item_move ||
@@ -963,8 +1019,10 @@ cmd_item_move() {
   local src
   if src=$(vsm_source_from_links 2>/dev/null && printf '%s' "$VSM_SRC_DIR"); then VSM_SRC_DIR=$src; else VSM_SRC_DIR=""; fi
   vsm_refs_read "$dir"
-  local -a mine=() hand=() newref=() byid=()
-  local fromname=${VSM_V_NAME[fv]} k nref
+  local -a mine=() hand=() newref=() byid=() shown=()
+  local fromname=${VSM_V_NAME[fv]} k nref vp=false newprov=""
+  # A type whose provider names the vault: each reference's entry gets the new vault's provider
+  if vsm_can "$type" vault_provider; then vp=true; vsm_vault_provider "$tv"; newprov=$REPLY; fi
   for (( r = 0; r < ${#VSM_R_REF[@]}; r++ )); do
     vsm_ref_in "$r" "$a" "$fromname" || continue
     [[ "${VSM_R_ITEM[r]}" == "$title" || "${VSM_R_ITEM[r]}" == "$id" ]] || continue
@@ -972,9 +1030,15 @@ cmd_item_move() {
     newref[r]=$(vsm_call "$type" ref "$to" "$nref" "${VSM_R_REST[r]}") || anfs_die "the $type plugin could not write a reference"
     if vsm_ref_writable "$r"; then mine+=("$r"); else hand+=("$r"); fi
   done
+  # How a change is shown: old -> new, with the provider where it is what changes
+  _mv_shown() {
+    if $vp; then shown[$1]="${VSM_R_NAME[$1]}  ${VSM_R_PROV[$1]}: ${VSM_R_REF[$1]} -> $newprov: ${newref[$1]}"
+    else shown[$1]="${VSM_R_NAME[$1]}  ${VSM_R_REF[$1]} -> ${newref[$1]}"; fi
+  }
+  for r in ${mine[@]+"${mine[@]}"} ${hand[@]+"${hand[@]}"}; do _mv_shown "$r"; done
   local -a lines=("MOVE    item $title ($id): $fromname -> $to (${VSM_A_NAME[a]}, $type)")
-  for r in ${mine[@]+"${mine[@]}"}; do lines+=("REWRITE ${VSM_R_SHOWN[r]}: ${VSM_R_NAME[r]}  ${VSM_R_REF[r]} -> ${newref[r]}"); done
-  for r in ${hand[@]+"${hand[@]}"}; do lines+=("BY HAND ${VSM_R_SHOWN[r]}: ${VSM_R_NAME[r]}  ${VSM_R_REF[r]} -> ${newref[r]}"); done
+  for r in ${mine[@]+"${mine[@]}"}; do lines+=("REWRITE ${VSM_R_SHOWN[r]}: ${shown[r]}"); done
+  for r in ${hand[@]+"${hand[@]}"}; do lines+=("BY HAND ${VSM_R_SHOWN[r]}: ${shown[r]}"); done
   (( ${#mine[@]} + ${#hand[@]} )) || lines+=("(no fnox secret refers to it)")
   _vsm_plan "${lines[@]}" || return 0
   anfs_confirm "item mv moves $title from vault $fromname to $to and rewrites ${#mine[@]} reference(s)" "Move it?"
@@ -988,12 +1052,18 @@ cmd_item_move() {
   # The references by id get the new one
   for r in "${!byid[@]}"; do
     newref[r]=$(vsm_call "$type" ref "$to" "$newid" "${VSM_R_REST[r]}") || anfs_die "the $type plugin could not write a reference"
+    _mv_shown "$r"
   done
   # Rewrite, each file once per reference string
   local -a wrote=() left=()
   local f rel
   for r in ${mine[@]+"${mine[@]}"}; do
     vsm_ref_writable "$r"; f=$REPLY
+    if $vp; then
+      vsm_entry_rewrite "$f" "${VSM_R_NAME[r]}" "${VSM_R_PROV[r]}" "$newprov" "${VSM_R_REF[r]}" "${newref[r]}"
+      if (( REPLY )); then [[ " ${wrote[*]} " == *" $f "* ]] || wrote+=("$f"); else left+=("$r"); fi
+      continue
+    fi
     vsm_ref_rewrite "$f" "${VSM_R_REF[r]}" "${newref[r]}"
     if (( REPLY )); then
       [[ " ${wrote[*]} " == *" $f "* ]] || wrote+=("$f")
@@ -1008,7 +1078,7 @@ cmd_item_move() {
     anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add$rel && git -C $(anfs_display "$VSM_SRC_DIR") commit"
   fi
   for r in ${left[@]+"${left[@]}"} ${hand[@]+"${hand[@]}"}; do
-    anfs_warn "rewrite by hand: ${VSM_R_SHOWN[r]}: ${VSM_R_NAME[r]}  ${VSM_R_REF[r]} -> ${newref[r]}"
+    anfs_warn "rewrite by hand: ${VSM_R_SHOWN[r]}: ${shown[r]}"
   done
   (( ${#mine[@]} + ${#hand[@]} == 0 )) ||
     anfs_info "A running fnox daemon may hold the old reference's value: fnox daemon clear"
@@ -1039,8 +1109,8 @@ cmd_secret_add() {
   [[ "$want" != *$'\t'* && "$want" != *$'\n'* ]] || cli_usage_err "--item: no tab or newline"
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   vsm_source ""
   local vf
   vsm_values_file; vf=$REPLY
@@ -1103,7 +1173,8 @@ cmd_secret_add() {
     ref=$(vsm_call "$type" ref "${VSM_V_NAME[v]}" "$nref" "$field") || anfs_die "the $type plugin could not write a reference"
     # The field must be one the item has (the plugin's default when --field is not given)
     local rest
-    rest=$(vsm_call "$type" ref_parse "$ref") || anfs_die "the $type plugin could not read its own reference $ref"
+    vsm_vault_provider "$v"
+    rest=$(vsm_call "$type" ref_parse "$ref" "$REPLY" "${VSM_V_NAME[v]}") || anfs_die "the $type plugin could not read its own reference $ref"
     vsm_tsv _ _ rest <<< "$rest"
     rest=${rest%%\?*}
     rest=${rest##*/}
@@ -1146,8 +1217,11 @@ cmd_secret_add() {
     [[ -n "$REPLY" ]] || anfs_warn "no installed package declares $var for any command ($wraps): nothing will get it"
   fi
 
-  # The file as it will be, checked as fnox will read it, before anything changes
-  vsm_values_line "$name" "${VSM_A_NAME[a]}" "$ref" || anfs_fail 1 "the reference $ref has a control character; nothing done"
+  # The file as it will be, checked as fnox will read it, before anything changes. The provider:
+  # the account's, or the vault's own (vault_provider: fnox's reference names no vault)
+  local prov
+  vsm_vault_provider "$v"; prov=$REPLY
+  vsm_values_line "$name" "$prov" "$ref" || anfs_fail 1 "the reference $ref has a control character; nothing done"
   line=$REPLY
   local text="" out tmp ok=true pkgnew=false
   if [[ -f "$vf" ]]; then IFS= read -r -d '' text < "$vf" || true; else text=$(_vsm_values_header); fi
@@ -1155,7 +1229,7 @@ cmd_secret_add() {
   vsm_values_insert "$text" "$line"; out=$REPLY
   tmp=$(mktemp "${TMPDIR:-/tmp}/vsm-values.XXXXXX")
   printf '%s' "$out" > "$tmp"
-  vsm_values_check "$vf" "$tmp" "$name" "${VSM_A_NAME[a]}" "$ref" || ok=false
+  vsm_values_check "$vf" "$tmp" "$name" "$prov" "$ref" || ok=false
   rm -f "$tmp"
   $ok || anfs_fail 1 "nothing done: add $name to $(anfs_display "$vf") by hand: $line"
 
@@ -1227,8 +1301,8 @@ cmd_secret_list() {
   local dir="${CLI_OPT[dir]:-}" r e scope f n rk c pre var name
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
   vsm_refs_read "$dir"
   vsm_wraps_read
@@ -1285,8 +1359,8 @@ cmd_status() {
   local dir="${CLI_OPT[dir]:-}"
   vsm_plugins_load
   vsm_accounts_read
-  vsm_providers_refresh
   vsm_vaults_read
+  vsm_providers_refresh
   [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
   local -a rows=()
   local j v fail=false st
@@ -1310,6 +1384,12 @@ cmd_status() {
   for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
     _vsm_vault_account "$v"; acct=$REPLY
     vsm_vault_status "$v"
+    # a type with a provider per vault needs the vault's keys in vaults.yml (vsm vault record)
+    if [[ "$REPLY" == ok || "$REPLY" == unstamped ]] && (( VSM_V_ACC[v] >= 0 )) &&
+      vsm_can "${VSM_A_TYPE[VSM_V_ACC[v]]}" vault_provider && [[ -z "${VSM_V_EXTRA[v]:-}" ]]; then
+      _row "vault ${VSM_V_NAME[v]}" warn "in $acct, unrecorded (fnox has no provider for it): vsm vault record ${VSM_V_NAME[v]}"
+      continue
+    fi
     case "$REPLY" in
       ok) _row "vault ${VSM_V_NAME[v]}" ok "in $acct" ;;
       unstamped) _row "vault ${VSM_V_NAME[v]}" warn "unstamped in $acct: vsm stamp ${VSM_V_NAME[v]}" ;;

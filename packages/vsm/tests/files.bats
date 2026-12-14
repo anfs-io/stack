@@ -119,7 +119,7 @@ EOF
 EOF
   run "$VSM" vault ls
   [ "$status" -eq 1 ]
-  [[ "$output" == *"$V:5: unknown key 'colour' (a vault has: name account kind purpose)"* ]]
+  [[ "$output" == *"$V:5: unknown key 'colour' (a vault has: name account kind purpose"* ]]
   [[ "$output" == *"$V:7: kind 'team': one of user space"* ]]
   [[ "$output" == *"$V:8: purpose 'prod': one of dev ops"* ]]
   [[ "$output" == *"$V:9: a vault needs a name"* ]]

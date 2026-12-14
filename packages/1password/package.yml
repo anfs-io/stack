@@ -1,4 +1,4 @@
-version: 0.7.1
+version: 0.7.2
 author: rjayroach
 title: 1Password
 description: "1Password plumbing: the CLI, vsm's plugin, the ssh agent and token forwarding"

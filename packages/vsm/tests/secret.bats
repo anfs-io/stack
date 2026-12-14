@@ -23,8 +23,8 @@ setup() {
   kind: user
   purpose: ops
 EOF
-  backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic credential sk-ant-SECRET1
-  backend_item ACC1ROTEOH rj-dev ID-NV NVIDIA credential nv-SECRET2
+  backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic "$TEST_FIELD" sk-ant-SECRET1
+  backend_item ACC1ROTEOH rj-dev ID-NV NVIDIA "$TEST_FIELD" nv-SECRET2
   backend_item ACC1ROTEOH rj-dev ID-GH github token ghp-SECRET3
   VALUES="$SRC/packages/fnox/home/.config/fnox/secrets.toml"
   # what the installed packages declare (stack/fnox's wraps file)
@@ -60,31 +60,31 @@ no_secret_in() {
 # my secrets: header kept
 [secrets]
 # GitHub
-GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-dev github token)", env = "exec" }
+GH_TOKEN = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)", env = "exec" }
 
 # notes after the table's last entry stay after it
 
 [profiles.work.secrets]
-GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-ops github token)" }
+GH_TOKEN = { provider = "$(test_prov roteoh rj-ops)", value = "$(test_ref rj-ops github token)" }
 EOF
   src_commit
   local inode
   inode=$(ls -i "$VALUES" | awk '{print $1}')
   run "$VSM" secret add ANTHROPIC_API_KEY --item Anthropic -y
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ADD     ~/.local/share/anfs/sources/me/packages/fnox/home/.config/fnox/secrets.toml: ANTHROPIC_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }"* ]]
+  [[ "$output" == *"ADD     ~/.local/share/anfs/sources/me/packages/fnox/home/.config/fnox/secrets.toml: ANTHROPIC_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }"* ]]
   [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/fnox/home/.config/fnox/secrets.toml && git -C ~/.local/share/anfs/sources/me commit"* ]]
   [[ "$output" != *"ppm install"* && "$output" != *"no installed package"* ]]
   [ "$(cat "$VALUES")" = "# my secrets: header kept
 [secrets]
 # GitHub
-GH_TOKEN = { provider = \"roteoh\", value = \"$(test_ref rj-dev github token)\", env = \"exec\" }
-ANTHROPIC_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }
+GH_TOKEN = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev github token)\", env = \"exec\" }
+ANTHROPIC_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }
 
 # notes after the table's last entry stay after it
 
 [profiles.work.secrets]
-GH_TOKEN = { provider = \"roteoh\", value = \"$(test_ref rj-ops github token)\" }" ]
+GH_TOKEN = { provider = \"$(test_prov roteoh rj-ops)\", value = \"$(test_ref rj-ops github token)\" }" ]
   [ "$(ls -i "$VALUES" | awk '{print $1}')" = "$inode" ]
   [ -L "$XDG_CONFIG_HOME/fnox/secrets.toml" ]
   no_secret_in "$output"
@@ -102,16 +102,16 @@ GH_TOKEN = { provider = \"roteoh\", value = \"$(test_ref rj-ops github token)\" 
 EOF
   run "$VSM" secret add NVIDIA_API_KEY --for opencode --item NVIDIA -y
   [ "$status" -eq 0 ]
-  grep -qxF "OPENCODE__NVIDIA_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev NVIDIA)\", env = \"exec\" }" "$VALUES"
+  grep -qxF "OPENCODE__NVIDIA_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev NVIDIA)\", env = \"exec\" }" "$VALUES"
   # a command no package declares NAME for: written, and warned
   run "$VSM" secret add ANTHROPIC_API_KEY --for claude-code --item ID-ANT --vault rj-dev -y
   [ "$status" -eq 0 ]
   [[ "$output" == *"no installed package declares ANTHROPIC_API_KEY for claude-code"*"nothing will get CLAUDE_CODE__ANTHROPIC_API_KEY"* ]]
   # named by its id, the reference uses its title
-  grep -qxF "CLAUDE_CODE__ANTHROPIC_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }" "$VALUES"
+  grep -qxF "CLAUDE_CODE__ANTHROPIC_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }" "$VALUES"
   run "$VSM" secret add GH_TOKEN --item github --field token -y
   [ "$status" -eq 0 ]
-  grep -qxF "GH_TOKEN = { provider = \"roteoh\", value = \"$(test_ref rj-dev github token)\", env = \"exec\" }" "$VALUES"
+  grep -qxF "GH_TOKEN = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev github token)\", env = \"exec\" }" "$VALUES"
   # the file is TOML fnox reads, every entry there
   [ "$(yq -p toml -o yaml -r '.secrets | keys | join(" ")' "$VALUES")" = "OPENCODE__NVIDIA_API_KEY CLAUDE_CODE__ANTHROPIC_API_KEY GH_TOKEN" ]
 }
@@ -133,7 +133,7 @@ author: me" ]
 @test "secret add: a name declared already in your files is 73; a project's is another scope" {
   values_file <<EOF
 [secrets]
-GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-dev github token)", env = "exec" }
+GH_TOKEN = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)", env = "exec" }
 EOF
   cat > "$XDG_CONFIG_HOME/fnox/other.toml" <<'EOF'
 [secrets]
@@ -176,11 +176,11 @@ EOF
   # the default field: the item has none of that name
   run "$VSM" secret add GH_TOKEN --item github -y
   [ "$status" -eq 1 ]
-  [[ "$output" == *"has no field credential with a value (its fields: token): pass --field"* ]]
+  [[ "$output" == *"has no field $TEST_FIELD with a value (its fields: token): pass --field"* ]]
   run "$VSM" secret add GH_TOKEN --item github --field nosuch -y
   [ "$status" -eq 1 ]
   # a title in two declared vaults: which, --vault says
-  backend_item ACC1ROTEOH rj-ops ID-NV2 NVIDIA credential other-SECRET9
+  backend_item ACC1ROTEOH rj-ops ID-NV2 NVIDIA "$TEST_FIELD" other-SECRET9
   run "$VSM" secret add NVIDIA_API_KEY --item NVIDIA -y
   [ "$status" -eq 2 ]
   [[ "$output" == *"item NVIDIA is more than one: rj-dev (ID-NV), rj-ops (ID-NV2); pass --vault"* ]]
@@ -203,19 +203,19 @@ EOF
   no_secret_in "$(plugin_argv)"
   no_secret_in "$(cat "$VALUES")"
   [ "$(backend_value ACC1ROTEOH rj-dev OPENAI_API_KEY)" = sk-SECRET9 ]
-  grep -qxF "OPENAI_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev OPENAI_API_KEY)\", env = \"exec\" }" "$VALUES"
+  grep -qxF "OPENAI_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev OPENAI_API_KEY)\", env = \"exec\" }" "$VALUES"
   # --for: the item is titled as the per-command name
   run bash -c 'printf "%s" "pi-SECRET9" | "$1" secret add OPENAI_API_KEY --for pi --vault rj-ops -y' _ "$VSM"
   [ "$status" -eq 0 ]
   [ "$(backend_value ACC1ROTEOH rj-ops PI__OPENAI_API_KEY)" = pi-SECRET9 ]
-  grep -qF "PI__OPENAI_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-ops PI__OPENAI_API_KEY)\"" "$VALUES"
+  grep -qF "PI__OPENAI_API_KEY = { provider = \"$(test_prov roteoh rj-ops)\", value = \"$(test_ref rj-ops PI__OPENAI_API_KEY)\"" "$VALUES"
 }
 
 @test "secret add without --item: --vault needed (64); a title there already (73); -n reads nothing; 77 without -y" {
   values_file <<'EOF'
 [secrets]
 EOF
-  backend_item ACC1ROTEOH rj-dev ID-X OPENAI_API_KEY credential x-SECRET9
+  backend_item ACC1ROTEOH rj-dev ID-X OPENAI_API_KEY "$TEST_FIELD" x-SECRET9
   run bash -c 'printf x-SECRET9 | "$1" secret add NVIDIA_API_KEY -y' _ "$VSM"
   [ "$status" -eq 64 ]
   run bash -c 'printf x-SECRET9 | "$1" secret add OPENAI_API_KEY --vault rj-dev -y' _ "$VSM"
@@ -268,7 +268,7 @@ EOF
   fnox_on_path
   # dotted keys under secrets, and no [secrets] table: a [secrets] table appended would redefine it
   values_file <<EOF
-secrets.GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-dev github token)", env = "exec" }
+secrets.GH_TOKEN = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)", env = "exec" }
 EOF
   local before
   before=$(cat "$VALUES")
@@ -283,19 +283,19 @@ EOF
 @test "secret ls: each secret, its item, the commands that get it; ok, missing, unwrapped, unchecked, shadowed" {
   values_file <<EOF
 [secrets]
-GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-dev github token)", env = "exec" }
-ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
-PI__ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev ID-ANT)", env = "exec" }
-OPENCODE__NVIDIA_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev NVIDIA)", env = "exec" }
-GONE_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Gone)", env = "exec" }
-UNREAD_KEY = { provider = "roteoh", value = "$(test_ref rj-dev NVIDIA)", env = "exec" }
-ELSEWHERE_KEY = { provider = "roteoh", value = "$(test_ref undeclared x)", env = "exec" }
+GH_TOKEN = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)", env = "exec" }
+ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
+PI__ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev ID-ANT)", env = "exec" }
+OPENCODE__NVIDIA_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev NVIDIA)", env = "exec" }
+GONE_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Gone)", env = "exec" }
+UNREAD_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev NVIDIA)", env = "exec" }
+ELSEWHERE_KEY = { provider = "$(test_prov roteoh undeclared)", value = "$(test_ref undeclared x)", env = "exec" }
 PLAIN = { provider = "plain", value = "plain-SECRET9" }
 EOF
   # a second file of yours naming GH_TOKEN again: the first by name wins (zz sorts after secrets)
   cat > "$XDG_CONFIG_HOME/fnox/zz.toml" <<EOF
 [secrets]
-GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-ops github token)", env = "exec" }
+GH_TOKEN = { provider = "$(test_prov roteoh rj-ops)", value = "$(test_ref rj-ops github token)", env = "exec" }
 EOF
   printf 'pi ELSEWHERE_KEY\n' >> "$XDG_STATE_HOME/fnox/wraps"
   run "$VSM" secret ls
@@ -305,8 +305,7 @@ ANTHROPIC_API_KEY	ok	secrets.toml	rj-dev/Anthropic	opencode
 PI__ANTHROPIC_API_KEY	ok	secrets.toml	rj-dev/ID-ANT	pi
 OPENCODE__NVIDIA_API_KEY	ok	secrets.toml	rj-dev/NVIDIA	opencode
 GONE_KEY	missing	secrets.toml	rj-dev/Gone	-
-UNREAD_KEY	unwrapped	secrets.toml	rj-dev/NVIDIA	-
-ELSEWHERE_KEY	unchecked	secrets.toml	undeclared/x	pi
+UNREAD_KEY	unwrapped	secrets.toml	rj-dev/NVIDIA	-$($TEST_REF_UNDECLARED && printf '\nELSEWHERE_KEY\tunchecked\tsecrets.toml\tundeclared/x\tpi')
 GH_TOKEN	shadowed	zz.toml	rj-ops/github	-" ]
   no_secret_in "$output"
   run "$VSM" secret ls --status=ok --for=pi
@@ -316,26 +315,26 @@ GH_TOKEN	shadowed	zz.toml	rj-ops/github	-" ]
 @test "secret ls --json: the keys; for is an array" {
   values_file <<EOF
 [secrets]
-ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
+ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
 EOF
   run env -u ANFS_TABLE "$VSM" secret ls --json
   [ "$status" -eq 0 ]
   [ "$(yq -p json -r '.[0] | keys | join(",")' <<< "$output")" = "secret,status,file,item,for,reference,account,scope" ]
   [ "$(yq -p json -o json -I0 '.[0].for' <<< "$output")" = '["opencode","pi"]' ]
-  [ "$(yq -p json -r '.[0].reference + " " + .[0].account + " " + .[0].scope' <<< "$output")" = "$(test_ref rj-dev Anthropic) roteoh person" ]
+  [ "$(yq -p json -r '.[0].reference + " " + .[0].account + " " + .[0].scope' <<< "$output")" = "$(test_ref rj-dev Anthropic) $(test_prov roteoh rj-dev) person" ]
 }
 
 @test "secret ls --dir: a project's name wins there, over yours and your per-command one (the real fnox)" {
   fnox_on_path
   values_file <<EOF
 [secrets]
-ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
-PI__ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev ID-ANT)", env = "exec" }
+ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
+PI__ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev ID-ANT)", env = "exec" }
 EOF
   mkdir -p "$HOME/proj/sub"
   cat > "$HOME/proj/fnox.toml" <<EOF
 [secrets]
-ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-ops Anthropic)" }
+ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-ops)", value = "$(test_ref rj-ops Anthropic)" }
 EOF
   run "$VSM" secret ls --dir "$HOME/proj/sub"
   [ "$status" -eq 0 ]
@@ -348,12 +347,13 @@ ANTHROPIC_API_KEY	missing	~/proj/fnox.toml	rj-ops/Anthropic	opencode pi" ]
   [ "$(field ANTHROPIC_API_KEY 5)" = opencode ]
 }
 
+# bats test_tags=vsm:private-by-kind
 @test "secret add: never into a vault working secrets must not be in, declared or not" {
   values_file <<'EOF'
 [secrets]
 EOF
   backend_vault ACC1ROTEOH Private "" private
-  backend_item ACC1ROTEOH Private ID-AV avante credential av-SECRET9
+  backend_item ACC1ROTEOH Private ID-AV avante "$TEST_FIELD" av-SECRET9
   cat >> "$SRC_FILES/vaults.yml" <<'EOF'
 - name: Private
   account: roteoh

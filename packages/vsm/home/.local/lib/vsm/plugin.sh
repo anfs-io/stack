@@ -9,10 +9,10 @@
 # contract.
 
 # The operations every plugin defines. A capability's operation is required when the plugin's
-# capabilities say it (VSM_PLUGIN_CAPS_OPS: vault_stamp, item_move); vault_keys is optional (the
-# type's own keys in vaults.yml)
+# capabilities say it (VSM_PLUGIN_CAPS_OPS, <capability>:<operation>: vault_stamp, item_move, and
+# vault_provider's vault_record); vault_keys is optional (the type's own keys in vaults.yml)
 VSM_PLUGIN_REQUIRED="capabilities accounts account_info vault_list vault_create private_vaults ref_vault ref_parse ref item_list item_create provider"
-VSM_PLUGIN_CAPS_OPS="vault_stamp item_move"
+VSM_PLUGIN_CAPS_OPS="vault_stamp:vault_stamp item_move:item_move vault_provider:vault_record"
 
 declare -gA VSM_PLUGIN_FILE=() VSM_PLUGIN_FN=() VSM_PLUGIN_CAPS=()
 VSM_TYPES=()
@@ -73,9 +73,11 @@ vsm_plugins_load() {
         done
         if declare -F "${fn}capabilities" >/dev/null; then
           VSM_PLUGIN_CAPS[$type]=" $("${fn}capabilities" | tr '\n' ' ') "
-          for op in $VSM_PLUGIN_CAPS_OPS; do
-            if [[ "${VSM_PLUGIN_CAPS[$type]}" == *" $op "* ]] && ! declare -F "$fn$op" >/dev/null; then
-              VSM_PLUGIN_ERRORS+=("$_VSM_LOADING: type $type says $op and does not define $fn$op")
+          local cap
+          for cap in $VSM_PLUGIN_CAPS_OPS; do
+            op=${cap#*:} cap=${cap%%:*}
+            if [[ "${VSM_PLUGIN_CAPS[$type]}" == *" $cap "* ]] && ! declare -F "$fn$op" >/dev/null; then
+              VSM_PLUGIN_ERRORS+=("$_VSM_LOADING: type $type says $cap and does not define $fn$op")
             fi
           done
         fi

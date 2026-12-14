@@ -24,8 +24,8 @@ setup() {
   kind: user
   purpose: ops
 EOF
-  backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic credential sk-ant-SECRET1 username ""
-  backend_item ACC1ROTEOH rj-dev ID-NV NVIDIA credential nv-SECRET2
+  backend_item ACC1ROTEOH rj-dev ID-ANT Anthropic "$TEST_FIELD" sk-ant-SECRET1 username ""
+  backend_item ACC1ROTEOH rj-dev ID-NV NVIDIA "$TEST_FIELD" nv-SECRET2
   backend_item ACC1ROTEOH rj-dev ID-GH github token ghp-SECRET3 "valid from" "2026-01-01"
   providers_current
 }
@@ -45,14 +45,14 @@ person_files() {
   fnox_file "$SRC" pi pi.toml <<EOF
 # pi's keys
 [secrets]
-ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
-NVIDIA_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev NVIDIA)", env = "exec" }
-GONE_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Gone)", env = "exec" }
+ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
+NVIDIA_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev NVIDIA)", env = "exec" }
+GONE_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Gone)", env = "exec" }
 PLAIN = { provider = "plain", value = "plain-SECRET4" }
 EOF
   fnox_file "$SRC" nvim nvim.toml <<EOF
 [secrets]
-AVANTE_ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev ID-ANT)", env = "exec" }
+AVANTE_ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev ID-ANT)", env = "exec" }
 EOF
 }
 
@@ -69,8 +69,8 @@ no_secret_in() {
   person_files
   run "$VSM" item ls
   [ "$status" -eq 0 ]
-  [ "$output" = "Anthropic	ok	rj-dev	roteoh	credential	2026-12-01T10:00:00Z	nvim.toml:AVANTE_ANTHROPIC_API_KEY pi.toml:ANTHROPIC_API_KEY
-NVIDIA	ok	rj-dev	roteoh	credential	2026-12-01T10:00:00Z	pi.toml:NVIDIA_API_KEY
+  [ "$output" = "Anthropic	ok	rj-dev	roteoh	$TEST_FIELD	2026-12-01T10:00:00Z	nvim.toml:AVANTE_ANTHROPIC_API_KEY pi.toml:ANTHROPIC_API_KEY
+NVIDIA	ok	rj-dev	roteoh	$TEST_FIELD	2026-12-01T10:00:00Z	pi.toml:NVIDIA_API_KEY
 github	unused	rj-dev	roteoh	token valid_from	2026-12-01T10:00:00Z	-
 Gone	missing	rj-dev	roteoh	-	-	pi.toml:GONE_KEY" ]
   no_secret_in "$output"
@@ -85,15 +85,15 @@ Gone	missing	rj-dev	roteoh	-	-	pi.toml:GONE_KEY" ]
   [ "$(yq -p json -r '.[0] | keys | join(",")' <<< "$output")" = "item,status,vault,account,fields,updated,used_by,id,category" ]
   [ "$(yq -p json -o json -I0 '.[0].used_by' <<< "$output")" = '["nvim.toml:AVANTE_ANTHROPIC_API_KEY","pi.toml:ANTHROPIC_API_KEY"]' ]
   [ "$(yq -p json -o json -I0 '.[2].fields' <<< "$output")" = '["token","valid_from"]' ]
-  [ "$(yq -p json -r '.[0].id + " " + .[0].category' <<< "$output")" = "ID-ANT API_CREDENTIAL" ]
+  [ "$(yq -p json -r '.[0].id + " " + .[0].category' <<< "$output")" = "ID-ANT $TEST_CATEGORY" ]
   [ "$(yq -p json -o json -I0 '.[3] | [.status, .fields, .id]' <<< "$output")" = '["missing",[],null]' ]
 }
 
 @test "item ls VAULT: that vault only; an undeclared one is 1; a missing vault is said and skipped" {
-  backend_item ACC1ROTEOH rj-ops ID-OPS deploy credential x-SECRET9
+  backend_item ACC1ROTEOH rj-ops ID-OPS deploy "$TEST_FIELD" x-SECRET9
   run "$VSM" item ls rj-ops
   [ "$status" -eq 0 ]
-  [ "$output" = "deploy	unused	rj-ops	roteoh	credential	2026-12-01T10:00:00Z	-" ]
+  [ "$output" = "deploy	unused	rj-ops	roteoh	$TEST_FIELD	2026-12-01T10:00:00Z	-" ]
   run "$VSM" item ls old
   [ "$status" -eq 1 ]
   [[ "$output" == *"vault old is not in vaults.yml"* ]]
@@ -112,13 +112,14 @@ EOF
   [ "$(grep -v "^vsm:" <<< "$output" | cut -f1 | xargs)" = "Anthropic NVIDIA github deploy" ]
 }
 
+# bats test_tags=vsm:ref-by-any-provider
 @test "item ls: a reference through a provider vsm did not generate (a project's own) counts for every account of the type" {
   mkdir -p "$XDG_CONFIG_HOME/fnox"
   cat > "$XDG_CONFIG_HOME/fnox/git.toml" <<EOF
 [secrets]
 GH_TOKEN = { provider = "scope", value = "$(test_ref rj-dev github token)", env = "exec" }
 [profiles.work.secrets]
-GH_TOKEN = { provider = "roteoh", value = "$(test_ref rj-dev github token)" }
+GH_TOKEN = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)" }
 EOF
   run "$VSM" item ls rj-dev
   [ "$(field github 2)" = ok ]
@@ -131,7 +132,7 @@ EOF
   mkdir -p "$HOME/proj/sub"
   cat > "$HOME/proj/fnox.toml" <<EOF
 [secrets]
-PROJ_KEY = { provider = "roteoh", value = "$(test_ref rj-dev github token)" }
+PROJ_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)" }
 EOF
   run "$VSM" item ls rj-dev --dir "$HOME/proj/sub"
   [ "$status" -eq 0 ]
@@ -162,7 +163,7 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"CREATE  item OpenAI in vault rj-dev (roteoh, $PT): $(test_ref rj-dev OpenAI)"* ]]
   [[ "$output" == *"Its reference: $(test_ref rj-dev OpenAI)"* ]]
-  [[ "$output" == *"provider = \"roteoh\", value = \"$(test_ref rj-dev OpenAI)\", env = \"exec\""* ]]
+  [[ "$output" == *"provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev OpenAI)\", env = \"exec\""* ]]
   [[ "$output" == *"vsm secret add <NAME> --item OpenAI --vault rj-dev writes it"* ]]
   no_secret_in "$output"
   no_secret_in "$(plugin_argv)"
@@ -170,7 +171,7 @@ EOF
   [ "$(backend_value ACC1ROTEOH rj-dev OpenAI)" = new-SECRET9 ]
   run "$VSM" item ls rj-dev
   [ "$(field OpenAI 2)" = unused ]
-  [ "$(field OpenAI 5)" = credential ]
+  [ "$(field OpenAI 5)" = "$TEST_FIELD" ]
 }
 
 @test "item add --field: the value in that field, and the reference names it" {
@@ -241,15 +242,15 @@ EOF
   # another source's file, and a project's: vsm writes neither
   fnox_file "$XDG_DATA_HOME/anfs/sources/stack" opencode opencode.toml <<EOF
 [secrets]
-ANTHROPIC_API_KEY = { provider = "roteoh", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
+ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
 EOF
   src_commit
   run "$VSM" item mv Anthropic --to rj-ops -n
   [ "$status" -eq 0 ]
   [[ "$output" == *"MOVE    item Anthropic (ID-ANT): rj-dev -> rj-ops (roteoh, $PT)"* ]]
-  [[ "$output" == *"REWRITE pi.toml: ANTHROPIC_API_KEY  $(test_ref rj-dev Anthropic) -> $(test_ref rj-ops Anthropic)"* ]]
-  [[ "$output" == *"REWRITE nvim.toml: AVANTE_ANTHROPIC_API_KEY  $(test_ref rj-dev ID-ANT) -> $(test_ref rj-ops '<new id>')"* ]]
-  [[ "$output" == *"BY HAND opencode.toml: ANTHROPIC_API_KEY  $(test_ref rj-dev Anthropic) -> $(test_ref rj-ops Anthropic)"* ]]
+  [[ "$output" == *"REWRITE pi.toml: ANTHROPIC_API_KEY  $(test_change rj-dev rj-ops Anthropic)"* ]]
+  [[ "$output" == *"REWRITE nvim.toml: AVANTE_ANTHROPIC_API_KEY  $(test_change rj-dev rj-ops ID-ANT '' '<new id>')"* ]]
+  [[ "$output" == *"BY HAND opencode.toml: ANTHROPIC_API_KEY  $(test_change rj-dev rj-ops Anthropic)"* ]]
   [[ "$output" == *"-n: nothing changed"* ]]
   [ "$(backend_items ACC1ROTEOH rj-dev | head -1)" = "ID-ANT Anthropic" ]
 
@@ -257,7 +258,8 @@ EOF
   [ "$status" -eq 0 ]
   local newid
   newid=$(backend_items ACC1ROTEOH rj-ops | awk '$2 == "Anthropic" { print $1 }')
-  [ -n "$newid" ] && [ "$newid" != ID-ANT ]
+  [ -n "$newid" ]
+  ! $TEST_MOVE_NEW_ID || [ "$newid" != ID-ANT ]
   not grep -q Anthropic <(backend_items ACC1ROTEOH rj-dev)
   # the value moved with it
   [ "$(backend_value ACC1ROTEOH rj-ops Anthropic)" = sk-ant-SECRET1 ]
@@ -266,16 +268,16 @@ EOF
   # by title, and by id (the new one); everything else as it was
   [ "$(cat "$SRC/packages/pi/home/.config/fnox/pi.toml")" = "# pi's keys
 [secrets]
-ANTHROPIC_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-ops Anthropic)\", env = \"exec\" }
-NVIDIA_API_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev NVIDIA)\", env = \"exec\" }
-GONE_KEY = { provider = \"roteoh\", value = \"$(test_ref rj-dev Gone)\", env = \"exec\" }
+ANTHROPIC_API_KEY = { provider = \"$(test_prov roteoh rj-ops)\", value = \"$(test_ref rj-ops Anthropic)\", env = \"exec\" }
+NVIDIA_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev NVIDIA)\", env = \"exec\" }
+GONE_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev Gone)\", env = \"exec\" }
 PLAIN = { provider = \"plain\", value = \"plain-SECRET4\" }" ]
   grep -qF "value = \"$(test_ref rj-ops "$newid")\"" "$SRC/packages/nvim/home/.config/fnox/nvim.toml"
   # still links: the source's file was written, not ~/.config's link replaced
   [ -L "$XDG_CONFIG_HOME/fnox/pi.toml" ]
   [[ "$output" == *"Rewrote ~/.local/share/anfs/sources/me/packages/pi/home/.config/fnox/pi.toml"* ]]
   [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/nvim/home/.config/fnox/nvim.toml packages/pi/home/.config/fnox/pi.toml"* ]]
-  [[ "$output" == *"rewrite by hand: opencode.toml: ANTHROPIC_API_KEY  $(test_ref rj-dev Anthropic) -> $(test_ref rj-ops Anthropic)"* ]]
+  [[ "$output" == *"rewrite by hand: opencode.toml: ANTHROPIC_API_KEY  $(test_change rj-dev rj-ops Anthropic)"* ]]
   [[ "$output" == *"fnox daemon clear"* ]]
   grep -qF "$(test_ref rj-dev Anthropic)" "$XDG_DATA_HOME/anfs/sources/stack/packages/opencode/home/.config/fnox/opencode.toml"
   # and now ls agrees
@@ -290,16 +292,16 @@ PLAIN = { provider = \"plain\", value = \"plain-SECRET4\" }" ]
   mkdir -p "$HOME/proj"
   cat > "$HOME/proj/fnox.toml" <<EOF
 [secrets]
-PROJ_KEY = { provider = "roteoh", value = "$(test_ref rj-dev github token)" }
+PROJ_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev github token)" }
 EOF
   run "$VSM" item mv github --to rj-ops --dir "$HOME/proj" -y
   [ "$status" -eq 0 ]
-  [[ "$output" == *"BY HAND ~/proj/fnox.toml: PROJ_KEY  $(test_ref rj-dev github token) -> $(test_ref rj-ops github token)"* ]]
+  [[ "$output" == *"BY HAND ~/proj/fnox.toml: PROJ_KEY  $(test_change rj-dev rj-ops github token)"* ]]
   grep -qF "$(test_ref rj-dev github token)" "$HOME/proj/fnox.toml"
 }
 
 @test "item mv: by id; nothing refers to it; the title in two vaults needs --from (2)" {
-  backend_item ACC1ROTEOH rj-ops ID-NV2 NVIDIA credential other-SECRET9
+  backend_item ACC1ROTEOH rj-ops ID-NV2 NVIDIA "$TEST_FIELD" other-SECRET9
   run "$VSM" item mv ID-GH --to rj-ops -y
   [ "$status" -eq 0 ]
   [[ "$output" == *"(no fnox secret refers to it)"* ]]

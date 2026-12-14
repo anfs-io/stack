@@ -24,14 +24,14 @@ setup() {
   run "$VSM" init -y --add roteoh,personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]
   [[ "$output" == *"CREATE  ~/.local/share/anfs/sources/me/packages/vsm/"* ]]
-  [[ "$output" == *"ADD     account roteoh: $PT, roteoh.1password.com, remote true (business)"* ]]
-  [[ "$output" == *"ADD     account personal: $PT, my.1password.com, remote false (individual)"* ]]
+  [[ "$output" == *"ADD     account roteoh: $PT, roteoh.1password.com, $(test_remote business)"* ]]
+  [[ "$output" == *"ADD     account personal: $PT, my.1password.com, $(test_remote individual)"* ]]
   [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/vsm"* ]]
   grep -q '^version: 0.1.0$' "$SRC/packages/vsm/package.yml"
   grep -q '^description: ' "$SRC/packages/vsm/package.yml"
   [ "$(yq -r '.accounts[] | [.name, .type, .id, .url, .remote, (.default // "-")] | join(" ")' "$SRC_FILES/accounts.yml")" = \
     "roteoh $PT ACC1ROTEOH roteoh.1password.com true true
-personal $PT ACC2PERSONAL my.1password.com false -" ]
+personal $PT ACC2PERSONAL my.1password.com $(test_remote individual | cut -d' ' -f2) -" ]
   [ "$(yq -r 'length' "$SRC_FILES/vaults.yml")" = 0 ]
   [ -f "$XDG_STATE_HOME/fnox/imports.d/vsm.toml" ]
   # -y runs the install it would suggest
@@ -186,7 +186,7 @@ EOF
   # --add takes it, and it leaves the list
   run "$VSM" init -y --add personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ADD     account personal: $PT, my.1password.com, remote false (individual), declined before"* ]]
+  [[ "$output" == *"ADD     account personal: $PT, my.1password.com, $(test_remote individual), declined before"* ]]
   [ "$(yq -r '.accounts[].name' "$SRC_FILES/accounts.yml" | xargs)" = "roteoh personal" ]
   [ "$(yq -r '.ignore // "none"' "$SRC_FILES/accounts.yml")" = none ]
 }

@@ -97,7 +97,7 @@ EOF
 @test "an account whose type no plugin ships: no plugin, and its vaults too" {
   vsm_file accounts.yml <<'EOF'
 - name: bw
-  type: bitwarden
+  type: keepass
   id: B1
   remote: true
 EOF

@@ -10,6 +10,7 @@ setup() {
   two_accounts
 }
 
+# bats test_tags=vsm:account-provider
 @test "the drop-in holds a provider per account, from the plugin's lines" {
   run "$VSM" init -y --add roteoh,personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]
@@ -26,6 +27,7 @@ $(provider_lines ACC2PERSONAL 8h)"
   [ "$(cat "$XDG_STATE_HOME/fnox/imports.d/vsm.toml")" = "$want" ]
 }
 
+# bats test_tags=vsm:account-provider
 @test "an account whose type has no plugin gets no provider, and says so" {
   # the backend sees roteoh only: nothing new to ask about
   : > "$VSM_TEST_BACKEND/accounts.tsv"
@@ -36,16 +38,17 @@ $(provider_lines ACC2PERSONAL 8h)"
   id: ACC1ROTEOH
   remote: true
 - name: bw
-  type: bitwarden
+  type: keepass
   id: B1
 EOF
   run "$VSM" init
   [ "$status" -eq 0 ]
   grep -q '^\[providers.roteoh\]' "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
   not grep -q 'providers.bw' "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
-  grep -q '^# bw: no plugin for type bitwarden' "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
+  grep -q '^# bw: no plugin for type keepass' "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
 }
 
+# bats test_tags=vsm:account-provider
 @test "stack/fnox imports it: the real fnox loads both accounts' providers, the values file naming one" {
   fnox_on_path
   run "$VSM" init -y --add roteoh,personal=ACC2PERSONAL --default roteoh
@@ -78,6 +81,7 @@ block() {
   awk -v h="[providers.$1]" '$0 == h { on = 1; next } /^\[/ { on = 0 } on && NF' "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
 }
 
+# bats test_tags=vsm:account-provider
 @test "the cache: VSM_CACHE_TTL's default, 8h, on every provider; the environment's value, or none" {
   std_accounts
   run "$VSM" init
@@ -92,6 +96,7 @@ block() {
   [ "$(block personal)" = "$(provider_lines ACC2PERSONAL)" ]
 }
 
+# bats test_tags=vsm:account-provider
 @test "the cache: an account's cache_ttl: and max_cache_ttl: beat the settings; none is no limit" {
   vsm_file accounts.yml <<EOF
 accounts:
@@ -138,6 +143,7 @@ EOF
   done
 }
 
+# bats test_tags=vsm:account-provider
 @test "the cache: status says stale when the setting changed; vsm config set writes the providers again" {
   # the shipped settings file, linked as ppm would (config set needs its declared names)
   ln -s "$VSM_PKG/home/.config/vsm/vsm.env" "$XDG_CONFIG_HOME/vsm/vsm.env"
@@ -166,6 +172,7 @@ EOF
   [ "$(block roteoh)" = "$(provider_lines ACC1ROTEOH 8h)" ]
 }
 
+# bats test_tags=vsm:account-provider
 @test "the cache: the real fnox loads a provider with both lifetimes" {
   fnox_on_path
   std_accounts
@@ -182,6 +189,7 @@ EOF
   [[ "$output" == *roteoh* ]]
 }
 
+# bats test_tags=vsm:account-provider
 @test "any command writes missing or stale providers, said once; not with -n, nor before accounts.yml is linked" {
   local f="$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
   std_accounts

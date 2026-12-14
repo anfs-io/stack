@@ -235,6 +235,7 @@ vsm_account_implicit() {
 # Read vaults.yml into the VSM_V_* arrays (accounts.yml first: a vault names an account)
 vsm_vaults_read() {
   local file shown row i l k t v j a type keys
+  _VSM_VAULTS_READ=1
   vsm_vaults_file; file=$REPLY
   shown=$(anfs_display "$file")
   VSM_V_NAME=() VSM_V_ACCOUNT=() VSM_V_ACC=() VSM_V_KIND=() VSM_V_PURPOSE=() VSM_V_EXTRA=() VSM_V_LINE=()
@@ -306,6 +307,35 @@ vsm_vaults_read() {
     fi
   done
   _vsm_errs_report
+}
+
+# The fnox provider a secret in vault <v> names, into REPLY (decision 6): its account's; for a type
+# with the vault_provider capability (bitwarden: fnox's reference names no vault, its provider
+# does), the vault's own, <account>-<vault>, the vault's name in lower case with every character
+# not a letter, a digit, - or _ turned into -. Usage: vsm_vault_provider <vault index>
+vsm_vault_provider() {
+  local a="${VSM_V_ACC[$1]}" slug
+  if (( a >= 0 )) && vsm_can "${VSM_A_TYPE[a]}" vault_provider; then
+    slug=${VSM_V_NAME[$1],,}
+    REPLY="${VSM_A_NAME[a]}-${slug//[^a-z0-9_-]/-}"
+  else
+    REPLY=${VSM_A_NAME[a]:-}
+  fi
+}
+
+# The type's own keys of vault <v> (vault_keys), one key=value a word, into the array VSM_V_KEYS
+vsm_vault_keys() {
+  VSM_V_KEYS=()
+  local kv
+  while IFS= read -r kv; do [[ -z "$kv" ]] || VSM_V_KEYS+=("$kv"); done <<< "${VSM_V_EXTRA[$1]}"
+}
+
+# Set the type's own key <key> of vault <name> of account <account> in <file>
+# Usage: vsm_vaults_set_key <file> <name> <account> <key> <value>
+vsm_vaults_set_key() {
+  VSM_W_NAME=$2 VSM_W_ACCOUNT=$3 VSM_W_KEY=$4 VSM_W_VALUE=$5 \
+    yq -i '(.[] | select(.name == strenv(VSM_W_NAME) and (.account // "") == strenv(VSM_W_ACCOUNT))
+      | .[strenv(VSM_W_KEY)]) = strenv(VSM_W_VALUE)' "$1"
 }
 
 # The stamp a vault carries where its backend shows one (decision 8): "anfs: <kind>, <purpose>"
