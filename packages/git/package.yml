@@ -1,6 +1,6 @@
-version: 0.1.13
+version: 0.2.0
 author: rjayroach
-description: git and gh, your git identity and GitHub account (git-account)
+description: "git and gh, your git identity and GitHub account (git-account)"
 categories: [pde]
 brew: [gh, git-filter-repo]
 depends:
@@ -16,6 +16,15 @@ onboard:
   steps:
     - name: identity
       summary: Your git name and email
+      questions:
+        - name: name
+          prompt: Your name, for git commits
+          default: {run: [git, config, --global, user.name]}
+          check: '[^[:space:]]'
+        - name: email
+          prompt: Your email, for git commits
+          default: {run: [git, config, --global, user.email]}
+          check: '^[^@[:space:]]+@[^@[:space:]]+$'
     - name: github
       summary: Sign in to GitHub; your ssh key on your account
       after: [key]
@@ -23,6 +32,3 @@ onboard:
     - name: publish
       summary: Your git config in your repo; your repo on GitHub
       after: [repo, github]
-  options:
-    - "--name NAME: Your name, for git"
-    - "--email EMAIL: Your email, for git"

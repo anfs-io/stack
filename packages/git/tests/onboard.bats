@@ -229,6 +229,24 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [[ "$output" == *"--name"* ]]
 }
 
+@test "identity's questions: an email that is none is refused; -y takes git's half as the default" {
+  installed git
+  onboard -y --name "Ada L" --email not-an-email identity
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--email is not 'not-an-email'"* ]]
+  git config --global user.name "Ada L"
+  onboard -y --email ada@example.com identity
+  [ "$(state identity)" = ok ]
+  [ "$(git config --global user.email)" = ada@example.com ]
+}
+
+@test "the questions are anfs onboard's options: --name, --email, --key, --authorize" {
+  run "$ANFS" onboard --help
+  [[ "$output" == *"--name <NAME>"*"--email <EMAIL>"* ]]
+  [[ "$output" == *"--key <KIND>"*"(existing, agent,"*"local, skip)"* ]]
+  [[ "$output" == *"--authorize <FINGERPRINT>"* ]]
+}
+
 @test "a forwarded agent's key is used as it is: none is made on this host" {
   installed git ssh
   pubkey laptop > "$ST/agent-keys"

@@ -1,15 +1,30 @@
-version: 0.1.8
+version: 0.2.0
 author: rjayroach
-description: ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events
+description: "ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events"
 categories: [pde]
 onboard:
   offer: "ssh: your key, and per-host config in ~/.ssh/config.d"
   steps:
     - name: key
       summary: An ssh key to be you with
+      questions:
+        - name: key
+          type: select
+          kind: KIND
+          prompt: The ssh key to be you with
+          choices:
+            - "existing: the one in ~/.ssh"
+            - "agent: the one your ssh agent holds"
+            - "local: a new one, ~/.ssh/id_ed25519"
+            - "skip: none for now"
+          default: local
     - name: access
       summary: Your agent's keys for logging in to this host
       after: [key]
-  options:
-    - "--key KIND: The ssh key: existing, agent, local or skip"
-    - "--authorize FINGERPRINT: In an ssh session, an agent key (or all) to add to this host's authorized_keys; may be repeated"
+      questions:
+        # Only in an ssh session, and the keys are the agent's then: the step asks itself
+        - name: authorize
+          type: multi
+          kind: FINGERPRINT
+          prompt: In an ssh session, an agent key (or all) to add to this host's authorized_keys
+          collect: false
