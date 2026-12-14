@@ -1,5 +1,6 @@
-version: 0.1.1
+version: 0.2.0
 author: rjayroach
+title: Bitwarden
 description: "Bitwarden plumbing: the bw CLI and vsm's onboarding for it (plugin: vsm/05)"
 categories: [pde]
 # bitwarden-cli is a plain formula, so the same on macOS and Linux
@@ -15,34 +16,51 @@ meta:
     backend: bitwarden
 # anfs onboard's step (install.sh): only declared for now, so `anfs onboard --collect` asks it;
 # applying it is a stub until vsm/05 builds the plugin and the real bw login, unlock and keychain.
+# What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text")
 onboard:
-  offer: "Bitwarden as vsm's backend: the bw CLI, your login, a shared folder as vsm's vault"
+  offer: "Bitwarden, for the passwords and keys your tools use"
   steps:
     - name: bitwarden
-      summary: Your Bitwarden login, and the shared folder vsm keeps its vault in
+      summary: Bitwarden
+      topic: Passwords
       after: [backend]
       questions:
         - name: bitwarden-email
-          prompt: Your Bitwarden login email
-          default: {run: [git, config, --global, user.email]}
+          prompt: What email do you sign in to Bitwarden with?
+          help: Your Bitwarden password is never asked for here.
+          flag: Your Bitwarden login email
+          # the email given for git (About you), else git's
+          default: {answer: email, run: [git, config, --global, user.email]}
           check: '^[^@[:space:]]+@[^@[:space:]]+$'
         - name: bitwarden-unattended
           type: confirm
-          prompt: Use it unattended too (agents, jobs), with an API key in this machine's keychain
+          prompt: Should tasks that run on their own be able to get your passwords from Bitwarden?
+          help: >-
+            Say yes if scripts or AI helpers on this computer need passwords while you are away.
+            It takes a Bitwarden API key, kept in this computer's keychain. Not sure? Say no.
+          flag: Use it unattended too (agents, jobs), with an API key in this machine's keychain
           default: false
         - name: bitwarden-client-id
           kind: ID
-          prompt: "The API key's client_id (Account settings: Security: Keys)"
+          prompt: What is your Bitwarden API key's client_id?
+          help: "On the Bitwarden website: Settings, Security, Keys, View API key. It starts with user."
+          flag: "The API key's client_id (Account settings: Security: Keys)"
           check: '^user\.[0-9A-Fa-f-]+$'
           when: {bitwarden-unattended: "yes"}
         # Asked hidden, never written to an answers file: given again when applying, and then
         # kept only in the OS keychain (vsm/05)
         - name: bitwarden-client-secret
           kind: SECRET
-          prompt: The API key's client_secret
+          prompt: What is your Bitwarden API key's client_secret?
+          help: On the same page. It is hidden as you type, and never saved in the answers file.
+          flag: The API key's client_secret
           secret: true
           when: {bitwarden-unattended: "yes"}
         - name: bitwarden-folder
           kind: FOLDER
-          prompt: The shared folder vsm uses as its vault
+          prompt: Which Bitwarden shared folder should keep your tools' passwords?
+          help: >-
+            The passwords and keys your tools use are kept there, apart from your own.
+            Not sure? Take the suggestion.
+          flag: The shared folder vsm uses as its vault
           default: "{user}-dev"

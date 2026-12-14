@@ -18,6 +18,12 @@ onboard_backend_detect() {
   local types
   types=$(_vsm_onboard_types | paste -sd, - | sed 's/,/, /g')
   if [[ -z "$types" ]]; then
+    # none: the person uses neither (the question's none: choice); the step is skipped
+    if [[ "$(onboard_opt backend)" == none ]]; then
+      onboard_state skip
+      onboard_detail "none picked (--backend none)"
+      return 0
+    fi
     onboard_detail "no backend for vsm (--backend: ppm list --all --meta vsm.backend)"
     return 1
   fi

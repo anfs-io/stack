@@ -129,10 +129,10 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ "$(order)" = "shell packages repo " ]
 }
 
-@test "the steps of git and ssh, dependencies first (git depends on ssh), then as their before and after give; 1password installed brings none" {
+@test "the steps of git and ssh, dependencies first (git depends on ssh), then as their before and after give (your name first: ssh's key is after it); 1password installed brings none" {
   installed git ssh 1password
   onboard --check
-  [ "$(order)" = "shell packages key access identity github repo publish " ]
+  [ "$(order)" = "shell packages identity key access github repo publish " ]
   [ "$(col github 2)" = stack/git ]
   [ "$(col key 2)" = stack/ssh ]
 }
@@ -246,7 +246,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 @test "the questions are anfs onboard's options: --name, --email, --key, --authorize" {
   run "$ANFS" onboard --help
   [[ "$output" == *"--name <NAME>"*"--email <EMAIL>"* ]]
-  [[ "$output" == *"--key <KIND>"*"(existing, agent,"*"local, skip)"* ]]
+  [[ "$output" == *"--key <KIND>"*"(local, existing,"*"agent, skip)"* ]]
   [[ "$output" == *"--authorize <FINGERPRINT>"* ]]
 }
 
@@ -307,7 +307,9 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 @test "vsm: its backends are the packages the sources declare (meta.vsm.backend), installed when picked" {
   installed vsm
   ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '1'
-  [[ "$output" == *"1) stack/1password"*"1password"*"2) stack/bitwarden"*"bitwarden"* ]]
+  # by their titles: a newcomer knows 1Password and Bitwarden, not their packages
+  [[ "$output" == *"Which password managers do you use?"*"1) 1Password"*"2) Bitwarden"*"3) Neither (or not now)"* ]]
+  [[ "$output" != *"1) stack/"* ]]
   grep -qx "install --by manual stack/1password" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [[ "$(col backend 4)" == "1password (next: vsm init, your accounts)" ]]
@@ -326,7 +328,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "vsm: --collect offers both backends (any of them); a pick's steps (bitwarden) are asked, nothing installed, the secret not written" {
   installed vsm
-  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect <<< $'-\n4\n1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n'
+  # Passwords first here (your repo, anfs's own, comes last): both, then Bitwarden's; the repo: skip
+  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect <<< $'1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n\n4\n'
   [ "$status" -eq 0 ]
   local f="$HOME/.config/anfs/answers.yml"
   [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "stack/1password stack/bitwarden" ]
@@ -377,14 +380,14 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 }
 
 @test "--collect follows depends: picking git brings ssh's key question, asked first, once" {
-  onboard --collect -y --install stack/git -o "$ST/a.yml"
+  onboard --collect -y -v --install stack/git -o "$ST/a.yml"
   [ "$status" -eq 0 ]
   [ "$(yq -r '.answers.key' "$ST/a.yml")" = local ]
   [ "$(yq -r '.answers.github' "$ST/a.yml")" = yes ]
   [ "$(yq -r '.answers.publish' "$ST/a.yml")" = yes ]
   # dependencies first: ssh's key before git's questions (repo after github: its before:)
   [ "$(yq -r '.answers | keys | join(" ")' "$ST/a.yml")" = "install key github repo publish" ]
-  [ "$(grep -c '^== key' <<< "$output")" = 1 ]
+  [ "$(grep -c '(key, stack/ssh)' <<< "$output")" = 1 ]
   not grep -q install "$PPMLOG"
 }
 
@@ -404,4 +407,25 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ ! -s "$GHLOG" ]
   [ ! -e "$USER_REPO" ]
   [ -z "$(git config --global user.name || true)" ]
+}
+
+@test "a newcomer's --collect: no tool names nor ids in what is asked or said back; Neither skips the password managers" {
+  installed git ssh vsm
+  # gh: signed in to nothing, so GitHub is asked
+  printf '#!/bin/bash\necho "$*" >> "%s"\nexit 1\n' "$GHLOG" > "$STUBS/gh"
+  # name, email; key: Enter; GitHub: n; repo: Enter; publish: Enter; password managers: Neither
+  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect -o "$ST/a.yml" <<< $'Ada L\nada@example.com\n\nn\n\n\n3\n'
+  [ "$status" -eq 0 ]
+  echo "$output" > "$ST/out"
+  [[ "$output" == *"About you (1 of 4)"*"What is your full name?"*"Your keys and GitHub (2 of 4)"*"Which SSH key"*"Connect this computer to your GitHub account?"* ]]
+  [[ "$output" == *"Your settings (3 of 4)"*"Where should your settings be kept?"*"Keep your git settings with your other settings?"* ]]
+  [[ "$output" == *"Which password managers do you use?"*"3) Neither (or not now)"* ]]
+  # everything a newcomer reads, but the command to run next
+  not grep -nE '\b(anfs|ppm|vsm|fnox|psm)\b|stack/|core/' <(grep -v '^next: ' "$ST/out")
+  [ "$(yq -r '.answers.backend | join(" ")' "$ST/a.yml")" = none ]
+  [ "$(yq -r '.answers.github' "$ST/a.yml")" = no ]
+  # applying none: no backend installed, the step skipped
+  onboard -y --repo skip --github no --publish no --key skip "${ME[@]:1}" --backend none backend
+  [ "$(state backend)" = skip ]
+  not grep -q "^install" "$PPMLOG"
 }

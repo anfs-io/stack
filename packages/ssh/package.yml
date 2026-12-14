@@ -1,30 +1,41 @@
-version: 0.2.1
+version: 0.3.0
 author: rjayroach
+title: SSH keys
 description: "ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events"
 categories: [pde]
+# What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text")
 onboard:
-  offer: "ssh: your key, and per-host config in ~/.ssh/config.d"
+  offer: "SSH keys: how GitHub and other computers know it is you"
   steps:
+    # after your name (stack/git's identity, when it is in play): "About you" comes first
     - name: key
-      summary: An ssh key to be you with
+      summary: Your SSH key
+      topic: Your keys and GitHub
+      after: [identity]
       questions:
         - name: key
           type: select
           kind: KIND
-          prompt: The ssh key to be you with
+          prompt: Which SSH key should this computer use?
+          help: >-
+            An SSH key lets GitHub and other computers know it is you, with no password to type.
+            Not sure? Make a new one.
+          flag: The ssh key to be you with
           choices:
-            - "existing: the one in ~/.ssh"
-            - "agent: the one your ssh agent holds"
-            - "local: a new one, ~/.ssh/id_ed25519"
-            - "skip: none for now"
+            - {value: local, label: Make a new one, help: recommended}
+            - {value: existing, label: The one already on this computer, help: if you made one before}
+            - {value: agent, label: The one my password manager holds, help: like 1Password's SSH agent}
+            - {value: skip, label: None for now}
           default: local
     - name: access
-      summary: Your agent's keys for logging in to this host
+      summary: Your other computers' keys let in here
       after: [key]
       questions:
         # Only in an ssh session, and the keys are the agent's then: the step asks itself
         - name: authorize
           type: multi
           kind: FINGERPRINT
-          prompt: In an ssh session, an agent key (or all) to add to this host's authorized_keys
+          prompt: Which of your keys may log in to this computer?
+          help: Asked only when you are logged in over SSH; the keys are the ones you came with.
+          flag: In an ssh session, an agent key (or all) to add to this host's authorized_keys
           collect: false

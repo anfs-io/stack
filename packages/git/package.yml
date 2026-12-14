@@ -1,5 +1,6 @@
-version: 0.3.0
+version: 0.4.0
 author: rjayroach
+title: Git and GitHub
 description: "git and gh, your git identity and GitHub account (git-account)"
 categories: [pde]
 brew: [gh, git-filter-repo]
@@ -11,22 +12,30 @@ meta:
   fnox:
     wrap:
       gh: [GH_TOKEN]
+# What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text"): the
+# prompt is the question as a person asks it, help says why; flag: is the option's help
 onboard:
-  offer: "git and GitHub from the command line (gh): your identity, your account, your repo on it"
+  offer: "Git and GitHub: your name on your work, and your GitHub account"
   steps:
     - name: identity
-      summary: Your git name and email
+      summary: Your name and email for git
+      topic: About you
       questions:
         - name: name
-          prompt: Your name, for git commits
+          prompt: What is your full name?
+          help: It goes on every change you save with git, so others can see who made it.
+          flag: Your name, for git commits
           default: {run: [git, config, --global, user.name]}
           check: '[^[:space:]]'
         - name: email
-          prompt: Your email, for git commits
+          prompt: What email address should go on your work?
+          help: It is saved with your changes too. If you use GitHub, give the email of your account there.
+          flag: Your email, for git commits
           default: {run: [git, config, --global, user.email]}
           check: '^[^@[:space:]]+@[^@[:space:]]+$'
     - name: github
-      summary: Sign in to GitHub; your ssh key on your account
+      summary: Your GitHub account
+      topic: Your keys and GitHub
       after: [key]
       before: [repo]
       questions:
@@ -34,13 +43,22 @@ onboard:
         # says what to run, even when this is yes
         - name: github
           type: confirm
-          prompt: Sign in to GitHub (in a browser) and put your ssh key on your account
+          prompt: Connect this computer to your GitHub account?
+          help: >-
+            Your browser opens to sign in, then this computer's key is added to your account.
+            Say no if you do not use GitHub.
+          flag: Sign in to GitHub (in a browser) and put your ssh key on your account
           default: yes
     - name: publish
-      summary: Your git config in your repo; your repo on GitHub
+      summary: Your git settings kept with your settings
+      topic: Your settings
       after: [repo, github]
       questions:
         - name: publish
           type: confirm
-          prompt: Keep your git config in your repo, and (--repo new) put your repo on GitHub
+          prompt: Keep your git settings with your other settings?
+          help: >-
+            Your name and email for git are saved in your settings repository too. If you chose
+            GitHub for it, it is created there now.
+          flag: Keep your git config in your repo, and (--repo new) put your repo on GitHub
           default: yes

@@ -29,8 +29,16 @@ setup() {
   [ "$(q bitwarden-client-id '.when."bitwarden-unattended"')" = yes ]
   [ "$(q bitwarden-client-secret .secret)" = true ]
   [ "$(q bitwarden-folder .default)" = "{user}-dev" ]
+  # the email given for git (About you) is the default, else git's
+  [ "$(q bitwarden-email .default.answer)" = email ]
   [[ "user.0f3a-12" =~ $(q bitwarden-client-id .check) ]]
   not [[ "0f3a" =~ $(q bitwarden-client-id .check) ]]
+}
+
+@test "written for a newcomer: a title, and each question a prompt and a help, with no tool names" {
+  [ "$(yq -r '.title' "$PKG/package.yml")" = Bitwarden ]
+  [ "$(yq -r '[.onboard.steps[0].questions[] | select((.prompt // "") == "" or (.help // "") == "")] | length' "$PKG/package.yml")" = 0 ]
+  not grep -qwE 'vsm|fnox|ppm|anfs|bw' <(yq -r '.onboard.steps[0] | (.summary, .topic, (.questions[] | .prompt, .help))' "$PKG/package.yml")
 }
 
 @test "applying the step is a stub: it says so, runs no bw, writes nothing" {

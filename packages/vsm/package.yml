@@ -1,5 +1,6 @@
-version: 0.6.3
+version: 0.7.0
 author: rjayroach
+title: Secrets for your tools
 description: "Your vaults and secrets for fnox, on any backend, a plugin per backend (vsm)"
 categories: [pde]
 # fnox reads the providers vsm generates ($XDG_STATE_HOME/fnox/imports.d/vsm.toml)
@@ -12,18 +13,25 @@ links: [.local/lib/vsm/]
 # anfs onboard's step (install.sh): backends, picked from the packages the sources offer that
 # declare meta.vsm.backend (stack/1password: 1password, stack/bitwarden), and installed; their own
 # steps then join the walk (stack/bitwarden's); vsm init then reads the accounts
+# What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text"): a
+# backend is shown by its package's title (1Password, Bitwarden), never its id
 onboard:
-  offer: "Your vaults and secrets for fnox (vsm), on 1Password or another backend"
+  offer: "The passwords and keys your tools use, from your password manager"
   steps:
     - name: backend
-      summary: Where your secrets are kept, a backend's package
+      summary: Your password managers
+      topic: Passwords
       after: [identity]
       questions:
-        # any of them: 1Password and Bitwarden both is a normal case (vsm/05, decided 4)
+        # any of them: 1Password and Bitwarden both is a normal case (vsm/05, decided 4); none:
+        # neither (the step is skipped)
         - name: backend
           type: multi
           kind: PACKAGE
-          prompt: Where your secrets are kept (backends' packages, installed for vsm)
-          choices: {run: [ppm, list, --all, --meta, vsm.backend, "--columns=package,value"]}
+          prompt: Which password managers do you use?
+          help: Your tools can then get the passwords and keys they need from them, so you never paste them in.
+          flag: "Backends for your secrets: packages declaring meta.vsm.backend"
+          choices: {run: [ppm, list, --all, --meta, vsm.backend, "--columns=package,title"]}
+          none: Neither (or not now)
           check: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
           installs: true

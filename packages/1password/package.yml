@@ -1,5 +1,6 @@
-version: 0.7.0
+version: 0.7.1
 author: rjayroach
+title: 1Password
 description: "1Password plumbing: the CLI, vsm's plugin, the ssh agent and token forwarding"
 categories: [pde]
 # macOS: the CLI ships as a cask next to the desktop app, for app integration and biometric unlock.
