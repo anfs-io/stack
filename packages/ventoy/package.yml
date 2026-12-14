@@ -1,4 +1,4 @@
-version: 0.4.0
+version: 0.5.0
 author: rjayroach
 description: Ventoy USB sticks of bootable ISOs, copied from the ISO store (ventoy)
 categories: [utils]

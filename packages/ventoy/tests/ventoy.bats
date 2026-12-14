@@ -393,8 +393,13 @@ STUB
   [ ! -e "$HOME/mount.log" ]
   run "$VENTOY" disk status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Disk:     /dev/sdb (found), 57.3G, SanDisk Ultra Fit, mounted at ~/media/Ventoy"* ]]
-  [[ "$output" == *"Ventoy:   unknown (not prepared by ventoy); ventoy disk prepare reads it"* ]]
+  [[ "$output" == "Name: /dev/sdb
+From: found
+Size: 57.3G
+Model: SanDisk Ultra Fit
+Mounted: ~/media/Ventoy
+Pinned: "*"
+State: unknown (not prepared by ventoy: ventoy disk prepare reads it, and updates it to "*" if older)" ]]
 }
 
 @test "the disk is found and mounted for the command when it is not mounted, then unmounted" {
@@ -611,9 +616,11 @@ udisksctl mount -b ${d}1" ]
   printf '{"ventoy": "1.1.17", "prepared": "2026-11-01", "by": "stack/ventoy"}\n' > "$mnt/ventoy/anfs.json"
   run "$VENTOY" disk status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Ventoy:   1.1.17 (prepared 2026-11-01); 1.1.18 is pinned here: ventoy disk prepare updates it, ISOs kept"* ]]
+  [[ "$output" == *$'\nVentoy: 1.1.17\nPrepared: 2026-11-01\nPinned: 1.1.18\nState: outdated (1.1.18 is pinned here: ventoy disk prepare updates it, ISOs kept)' ]]
   run env -u ANFS_TABLE "$VENTOY" disk status --json
   [[ "$output" == *'"ventoy":"1.1.17","prepared":"2026-11-01","pinned":"1.1.18","state":"outdated"}'* ]]
+  # the documented keys (stack AGENTS.md), and from; null for what is not there
+  [ "$(yq -p json -o json -I0 'keys' <<< "$output")" = '["disk","from","size","name","mounted","ventoy","prepared","pinned","state"]' ]
   # cp to the disk says so (no terminal: no question), and copies
   unset VENTOY_HOME
   mkdir -p "$HOME/.local/lib/ventoy"
@@ -625,7 +632,7 @@ udisksctl mount -b ${d}1" ]
   [ -f "$mnt/debian-13.iso" ]
   printf '{"ventoy": "1.1.18", "prepared": "2026-11-20"}\n' > "$mnt/ventoy/anfs.json"
   run "$VENTOY" disk status
-  [[ "$output" == *"Ventoy:   1.1.18 (prepared 2026-11-20), the release pinned here"* ]]
+  [[ "$output" == *$'\nVentoy: 1.1.18\nPrepared: 2026-11-20\nPinned: 1.1.18\nState: current (the release pinned here)' ]]
 }
 
 @test "the pinned release is fetched the first time a disk command needs it, checked, and kept" {

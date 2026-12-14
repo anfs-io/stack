@@ -81,7 +81,8 @@ cli_cmd "disk status" "The disk, and its Ventoy against the release pinned here
 
 DISK SIZE MOUNTED NAME VENTOY PREPARED PINNED STATE: VENTOY the version disk
 prepare recorded on it (no sudo), STATE current, outdated (disk prepare updates
-it), or unknown (prepared elsewhere: disk prepare reads it, and updates it)." --arg "[disk]"
+it), or unknown (prepared elsewhere: disk prepare reads it, and updates it)." --arg "[disk]" \
+  --detail "disk:Name from size name:Model mounted ventoy prepared pinned state"
 cli_cmd "disk prune" "Delete the disk's ISOs that a newer release on the disk replaces
 
 An ISO goes when a newer release of the same id and architecture is on the disk
@@ -621,7 +622,7 @@ remount_part() {
 # The disk and its Ventoy, from the record disk prepare wrote on it (no Ventoy2Disk.sh, no root:
 # a disk that is not mounted is mounted read-only for it, as ls does)
 cmd_disk_status() {
-  local spec size="" name="" mounted pinned state disk_text ventoy_text dev rest
+  local spec size="" name="" mounted pinned state dev rest
   [[ -z "${1:-}" ]] || VENTOY_DISK="$1"
   pick_disk
   spec="$DISK_SPEC"
@@ -649,22 +650,26 @@ cmd_disk_status() {
   elif version_older "$RECORD_VERSION" "$pinned"; then state=outdated
   else state=newer
   fi
-  if anfs_json_on; then
-    anfs_result disk "$spec" size "$size" name "$name" mounted "$mounted" ventoy "$RECORD_VERSION" \
-      prepared "$RECORD_DATE" pinned "$pinned" state "$state"
-    return 0
-  fi
-  disk_text="$spec ($DISK_FROM)"
-  [[ -z "$size" ]] || disk_text+=", $size"
-  [[ -z "$name" ]] || disk_text+=", $name"
-  if [[ -n "$mounted" ]]; then disk_text+=", mounted at $(anfs_display "$mounted")"; else disk_text+=", not mounted"; fi
+  # lib/anfs/detail.sh; the state's meaning is its note
+  local note
   case "$state" in
-    current)  ventoy_text="$RECORD_VERSION (prepared $RECORD_DATE), the release pinned here" ;;
-    outdated) ventoy_text="$RECORD_VERSION (prepared $RECORD_DATE); $pinned is pinned here: ventoy disk prepare updates it, ISOs kept" ;;
-    newer)    ventoy_text="$RECORD_VERSION (prepared $RECORD_DATE), newer than the $pinned pinned here" ;;
-    unknown)  ventoy_text="unknown (not prepared by ventoy); ventoy disk prepare reads it, and updates it to $pinned if older" ;;
+    current)  note="the release pinned here" ;;
+    outdated) note="$pinned is pinned here: ventoy disk prepare updates it, ISOs kept" ;;
+    newer)    note="newer than the $pinned pinned here" ;;
+    unknown)  note="not prepared by ventoy: ventoy disk prepare reads it, and updates it to $pinned if older" ;;
   esac
-  printf '%-8s  %s\n' Disk: "$disk_text" Ventoy: "$ventoy_text"
+  anfs_field disk "$spec"
+  anfs_field from "$DISK_FROM"
+  anfs_field size "$size"
+  anfs_field name "$name"
+  if [[ -n "$mounted" ]]; then anfs_field mounted "$mounted"
+  else anfs_field --text "not mounted" mounted ""
+  fi
+  anfs_field ventoy "$RECORD_VERSION"
+  anfs_field prepared "$RECORD_DATE"
+  anfs_field pinned "$pinned"
+  anfs_field state "$state" "$note"
+  anfs_detail
 }
 
 # yes when Ventoy is on a disk
