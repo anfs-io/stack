@@ -64,7 +64,7 @@ HOOK="$ANFS_LIB_ROOT/wsm.d/claude/hook"
 
 cli_cmd install "Merge the coordinator's hooks and the status line into ~/.claude/settings.json"
 cli_cmd remove "Take them out of ~/.claude/settings.json" --alias rm
-cli_cmd status "Whether they are in ~/.claude/settings.json as install writes them"
+cli_cmd status "Whether they are in ~/.claude/settings.json as install writes them" --detail text
 cli_standard
 
 cli_help_epilogue() {

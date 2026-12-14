@@ -50,7 +50,7 @@ EDIT_TOOLS="Edit|Write|MultiEdit|NotebookEdit"
 
 cli_cmd install "Merge chorus's hooks into ~/.claude/settings.json"
 cli_cmd remove "Take them out of ~/.claude/settings.json" --alias rm
-cli_cmd status "Whether they are in ~/.claude/settings.json as install writes them"
+cli_cmd status "Whether they are in ~/.claude/settings.json as install writes them" --detail text
 cli_standard
 
 cli_help_epilogue() {
