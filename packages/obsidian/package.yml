@@ -1,4 +1,4 @@
-version: 0.9.0
+version: 0.9.1
 author: rjayroach
 description: Obsidian vaults (ovm) and the nvim plugin
 categories: [pde]

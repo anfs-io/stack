@@ -111,7 +111,8 @@ cli_cmd docs "List documents: id, type, title, space, path (of a vault, a vault 
 cli_cmd tasks "List open tasks (- [ ] lines): space, file, line, text (of a vault, a vault space or a DIR)" \
   --opt "--to SPEC: The tasks of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]" \
   --table "SPACE:space FILE:file LINE:line TEXT:text :vault_id :vault :doc :section :parent :tags[]"
-cli_cmd show "Print a document by id" --opt "--body: Leave out the frontmatter" --arg "doc"
+cli_cmd show "Print a document by id" --opt "--body: Leave out the frontmatter" --arg "doc" \
+  --detail text
 cli_group space "Vault spaces (the folders under a vault's spaces_path) and the wsm spaces links.yml links them into"
 cli_cmd "space list" "The vault spaces (top-level, and linked deeper ones) and where each is linked: the vault you are in, VAULT, or every vault" --alias ls \
   --arg "[vault]" --table "SPACE:space TO:to AS:as STATUS:status LINK:link VAULT:vault :path"
