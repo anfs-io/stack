@@ -562,7 +562,7 @@ cmd_init() {
   if $first; then
     if ${CLI_OPT[yes]:-false}; then
       anfs_info "Installing it: ppm install $VSM_SRC_ALIAS/vsm"
-      ppm install "$VSM_SRC_ALIAS/vsm"
+      ppm install --by manual "$VSM_SRC_ALIAS/vsm"
     else
       anfs_info "Then link them: ppm install $VSM_SRC_ALIAS/vsm"
     fi

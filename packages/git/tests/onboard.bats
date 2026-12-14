@@ -208,7 +208,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   git -C "$mine" -c user.name=t -c user.email=t@t commit -qm init
   onboard "${ME[@]}" --key local --repo "$mine"
   [ "$status" -eq 0 ]
-  grep -qx "install -f mine/anfs" "$PPMLOG"
+  grep -qx "install --by manual -f mine/anfs" "$PPMLOG"
   grep -q "^file add mine/git " "$PPMLOG"
   not grep -q "user/" "$PPMLOG"
   [ -f "$mine/packages/git/home/.config/git/config" ]

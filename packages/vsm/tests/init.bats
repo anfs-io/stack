@@ -35,7 +35,7 @@ personal $PT ACC2PERSONAL my.1password.com false -" ]
   [ "$(yq -r 'length' "$SRC_FILES/vaults.yml")" = 0 ]
   [ -f "$XDG_STATE_HOME/fnox/imports.d/vsm.toml" ]
   # -y runs the install it would suggest
-  grep -qx 'ppm install me/vsm' "$STUBLOG"
+  grep -qx 'ppm install --by manual me/vsm' "$STUBLOG"
   # nothing written to ~/.config: vsm writes the source
   [ ! -e "$XDG_CONFIG_HOME/vsm/accounts.yml" ]
 }
@@ -68,7 +68,7 @@ EOF
   [ "$(yq -r '.accounts[] | .name + " " + ((.default // false) | tostring)' "$SRC_FILES/accounts.yml")" = "roteoh true
 personal false" ]
   # not printed: ppm install ran (-y)
-  grep -qx 'ppm install me/vsm' "$STUBLOG"
+  grep -qx 'ppm install --by manual me/vsm' "$STUBLOG"
 }
 
 @test "at a terminal, an account can be left out; the answers end: nothing done" {
