@@ -50,6 +50,8 @@ fi
 
 # shellcheck disable=SC2034 # read by cli.sh and the commands
 CLI_TOOL=cim
+CLI_DESCRIPTION="a site's cloud, from its metal to its services, converged in layers"
+CLI_COMMON="status device host plan apply"
 # Help in sections, coloured on a terminal (cli.sh's HELP STYLES)
 # shellcheck disable=SC2034 # read by cli.sh
 CLI_HELP_STYLE=sections
@@ -149,7 +151,7 @@ shows them and makes nothing." \
   --opt "--block BLOCK: The site's address block, a CIDR (default: none)" \
   --opt "-n --dry-run: Show the settings, make nothing" \
   --arg "name: The site's name, a DNS label: its directory in CIM_SITES_DIR" \
-  --example "cim site new roc --name 'RJ - US - ROC' --lan 172.31.9.0/24 --gateway 172.31.9.1" \
+  --example "cim site new roc --name 'US - ROC' --lan 172.31.9.0/24 --gateway 172.31.9.1" \
   --example "cim site new lab -i -n  # asked for each setting, nothing made"
 cli_cmd "site list" "The sites, the one cim uses marked
 
@@ -541,25 +543,31 @@ cli_cmd "media detach" "Take the image away from the device it is presented to" 
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
+# The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  cat <<'EOF2'
-A site is a directory with a site.yml, in CIM_SITES_DIR (a repo of its own, e.g. infra/sites/):
-site.yml, inventory/ (hosts.yml, group_vars/), cluster.yml, network.yml, services.yml,
-ssh/authorized_keys. What cim records for a site is in ~/.local/state/cim/sites/<site>/
-(discovered.yml, entries/, ssh/, logs/runs/, logs/hosts/, media/, tofu/); its key in
-~/.local/share/cim/sites/<site>/; the toolchain in ~/.local/share/cim/{venv,collections,plugins}.
-The layers, in order: host, cluster, network, service; each takes plan, apply and verify, and
-cim plan, apply and verify take every layer.
+  echo "A site: cim help sites. Settings: cim config ls."
+}
 
-Settings (~/.config/cim/cim.env documents them; this machine's in cim.local.env; the
-environment wins; cim config ls shows them):
-  CIM_SITES_DIR       The directory holding the sites
-  CIM_SITE            The site, when neither --site nor the current directory says (cim site use)
-  CIM_AGENT_LIFETIME  How long a site's agent keeps the key (default 8h)
-  CIM_PYTHON          The Python cim's venv is made with (default 3.13; uv fetches it)
-  CIM_UV_VERSION      The uv cim runs through mise to make it (default 0.13.8)
-Secrets, from the environment only: CIM_SSH_PRIVATE_KEY, CIM_PROXMOX_API_TOKEN.
-EOF2
+cli_topic sites "A site's directory, what cim records for it, and the layers"
+
+topic_sites() {
+  cat <<'TOPIC'
+A site is a directory with a site.yml, in CIM_SITES_DIR (a repo of its own,
+e.g. infra/sites/): site.yml, inventory/ (hosts.yml, group_vars/),
+cluster.yml, network.yml, services.yml, ssh/authorized_keys. What cim records
+for a site is in ~/.local/state/cim/sites/<site>/ (discovered.yml, entries/,
+ssh/, logs/runs/, logs/hosts/, media/, tofu/); its key in
+~/.local/share/cim/sites/<site>/; the toolchain in
+~/.local/share/cim/{venv,collections,plugins}.
+
+The layers, in order: host, cluster, network, service; each takes plan, apply
+and verify, and cim plan, apply and verify take every layer.
+
+The site is --site, else the current directory's, else CIM_SITE (cim site
+use). Secrets come from the environment only: CIM_SSH_PRIVATE_KEY,
+CIM_PROXMOX_API_TOKEN. The other settings are ~/.config/cim/cim.env's: cim
+config ls shows them.
+TOPIC
 }
 
 cli_dispatch "$@"

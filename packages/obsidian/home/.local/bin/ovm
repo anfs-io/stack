@@ -76,6 +76,8 @@ EX_NOTFOUND=1 EX_AMBIGUOUS=2 EX_STALE=3
 EX_USAGE=64 EX_UNAVAIL=69 EX_EXISTS=73 EX_LOCK=75
 
 CLI_TOOL=ovm
+CLI_DESCRIPTION="Obsidian vaults: their spaces, plugins and tasks, linked into wsm spaces"
+CLI_COMMON="list docs tasks sync"
 CLI_EX_USAGE=$EX_USAGE
 
 # Ids, of vaults and of documents: 10 characters of lowercase base32. Short enough to type and to
@@ -127,38 +129,67 @@ cli_cmd validate "Check documents against the vault's vocabulary (vault.yml)" \
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
+# The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  cat <<EOF
-A vault is an entry of $(_display "$OVM_VAULTS_HOME") (OVM_VAULTS_HOME), a directory or a link to one,
-with a vault.yml; it is named by its entry, its id or a unique id prefix (4+ characters). A vault
-stored elsewhere is a link there. A vault space is any folder under the vault's spaces_path
-(vault.yml, default spaces; . is the vault's root), named by its path there: <vault>/<path>
-(apex/anfs/product: the first part is the vault), or <space> in the vault you are in. Which vault
-spaces are linked into which wsm spaces is declared in $(_display "$OVM_LINKS_YML") (links.local.yml
-beside it for this machine; ovm space link and unlink write them); one may hold another (anfs and
-anfs/product) under different names. A document's space is the deepest linked vault space holding
-it, else the first folder under spaces_path. SPEC is a wsm space (wsm ls): its id, the source and
-its path (lgat, lgat/tech/web).
+  echo "A vault, a vault space and SPEC: ovm help vaults."
+}
 
-The Obsidian plugins ~/.local/lib/ovm/plugins.yml pins are downloaded once into
-$(_display "$OVM_CACHE_HOME/plugins"), sha256-checked. As psm does it: ovm sync places the ones a
-vault is missing and enables them, never touching a plugin, a setting, a template or vault.yml that
-is there; ovm update brings the plugins there to the pins. ovm init copies the settings and
-templates of ~/.local/lib/ovm/vault/ only into a fresh vault (no .obsidian/ yet): one deleted later
-does not come back. What no file can do, once per device: turn on community plugins, and
-Templater's "Trigger Templater on new file creation". Shell commands lets a note run commands on
-this computer: read .obsidian/plugins/obsidian-shellcommands/data.json before turning plugins on in
-a vault you did not write. After ovm update, quit Obsidian or reload it (Command palette: Reload
-app without saving).
+cli_topic vaults "What a vault, a vault space and a SPEC are"
+cli_topic plugins "The pinned Obsidian plugins: sync, update, init"
+cli_topic tasks "What ovm tasks finds, and its --json"
 
-ovm tasks lists the open tasks (a list item whose box is [ ], in a callout too) of every .md file
-the walk meets, index.md and log.md included; --json gives each its vault_id, vault, file (from the
-vault's root), line, doc (the frontmatter id), space (<vault>/<path>: the document's space, as ovm
-docs says it), section (the heading above), parent (the enclosing task), tags and text: what pjm
-pulls. Fenced code and the frontmatter are skipped; indented code blocks, %% %% and HTML comments
-and setext headings are not understood.
-#go marks a task for pjm; ovm validate always allows the tag go, listed in vault.yml or not.
-EOF
+topic_vaults() {
+  cat <<TOPIC
+A vault is an entry of $(_display "$OVM_VAULTS_HOME") (OVM_VAULTS_HOME), a
+directory or a link to one, with a vault.yml; it is named by its entry, its id
+or a unique id prefix (4+ characters). A vault stored elsewhere is a link
+there.
+
+A vault space is any folder under the vault's spaces_path (vault.yml, default
+spaces; . is the vault's root), named by its path there: <vault>/<path>
+(apex/anfs/product: the first part is the vault), or <space> in the vault you
+are in. Which vault spaces are linked into which wsm spaces is declared in
+$(_display "$OVM_LINKS_YML") (links.local.yml beside it for this machine; ovm
+space link and unlink write them); one may hold another (anfs and
+anfs/product) under different names. A document's space is the deepest linked
+vault space holding it, else the first folder under spaces_path.
+
+SPEC is a wsm space (wsm ls): its id, the source and its path (lgat,
+lgat/tech/web).
+TOPIC
+}
+
+topic_plugins() {
+  cat <<TOPIC
+The Obsidian plugins ~/.local/lib/ovm/plugins.yml pins are downloaded once
+into $(_display "$OVM_CACHE_HOME/plugins"), sha256-checked. As psm does it:
+ovm sync places the ones a vault is missing and enables them, never touching a
+plugin, a setting, a template or vault.yml that is there; ovm update brings
+the plugins there to the pins. ovm init copies the settings and templates of
+~/.local/lib/ovm/vault/ only into a fresh vault (no .obsidian/ yet): one
+deleted later does not come back.
+
+What no file can do, once per device: turn on community plugins, and
+Templater's "Trigger Templater on new file creation". Shell commands lets a
+note run commands on this computer: read
+.obsidian/plugins/obsidian-shellcommands/data.json before turning plugins on
+in a vault you did not write. After ovm update, quit Obsidian or reload it
+(Command palette: Reload app without saving).
+TOPIC
+}
+
+topic_tasks() {
+  cat <<TOPIC
+ovm tasks lists the open tasks (a list item whose box is [ ], in a callout
+too) of every .md file the walk meets, index.md and log.md included; --json
+gives each its vault_id, vault, file (from the vault's root), line, doc (the
+frontmatter id), space (<vault>/<path>: the document's space, as ovm docs says
+it), section (the heading above), parent (the enclosing task), tags and text:
+what pjm pulls. Fenced code and the frontmatter are skipped; indented code
+blocks, %% %% and HTML comments and setext headings are not understood. #go
+marks a task for pjm; ovm validate always allows the tag go, listed in
+vault.yml or not.
+TOPIC
 }
 
 # --- Helpers ------------------------------------------------------------------------------
@@ -461,7 +492,7 @@ _vault_named() {
   _vault_resolve "$1" || rc=$?
   [[ $rc -ne 2 ]] || _ambiguous "$1"
   [[ $rc -eq 0 ]] || fail "$EX_NOTFOUND" "no vault '$1' in $(_display "$OVM_VAULTS_HOME") (ovm list)"
-  [[ "${E_STATE[$V_I]}" == ok ]] || fail "$EX_STALE" "${E_NAME[$V_I]} is ${E_STATE[$V_I]} (ovm list)"
+  [[ "${E_STATE[$V_I]}" == ok ]] || anfs_fail_next "$EX_STALE" "ovm list" "${E_NAME[$V_I]} is ${E_STATE[$V_I]}"
 }
 
 # The roots of the vaults that answer, into LIVE (parallel: LIVE_ID, LIVE_NAME; LIVE_IX by name)
@@ -1209,7 +1240,7 @@ cmd_docs() {
 cmd_show() {
   local want="$1" body=${CLI_OPT[body]:-false}
   _require_yq
-  _doc_find "$want" || fail "$EX_NOTFOUND" "no document with the id '$want' in any vault (ovm docs)"
+  _doc_find "$want" || anfs_fail_next "$EX_NOTFOUND" "ovm docs" "no document with the id '$want' in any vault"
   if ! anfs_json_on; then
     if $body; then _doc_body "$D_PATH"; else cat -- "$D_PATH"; fi
     return 0
@@ -1531,7 +1562,7 @@ _wsm_load() {
   done < <(wsm ls --json 2>/dev/null | yq -p json -r ".[] | .space + \"$US\" + (.dir // \"\")" 2>/dev/null || true)
   WSM_OK=true
 }
-_wsm_missing() { fail "$EX_UNAVAIL" "wsm is required to link vault spaces (ppm install core/wsm)"; }
+_wsm_missing() { anfs_fail_next "$EX_UNAVAIL" "ppm install core/wsm" "wsm is required to link vault spaces"; }
 
 # The record of the symlinks ovm made: path, vault id, what it points at, the space. Loaded into
 # R_PATH, R_VID, R_DEST, R_TGT.
@@ -1672,7 +1703,7 @@ _space_arg() {
       fail "$EX_STALE" "$(_display "$SP_ROOT/$OVM_CONFIG"): $VC_BAD"
     fi
   elif [[ -n "$need" ]]; then
-    [[ $rc -ne 0 ]] || fail "$EX_STALE" "${E_NAME[$V_I]} is ${E_STATE[$V_I]} (ovm list)"
+    [[ $rc -ne 0 ]] || anfs_fail_next "$EX_STALE" "ovm list" "${E_NAME[$V_I]} is ${E_STATE[$V_I]}"
     fail "$EX_NOTFOUND" "no vault '$SP_VAULT' in $(_display "$OVM_VAULTS_HOME") (ovm list)"
   fi
   if [[ "$need" == folder && ! -d "$SP_DIR" ]]; then
@@ -1790,7 +1821,7 @@ cmd_space_link() {
   _pairs_load
   _space_arg "$1" folder
   _wsm_load
-  [[ -n "${WSM_KNOWN[$to]:-}" ]] || fail "$EX_NOTFOUND" "no wsm space '$to' (wsm ls)"
+  [[ -n "${WSM_KNOWN[$to]:-}" ]] || anfs_fail_next "$EX_NOTFOUND" "wsm ls" "no wsm space '$to'"
   [[ -n "$SP_VID" ]] || die "$(_display "$SP_ROOT/$OVM_CONFIG") has no id: ovm init $(_display "$SP_ROOT")"
   [[ "$as" != "${SP_SPACE##*/}" ]] || as=""
   local name="${as:-${SP_SPACE##*/}}" label="$SP_VAULT/$SP_SPACE" key="$SP_VAULT|$SP_SPACE|$to" i old="" declared=false
@@ -1860,7 +1891,7 @@ _space_unlink() {
   done
   UNLINKED=$n
   [[ ${#shipped[@]} -eq 0 ]] || return 1
-  [[ $n -gt 0 ]] || fail "$EX_NOTFOUND" "no link of $label${to:+ into $to} in links.yml (ovm space ls)"
+  [[ $n -gt 0 ]] || anfs_fail_next "$EX_NOTFOUND" "ovm space ls" "no link of $label${to:+ into $to} in links.yml"
 }
 
 cmd_space_unlink() {

@@ -296,7 +296,7 @@ kvm_stubs() {
   # Commands, then Add in the order they are used (numbered), then Remove
   [[ "$output" == *"Commands:"*"list, ls"*"show"*"Add:"*"1. discover"*"2. define"*"3. prepare"*"A node's OS, unattended"*"4. enroll"*"Remove:"*"  remove "*"Out of hosts.yml"*"Global flags:"* ]]
   [[ "$output" != *"5."* ]]
-  [[ "$output" != *"STATUS is named"* && "$output" == *"more with \`--help\`"* ]]
+  [[ "$output" != *"STATUS is named"* && "$output" == *"A command's help: cim device <command> -h"* ]]
   [[ "$output" != *$'\033'* ]]
   run "$CIM" device --help
   [[ "$output" == *"STATUS is named for the command that reached it"* ]]
@@ -304,22 +304,25 @@ kvm_stubs() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Usage: cim device define [FLAGS] <DEVICE> [HOST]"* ]]
   [[ "$output" == *"Arguments:"*"<DEVICE>"*"A discovered address or MAC"* ]]
-  [[ "$output" == *"Flags:"*"--role <KIND>"* && "$output" == *"Examples:"*"$ cim device define 172.31.1.230 --role node"* ]]
-  [[ "$output" != *"The device is a discovered"* ]]
+  [[ "$output" == *"Flags:"*"--role <KIND>"* ]]
+  [[ "$output" != *"The device is a discovered"* && "$output" != *"Examples:"* ]]
   run "$CIM" help device define
   [[ "$output" == *"The device is a discovered"* ]]
+  [[ "$output" == *"Examples:"*"$ cim device define 172.31.1.230 --role node"* ]]
   CLICOLOR_FORCE=1 run "$CIM" device enroll -h
   [[ "$output" == *$'\033[1;33mUsage:'* && "$output" == *$'\033[35m<DEVICE>'* ]]
   # a list: its patterns and the list flags, its keys named; no flag of its own for them
   run "$CIM" device list -h
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Usage: cim device list [FLAGS] [PATTERN]"* && "$output" == *"List flags:"* ]]
+  [[ "$output" == *"Usage: cim device list [FLAGS] [PATTERN]"* && "$output" != *"List flags:"* ]]
+  # the list flags are --help's (-h says where)
+  run "$CIM" help device list
+  [[ "$output" == *"List flags:"* ]]
   [[ "$output" == *"<key> matches: device, status, next,"* && "$output" == *"target, vendor, entry"* ]]
   [[ "$output" == *"--sort=<KEYS>"* && "$output" == *"--columns=<KEYS>"* ]]
   [[ "$output" != *"--pending"* && "$output" != *"--unknown"* ]]
-  run "$CIM" help device list
   [[ "$output" == *"$ cim device list --status=^enrolled"* ]]
-  run "$CIM" host list -h
+  run "$CIM" host list --help
   [[ "$output" == *"<key> matches: host, status, next, role,"*"os, target, updated, mac, current, storage"* ]]
 }
 
@@ -327,9 +330,12 @@ kvm_stubs() {
   run "$CIM" help
   [ "$status" -eq 0 ]
   for c in "status " "plan " "apply " "verify " "kinds " "setup " "site " "device " "host " "cluster " "network " \
-      "service " "media " CIM_SITES_DIR CIM_PYTHON CIM_UV_VERSION CIM_AGENT_LIFETIME config; do
+      "service " "media " config "cim help sites"; do
     [[ "$output" == *"$c"* ]] || { echo "no $c"; false; }
   done
+  # the manual is a topic; the settings are cim config ls's
+  run "$CIM" help sites
+  [[ "$output" == *"CIM_SITES_DIR"* && "$output" == *"cim"$'\n'"config ls"* ]]
   run "$CIM" bogus
   [ "$status" -eq 64 ]
   run "$CIM" --version
@@ -515,7 +521,7 @@ kvm_stubs() {
   site roc
   run "$CIM" site show
   [ "$status" -eq 2 ]                                        # several, none chosen
-  [[ "$output" == *"several sites (roc, sg)"* && "$output" == *"cim site use <site>"* && "$output" == *"run cim inside a site's directory"* ]]
+  [[ "$output" == *"several sites (roc, sg)"* && "$output" == *"next: cim site use <site>"* && "$output" == *"a site's directory"* ]]
   run "$CIM" site show --site roc --json
   [ "$(echo "$output" | yq -p json .site)" = roc ]         # --site
   run "$CIM" status --site roc --json
@@ -536,7 +542,7 @@ kvm_stubs() {
   cd "$HOME"
   run "$CIM" site show --site nope
   [ "$status" -eq 1 ]
-  [[ "$output" == *"(--site; cim site list)"* ]]
+  [[ "$output" == *"(--site)"$'\n'"next: cim site list"* ]]
   run "$CIM" site show --site NOPE
   [ "$status" -eq 64 ]
   # the toolchain's names are a site's like any other: the sites are a level of their own
@@ -625,7 +631,7 @@ kvm_stubs() {
   cd "$HOME"
   run "$CIM" site show
   [ "$status" -eq 1 ]
-  [[ "$output" == *"CIM_SITES_DIR is not set (cim config set CIM_SITES_DIR="* ]]
+  [[ "$output" == *"CIM_SITES_DIR is not set"*"next: cim config set CIM_SITES_DIR="* ]]
 }
 
 @test "a site is a directory with a site.yml: cm.yml is not one, CM_SITES_DIR is not read" {
@@ -951,7 +957,7 @@ kvm_stubs() {
   site roc
   lib 'cim_site'
   [ "$status" -eq 2 ]
-  [[ "$output" == *"run xm inside a site's directory"* ]]
+  [[ "$output" == *"xm: several sites (roc, sg)"*"next: cim site use <site>"* ]]
   # cim's settings reach a tool that sources the library: from cim.local.env
   mkdir -p "$XDG_CONFIG_HOME/cim"
   printf 'CIM_SITE=roc\nCIM_AGENT_LIFETIME=30m\n' > "$XDG_CONFIG_HOME/cim/cim.local.env"

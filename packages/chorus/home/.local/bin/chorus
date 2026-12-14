@@ -70,8 +70,11 @@ anfs_tool_paths chorus
 EX_NOTFOUND=1
 
 CLI_TOOL=chorus
+CLI_DESCRIPTION="projects: an agent-first project manager, its guard and its brief"
+CLI_COMMON="brief check list show project"
 
-cli_cmd list "Chorus documents (*.md with frontmatter) in a directory (default .), or one file:
+cli_cmd list "Chorus documents (*.md with frontmatter) in a directory (default .), or one file
+
 NAME STATUS PLANS OBJECTIVE. --json: every frontmatter key, and name, path, plans" \
   --alias ls \
   --opt "-r --recursive: Also the documents in the directories below it (a unit's plans)" \
@@ -132,23 +135,38 @@ cli_cmd "hooks install" "Write the adapter of each installed harness (post_insta
 cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
 cli_standard
 
+# The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  cat <<'EOF'
-Projects: ~/.config/chorus/projects/<name>.yml, `source: {type: chorus, path: <dir>}`, `repos:`
-(clones' paths; every worktree of one is governed too) and `level: block|warn`. On a governed
-repo's default branch (origin/HEAD, else main, else master) check says block (exit 1) or warn,
-unless the person's `chorus skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
+  echo "A project: chorus help projects. A document: chorus help documents."
+}
 
-A chorus document is a markdown file whose first line is --- and whose frontmatter closes with
-another ---: a unit (docs/units/<unit>.md: objective, status), or a file of one of its plans
-(<unit>/<plan>/log.md: plan, job, date, summary). NAME is the path from the directory listed,
-without .md. PLANS is how many directories the unit's sibling directory (<unit>/) holds: its
-plans. OBJECTIVE is the objective, else the summary (a log's). On a terminal STATUS is cut at 40
-characters and OBJECTIVE at the terminal's width; piped and --json, nothing is cut.
+cli_topic projects "A project's file, its repos, and the guard on their default branch"
+cli_topic documents "What list and show read: units, plans and logs"
 
-Hidden directories and node_modules are skipped with -r. A file named on the line that is not a
-document is exit 1; in a directory, one is left out.
-EOF
+topic_projects() {
+  cat <<'TOPIC'
+Projects: ~/.config/chorus/projects/<name>.yml, `source: {type: chorus, path:
+<dir>}`, `repos:` (clones' paths; every worktree of one is governed too) and
+`level: block|warn`. On a governed repo's default branch (origin/HEAD, else
+main, else master) check says block (exit 1) or warn, unless the person's
+`chorus skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
+TOPIC
+}
+
+topic_documents() {
+  cat <<'TOPIC'
+A chorus document is a markdown file whose first line is --- and whose
+frontmatter closes with another ---: a unit (docs/units/<unit>.md: objective,
+status), or a file of one of its plans (<unit>/<plan>/log.md: plan, job, date,
+summary). NAME is the path from the directory listed, without .md. PLANS is
+how many directories the unit's sibling directory (<unit>/) holds: its plans.
+OBJECTIVE is the objective, else the summary (a log's). On a terminal STATUS
+is cut at 40 characters and OBJECTIVE at the terminal's width; piped and
+--json, nothing is cut.
+
+Hidden directories and node_modules are skipped with -r. A file named on the
+line that is not a document is exit 1; in a directory, one is left out.
+TOPIC
 }
 
 die()  { anfs_die "$@"; }
@@ -982,7 +1000,7 @@ cmd_project_list() {
 cmd_project_show() {
   local i r n
   local -a rs cs
-  _project_index "$1" || fail "$EX_NOTFOUND" "$1: no such project (chorus project list)"
+  _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$1: no such project"
   i="$REPLY"
   IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
   IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
@@ -1063,7 +1081,7 @@ cmd_project_add() {
 
 cmd_project_remove() {
   local name="$1" file="$PROJECTS_DIR/$1.yml"
-  _name_ok "$name" && [[ -f "$file" ]] || fail "$EX_NOTFOUND" "$name: no such project (chorus project list)"
+  _name_ok "$name" && [[ -f "$file" ]] || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$name: no such project"
   anfs_confirm "This deletes $(anfs_display "$file") (chorus no longer manages $name; nothing else is touched)" "Remove project $name?"
   rm -f -- "$file" || fail 1 "cannot remove $(anfs_display "$file")"
   if anfs_json_on; then anfs_result project "$name" status removed; return 0; fi
@@ -1128,7 +1146,29 @@ cmd_brief() {
   else
     return 0
   fi
-  _brief "$i" "$where"
+  # a person's terminal: wrapped at its width (80 at most), continuations under the text (06's
+  # H2); piped (a hook, an agent) as it is, one line each
+  if [[ -t 1 ]]; then
+    local w="${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}"
+    [[ "$w" =~ ^[0-9]+$ ]] && (( w <= 80 )) || w=80
+    _brief "$i" "$where" | _wrap_hanging "$w"
+  else
+    _brief "$i" "$where"
+  fi
+}
+
+# Wrap stdin at <width>, on spaces; a line's continuations indented 2 ("- " items line up)
+_wrap_hanging() {
+  awk -v w="$1" '{
+    line = $0; ind = ""
+    while (length(line) > w) {
+      cut = w; while (cut > length(ind) + 1 && substr(line, cut + 1, 1) != " ") cut--
+      if (cut <= length(ind) + 1) cut = w
+      print substr(line, 1, cut)
+      line = "  " substr(line, cut + 2); ind = "  "
+    }
+    print line
+  }'
 }
 
 # --- Commands: skip -----------------------------------------------------------------------
@@ -1137,7 +1177,7 @@ cmd_brief() {
 _skip_project() {
   local name="${CLI_OPT[project]:-}"
   if [[ -n "$name" ]]; then
-    _project_index "$name" || fail "$EX_NOTFOUND" "$name: no such project (chorus project list)"
+    _project_index "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$name: no such project"
   else
     _project_here || fail "$EX_NOTFOUND" "$(anfs_display "$PWD") is in no project chorus manages: name one with --project"
   fi

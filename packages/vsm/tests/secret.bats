@@ -143,7 +143,7 @@ EOF
   before=$(cat "$VALUES")
   run "$VSM" secret add GH_TOKEN --item github --field token -y
   [ "$status" -eq 73 ]
-  [[ "$output" == *"GH_TOKEN is declared already, in secrets.toml (vsm secret ls)"* ]]
+  [[ "$output" == *"GH_TOKEN is declared already, in secrets.toml"$'\n'"next: vsm secret ls"* ]]
   run "$VSM" secret add ANTHROPIC_API_KEY --for pi --item Anthropic -y
   [ "$status" -eq 73 ]
   [[ "$output" == *"PI__ANTHROPIC_API_KEY is declared already, in other.toml"* ]]

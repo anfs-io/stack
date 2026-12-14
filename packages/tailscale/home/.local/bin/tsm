@@ -55,6 +55,8 @@ DRY_RUN=false
 ASSUME_YES=false
 
 CLI_TOOL=tsm
+CLI_DESCRIPTION="tailscale: this host joined to a tailnet, from config"
+CLI_COMMON="join status show set"
 
 cli_cmd join "Join this host to the tailnet using ~/.config/tailscale/config.yml" \
   --opt "-n --dry-run: Print what would run; touch nothing" \
@@ -70,27 +72,36 @@ cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
+# The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  cat <<'EOF'
-The first `tsm join` on a host asks you to confirm the tailnet prerequisites (see
-`tsm prereqs`) and caches the answer in ~/.cache/tsm/. Re-pointing the host at a
-different tailnet asks again.
+  echo "--json is tsm's own; tailscale's is after a --: tsm status -- --json."
+}
 
---json is tsm's own; tailscale's is after a --: tsm status -- --json
+cli_topic join "The first join, its prerequisites, and the config's keys"
+cli_topic environment "Where tsm finds tailscale, its config and its cache"
+
+topic_join() {
+  cat <<'TOPIC'
+The first `tsm join` on a host asks you to confirm the tailnet prerequisites
+(see `tsm prereqs`) and caches the answer in ~/.cache/tsm/. Re-pointing the
+host at a different tailnet asks again.
 
 Config keys: hostname, tags, ssh, accept_dns, accept_routes, advertise_routes,
-advertise_exit_node, exit_node, operator. See config.example.yml for what each does.
+advertise_exit_node, exit_node, operator. See config.example.yml for what each
+does.
+TOPIC
+}
 
-Settings (~/.config/tsm/tsm.env documents them; this machine's in tsm.local.env):
-  TSM_AUTHKEY_MODE    file|argv — how the key reaches tailscale (default: probed)
-  TSM_AUTOJOIN        true: the package's install joins the tailnet (tsm join --yes)
-
-Environment:
+topic_environment() {
+  cat <<'TOPIC'
   TSM_TAILSCALE_HOME  tailscale's config directory (default ~/.config/tailscale)
   TSM_CONFIG          Config file (default $TSM_TAILSCALE_HOME/config.yml)
-  TSM_CACHE           Cache dir  (default ~/.cache/tsm)
+  TSM_CACHE           Cache dir (default ~/.cache/tsm)
   TAILSCALE_BIN       Path to the tailscale CLI
-EOF
+
+The settings (TSM_AUTHKEY_MODE, TSM_AUTOJOIN) are ~/.config/tsm/tsm.env's: tsm
+config ls shows them.
+TOPIC
 }
 
 # printf-style, as every caller here writes them: die "no config at %s" "$file"
@@ -98,6 +109,8 @@ die() {
   local msg
   # shellcheck disable=SC2059
   printf -v msg "$1" "${@:2}"
+  # paths in ~ form (units/cli/06's E4)
+  msg="${msg//"$HOME"\//\~/}"
   anfs_die "$msg"
 }
 
@@ -105,6 +118,8 @@ warn() {
   local msg
   # shellcheck disable=SC2059
   printf -v msg "$1" "${@:2}"
+  # paths in ~ form (units/cli/06's E4)
+  msg="${msg//"$HOME"\//\~/}"
   anfs_warn "$msg"
 }
 
@@ -184,7 +199,7 @@ cmd_show() {
   load_config
   check_unknown_keys
   build_join_flags
-  printf 'config:  %s\n' "$TSM_CONFIG"
+  printf 'config:  %s\n' "$(anfs_display "$TSM_CONFIG")"
   printf 'join:    tailscale up --auth-key=<TS_AUTHKEY> %s\n' "${TS_FLAGS[*]:-}"
   build_flags
   printf 'set:     tailscale set %s\n' "${TS_FLAGS[*]:-}"
@@ -202,8 +217,8 @@ cmd_status() {
 }
 
 cmd_info() {
-  printf 'config:      %s%s\n' "$TSM_CONFIG" "$([[ -f "$TSM_CONFIG" ]] || printf ' (missing)')"
-  printf 'cache:       %s\n' "$TSM_CACHE"
+  printf 'config:      %s%s\n' "$(anfs_display "$TSM_CONFIG")" "$([[ -f "$TSM_CONFIG" ]] || printf ' (missing)')"
+  printf 'cache:       %s\n' "$(anfs_display "$TSM_CACHE")"
   printf 'tailscale:   %s\n' "${TAILSCALE_BIN:-not found}"
   if [[ -n "${TAILSCALE_BIN:-}" ]]; then
     printf 'version:     %s\n' "$("$TAILSCALE_BIN" version 2>/dev/null | head -1)"

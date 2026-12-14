@@ -53,6 +53,8 @@ EX_UNAVAIL=69
 VENTOY_TONES="current=32 on_disk=32 replaced=33 outdated=33 unchecked=2 unlisted=2 not_on_disk=2"
 
 CLI_TOOL=ventoy
+CLI_DESCRIPTION="Ventoy USB sticks of bootable ISOs, copied from the ISO store"
+CLI_COMMON="list copy remove disk"
 
 cli_group disk "The disk: find it, install or upgrade Ventoy on it"
 cli_cmd "disk list" "The USB disks, and which have Ventoy
@@ -145,33 +147,51 @@ cli_cmd remove "Delete ISOs from the disk or the store
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
+# The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  cat <<'EOF'
-The disk is VENTOY_DISK when it is set, else found: the one USB disk with Ventoy on it (ventoy
-disk list says which; more than one, and VENTOY_DISK has to choose). VENTOY_DISK is a disk or its data
-partition (Linux), a disk image file (Linux; attached with losetup and detached again), or a
-mounted directory. A data partition that is mounted already (a desktop's automount, macOS's
-/Volumes/Ventoy) is used where it is; one that is not is mounted for the command and unmounted
-again (Linux). For one command: VENTOY_DISK=/dev/sdc ventoy ls disk:. Only *.iso files on the disk are
-ever copied or removed, and the files under ventoy/ by plugin sync.
+  echo "The disk: ventoy help disk. The ISOs: the iso command's store (iso help)."
+}
 
-A disk image can be served to a PiKVM over NFS and presented to its host as a USB flash
-drive. Never change it while the PiKVM has it connected: pikvm msd with -- ventoy cp store:x disk:
+cli_topic disk "Which disk ventoy uses, and how it is mounted"
+cli_topic pikvm "A disk image served to a PiKVM"
+cli_topic store "The ISOs ventoy copies: the iso command's store"
 
-Settings (~/.config/ventoy/ventoy.env documents them; this machine's in ventoy.local.env; the
-environment wins; ventoy config ls shows them):
-  VENTOY_DISK     The disk, when it is not to be found, e.g. /dev/disk/by-id/usb-... (stable across
-                  replugs, unlike /dev/sdX), or a disk image, e.g. /srv/nfs/pikvm/ventoy.img
-  VENTOY_IMAGE_SIZE  Size of images created by disk prepare (default 64G)
-  VENTOY_ARCH     The architecture an id means here (default amd64): store:alpine is its
-                  x86_64 release, whatever this machine is
-  VENTOY_HOME     A Ventoy release of your own for disk prepare (default: the one
-                  ~/.local/lib/ventoy/pins.yml pins, fetched when first needed)
+topic_disk() {
+  cat <<'TOPIC'
+The disk is VENTOY_DISK when it is set, else found: the one USB disk with
+Ventoy on it (ventoy disk list says which; more than one, and VENTOY_DISK has
+to choose). VENTOY_DISK is a disk or its data partition (Linux), a disk image
+file (Linux; attached with losetup and detached again), or a mounted
+directory, e.g. /dev/disk/by-id/usb-... (stable across replugs, unlike
+/dev/sdX) or /srv/nfs/pikvm/ventoy.img. A data partition that is mounted
+already (a desktop's automount, macOS's /Volumes/Ventoy) is used where it is;
+one that is not is mounted for the command and unmounted again (Linux). For
+one command: VENTOY_DISK=/dev/sdc ventoy ls disk:. Only *.iso files on the
+disk are ever copied or removed, and the files under ventoy/ by plugin sync.
 
-The catalog and the store are the iso command's (core/anfs): iso pull <id> fills the
-store (~/.cache/anfs/isos), iso catalog ls lists what it could hold. VENTOY_ARCH is what
-ventoy means by an id; iso has its own ISO_ARCH (amd64 too).
-EOF
+VENTOY_IMAGE_SIZE is the size of images disk prepare creates (default 64G);
+VENTOY_HOME a Ventoy release of your own for disk prepare (default: the one
+~/.local/lib/ventoy/pins.yml pins, fetched when first needed). ventoy config
+ls shows the settings.
+TOPIC
+}
+
+topic_pikvm() {
+  cat <<'TOPIC'
+A disk image can be served to a PiKVM over NFS and presented to its host as a
+USB flash drive. Never change it while the PiKVM has it connected: pikvm msd
+with -- ventoy cp store:x disk:
+TOPIC
+}
+
+topic_store() {
+  cat <<'TOPIC'
+The catalog and the store are the iso command's (core/anfs): iso pull <id>
+fills the store (~/.cache/anfs/isos), iso catalog ls lists what it could hold.
+VENTOY_ARCH is what ventoy means by an id (default amd64: store:alpine is its
+x86_64 release, whatever this machine is); iso has its own ISO_ARCH (amd64
+too).
+TOPIC
 }
 
 die()  { anfs_die "$@"; }
@@ -881,7 +901,7 @@ resolve_store() {
     [[ -n "$pat" ]] || cli_usage_err "store: alone names no ISO: store:<id>, or a glob, 'store:deb*' ('store:*' for every one)"
     # <source>/<id> is the id (its source the one whose entry counts)
     if [[ "$pat" == */* && "$pat" != *[\*\?\[]* ]]; then
-      anfs_iso_arg "$pat" || die "no ISO in the catalog is $pat (iso catalog ls)"
+      anfs_iso_arg "$pat" || anfs_die_next "iso catalog ls" "no ISO in the catalog is $pat"
       pat="$REPLY"
     fi
     # A glob is never an id: yq's == takes * as a wildcard, so anfs_iso_known '*' is true.

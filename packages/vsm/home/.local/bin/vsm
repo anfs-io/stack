@@ -61,6 +61,8 @@ unset _vsm_lib
 : "${VSM_MAX_CACHE_TTL=}"
 
 CLI_TOOL=vsm
+CLI_DESCRIPTION="vaults and secrets for fnox, on any backend, a plugin per backend"
+CLI_COMMON="status secret item vault"
 
 _vsm_act=(--opt "-n --dry-run: Say what would change, change nothing" --opt "-y --yes: Do not ask")
 
@@ -235,7 +237,8 @@ cli_help_epilogue() {
   cat <<'EOF'
 Your files: ~/.config/vsm/accounts.yml and vaults.yml, linked from your source's
 packages/vsm/ (vsm init makes them). vsm writes them there and never commits.
-Plugins: ~/.local/lib/vsm.d/<package>/<type>.sh, one per backend (stack/op: 1password).
+Plugins: ~/.local/lib/vsm.d/<package>/<type>.sh, one per backend (stack/op:
+1password).
 EOF
 }
 
@@ -295,7 +298,7 @@ _vsm_pick_account() {
   local want="${1:-$VSM_ACCOUNT}"
   (( ${#VSM_A_NAME[@]} )) || anfs_fail 1 "no accounts yet: vsm init"
   if [[ -n "$want" ]]; then
-    vsm_account_index "$want" || anfs_fail 1 "no account $want in accounts.yml (vsm account ls)"
+    vsm_account_index "$want" || anfs_fail_next 1 "vsm account ls" "no account $want in accounts.yml"
     return 0
   fi
   vsm_account_implicit ||
@@ -419,7 +422,7 @@ cmd_init() {
         fi
       done
       case ${#hits[@]} in
-        0) anfs_fail 1 "--add: no new account ${ref:-named $name} among what the backends see (vsm init -n lists them)" ;;
+        0) anfs_fail_next 1 "vsm init -n" "--add: no new account ${ref:-named $name} among what the backends see" ;;
         1) ;;
         *) anfs_fail 2 "--add: $ref is more than one account: name one by its id" ;;
       esac
@@ -604,9 +607,9 @@ _vsm_vault_usable() {
   local v="$1" name="${VSM_V_NAME[$1]}"
   vsm_vault_status "$v"
   case "$REPLY" in
-    "unknown account") _vsm_vault_account "$v"; anfs_fail 1 "vault $name: account ${REPLY:-?} is not in accounts.yml (vsm account ls)" ;;
+    "unknown account") _vsm_vault_account "$v"; anfs_fail_next 1 "vsm account ls" "vault $name: account ${REPLY:-?} is not in accounts.yml" ;;
     "no plugin") anfs_fail 69 "vault $name: no plugin for type ${VSM_A_TYPE[VSM_V_ACC[v]]} (its backend's package ships one)" ;;
-    unreachable) anfs_fail 1 "vault $name: the ${VSM_A_TYPE[VSM_V_ACC[v]]} plugin could not list the vaults of ${VSM_A_NAME[VSM_V_ACC[v]]}: signed in? (vsm account ls)" ;;
+    unreachable) anfs_fail_next 1 "vsm account ls" "vault $name: the ${VSM_A_TYPE[VSM_V_ACC[v]]} plugin could not list the vaults of ${VSM_A_NAME[VSM_V_ACC[v]]}: signed in?" ;;
   esac
   return 0
 }
@@ -652,7 +655,7 @@ cmd_vault_add() {
   vsm_vaults_read
   _vsm_pick_account "${CLI_OPT[account]:-}"; a=$REPLY
   if _vsm_vault_find "$name" "${VSM_A_NAME[a]}"; then
-    anfs_fail 73 "vault $name of ${VSM_A_NAME[a]} is in vaults.yml already (vsm vault ls)"
+    anfs_fail_next 73 "vsm vault ls" "vault $name of ${VSM_A_NAME[a]} is in vaults.yml already"
   fi
   vsm_has_type "${VSM_A_TYPE[a]}" ||
     anfs_fail 69 "account ${VSM_A_NAME[a]}: no plugin for type ${VSM_A_TYPE[a]} (its backend's package ships one)"
@@ -661,7 +664,7 @@ cmd_vault_add() {
     anfs_fail 1 "account ${VSM_A_NAME[a]} cannot have remote identities (remote: false in accounts.yml): nothing remote could read a $kind vault there, and working secrets belong where your remote identity reads them. Use an account with remote: true, or -f to add it anyway"
   fi
   # The vault in the backend, as the entry will declare it
-  vsm_account_vaults "$a" || anfs_fail 1 "the ${VSM_A_TYPE[a]} plugin could not list the vaults of ${VSM_A_NAME[a]}: signed in? (vsm account ls)"
+  vsm_account_vaults "$a" || anfs_fail_next 1 "vsm account ls" "the ${VSM_A_TYPE[a]} plugin could not list the vaults of ${VSM_A_NAME[a]}: signed in?"
   local n d
   while vsm_tsv n d; do
     [[ -n "$n" && "$n" == "$name" ]] && { state=there; desc=$d; }
@@ -688,7 +691,7 @@ cmd_vault_add() {
       anfs_info "Created vault $name in ${VSM_A_NAME[a]}" ;;
     stamp)
       vsm_call "${VSM_A_TYPE[a]}" vault_stamp "${VSM_A_ID[a]}" "$name" "$stamp" ||
-        anfs_die "the ${VSM_A_TYPE[a]} plugin could not stamp vault $name (vsm stamp $name)"
+        anfs_die_next "vsm stamp $name" "the ${VSM_A_TYPE[a]} plugin could not stamp vault $name"
       anfs_info "Stamped vault $name" ;;
   esac
   anfs_result vault "$name" account "${VSM_A_NAME[a]}" status "${state:-created}"
@@ -711,7 +714,7 @@ cmd_stamp() {
       [[ "$REPLY" != unstamped ]] || targets+=("$v")
     done
   else
-    _vsm_vault_find "$name" "${CLI_OPT[account]:-}" || anfs_fail 1 "vault $name is not in vaults.yml (vsm vault ls)"
+    _vsm_vault_find "$name" "${CLI_OPT[account]:-}" || anfs_fail_next 1 "vsm vault ls" "vault $name is not in vaults.yml"
     v=$REPLY
     _vsm_vault_usable "$v"
     case "$REPLY" in
@@ -822,7 +825,7 @@ cmd_item_list() {
   for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
     [[ -z "$want" || "${VSM_V_NAME[v]}" == "$want" ]] && vaults+=("$v")
   done
-  [[ -z "$want" ]] || (( ${#vaults[@]} )) || anfs_fail 1 "vault $want is not in vaults.yml (vsm vault ls)"
+  [[ -z "$want" ]] || (( ${#vaults[@]} )) || anfs_fail_next 1 "vsm vault ls" "vault $want is not in vaults.yml"
   {
     for v in ${vaults[@]+"${vaults[@]}"}; do
       a=${VSM_V_ACC[v]}
@@ -885,7 +888,7 @@ cmd_item_add() {
   while IFS= read -r out; do
     [[ -n "$out" ]] || continue
     vsm_tsv id t _ <<< "$out"
-    [[ "$t" != "$name" ]] || anfs_fail 73 "vault $want has an item titled $name already (vsm item ls $want)"
+    [[ "$t" != "$name" ]] || anfs_fail_next 73 "vsm item ls $want" "vault $want has an item titled $name already"
   done <<< "$REPLY"
   ref=$(vsm_call "$type" ref "$want" "$name" "$field") || anfs_die "the $type plugin could not write a reference"
   _vsm_plan "CREATE  item $name in vault $want (${VSM_A_NAME[a]}, $type): $ref" || return 0
@@ -932,7 +935,7 @@ cmd_item_move() {
   if (( ${#found[@]} == 0 )); then
     _vsm_item_match "$tv" "$want"
     [[ -z "$REPLY" ]] || anfs_fail 73 "item $want is in vault $to already"
-    anfs_fail 1 "no item $want in ${from:+vault $from}${from:-a declared vault of ${VSM_A_NAME[a]}} (vsm item ls)"
+    anfs_fail_next 1 "vsm item ls" "no item $want in ${from:+vault $from}${from:-a declared vault of ${VSM_A_NAME[a]}}"
   fi
   if (( ${#found[@]} > 1 )); then
     local where="" k
@@ -1050,7 +1053,7 @@ cmd_secret_add() {
   for f in "${pfiles[@]}"; do
     vsm_secret_names "$f" | grep -qxF -- "$name" || continue
     if [[ "$f" == "$vf" ]]; then REPLY=$(anfs_display "$f"); else _vsm_ref_shown "$f"; fi
-    anfs_fail 73 "$name is declared already, in $REPLY (vsm secret ls)"
+    anfs_fail_next 73 "vsm secret ls" "$name is declared already, in $REPLY"
   done
 
   # The item: an existing one, found and checked; else a new one, titled as the secret
@@ -1059,7 +1062,7 @@ cmd_secret_add() {
     if [[ -n "$vault" ]]; then
       _vsm_item_vault "$vault" "$acct"; cands=("$REPLY")
     else
-      [[ -z "$acct" ]] || vsm_account_index "$acct" || anfs_fail 1 "no account $acct in accounts.yml (vsm account ls)"
+      [[ -z "$acct" ]] || vsm_account_index "$acct" || anfs_fail_next 1 "vsm account ls" "no account $acct in accounts.yml"
       for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
         (( VSM_V_ACC[v] >= 0 )) || continue
         [[ -z "$acct" || "${VSM_A_NAME[VSM_V_ACC[v]]}" == "$acct" ]] || continue

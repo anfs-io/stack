@@ -208,6 +208,8 @@ status: Merged 2026-10-23" ]
   # core's sectioned help (units/cli/03): commands by name, one line each
   [[ "$output" == *"Commands:"*"list, ls"*"show"* ]]
   [[ "$output" == *"-d, --debug"* ]]
+  [[ "$output" == *"chorus help documents"* ]]
+  run chorus help documents
   [[ "$output" == *"A chorus document is"* ]]
   run chorus --version
   [[ "$output" == "chorus "[0-9]* ]]

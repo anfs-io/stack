@@ -262,8 +262,9 @@ YML
   run ovm help
   # core's sectioned help (units/cli/03): commands by name, one line each
   [[ "$output" == *"Commands:"* && "$output" == *"  space "* && "$output" == *"  list, ls "* && "$output" == *"  new "* ]]
+  [[ "$output" == *"-d, --debug"* && "$output" == *"ovm help vaults"* ]]
+  run ovm help vaults
   [[ "$output" == *"~/.config/ovm/links.yml"* ]]
-  [[ "$output" == *"-d, --debug"* ]]
   [[ "$output" == *"~/vaults (OVM_VAULTS_HOME)"* ]]
   [[ "$output" != *scan* && "$output" != *prune* && "$output" != *egistry* ]]
   run ovm nope

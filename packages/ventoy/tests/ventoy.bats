@@ -59,7 +59,9 @@ EOF
 @test "help lists the commands, and an unknown one is a usage error; sync, info and disk update are gone" {
   run "$VENTOY" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"list, ls "* && "$output" == *"VENTOY_ARCH"* ]]
+  [[ "$output" == *"list, ls "* && "$output" == *"store  The ISOs ventoy copies"* ]]
+  run "$VENTOY" help store
+  [[ "$output" == *"VENTOY_ARCH"* ]]
   [[ "$output" != *"VENTOY_ISO_DIR"* && "$output" != *" sync "* && "$output" != *"info "* ]]
   run "$VENTOY" bogus
   [ "$status" -eq 64 ]

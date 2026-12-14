@@ -400,7 +400,7 @@ setup() {
   [[ "$output" != *"tag 'go' "* ]]
   [[ "$output" == *"a.md: tag 'go/x' is not in the vocabulary"* ]]
   [[ "$output" == *"1 finding(s)"* ]]
-  ovm help | grep -q "ovm validate always allows the tag go"
+  ovm help tasks | grep -q "ovm validate always allows the tag go"
 }
 
 @test "validate: vault.yml's own findings, the old keys with what replaced them" {

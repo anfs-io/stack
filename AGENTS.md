@@ -39,7 +39,8 @@ it sources `config.sh` when core has it and calls `anfs_config_declare` before `
 (`! declare -F anfs_config_declare >/dev/null || anfs_config_declare`). remotefs, ventoy, pikvm, tsm,
 opm, ovm and vsm do. Core's AGENTS.md has the
 rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log");
-`packages/ventoy/home/.local/bin/ventoy` is the model, and each tool has `tests/*.bats`
+core's `packages/ppm/home/.local/bin/ppm` is the model (its help, topics, lists and per-item
+output: units/cli/03), and each tool has `tests/*.bats`
 (`bats packages/<name>/tests </dev/null`). A tool's `cd` is core's pattern too: `cli_cmd cd` whose
 `cmd_cd` only says the shell function is missing, and a wrapper in the package's
 `home/.config/sh/20-tools/<tool>.sh` through `_anfs_cd` (core's AGENTS.md, "Shell Integration"); `ovm cd`
