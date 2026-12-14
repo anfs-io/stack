@@ -123,9 +123,9 @@ col() { awk -F'\t' -v s="$1" -v c="$2" '$1 == s { print $c }' <<< "$output"; }
 state() { col "$1" 3; }
 order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf "%s ", $1 }' <<< "$output"; }
 
-@test "not installed: git, ssh and vsm are on offer (op offers nothing), and bring no steps" {
+@test "not installed: bitwarden, git, ssh and vsm are on offer (op offers nothing), and bring no steps" {
   onboard --check
-  [[ "$(col packages 4)" == "on offer: stack/git stack/ssh stack/vsm (--install)" ]]
+  [[ "$(col packages 4)" == "on offer: stack/bitwarden stack/git stack/ssh stack/vsm (--install)" ]]
   [ "$(order)" = "shell packages repo " ]
 }
 
@@ -306,8 +306,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "vsm: its backends are the packages the sources declare (meta.vsm.backend), installed when picked" {
   installed vsm
-  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '1'
-  [[ "$output" == *"1) stack/op"*"1password"* ]]
+  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '2'
+  [[ "$output" == *"1) stack/bitwarden"*"bitwarden"*"2) stack/op"*"1password"* ]]
   grep -qx "install --by manual stack/op" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [[ "$(col backend 4)" == "1password (next: vsm init, your accounts)" ]]
@@ -322,4 +322,29 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   onboard -y backend
   [ "$(state backend)" = todo ]
   not grep -q "install" "$PPMLOG"
+}
+
+@test "vsm: --collect offers both backends (any of them); a pick's steps (bitwarden) are asked, nothing installed, the secret not written" {
+  installed vsm
+  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect <<< $'-\n4\n1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n'
+  [ "$status" -eq 0 ]
+  local f="$HOME/.config/anfs/answers.yml"
+  [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "stack/bitwarden stack/op" ]
+  [ "$(yq -r '.answers."bitwarden-email"' "$f")" = ada@example.com ]
+  [ "$(yq -r '.answers."bitwarden-unattended"' "$f")" = yes ]
+  [ "$(yq -r '.answers."bitwarden-client-id"' "$f")" = user.ab12-cd ]
+  [ "$(yq -r '.answers."bitwarden-folder"' "$f")" = "$(id -un)-dev" ]
+  [ "$(yq -r '.left_out | join(" ")' "$f")" = bitwarden-client-secret ]
+  not grep -q s3cr3t "$f"
+  [[ "$output" != *s3cr3t* ]]
+  not grep -q install "$PPMLOG"
+}
+
+@test "vsm: applying both backends installs both; bitwarden's step is a stub until vsm/05" {
+  installed vsm
+  onboard -y --repo skip --backend stack/op --backend stack/bitwarden --bitwarden-email ada@example.com
+  grep -qx "install --by manual stack/op stack/bitwarden" "$PPMLOG"
+  [ "$(state backend)" = ok ]
+  [ "$(state bitwarden)" = optional ]
+  [[ "$(col bitwarden 4)" == "Bitwarden integration: vsm/05 (not built yet)"* ]]
 }

@@ -1,8 +1,8 @@
 # vsm
 
 # --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
-#   backend   a backend's package, for vsm's plugins: the question's answer (package.yml,
-#             installs: true) is installed by the walk before this runs; this only looks
+#   backend   backends' packages, for vsm's plugins: the question's answers (package.yml,
+#             installs: true; a multi) are installed by the walk before this runs; this only looks
 
 # The backend types whose plugins are installed (~/.local/lib/vsm.d/<package>/<type>.sh), one per line
 _vsm_onboard_types() {

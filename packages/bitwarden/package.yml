@@ -1,0 +1,48 @@
+version: 0.1.0
+author: rjayroach
+description: "Bitwarden plumbing: the bw CLI and vsm's onboarding for it (plugin: vsm/05)"
+categories: [pde]
+# bitwarden-cli is a plain formula, so the same on macOS and Linux
+brew: [bitwarden-cli]
+# fnox resolves the secrets; vsm is what Bitwarden is a backend of. Never 1Password (stack/op):
+# each backend bootstraps itself (anfs-dev's units/vsm/05-bitwarden)
+depends:
+  - fnox
+  - vsm
+# A vsm backend: vsm's onboarding offers the packages that declare one (ppm list --meta vsm.backend)
+meta:
+  vsm:
+    backend: bitwarden
+# anfs onboard's step (install.sh): only declared for now, so `anfs onboard --collect` asks it;
+# applying it is a stub until vsm/05 builds the plugin and the real bw login, unlock and keychain.
+onboard:
+  offer: "Bitwarden as vsm's backend: the bw CLI, your login, a shared folder as vsm's vault"
+  steps:
+    - name: bitwarden
+      summary: Your Bitwarden login, and the shared folder vsm keeps its vault in
+      after: [backend]
+      questions:
+        - name: bitwarden-email
+          prompt: Your Bitwarden login email
+          default: {run: [git, config, --global, user.email]}
+          check: '^[^@[:space:]]+@[^@[:space:]]+$'
+        - name: bitwarden-unattended
+          type: confirm
+          prompt: Use it unattended too (agents, jobs), with an API key in this machine's keychain
+          default: false
+        - name: bitwarden-client-id
+          kind: ID
+          prompt: "The API key's client_id (Account settings: Security: Keys)"
+          check: '^user\.[0-9A-Fa-f-]+$'
+          when: {bitwarden-unattended: "yes"}
+        # Asked hidden, never written to an answers file: given again when applying, and then
+        # kept only in the OS keychain (vsm/05)
+        - name: bitwarden-client-secret
+          kind: SECRET
+          prompt: The API key's client_secret
+          secret: true
+          when: {bitwarden-unattended: "yes"}
+        - name: bitwarden-folder
+          kind: FOLDER
+          prompt: The shared folder vsm uses as its vault
+          default: "{user}-dev"
