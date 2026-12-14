@@ -7,6 +7,7 @@
 #   bats packages/cloud-infrastructure-manager/tests </dev/null
 
 bats_require_minimum_version 1.5.0
+load helper
 unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
 
 setup() {
@@ -20,7 +21,7 @@ setup() {
   XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
   unset CIM_SITE CIM_SITES_DIR CIM_SSH_PRIVATE_KEY CIM_AGENT_LIFETIME CIM_PROXMOX_API_TOKEN CIM_PYTHON CIM_UV_VERSION
-  unset CIM_CONFIG_HOME CIM_DATA_HOME CIM_STATE_HOME CIM_CACHE_HOME CIM_STATE CIM_LIB_DIR ANFS_DEBUG ANFS_JSON SSH_AUTH_SOCK
+  unset CIM_CONFIG_HOME CIM_DATA_HOME CIM_STATE_HOME CIM_CACHE_HOME CIM_STATE CIM_LIB_DIR ANFS_DEBUG ANFS_JSON SSH_AUTH_SOCK SSH_AGENT_PID
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
   export ANFS_LOG=off ANFS_TABLE=tsv CIM_WAIT=0
   # the sites' agents: the test's own runtime dir, never the operator's
@@ -79,12 +80,15 @@ SH
   cd "$HOME"
 }
 
-# The site agents a test started are stopped
+# The site agents a test started are stopped: every ssh-agent with its socket under the test's
+# temp directory (helper.bash), whatever started it
 teardown() {
-  local f
-  for f in "${CIM_RUNTIME_DIR:-/nonexistent}"/*/agent.pid; do
-    [[ -f "$f" ]] && kill "$(cat "$f")" 2>/dev/null || true
-  done
+  cim_test_reap_agents "$BATS_TEST_TMPDIR"
+}
+
+# And whatever a test left outside its own directory (BATS_FILE_TMPDIR), after the guard has said so
+teardown_file() {
+  cim_test_reap_agents "$BATS_RUN_TMPDIR"
 }
 
 STATE_SG() { printf '%s\n' "$XDG_STATE_HOME/cim/sites/sg"; }
@@ -910,6 +914,59 @@ kvm_stubs() {
   [[ "$output" == *"refusing"* ]]
 }
 
+@test "agent --stop stops the agent serving the socket, with no agent.pid or a wrong one; a stale socket is replaced" {
+  keyed_site sg
+  run "$CIM" site agent
+  [ "$status" -eq 0 ]
+  sock="$CIM_RUNTIME_DIR/sites/sg/agent.sock"
+  pid="$(cat "$CIM_RUNTIME_DIR/sites/sg/agent.pid")"
+  [ "$(cim_test_agent_pids "$BATS_TEST_TMPDIR")" = "$pid" ]
+  # agent.pid gone, then naming another process: --stop still finds the agent by its socket, and
+  # never kills the pid the file names
+  rm "$CIM_RUNTIME_DIR/sites/sg/agent.pid"
+  run "$CIM" site agent --stop
+  [ "$status" -eq 0 ]
+  [ -z "$(cim_test_agent_pids "$BATS_TEST_TMPDIR")" ]
+  [ ! -e "$sock" ]
+  run "$CIM" site agent
+  sleep 300 3>&- & other=$!
+  echo "$other" > "$CIM_RUNTIME_DIR/sites/sg/agent.pid"
+  run "$CIM" site agent --stop
+  [ -z "$(cim_test_agent_pids "$BATS_TEST_TMPDIR")" ]
+  kill -0 "$other"
+  kill "$other"
+  # the socket gone but its agent alive: the next agent replaces it, so one agent per site
+  run "$CIM" site agent
+  rm "$sock"
+  run "$CIM" site agent
+  [ "$status" -eq 0 ]
+  [ "$(cim_test_agent_pids "$BATS_TEST_TMPDIR" | grep -c .)" -eq 1 ]
+  [ "$(cim_test_agent_pids "$BATS_TEST_TMPDIR")" = "$(cat "$CIM_RUNTIME_DIR/sites/sg/agent.pid")" ]
+}
+
+@test "the tests' teardown stops a test's agents, and none other: cim's, one by SSH_AGENT_PID, never the person's" {
+  keyed_site sg
+  run "$CIM" site agent
+  # an agent of the test's own, outside its directory (a socket path is capped at 104 bytes on
+  # macOS, and OpenSSH 10 puts a plain ssh-agent -s's in ~/.ssh/agent): found by SSH_AGENT_PID
+  short="$(mktemp -d /tmp/cim-test.XXXXXX)"
+  eval "$(ssh-agent -a "$short/agent.sock" -s)" >/dev/null
+  rm -rf "$short"
+  own="$SSH_AGENT_PID"
+  [ -n "$(cim_test_agent_pids "$BATS_TEST_TMPDIR")" ]
+  kill -0 "$own"
+  # an agent outside the test's directory (as the person's are) is left alone
+  mkdir -p "$BATS_FILE_TMPDIR/elsewhere"
+  ssh-agent -a "$BATS_FILE_TMPDIR/elsewhere/agent.sock" -s > "$BATS_FILE_TMPDIR/elsewhere/env"
+  outside="$(sed -n 's/^SSH_AGENT_PID=\([0-9]*\);.*/\1/p' "$BATS_FILE_TMPDIR/elsewhere/env")"
+  cim_test_reap_agents "$BATS_TEST_TMPDIR"
+  [ -z "$(cim_test_agent_pids "$BATS_TEST_TMPDIR")" ]
+  run kill -0 "$own"
+  [ "$status" -ne 0 ]
+  kill -0 "$outside"
+  kill "$outside"
+}
+
 # --- The library -----------------------------------------------------------------------------
 
 @test "the library: sourcing it defines functions only, the names of the contract, and no command" {
@@ -918,7 +975,7 @@ kvm_stubs() {
   local f missing=""
   for f in cim_paths cim_site cim_site_dirs cim_site_default cim_yq cim_require_yq cim_conf \
       cim_key_resolve cim_key_require cim_key_file cim_key_generate cim_key_summary \
-      cim_agent_paths cim_agent_state cim_agent_ensure cim_agent_stop cim_agent_summary cim_agent_left \
+      cim_agent_paths cim_agent_state cim_agent_ensure cim_agent_stop cim_agent_pids cim_agent_summary cim_agent_left \
       cim_record_get cim_record_put cim_record_apply cim_record_verify cim_record_stage cim_entry_stage \
       cim_record_update cim_layer_names cim_layer_cmd cim_gate cim_layer_ok cim_layer_entries cim_kinds cim_site_json \
       cim_lan_hosts cim_age cim_site_say cim_log_new cim_host_log_file cim_host_log_event cim_host_logs_split; do
@@ -2897,4 +2954,12 @@ test_venv() {
   run "${argv[@]}"
   [ "$status" -ne 0 ]
   [[ "$output" == *"node2 is at 172.31.1.41"* ]]
+}
+
+# --- Last: the guard ---------------------------------------------------------------------------
+
+@test "guard: no ssh-agent started by this run is left (every test's teardown stopped its own)" {
+  local left
+  left="$(cim_test_agent_pids "$BATS_RUN_TMPDIR")"
+  [ -z "$left" ] || { ps -o pid=,args= -p "${left//$'\n'/,}"; false; }
 }

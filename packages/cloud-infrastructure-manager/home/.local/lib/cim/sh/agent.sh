@@ -67,7 +67,7 @@ cim_agent_ensure() {
   mkdir -p "$CIM_AGENT_DIR" "$CIM_AGENT_RUN" && chmod 700 "$CIM_AGENT_DIR" "$CIM_AGENT_RUN" "$CIM_RUNTIME/sites" "$CIM_RUNTIME"
   cim_agent_state
   if [[ "$REPLY" == none ]]; then
-    rm -f "$CIM_AGENT_SOCK"
+    cim_agent_stop  # a stale socket, and an agent still holding it that no longer answers
     out="$(ssh-agent -a "$CIM_AGENT_SOCK" -s)" || anfs_die "could not start $SITE_NAME's ssh-agent"
     sed -n 's/^SSH_AGENT_PID=\([0-9]*\);.*/\1/p' <<< "$out" > "$CIM_AGENT_PID"
   fi
@@ -85,12 +85,26 @@ cim_agent_ensure() {
   printf '%s cim@%s\n' "$KEY_PUB" "$SITE_NAME" > "$CIM_SITE_PUB"
 }
 
-# Stop the site's agent: the key leaves memory now
+# The pids of the ssh-agents serving <socket> (default CIM_AGENT_SOCK), one per line: found by
+# the command line each was started with (ssh-agent -a <socket>), so a pid file that is missing,
+# or names a pid since reused, neither hides an agent nor kills another process
+cim_agent_pids() {
+  local sock="${1:-$CIM_AGENT_SOCK}"
+  ps -A -ww -o pid= -o args= 2>/dev/null | awk -v want="ssh-agent -a $sock" '
+    { pid = $1; sub(/^[ \t]*[0-9]+[ \t]+/, "") }
+    { cmd = $0; sub(/^[^ ]*\//, "", cmd) }   # /usr/bin/ssh-agent is ssh-agent
+    index(cmd " ", want " ") == 1 { print pid }'
+}
+
+# Stop the site's agent: the key leaves memory. Every ssh-agent serving the socket, found by its
+# command line (agent.pid alone could be missing, or name a reused pid); then the socket and the
+# agent's files. Safe when none is running.
 cim_agent_stop() {
-  local pid=""
+  local pid
   cim_agent_paths
-  [[ ! -f "$CIM_AGENT_PID" ]] || pid="$(cat "$CIM_AGENT_PID")"
-  [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true
+  while read -r pid; do
+    kill "$pid" 2>/dev/null || true
+  done < <(cim_agent_pids "$CIM_AGENT_SOCK")
   rm -f "$CIM_AGENT_SOCK" "$CIM_AGENT_PID" "$CIM_AGENT_LOADED"
 }
 
