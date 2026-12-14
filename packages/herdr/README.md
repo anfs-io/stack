@@ -19,8 +19,11 @@ and the facts in its log).
 | state: terminals, screens, history, logs, the socket | `~/.local/state/herdr-core/<session>/` | the core's |
 
 The pin is a **minimum**. `ppm install herdr` runs the installer only when no core is installed or
-the installed one is older than the pin, so it never downgrades. The Herdr app and `hc update`
-move the core forward (terminals keep running). Builds exist for macOS and Linux, on x86_64 and
+the installed one is older than the pin, so it never downgrades. `ppm upgrade` (or `ppm upgrade
+herdr`) moves the core to the newest release: install.sh's `upgrade_check` reads
+`https://releases.herdr.dev/core/latest.json` (all `ppm upgrade -n` does), and its `upgrade` runs
+the vendor installer for that version when it is newer. The Herdr app and `hc update` move it
+forward too. Terminals keep running (on macOS the core restarts and its kept terminals come back). Builds exist for macOS and Linux, on x86_64 and
 aarch64. Linux builds are static. On Linux the package declares `curl` and `tar`.
 
 **No service.** `hc`, or the app, starts the core when it needs one:

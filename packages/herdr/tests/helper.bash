@@ -2,7 +2,8 @@
 #
 # Every test has its own HOME and a PATH of stubs plus /usr/bin:/bin, so neither the person's hc
 # nor a real core is ever reached. The stubs:
-#   curl     -o <file>: writes the stub vendor installer there (CURL_FAIL=1: fails)
+#   curl     -o <file>: writes the stub vendor installer there (CURL_FAIL=1: fails); .../latest.json
+#            prints the release manifest with $STATE/latest's version
 #   pgrep    succeeds while $STATE/running exists (a running core)
 #   the stub installer, run by install.sh, writes $HOME/.local/bin/herdr-core (with an hc link, as
 #   the real one does) and logs its HC_VERSION and HC_INSTALL_DIR; that herdr-core answers
@@ -27,7 +28,11 @@ herdr_setup() {
 echo "curl $*" >> "$STATE/log"
 [ "${CURL_FAIL:-0}" = 1 ] && exit 22
 out=""
-while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+url=""
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; case "$1" in */latest.json) url="$1" ;; esac; shift; done
+case "$url" in
+  */latest.json) printf '{\n  "version": "%s",\n  "generation": 1\n}\n' "$(cat "$STATE/latest")"; exit 0 ;;
+esac
 cat > "$out" <<'INSTALLER'
 #!/bin/sh
 echo "installer HC_VERSION=$HC_VERSION HC_INSTALL_DIR=$HC_INSTALL_DIR" >> "$STATE/log"

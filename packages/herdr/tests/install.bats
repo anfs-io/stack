@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# install.sh: the vendor installer at least at the pin (never a downgrade), and the removal (the
+# install.sh: the vendor installer at least at the pin (never a downgrade), ppm upgrade's hooks (the
+# newest release, read-only check first), and the removal (the
 # core stopped only when the person says so, the installer's files taken out, state kept).
 # Run: timeout 300 bats packages/herdr/tests </dev/null
 
@@ -138,4 +139,63 @@ pin() { sed -n 's/^HERDR_CORE_MIN=//p' "$PKG/install.sh"; }
 @test "the running check looks for this user's core or holders" {
   run "$HOOK_BASH" -c 'source "$1/install.sh"; _herdr_core_running' _ "$PKG"
   grep -q "^pgrep -u $(id -u) -f (^|/)(hc|herdr-core) (serve|hold)( |\$)" "$STATE/log"
+}
+
+@test "upgrade_check: says installed and newest when a newer release is out, nothing when current; reads only" {
+  installed_core 0.1.23
+  echo 0.1.24 > "$STATE/latest"
+  run hook upgrade_check
+  [ "$status" -eq 0 ]
+  [ "$output" = "herdr-core 0.1.23 0.1.24" ]
+  grep -q "^curl -fsSL https://releases.herdr.dev/core/latest.json$" "$STATE/log"
+  not grep -q "^installer" "$STATE/log"
+  [ "$(cat "$STATE/version")" = 0.1.23 ]
+
+  echo 0.1.23 > "$STATE/latest"
+  run hook upgrade_check
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  # a core newer than the release server's (hc update --from a build) is not a downgrade
+  echo 0.1.9 > "$STATE/latest"
+  run hook upgrade_check
+  [ -z "$output" ]
+}
+
+@test "upgrade_check: no core is nothing to upgrade (installing is post_install's), and no download" {
+  echo 0.1.24 > "$STATE/latest"
+  run hook upgrade_check
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  not grep -q "^curl" "$STATE/log"
+}
+
+@test "upgrade_check: the release server unreachable is a failure, not 'current'" {
+  installed_core 0.1.23
+  CURL_FAIL=1 run hook upgrade_check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read https://releases.herdr.dev/core/latest.json"* ]]
+}
+
+@test "upgrade: the vendor installer for the newest release; nothing when current" {
+  installed_core 0.1.23
+  echo 0.1.30 > "$STATE/latest"
+  run hook upgrade
+  [ "$status" -eq 0 ]
+  grep -qx "installer HC_VERSION=0.1.30 HC_INSTALL_DIR=$HOME/.local/bin" "$STATE/log"
+  [ "$(cat "$STATE/version")" = 0.1.30 ]
+
+  : > "$STATE/log"
+  run hook upgrade
+  [ "$status" -eq 0 ]
+  not grep -q "^installer" "$STATE/log"
+  [[ "$output" == *"debug: herdr-core 0.1.30 is the newest"* ]]
+}
+
+@test "upgrade: an unreachable server or a failed installer is a ppm_fail and a non-zero exit" {
+  installed_core 0.1.23
+  echo 0.1.30 > "$STATE/latest"
+  CURL_FAIL=1 run hook upgrade
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fail: stack/herdr: could not read"* ]]
+  INSTALLER_FAIL=1 run hook upgrade
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fail: stack/herdr: the herdr-core installer failed"* ]]
 }

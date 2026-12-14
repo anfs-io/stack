@@ -5,9 +5,10 @@
 # writes ~/.local/bin/herdr-core and ~/.local/bin/hc, and on macOS the signed `Herdr Core.app`
 # under ~/.local/share/herdr-core. No service: the core starts when hc or the app needs it.
 #
-# HERDR_CORE_MIN is a minimum, not an exact pin: the Herdr app (stack/herdr-app) and `hc update`
-# move the core forward, and that is fine. post_install runs the installer only when no core is
-# installed or the installed one is older, so it never downgrades.
+# HERDR_CORE_MIN is a minimum, not an exact pin: the Herdr app (stack/herdr-app), `hc update` and
+# `ppm upgrade` (upgrade_check, upgrade: the newest release) move the core forward, and that is
+# fine. post_install runs the installer only when no core is installed or the installed one is
+# older, so it never downgrades.
 #
 # Removal stops the core only when the person says so (it ends every terminal in it), then takes
 # out what the installer wrote. The core's state (~/.local/state/herdr-core) and config
@@ -15,6 +16,8 @@
 
 HERDR_CORE_MIN=0.1.23
 HERDR_CORE_INSTALLER="${HERDR_CORE_INSTALLER:-https://releases.herdr.dev/core/install.sh}"
+# The newest release, as the vendor installer reads it ({"version": "x.y.z", ...})
+HERDR_CORE_LATEST="${HERDR_CORE_LATEST:-https://releases.herdr.dev/core/latest.json}"
 
 # The installed core's version (x.y.z), or nothing. ~/.local/bin/herdr-core first, then a
 # herdr-core or an hc on PATH whose --version says `hc x.y.z` (some window managers ship an hc).
@@ -41,17 +44,17 @@ _herdr_version_ge() {
   return 0
 }
 
-# Downloads the vendor installer and runs it for HERDR_CORE_MIN into ~/.local/bin. A download
-# that fails is said, not run.
+# Downloads the vendor installer and runs it for <version> (default HERDR_CORE_MIN) into
+# ~/.local/bin. A download that fails is said, not run.
 _herdr_run_installer() {
-  local tmp rc=0
+  local version="${1:-$HERDR_CORE_MIN}" tmp rc=0
   tmp=$(mktemp -d) || { ppm_fail "stack/herdr: no temp directory for the herdr-core installer"; return 1; }
   if ! curl -fsSL "$HERDR_CORE_INSTALLER" -o "$tmp/install.sh"; then
     rm -rf "$tmp"
     ppm_fail "stack/herdr: could not download the herdr-core installer ($HERDR_CORE_INSTALLER)"
     return 1
   fi
-  HC_VERSION="$HERDR_CORE_MIN" HC_INSTALL_DIR="$HOME/.local/bin" sh "$tmp/install.sh" || rc=$?
+  HC_VERSION="$version" HC_INSTALL_DIR="$HOME/.local/bin" sh "$tmp/install.sh" || rc=$?
   rm -rf "$tmp"
   if (( rc != 0 )); then
     ppm_fail "stack/herdr: the herdr-core installer failed (above); see https://github.com/herdrdev/herdr-core"
@@ -71,6 +74,39 @@ post_install() {
   user_message "herdr-core ${have:-?} (hc). It starts when hc or the Herdr app needs it; no service.
 Start an agent through your shell, so its keys (fnox) apply: hca pi, hca --bg --name fix claude.
 The app: ppm install herdr-app. More: the README (ppm show herdr)."
+}
+
+# The newest release's version (x.y.z), read from the release server; 1 when it cannot be read
+_herdr_latest_version() {
+  local v
+  v=$(curl -fsSL "$HERDR_CORE_LATEST" 2>/dev/null | tr -d '\n ' | sed -n 's/^{"version":"\([0-9][0-9.]*\)".*/\1/p')
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s\n' "$v"
+}
+
+# ppm upgrade -n (and around a run): "herdr-core <installed> <newest>" when a newer release is
+# out; nothing when it is current or not installed (installing is post_install's). Reads only.
+upgrade_check() {
+  local have latest
+  have=$(_herdr_installed_version)
+  [[ -n "$have" ]] || return 0
+  latest=$(_herdr_latest_version) || { echo "stack/herdr: could not read $HERDR_CORE_LATEST" >&2; return 1; }
+  _herdr_version_ge "$have" "$latest" || echo "herdr-core $have $latest"
+}
+
+# ppm upgrade: the vendor installer for the newest release, when it is newer than the installed
+# core. It swaps the core the planned way: running terminals keep running (on macOS the core
+# restarts and its kept terminals come back).
+upgrade() {
+  local have latest
+  have=$(_herdr_installed_version)
+  [[ -n "$have" ]] || return 0
+  latest=$(_herdr_latest_version) || { ppm_fail "stack/herdr: could not read $HERDR_CORE_LATEST"; return 1; }
+  if _herdr_version_ge "$have" "$latest"; then
+    debug "herdr-core $have is the newest ($latest)"
+    return 0
+  fi
+  _herdr_run_installer "$latest"
 }
 
 # True when a herdr-core of this user is running: its core (`hc serve`) or a holder that keeps
