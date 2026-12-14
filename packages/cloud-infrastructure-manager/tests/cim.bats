@@ -308,7 +308,7 @@ kvm_stubs() {
   [[ "$output" != *"The device is a discovered"* ]]
   run "$CIM" help device define
   [[ "$output" == *"The device is a discovered"* ]]
-  ANFS_COLOR=1 run "$CIM" device enroll -h
+  CLICOLOR_FORCE=1 run "$CIM" device enroll -h
   [[ "$output" == *$'\033[1;33mUsage:'* && "$output" == *$'\033[35m<DEVICE>'* ]]
   # a list: its patterns and the list flags, its keys named; no flag of its own for them
   run "$CIM" device list -h
