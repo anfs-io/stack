@@ -80,7 +80,7 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (1password)
 | `pikvm msd list` | `image`, `size` |
 | `pikvm msd reset --json` | one object: `host`, `reset` (`true`); refused (exit 1) while an image is connected |
 | `pikvm update --check` | `package`, `from`, `to` (the installed and the newer version) |
-| `pikvm status --json` | one object: `host`, `hostname`, `model`, `platform`, `kvmd`, `kvmd_state`, `ustreamer`, `updater`, `msd_auth` (`root`, `no root`: `msd setup` adds it, `unsupported`: kvmd too old, `unknown`: `kvmd -m` failed), `uptime`, `temp` (°C), `root` (`ro`, `rw`), `root_used`, `root_free`, `msd_used`, `msd_free` (empty: no msd storage mounted), `address` |
+| `pikvm status --json` | one object: `host`, `hostname`, `model`, `platform`, `kvmd`, `kvmd_state`, `ustreamer`, `updater`, `msd_auth` (`root`, `no root`: `msd setup` adds it, `unsupported`: kvmd too old, `unknown`: `kvmd -m` failed), `uptime`, `temp` (°C), `root` (`ro`, `rw`), `root_used`, `root_free`, `msd_used`, `msd_free` (null: no msd storage mounted), `address` (comma-separated), `addresses` (a list: its items). lib/anfs/detail.sh: the text on stdout, `Name:` the host |
 | `ssh-key list` | `key` (the fingerprint), `status` (`local`, `agent`), `file`, `type`, `comment`, `public` |
 | `git account list` | `account` (`<host>/<user>`), `status` (`key on account`, `no key here`, `key not on account`, `unreachable`), `keys` (how many the account has), `host`, `user` |
 | `ovm list` | `name`, `id`, `status` (`ok`, `unreachable`, `not a vault`), `path` (the entries of `~/vaults`) |

@@ -49,7 +49,9 @@ cli_cmd status "The PiKVM: model, versions, msd access, uptime and disks
 
 One call: hostname, board and platform, the kvmd, ustreamer and updater versions, whether msd
 can reach kvmd as root (msd auth), uptime, temperature, the root filesystem's mode and space,
-the msd storage's space and the addresses" "${_host[@]}"
+the msd storage's space and the addresses" "${_host[@]}" \
+  --detail "host:Name hostname model platform:- kvmd kvmd_state:- ustreamer updater msd_auth uptime \
+    temp root root_used:- root_free:- msd_used:Msd_storage msd_free:- address:- addresses[]"
 cli_cmd update "Update PiKVM OS with its pikvm-update, reboot, and wait for it
 
 pikvm-update makes the root filesystem read/write, updates every package and, when anything
@@ -71,7 +73,8 @@ the keys in ssh-agent). Always wrapped in rw/ro" \
   --opt "--identity FILE: Install this key file instead of the agent's keys" \
   --opt "-f --force: Install even if the key appears to be present already" "${_host[@]}"
 cli_group msd "Mass storage drive: the image the PiKVM presents to its host as USB"
-cli_cmd "msd status" "Selected image, and whether it is connected, a cdrom, read/write" "${_host[@]}"
+cli_cmd "msd status" "Selected image, and whether it is connected, a cdrom, read/write" "${_host[@]}" \
+  --detail "host:Name online busy image connected cdrom rw"
 cli_cmd "msd list" "The images kvmd can see, and their sizes" --alias ls "${_host[@]}" \
   --table "IMAGE:image SIZE:size"
 cli_cmd "msd connect" "Present an image as a USB flash drive, read-only unless --rw
@@ -307,9 +310,6 @@ remote_sh() {
 
 # --- status ------------------------------------------------------------------------------------
 
-STATUS_KEYS=(hostname model platform kvmd kvmd_state ustreamer updater msd_auth uptime temp root
-  root_used root_free msd_used msd_free address)
-
 # What msd auth means, for a person
 msd_auth_text() {
   case "$1" in
@@ -321,31 +321,39 @@ msd_auth_text() {
 }
 
 cmd_status() {
-  local out k v args=(host "$PIKVM_HOST")
+  local out k v
   local -A S=()
   out="$(remote_sh status)" || die "cannot read the status of $PIKVM_HOST"
   while IFS=$'\t' read -r k v; do
     [[ -n "$k" ]] && S[$k]="$v"
   done <<<"$out"
-  if anfs_json_on; then
-    for k in "${STATUS_KEYS[@]}"; do args+=("$k" "${S[$k]:-}"); done
-    anfs_result "${args[@]}"
-    return
-  fi
-  d() { printf '%s' "${S[$1]:-${2:--}}"; }
-  anfs_info "hostname:  $(d hostname)"
-  anfs_info "model:     $(d model)${S[platform]:+ (${S[platform]})}"
-  anfs_info "kvmd:      $(d kvmd) ($(d kvmd_state unknown))   ustreamer: $(d ustreamer)   updater: $(d updater)"
-  anfs_info "msd auth:  $(msd_auth_text "${S[msd_auth]:-}")"
-  anfs_info "uptime:    $(d uptime)"
-  anfs_info "temp:      $(d temp)${S[temp]:+°C}"
-  anfs_info "root:      $(d root)   $(d root_used) used, $(d root_free) free"
+  # lib/anfs/detail.sh, on stdout: a field a line, what goes with it as its note; --json the
+  # keys stack AGENTS.md documents, and addresses (address's items)
+  local -a addrs=()
+  [[ -z "${S[address]:-}" ]] || mapfile -t addrs < <(sed 's/, /\n/g' <<< "${S[address]}")
+  anfs_field host "$PIKVM_HOST"
+  for k in hostname model platform kvmd kvmd_state ustreamer updater; do
+    case "$k" in
+      model) anfs_field model "${S[model]:-}" "${S[platform]:-}" ;;
+      kvmd) anfs_field kvmd "${S[kvmd]:-}" "${S[kvmd_state]:-unknown}" ;;
+      *) anfs_field "$k" "${S[$k]:-}" ;;
+    esac
+  done
+  anfs_field --text "$(msd_auth_text "${S[msd_auth]:-}")" msd_auth "${S[msd_auth]:-}"
+  anfs_field uptime "${S[uptime]:-}"
+  anfs_field --text "${S[temp]:+${S[temp]}°C}" temp "${S[temp]:-}"
+  anfs_field root "${S[root]:-}" "${S[root_used]:--} used, ${S[root_free]:--} free"
+  anfs_field root_used "${S[root_used]:-}"
+  anfs_field root_free "${S[root_free]:-}"
   if [[ -n "${S[msd_used]:-}" ]]; then
-    anfs_info "msd:       ${S[msd_used]} used, $(d msd_free) free"
+    anfs_field --text "${S[msd_used]} used, ${S[msd_free]:--} free" msd_used "${S[msd_used]}"
   else
-    anfs_info "msd:       no storage mounted"
+    anfs_field --text "none mounted" msd_used ""
   fi
-  anfs_info "address:   $(d address)"
+  anfs_field msd_free "${S[msd_free]:-}"
+  anfs_field address "${S[address]:-}"
+  anfs_items addresses ${addrs[@]+"${addrs[@]}"}
+  anfs_detail
 }
 
 # --- update ------------------------------------------------------------------------------------
@@ -523,16 +531,15 @@ cmd_msd_status() {
   local fields online busy image connected cdrom rw
   fields="$(msd_api fields GET msd)" || die "msd: cannot read the drive state"
   IFS=$'\t' read -r online busy image connected cdrom rw <<<"$fields"
-  if anfs_json_on; then
-    anfs_result host "$PIKVM_HOST" online "$online" busy "$busy" image "$image" \
-      connected "$connected" cdrom "$cdrom" rw "$rw"
-    return
-  fi
-  local note=""
-  [[ "$busy" != true ]] || note="  (busy)"
-  anfs_info "online:    $online$note"
-  anfs_info "image:     $image"
-  anfs_info "connected: $connected   cdrom: $cdrom   rw: $rw"
+  # lib/anfs/detail.sh, on stdout
+  anfs_field host "$PIKVM_HOST"
+  anfs_field online "$online"
+  anfs_field busy "$busy"
+  anfs_field image "$image"
+  anfs_field connected "$connected"
+  anfs_field cdrom "$cdrom"
+  anfs_field rw "$rw"
+  anfs_detail
 }
 
 cmd_msd_list() {

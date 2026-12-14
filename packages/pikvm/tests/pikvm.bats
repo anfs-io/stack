@@ -125,29 +125,37 @@ EOF
 @test "status: one connection, one remote call, the default host" {
   run "$PIKVM" status
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "hostname:  kvm1" ]
-  [ "${lines[1]}" = "model:     Raspberry Pi Compute Module 4 Rev 1.1 (v4mini-hdmi-rpi4)" ]
-  [ "${lines[2]}" = "kvmd:      3.306-1 (active)   ustreamer: 5.50-1   updater: 0.10-1" ]
-  [ "${lines[3]}" = "msd auth:  root (msd works)" ]
-  [ "${lines[5]}" = "temp:      49.2°C" ]
-  [ "${lines[6]}" = "root:      ro   2.0G used, 3.6G free" ]
-  [ "${lines[7]}" = "msd:       no storage mounted" ]
-  [ "${lines[8]}" = "address:   eth0 10.0.0.2/24" ]
+  # lib/anfs/detail.sh, on stdout (it was anfs_info's stderr: piped, nothing)
+  [ "$output" = "Name: root@pikvm
+Hostname: kvm1
+Model: Raspberry Pi Compute Module 4 Rev 1.1 (v4mini-hdmi-rpi4)
+Kvmd: 3.306-1 (active)
+Ustreamer: 5.50-1
+Updater: 0.10-1
+Msd auth: root (msd works)
+Uptime: 2 hours, 3 minutes
+Temp: 49.2°C
+Root: ro (2.0G used, 3.6G free)
+Msd storage: none mounted
+
+Addresses:
+  - eth0 10.0.0.2/24" ]
   [ "$(sed -n 1p "$ARGV")" = "connect root@pikvm" ]
   [ "$(grep -c '^connect' "$ARGV")" -eq 1 ]
   [ "$(grep -c 'root@pikvm: ' "$ARGV")" -eq 1 ]
+  [ "$("$PIKVM" status 2>/dev/null | head -1)" = "Name: root@pikvm" ]
 }
 
 @test "status --json: every key, and what msd auth says when root is missing or kvmd is old" {
   run "$PIKVM" status --json
   [ "$status" -eq 0 ]
-  [ "$output" = '{"host":"root@pikvm","hostname":"kvm1","model":"Raspberry Pi Compute Module 4 Rev 1.1","platform":"v4mini-hdmi-rpi4","kvmd":"3.306-1","kvmd_state":"active","ustreamer":"5.50-1","updater":"0.10-1","msd_auth":"root","uptime":"2 hours, 3 minutes","temp":"49.2","root":"ro","root_used":"2.0G","root_free":"3.6G","msd_used":"","msd_free":"","address":"eth0 10.0.0.2/24"}' ]
+  [ "$output" = '{"host":"root@pikvm","hostname":"kvm1","model":"Raspberry Pi Compute Module 4 Rev 1.1","platform":"v4mini-hdmi-rpi4","kvmd":"3.306-1","kvmd_state":"active","ustreamer":"5.50-1","updater":"0.10-1","msd_auth":"root","uptime":"2 hours, 3 minutes","temp":"49.2","root":"ro","root_used":"2.0G","root_free":"3.6G","msd_used":null,"msd_free":null,"address":"eth0 10.0.0.2/24","addresses":["eth0 10.0.0.2/24"]}' ]
   echo "no root" > "$USC"
   run "$PIKVM" status
-  [ "${lines[3]}" = "msd auth:  root not allowed: pikvm msd setup" ]
+  [ "${lines[6]}" = "Msd auth: root not allowed: pikvm msd setup" ]
   echo unsupported > "$USC"
   run "$PIKVM" status
-  [ "${lines[3]}" = "msd auth:  kvmd has no auth.usc (too old): pikvm update" ]
+  [ "${lines[6]}" = "Msd auth: kvmd has no auth.usc (too old): pikvm update" ]
 }
 
 @test "the host comes from -H, else PIKVM_HOST" {
@@ -247,8 +255,7 @@ EOF
   echo "1 ventoy/ventoy.img" > "$MSD"
   run "$PIKVM" msd status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"image:     ventoy/ventoy.img"* ]]
-  [[ "$output" == *"connected: true   cdrom: false   rw: false"* ]]
+  [ "$output" = $'Name: root@pikvm\nOnline: true\nBusy: false\nImage: ventoy/ventoy.img\nConnected: true\nCdrom: false\nRw: false' ]
   run "$PIKVM" msd status --json
   [ "$output" = '{"host":"root@pikvm","online":"true","busy":"false","image":"ventoy/ventoy.img","connected":"true","cdrom":"false","rw":"false"}' ]
   run "$PIKVM" msd ls
@@ -386,7 +393,7 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"Waiting for root@pikvm to reboot"* ]]
   [[ "$output" == *"Updated root@pikvm: kvmd 3.306-1 -> 4.238-1"* ]]
-  [[ "$output" == *"kvmd:      4.238-1 (active)"* ]]
+  [[ "$output" == *"Kvmd: 4.238-1 (active)"* ]]
   [ "$(grep -c '^connect' "$ARGV")" -eq 2 ]
   : > "$ARGV"
   echo boot-1 > "$BOOT"
