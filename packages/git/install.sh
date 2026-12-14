@@ -3,7 +3,10 @@
 # --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   identity   your git name and email
 #   github     sign in with gh, and put your ssh key (the key step's, when there is one) on your account
+#              (--github yes|no). The sign-in needs a browser: with no terminal it is skipped and
+#              says what to run (a next: line), so `anfs onboard -y` unattended goes on past it.
 #   publish    your git config into your own repo, and that repo onto GitHub when asked (--repo new)
+#              (--publish yes|no)
 
 # gh's token as the shell's gh gets it (stack/fnox's fnox_wrap): GH_TOKEN through fnox's generated
 # global config, which stack/fnox's fnox.sh writes first when no shell has run it yet (onboarding)
@@ -30,6 +33,21 @@ _git_gh_has_key() {
 }
 
 _git_fingerprint() { ssh-keygen -lf /dev/stdin <<< "$1" 2>/dev/null | awk '{print $2}'; }
+
+# A confirm question's answer (--<opt> yes|no, asked by the walk before the step runs); when
+# nobody answered it, the step proposes <what> itself (yes under -y; no terminal: refused)
+_git_yes() {
+  case "$(onboard_opt "$1")" in
+    yes) return 0 ;;
+    no) return 1 ;;
+  esac
+  onboard_propose "$2"
+}
+
+# What to run next, said once the walk is over (ppm's onboard_next, ppm 0.7.2; the fact before it)
+_git_next() {
+  if declare -F onboard_next >/dev/null; then onboard_next "$1"; else onboard_set _next "$1"; fi
+}
 
 onboard_identity_detect() {
   local name email want_name want_email
@@ -66,8 +84,21 @@ onboard_identity() {
 
 onboard_github_detect() {
   local login pubkey
+  if [[ "$(onboard_opt github)" == no ]]; then
+    onboard_state skip
+    onboard_detail "skipped (--github no)"
+    return 0
+  fi
   command -v gh >/dev/null 2>&1 || { onboard_detail "gh is not installed"; return 1; }
-  _git_gh_authed || { onboard_detail "not signed in to GitHub"; return 1; }
+  if ! _git_gh_authed; then
+    if [[ -n "$(onboard_get github_browser)" ]]; then
+      onboard_state skip
+      onboard_detail "not signed in to GitHub: that needs a browser, and there is no terminal"
+    else
+      onboard_detail "not signed in to GitHub"
+    fi
+    return 1
+  fi
   login=$(gh api user -q .login 2>/dev/null || true)
   [[ -z "$login" ]] || onboard_set gh_login "$login"
   pubkey=$(onboard_get pubkey)
@@ -84,8 +115,15 @@ onboard_github() {
   command -v gh >/dev/null 2>&1 || return 1
 
   if ! _git_gh_authed; then
-    [[ -t 0 ]] || anfs_die "not signed in to GitHub: run 'gh auth login' (it opens a browser) or set GH_TOKEN, then run this again"
-    onboard_propose "Sign in to GitHub in your browser (no account yet: https://github.com/signup)" || return 1
+    # gh auth login --web needs a person at a browser: without a terminal, skipped (not the
+    # walk's end), and the row and a next: line say how to finish it
+    if [[ ! -t 0 ]]; then
+      onboard_set github_browser 1
+      _git_next "gh auth login --web --git-protocol ssh --scopes admin:public_key (or set GH_TOKEN), then anfs onboard github"
+      onboard_github_detect
+      return 1
+    fi
+    _git_yes github "Sign in to GitHub in your browser (no account yet: https://github.com/signup)" || return 1
     # admin:public_key is what lets gh add your ssh key below
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web --scopes admin:public_key ||
       anfs_die "gh auth login did not finish"
@@ -93,7 +131,7 @@ onboard_github() {
 
   pubkey=$(onboard_get pubkey)
   if [[ -n "$pubkey" ]] && ! _git_gh_has_key "$pubkey"; then
-    if onboard_propose "Add your ssh key ($(_git_fingerprint "$pubkey")) to your GitHub account"; then
+    if _git_yes github "Add your ssh key ($(_git_fingerprint "$pubkey")) to your GitHub account"; then
       printf '%s\n' "$pubkey" | gh ssh-key add - --title "$(hostname -s)" ||
         ppm_fail "gh could not add the key; its token may lack the scope: gh auth refresh -s admin:public_key"
     fi
@@ -113,6 +151,11 @@ onboard_publish_detect() {
   if [[ -z "$dir" ]]; then
     onboard_state n/a
     onboard_detail "no repo of your own yet (the repo step)"
+    return 0
+  fi
+  if [[ "$(onboard_opt publish)" == no ]]; then
+    onboard_state skip
+    onboard_detail "skipped (--publish no)"
     return 0
   fi
   if _git_config_loose "$dir"; then
@@ -140,7 +183,7 @@ onboard_publish() {
   alias="$PPM_USER_REPO_ALIAS"
   ! declare -F ppm_user_repo >/dev/null || alias=$(ppm_user_repo)
 
-  if _git_config_loose "$dir" && onboard_propose "Keep your git config in your repo (${dir/#$HOME/~}/packages/git)"; then
+  if _git_config_loose "$dir" && _git_yes publish "Keep your git config in your repo (${dir/#$HOME/~}/packages/git)"; then
     mkdir -p "$dir/packages/git"
     printf 'version: 0.1.0\nauthor: %s\n' "$(id -un)" > "$dir/packages/git/package.yml"
     # Moves the file into the package and stows it back from there
@@ -158,7 +201,7 @@ onboard_publish() {
     [[ -n "$login" ]] || login=$(gh api user -q .login 2>/dev/null || true)
     [[ -n "$login" ]] || anfs_die "gh does not say who you are (gh api user)"
     url="git@github.com:$login/$name.git"
-    onboard_propose "Create the private repo github.com/$login/$name and push ${dir/#$HOME/~} to it" || return 1
+    _git_yes publish "Create the private repo github.com/$login/$name and push ${dir/#$HOME/~} to it" || return 1
     onboard_commit "$dir" "anfs onboard: the user source"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
       anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"

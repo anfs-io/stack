@@ -1,4 +1,4 @@
-version: 0.2.1
+version: 0.3.0
 author: rjayroach
 description: "git and gh, your git identity and GitHub account (git-account)"
 categories: [pde]
@@ -29,6 +29,18 @@ onboard:
       summary: Sign in to GitHub; your ssh key on your account
       after: [key]
       before: [repo]
+      questions:
+        # The sign-in opens a browser: with no terminal (or no GH_TOKEN) the step is skipped and
+        # says what to run, even when this is yes
+        - name: github
+          type: confirm
+          prompt: Sign in to GitHub (in a browser) and put your ssh key on your account
+          default: yes
     - name: publish
       summary: Your git config in your repo; your repo on GitHub
       after: [repo, github]
+      questions:
+        - name: publish
+          type: confirm
+          prompt: Keep your git config in your repo, and (--repo new) put your repo on GitHub
+          default: yes

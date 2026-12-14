@@ -129,10 +129,10 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ "$(order)" = "shell packages repo " ]
 }
 
-@test "the steps of git and ssh, in the order their before and after give; 1password installed brings none" {
+@test "the steps of git and ssh, dependencies first (git depends on ssh), then as their before and after give; 1password installed brings none" {
   installed git ssh 1password
   onboard --check
-  [ "$(order)" = "shell packages identity key access github repo publish " ]
+  [ "$(order)" = "shell packages key access identity github repo publish " ]
   [ "$(col github 2)" = stack/git ]
   [ "$(col key 2)" = stack/ssh ]
 }
@@ -347,4 +347,61 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ "$(state backend)" = ok ]
   [ "$(state bitwarden)" = optional ]
   [[ "$(col bitwarden 4)" == "Bitwarden integration: vsm/05 (not built yet)"* ]]
+}
+
+@test "github and publish are confirm questions: --github and --publish, no skips the step" {
+  installed git ssh
+  run "$ANFS" onboard --help
+  [[ "$output" == *"--github <YES|NO>"* && "$output" == *"--publish <YES|NO>"* ]]
+  onboard "${ME[@]}" --key local --repo new --github no --publish no
+  [ "$status" -eq 0 ]
+  [ "$(state github)" = skip ]
+  [ "$(state publish)" = skip ]
+  not grep -q "^repo create" "$GHLOG"
+  not grep -q "^ssh-key add" "$GHLOG"
+  [ ! -L "$HOME/.config/git/config" ]
+}
+
+@test "-y with no terminal and not signed in to GitHub: github is skipped with a next: line, and the walk goes on" {
+  installed git ssh
+  # gh: signed in to nothing
+  printf '#!/bin/bash\necho "$*" >> "%s"\n[ "$1 $2" != "auth status" ] || exit 1\nexit 1\n' "$GHLOG" > "$STUBS/gh"
+  onboard "${ME[@]}" --key local --repo local
+  [ "$status" -eq 0 ]
+  [ "$(state github)" = skip ]
+  [[ "$(col github 4)" == *"needs a browser"* ]]
+  [[ "$output" == *"next: gh auth login --web"*"then anfs onboard github"* ]]
+  not grep -q "^auth login" "$GHLOG"
+  [ "$(state repo)" = ok ]
+  [ "$(state publish)" = ok ]
+}
+
+@test "--collect follows depends: picking git brings ssh's key question, asked first, once" {
+  onboard --collect -y --install stack/git -o "$ST/a.yml"
+  [ "$status" -eq 0 ]
+  [ "$(yq -r '.answers.key' "$ST/a.yml")" = local ]
+  [ "$(yq -r '.answers.github' "$ST/a.yml")" = yes ]
+  [ "$(yq -r '.answers.publish' "$ST/a.yml")" = yes ]
+  # dependencies first: ssh's key before git's questions (repo after github: its before:)
+  [ "$(yq -r '.answers | keys | join(" ")' "$ST/a.yml")" = "install key github repo publish" ]
+  [ "$(grep -c '^== key' <<< "$output")" = 1 ]
+  not grep -q install "$PPMLOG"
+}
+
+@test "--answers -n: each step and install said, with its claims; nothing done, nothing installed" {
+  onboard --collect -y --install stack/git --name "Ada L" --email ada@example.com -o "$ST/a.yml"
+  [ "$status" -eq 0 ]
+  echo 'left_out: [bitwarden-client-secret]' >> "$ST/a.yml"
+  onboard --answers "$ST/a.yml" -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"would install: ppm install --by manual stack/git, claiming:"* ]]
+  [[ "$output" == *"stack/ssh  by: dep:stack/git"*"stack/git  by: manual"* ]]
+  [[ "$output" == *"stack/ssh (not installed: installed first, then its steps run)"*"== key"*"key: local"* ]]
+  [[ "$output" == *"stack/git (not installed"*"== identity"*"name: Ada L"*"== github"*"github: yes"* ]]
+  [[ "$output" == *"would start your repo at"* ]]
+  [[ "$output" == *"nothing done"* ]]
+  [ ! -s "$PPMLOG" ]
+  [ ! -s "$GHLOG" ]
+  [ ! -e "$USER_REPO" ]
+  [ -z "$(git config --global user.name || true)" ]
 }
