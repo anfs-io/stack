@@ -28,7 +28,9 @@ setup() {
 @test "help lists the commands, and an unknown one is a usage error" {
   run "$GL" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"src <list|add|remove>"* ]]
+  [[ "$output" == *"Commands:"*"  src "* ]]
+  run "$GL" src -h
+  [[ "$output" == *"list"*"add"*"remove"* ]]
   run "$GL" bogus
   [ "$status" -eq 64 ]
 }

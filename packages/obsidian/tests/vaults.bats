@@ -260,10 +260,9 @@ YML
   run ovm --version
   [[ "$output" == ovm\ * ]]
   run ovm help
-  [[ "$output" == *"space <list|add|remove|link|unlink|apply>"* ]]
+  # core's sectioned help (units/cli/03): commands by name, one line each
+  [[ "$output" == *"Commands:"* && "$output" == *"  space "* && "$output" == *"  list, ls "* && "$output" == *"  new "* ]]
   [[ "$output" == *"~/.config/ovm/links.yml"* ]]
-  [[ "$output" == *"list, ls "* ]]
-  [[ "$output" == *"new [--no-plugins] <name>"* ]]
   [[ "$output" == *"-d, --debug"* ]]
   [[ "$output" == *"~/vaults (OVM_VAULTS_HOME)"* ]]
   [[ "$output" != *scan* && "$output" != *prune* && "$output" != *egistry* ]]

@@ -205,8 +205,8 @@ status: Merged 2026-10-23" ]
 @test "the options every tool takes: help, --version, an unknown option or command" {
   run chorus help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"list, ls [-r] [path]"* || "$output" == *"list, ls [-r]"*"[path]"* ]]
-  [[ "$output" == *"show <path>"* ]]
+  # core's sectioned help (units/cli/03): commands by name, one line each
+  [[ "$output" == *"Commands:"*"list, ls"*"show"* ]]
   [[ "$output" == *"-d, --debug"* ]]
   [[ "$output" == *"A chorus document is"* ]]
   run chorus --version

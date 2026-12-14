@@ -196,7 +196,7 @@ EOF
     [ "$status" -eq 64 ]
   done
   run "$VENTOY" disk
-  [[ "$output" == *"Usage: ventoy disk <list|prepare|status|prune|path>"* ]]
+  [[ "$output" == *"Usage: ventoy disk <COMMAND>"*"list"*"prepare"*"status"*"prune"*"path"* ]]
   run "$VENTOY" disk path
   [ "$output" = "$STICK" ]
 }
