@@ -1,0 +1,8 @@
+# The standard machine sizes (pmm): what a machine gets when its machine.yml (size:), or its
+# image (machine.size), names one. A higher-priority source replaces one by defining the same name
+# in its own machines/sizes.yml; a machine overrides any part of its size in its machine.yml.
+# (profiles.yml and profile: before pmm 0.7: Compose's profiles: keeps its own meaning.)
+small:  {cpus: 1, memory: 1G}
+medium: {cpus: 2, memory: 4G}
+large:  {cpus: 4, memory: 8G}
+xlarge: {cpus: 8, memory: 16G}

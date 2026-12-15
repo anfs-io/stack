@@ -99,15 +99,17 @@ cli_standard
 
 cli_help_epilogue() {
   cat <<'EOF'
-A <name> is a scope: one vault plus one service account that can read it. Without
---wizard or --prompt a missing name is an error.
+A <name> is a scope: one vault plus one service account that can read it.
+Without --wizard or --prompt a missing name is an error.
 
-create, rotate, remove and link show a plan and confirm before touching 1Password.
+create, rotate, remove and link show a plan and confirm before touching
+1Password.
 
-Settings (~/.config/opm/opm.env documents them; this machine's in opm.local.env):
+Settings (~/.config/opm/opm.env documents them; this machine's in
+opm.local.env):
   OPM_SA_CREDENTIALS_VAULT  default for --token-vault (Private)
   OPM_SHARED_VAULT          default for --shared (shared)
-  OPM_TAG                   tag marking items this script created (default: op-provision)
+  OPM_TAG                   tag on the items opm creates (op-provision)
 EOF
 }
 

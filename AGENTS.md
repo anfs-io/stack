@@ -9,7 +9,7 @@ layering, hooks and declared software work.
 ```
 packages/<name>/     package.yml (required), optional install.sh and home/ (stowed to $HOME)
 containers/<name>/   pcm
-machines/profiles.yml   pmm: the standard machine shapes (small, medium, large, xlarge)
+machines/sizes.yml   pmm: the standard machine sizes (small, medium, large, xlarge)
 skills/<name>/       psm
 isos/isos.yml        the ISO catalog (anfs iso, ventoy cp, pmm media)
 docs/<category>.md   what each category holds
