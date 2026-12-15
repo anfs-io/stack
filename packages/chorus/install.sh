@@ -14,7 +14,9 @@
 # runs after the unstow. Install a harness later (ppm install stack/claude, stack/opencode,
 # stack/pi) and run `chorus hooks install` again.
 #
-# Nothing is written into ~/.config/chorus: a project is the person's to declare (chorus project add).
+# ~/.config/chorus/chorus.env (the report's settings) is linked; nothing else is written into
+# ~/.config/chorus: a project is the person's to declare (chorus project add). `chorus timer install`
+# (the daily reports) is the person's to run: an install loads no timer.
 
 _chorus() { "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/home/.local/bin/chorus" "$@"; }
 

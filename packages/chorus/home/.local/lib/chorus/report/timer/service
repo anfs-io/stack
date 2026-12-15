@@ -1,0 +1,10 @@
+# Written by chorus timer install (stack/chorus): the daily reports of @PROJECT@. Removed by
+# chorus timer remove
+[Unit]
+Description=chorus: the daily reports of @PROJECT@ (tech, summary)
+
+[Service]
+Type=oneshot
+Environment=PATH=@PATH@
+Environment=HOME=@HOME@
+ExecStart=@CHORUS@ report new tech summary --notify --project @PROJECT@

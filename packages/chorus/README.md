@@ -21,12 +21,17 @@ chorus skip "<reason>" [--project NAME] [--for 2h]   # the person's way past the
 chorus skip list | end [--project NAME]
 
 chorus hooks status|install|remove   # the harness adapters (Claude Code, OpenCode, Pi)
+
+chorus report tech summary [--since WHEN]   # what was done since the last report of each kind
+chorus report facts [kind] [--json]         # the facts a report states, gathered with no AI
+chorus report list | check <file>           # the reports written; a report's checks
+chorus timer install|remove|status          # the daily reports' user timer (launchd, systemd)
 ```
 
 ## Projects
 
 One file per project, `~/.config/chorus/projects/<name>.yml` (CONFIG: written by the person, by
-hand or with `chorus project add`; nothing else writes there):
+hand or with `chorus project add`; nothing else writes there but ppm, which links `chorus.env`, the settings):
 
 ```yaml
 source: {type: chorus, path: ~/spaces/anfs-dev/docs}   # where the work is written down
@@ -222,6 +227,95 @@ which). With `-r`, hidden directories and `node_modules` are skipped.
 
 Exit codes: 0 done (an empty list too); 1 no such path, or not a document; 64 used wrongly.
 
+## Reports
+
+`chorus report <kind>...` writes what was done over a period, for three readers (anfs-io/docs,
+`units/workflow/01-report`). It is the workflow package's (`units/chorus.md` decision 14; its name
+is open question 6) and lives here until that package exists: `report.sh` and the kinds' specs
+are in `~/.local/lib/chorus/report/`, sourced only by the report and timer commands. It needs no
+bus and no daemon.
+
+| Kind | Reader | Measured against |
+| --- | --- | --- |
+| `tech` | the person: internals welcome | commits, versions, plans, backlog |
+| `summary` | a project or product manager: plain, no internals | the same facts, as outcomes |
+| `direction` | the CEO, weekly or per milestone | the source's `DELIVERABLE.md` milestones, in words, no percentages |
+
+**The period.** The first line under the title is `**Period: <start> → <end> (<tz>)**`, local
+time. A report starts where the last report of the same kind of the same project ended, so there
+is no gap and no overlap: `$XDG_STATE_HOME/chorus/reports.jsonl` (STATE) records each report's
+`{at, project, kind, start_epoch, end_epoch, file, findings}`; `chorus report list` shows them. The
+end is now (to the minute) unless `--until`; the first report of a kind needs `--since` (or `-i`).
+`--since`/`--until` take `now`, `30m`/`12h`/`2d`/`1w` ago, `2026-12-15` (local midnight),
+`2026-12-15 13:05`, either with a zone (`Z`, `+08`, `+0800`, `+08:00`). The file is
+`<source>/reports/<YYYY-MM-DD>THHMM-<kind>.md` (the end; `CHORUS_REPORT_DIR`); the same end again
+is 73 unless `-f`. The project: `--project`, else the current directory's, else the only one.
+
+**1. The facts, no AI** (`chorus report facts [kind] --json`; `chorus report --facts` is the same),
+from this machine's checkouts, read-only:
+
+- each governed repo (by its git common directory; one not there is a source `missing`): its
+  default branch's commits whose committer time is in the period (subject, body without the
+  trailers, files), each grouped by plan (`unit/NN` in the message, else a `units/<unit>/NN-*/`
+  path, else `units/<unit>.md`, else "<unit> decision"); version bumps (`version:` in a
+  `package.yml` or `stack.yml`); local branches not merged with commits in the period;
+- the source (a git repo; its diff from the last commit before the start to the last before the
+  end, `reports/` left out): plans and units whose frontmatter `status:` changed, ROADMAP lines
+  ticked (`[x]`, `~~`), BACKLOG entries added and done (`**Done**`, struck through), decisions
+  added ("Decided/Decision N/Agreed (the person ...)", such headings, a unit's new numbered bold
+  items), documents added and changed (note, review, adr, log, plan, unit, doc), the open plans,
+  and **what waits on the person** (BACKLOG, ROADMAP, the open plans and the plans changed: lines
+  saying "waits for the person", "the person's step", "needs you" and the like, outside a done
+  entry);
+- for `direction` (or no kind): `DELIVERABLE.md`'s milestone table at the start and the end (each
+  milestone's status, whether it changed, the units it names, and the commits and plan changes of
+  those units), milestones added or dropped, and the document itself;
+- the event log, through `anfs events ls --all --since`: counts per type and the items (type,
+  subject, actor, version).
+
+**2. The narrative.** `CHORUS_REPORT_NARRATIVE` (default `claude -p --safe-mode --tools ""
+--no-session-persistence`: Claude Code headless, with no CLAUDE.md, hooks or tools) is run by `sh`
+in an empty directory, the prompt on its stdin: `report/common.md` and `report/<kind>.md` (the
+rules and the kind's sections), the newest report of the kind in the reports directory as the
+example of its format, and the facts. Its stdout is the body: a fence, a title or a Period line
+it writes anyway is taken out, and chorus writes the title and the Period line itself. It is
+stopped after `CHORUS_REPORT_TIMEOUT` seconds (900). Any headless harness that reads a prompt on
+stdin and prints Markdown will do. Nothing done in the period (no commit, document or event):
+nothing is written, the narrative is not run and the state is kept.
+
+**3. The checks** (`chorus report check <file>`: `CHECK DETAIL`, exit 1 on a finding; the period
+from the state, else the file's Period line, and the facts gathered again):
+
+- every kind: each commit hash it names is a commit of the period; each version (`x.y.z`) is in
+  the facts; each plan (`unit/NN`) is in the facts;
+- `summary` and `direction`: no internals: no code span, path, URL, IP address, `.local`-style
+  host, commit, version or plan, and none of the facts' identifiers (the repos', the packages'
+  whose version changed, the events' subjects', `anfs`, `chorus`, `git`, this host's name) as a
+  lowercase word; `CHORUS_REPORT_PLAIN_WORDS` are names that are plain English too (core, stack,
+  docs, ...). A product's name as people write it (Bitwarden) is not a finding;
+- `direction`: no percentages; every milestone named.
+
+A finding makes `report new` ask the narrative again with the findings, `CHORUS_REPORT_RETRIES`
+times (1); what is left is written and recorded, each finding a warning, exit 1.
+
+**Delivery.** The files; `--notify` adds an OS notification (`osascript` on macOS,
+`notify-send` on Linux). `chorus timer install [--at 18:00]` writes and loads a user timer that
+runs `chorus report new tech summary --notify --project <project>` each day: a launchd agent
+(`~/Library/LaunchAgents/io.anfs.chorus-report.plist`, `StartCalendarInterval`) or a systemd
+user service and timer (`chorus-report.{service,timer}`, `Persistent=true`), from the templates
+in `report/timer/`, with the PATH it was installed with (the narrative command must be on it);
+its output goes to `$XDG_STATE_HOME/chorus/timer.log`. `-n` prints the files. `chorus timer
+status` says whether it is loaded and when; `chorus timer remove` unloads and deletes it.
+`direction` is not on the timer: it is weekly or per milestone, by hand.
+
+**Settings** (`chorus config list`; `~/.config/chorus/chorus.env` documents them):
+`CHORUS_REPORT_NARRATIVE`, `CHORUS_REPORT_TIMEOUT`, `CHORUS_REPORT_RETRIES`, `CHORUS_REPORT_DIR`,
+`CHORUS_REPORT_PLAIN_WORDS`.
+
+**The hot path.** `chorus check` and `chorus brief` run at every edit and session start, so on
+their command lines the report's and the timer's commands and the config group are not declared
+(check.bats's timing test: under 50 ms).
+
 ## Tests
 
 `bats packages/chorus/tests </dev/null`, against the installed core libraries (or
@@ -233,6 +327,12 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`) and `chorus.bats` (the documents). The
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents), and the
+reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
+`TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
+the state, the file, the narrative through a stub command that keeps its prompt: no model is
+ever called, the cleaning, retries, failures, the timeout, `-n`, `--notify`), `report-check.bats`
+(the checks) and `timer.bats` (the launchd and systemd files, with stub `launchctl` and
+`systemctl`: nothing is loaded). The
 adapters in the harnesses themselves (real OpenCode 2.5.1 sessions; Pi 1.9.0 driven by a scripted
 model) were run by hand: `02-harnesses/log.md`, 02b.

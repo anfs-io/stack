@@ -36,6 +36,11 @@
 # its lines. A file whose first line is not `---`, or whose frontmatter never closes, is not a
 # document.
 #
+# `chorus report <kind>...` writes what was done over a period for three readers (tech, summary,
+# direction), from facts gathered with no AI, a narrative and checks; `chorus timer` runs it daily.
+# Its code is ~/.local/lib/chorus/report/report.sh (the workflow package's, until it exists), read
+# only by those commands.
+#
 # Exit codes: 0 done (check: not governed, allowed or warn); 1 not found (no such path, document,
 # project or skip), or check's block; 64 usage; 69 unavailable; 73 the project exists.
 set -euo pipefail
@@ -64,14 +69,27 @@ source "$ANFS_LIB_DIR/cli.sh"
 source "$ANFS_LIB_DIR/table.sh"
 # shellcheck source=/dev/null
 source "$ANFS_LIB_DIR/files.sh"
-# CHORUS_{CONFIG,DATA,STATE,CACHE}_HOME (chorus has no settings: no chorus.env)
+# check and brief run at every edit and session start (the adapters: a 50 ms budget, check.bats's
+# slow test), so their command lines skip what only the others need: the report's and the
+# timer's declarations, and the config group (lib/anfs/config.sh)
+_CHORUS_HOT=false
+for _a in "$@"; do
+  case "$_a" in -d|--debug|--trace|--json) continue ;; check|brief) _CHORUS_HOT=true ;; esac
+  break
+done
+for _a in "$@"; do case "$_a" in -h|--help|help|__complete) _CHORUS_HOT=false ;; esac; done
+unset _a
+# shellcheck source=/dev/null
+if ! $_CHORUS_HOT && [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
+# CHORUS_{CONFIG,DATA,STATE,CACHE}_HOME, and the settings (~/.config/chorus/chorus.env: the
+# report's)
 anfs_tool_paths chorus
 
 EX_NOTFOUND=1
 
 CLI_TOOL=chorus
-CLI_DESCRIPTION="projects: an agent-first project manager, its guard and its brief"
-CLI_COMMON="brief check list show project"
+CLI_DESCRIPTION="projects: an agent-first project manager: guard, brief, reports"
+CLI_COMMON="brief check list project report"
 
 cli_cmd list "Chorus documents (*.md with frontmatter) in a directory (default .), or one file
 
@@ -135,15 +153,80 @@ Installed a harness since? chorus hooks install." \
   --table "HARNESS:harness STATUS:status PACKAGE:package VERSION:version TESTED:tested :adapter :target :loaded :error"
 cli_cmd "hooks install" "Write the adapter of each installed harness (post_install runs it)"
 cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
+
+if ! $_CHORUS_HOT; then
+cli_group report "What was done over a period: tech, summary, direction" --default new
+cli_cmd "report new" "Write reports of what was done since the last of their kind
+
+KIND is tech (the person's), summary (a manager's: plain, no internals) or
+direction (the CEO's: against DELIVERABLE.md's milestones). The period starts
+where the last report of the kind ended (chorus report list) and ends now;
+the first needs --since. The facts are gathered with no AI (chorus report
+facts), the narrative written from them by CHORUS_REPORT_NARRATIVE (claude -p),
+then checked (chorus report check). Written to the source's reports/ as
+<YYYY-MM-DD>THHMM-<kind>.md, recorded so the next one starts there. Nothing
+done in the period: nothing written. Exit 1 when a check found something
+(the report is written and recorded)." \
+  --opt "--since when: The start: 2026-12-15, '2026-12-15 13:05 +08', 2d, now" \
+  --opt "--until when: The end (default now)" \
+  --opt "--project project: The project (default: the current directory's, else the only one)" \
+  --opt "-n --dry-run: Say the period, the file and the facts; write nothing" \
+  --opt "-f --force: Replace a report with the same end" \
+  --opt "--notify: Also an OS notification (the timer's)" \
+  --opt "--facts: The facts only (chorus report facts)" \
+  --arg "kind..." \
+  --example "chorus report tech --since '2026-12-15 13:05 +08'  # the first one" \
+  --example "chorus report tech summary  # each since its last"
+cli_cmd "report facts" "The facts of a period, gathered with no AI (what a report states)
+
+Commits per repo by plan or unit, version bumps, unmerged branches, plans whose
+status changed, ROADMAP ticks, BACKLOG added and done, decisions, documents,
+what waits on the person, events; with direction (or no kind) the milestones.
+--json: the object the narrative is given." \
+  --opt "--since when: The start (default: the end of the last report of KIND)" \
+  --opt "--until when: The end (default now)" \
+  --opt "--project project: The project (default: the current directory's, else the only one)" \
+  --arg "[kind]" --detail text \
+  --example "chorus report facts --since 1d --json"
+cli_cmd "report list" "The reports chorus wrote: REPORT KIND PERIOD FINDINGS
+
+Oldest first; --project=NAME: one project's. The next report of a kind starts
+at the END of its last." --alias ls \
+  --table "REPORT:report KIND:kind PERIOD:period FINDINGS:findings :project :file :start :end :at"
+cli_cmd "report check" "Check a report: no internals, and what it names is in the facts
+
+CHECK DETAIL, a row per finding; exit 1 when there is one. The facts are
+gathered again for the report's period (its Period line). summary and
+direction: no tool, host, address, path, commit, version or plan named.
+Every kind: each commit, version and plan named is in the facts. direction:
+no percentages, every milestone named." --arg "file" \
+  --table "CHECK:check DETAIL:detail :file" \
+  --example "chorus report check reports/2026-12-15T1800-summary.md"
+
+cli_group timer "The daily reports' user timer (launchd, systemd)"
+cli_cmd "timer install" "Write and load the daily timer: chorus report tech summary
+
+A launchd agent (macOS) or a systemd user timer (Linux), with this PATH, at
+--at each day: chorus report new tech summary --notify for the project." \
+  --opt "--at time: The time of day, HH:MM (default 18:00)" \
+  --opt "--project project: The project (default: the current directory's, else the only one)" \
+  --opt "-n --dry-run: Print the files it would write; load nothing"
+cli_cmd "timer remove" "Unload and delete the daily timer" --alias rm --opt "-y --yes: Do not ask"
+cli_cmd "timer status" "Whether the daily timer is written and loaded, and when it runs" \
+  --detail "timer:Name status file at command"
+! declare -F anfs_config_declare >/dev/null || anfs_config_declare
+fi
 cli_standard
 
 # The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
   echo "A project: chorus help projects. A document: chorus help documents."
+  echo "Reports: chorus help reports."
 }
 
 cli_topic projects "A project's file, its repos, and the guard on their default branch"
 cli_topic documents "What list and show read: units, plans and logs"
+cli_topic reports "The three reports, their period, the facts, the narrative, the checks"
 
 topic_projects() {
   cat <<'TOPIC'
@@ -168,6 +251,32 @@ is cut at 40 characters and OBJECTIVE at the terminal's width; piped and
 
 Hidden directories and node_modules are skipped with -r. A file named on the
 line that is not a document is exit 1; in a directory, one is left out.
+TOPIC
+}
+
+topic_reports() {
+  cat <<'TOPIC'
+chorus report <kind>... writes what was done over a period, for three readers:
+tech (the person), summary (a project or product manager: plain, no
+internals) and direction (the CEO: against the source's DELIVERABLE.md
+milestones, in words). The first line under the title is the period:
+**Period: <start> → <end> (<tz>)**. A report starts where the last of its kind
+ended (STATE: $XDG_STATE_HOME/chorus/reports.jsonl), so there is no gap and
+no overlap; --since and --until override it.
+
+1. The facts (chorus report facts), with no AI, from this machine's
+   checkouts: the project's governed repos (the default branch's commits,
+   version bumps, unmerged branches) and its source (plans, ROADMAP, BACKLOG,
+   decisions, documents, what waits on the person, DELIVERABLE.md), and the
+   event log (anfs events ls). No bus.
+2. The narrative: CHORUS_REPORT_NARRATIVE (default claude -p, headless) is
+   given the facts, the kind's spec and the previous report of the kind as
+   the format's example, on stdin; its stdout is the body.
+3. The checks (chorus report check): CHORUS_REPORT_RETRIES more tries with
+   the findings; what is left is printed, and the exit is 1.
+
+Written to <source>/reports/<YYYY-MM-DD>THHMM-<kind>.md (CHORUS_REPORT_DIR).
+Daily: chorus timer install (tech and summary at 18:00).
 TOPIC
 }
 
@@ -1518,6 +1627,294 @@ cmd_hooks_remove() {
   return "$rc"
 }
 
+# --- Reports (the workflow package's, until it exists: units/workflow/01-report) ---------------
+
+# The report library (~/.local/lib/chorus/report/report.sh), once
+_report_lib() {
+  [[ -z "${_RP_LOADED:-}" ]] || return 0
+  anfs_require jq "ppm install core/anfs"
+  anfs_require git
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/report/report.sh"
+  _RP_LOADED=1
+}
+
+_report_kind_ok() {
+  [[ " $REPORT_KINDS " == *" $1 "* ]] || cli_usage_err "$1: not a kind of report (tech, summary, direction)"
+}
+
+complete_kind() { printf '%s\n' tech summary direction; }
+
+cmd_report_new() {
+  _report_lib
+  local dry=${CLI_OPT[dry-run]:-false} force=${CLI_OPT[force]:-false} notify=${CLI_OPT[notify]:-false}
+  local k rc=0 failed=0 written=0
+  for k in "$@"; do _report_kind_ok "$k"; done
+  _rp_project "${CLI_OPT[project]:-}"
+  _rp_dir
+  anfs_item_width 56
+  for k in "$@"; do
+    _report_one "$k" || rc=$?
+    case "$rc" in 0) ;; 1) failed=$(( failed + 1 )) rc=0 ;; *) return "$rc" ;; esac
+  done
+  [[ $# -le 1 ]] || anfs_summary "$RP_NAME: $# reports"
+  if ! $dry && [[ $written -gt 0 ]]; then anfs_next "chorus report list"; fi
+  [[ $failed -eq 0 ]]
+}
+
+# One report of <kind>: 0 written and checked, or nothing to write; 1 written with findings, or
+# the narrative failed; another status: stop
+_report_one() {
+  local kind="$1" facts file name title period body findings tries retries n=0 tmp out err prompt
+  _rp_period "$kind"
+  _rp_period_line "$RP_START" "$RP_END"; period="$REPLY"
+  _rp_fmt "$RP_END" '%Y-%m-%dT%H%M'; name="$REPLY-$kind.md"
+  file="$RP_REPORTS/$name"
+  _rp_title "$kind"; title="$REPLY"
+  local shown="${period#\*\*Period: }"; shown="${shown%\*\*}"
+  [[ ! -e "$file" ]] || $force || $dry ||
+    anfs_fail_next 73 "chorus report $kind -f" "$(anfs_display "$file") exists (a report with the same end)"
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/chorus-report-run.XXXXXX")
+  facts="$tmp/facts.json"
+  _rp_facts "$kind" "$RP_START" "$RP_END" > "$facts" || { rm -rf -- "$tmp"; anfs_fail 1 "$kind: the facts could not be gathered"; }
+  # kept for a look afterwards (CACHE: gathered again by report check)
+  mkdir -p -- "$CHORUS_CACHE_HOME/reports" 2>/dev/null && cp -- "$facts" "$CHORUS_CACHE_HOME/reports/$RP_NAME-$kind.json" 2>/dev/null || true
+  local counts
+  counts=$(jq -r '"\(.commits | length) commits, \(.versions | length) versions, \(.docs.documents // [] | length) documents, \(.waits | length) waiting, \(.events.items // [] | length) events"' "$facts")
+  if _rp_nothing "$(cat "$facts")"; then
+    anfs_item "$(anfs_display "$file")" skipped "nothing done: $shown"
+    rm -rf -- "$tmp"
+    return 0
+  fi
+  if $dry; then
+    anfs_item "$(anfs_display "$file")" "would write" "$shown"
+    anfs_info "  facts: $counts"
+    anfs_info "  narrative: ${CHORUS_REPORT_NARRATIVE:-$REPORT_DEFAULT_NARRATIVE}"
+    rm -rf -- "$tmp"
+    return 0
+  fi
+  retries="${CHORUS_REPORT_RETRIES:-1}"
+  [[ "$retries" =~ ^[0-9]+$ ]] || retries=1
+  prompt="$tmp/prompt" out="$tmp/out" err="$tmp/err" findings=""
+  while :; do
+    _rp_prompt "$kind" "$facts" "$findings" > "$prompt"
+    local nrc=0
+    _rp_narrate "$prompt" "$out" "$err" || nrc=$?
+    if [[ $nrc -ne 0 ]]; then
+      anfs_item "$name" failed "the narrative command exited $nrc"
+      [[ ! -s "$err" ]] || anfs_warn "$(tail -n 3 "$err" | tr '\n' ' ')"
+      rm -rf -- "$tmp"
+      return 1
+    fi
+    body=$(_rp_body "$out")
+    if [[ -z "$body" ]]; then
+      anfs_item "$name" failed "the narrative command wrote nothing"
+      rm -rf -- "$tmp"
+      return 1
+    fi
+    printf '# %s\n\n%s\n\n%s\n' "$title" "$period" "$body" > "$tmp/report.md"
+    findings=$(_rp_check "$tmp/report.md" "$kind" "$facts")
+    [[ -n "$findings" && $n -lt $retries ]] || break
+    n=$(( n + 1 ))
+    anfs_note "$kind: $(grep -c . <<< "$findings") findings; writing it again ($n of $retries)"
+  done
+  mkdir -p -- "$RP_REPORTS" || anfs_fail 1 "cannot make $(anfs_display "$RP_REPORTS")"
+  anfs_write_atomic "$file" "$(cat "$tmp/report.md")"$'\n' || anfs_fail 1 "cannot write $(anfs_display "$file")"
+  local nf=0
+  [[ -z "$findings" ]] || nf=$(grep -c . <<< "$findings")
+  _rp_record "$kind" "$RP_START" "$RP_END" "$file" "$nf"
+  written=$(( written + 1 ))
+  rm -rf -- "$tmp"
+  if [[ $nf -gt 0 ]]; then
+    anfs_item "$(anfs_display "$file")" written "$nf findings"
+    local c d
+    while IFS=$'\t' read -r c d; do anfs_warn "$kind: $c: $d"; done <<< "$findings"
+    ! $notify || _rp_notify "chorus: $RP_NAME" "The $kind report is written, with $nf findings"
+    anfs_result file "$file" kind "$kind" findings# "$nf"
+    return 1
+  fi
+  anfs_item "$(anfs_display "$file")" written "$shown"
+  ! $notify || _rp_notify "chorus: $RP_NAME" "The $kind report is written"
+  anfs_result file "$file" kind "$kind" findings# 0
+  return 0
+}
+
+cmd_report_facts() {
+  _report_lib
+  local kind="${1:-}"
+  [[ -z "$kind" ]] || _report_kind_ok "$kind"
+  _rp_project "${CLI_OPT[project]:-}"
+  _rp_period "$kind"
+  if anfs_json_on; then
+    _rp_facts "$kind" "$RP_START" "$RP_END"
+  else
+    _rp_facts "$kind" "$RP_START" "$RP_END" | jq -r "$_RP_JQ_FACTS_TEXT"
+  fi
+}
+
+cmd_report_list() {
+  _report_lib
+  [[ -f "$REPORT_STATE" ]] || return 0
+  local p k s e f n at period a b
+  while IFS=$'\t' read -r p k s e f n at; do
+    _rp_fmt "$s" '%d %b %H:%M'; a="$REPLY"
+    _rp_fmt "$e" '%d %b %H:%M'; b="$REPLY"
+    period="$a → $b"
+    local r="${f##*/}"
+    _rp_iso "$s"; s="$REPLY"
+    _rp_iso "$e"; e="$REPLY"
+    anfs_row "${r%.md}" "$k" "$period" "$n" "$p" "$f" "$s" "$e" "$at"
+  done < <(jq -r '[.project, .kind, .start_epoch, .end_epoch, .file, .findings, .at] | @tsv' "$REPORT_STATE" 2>/dev/null) | anfs_table
+}
+
+cmd_report_check() {
+  _report_lib
+  local file="$1" kind line facts findings c d rec
+  [[ -f "$file" ]] || anfs_fail "$EX_NOTFOUND" "$file: no such report"
+  _canon "$(dirname -- "$file")"; file="$REPLY/${file##*/}"
+  kind="${file##*/}"; kind="${kind%.md}"; kind="${kind##*-}"
+  [[ " $REPORT_KINDS " == *" $kind "* ]] || anfs_fail "$EX_NOTFOUND" "$(anfs_display "$file"): not a report (<date>-<kind>.md: tech, summary, direction)"
+  # the project: the one whose source holds it, else the current directory's, else the only one
+  _locate "${file%/*}" || true
+  if _project_of_dir "${file%/*}"; then
+    RP_I="$REPLY" RP_NAME="${P_NAME[$REPLY]}" RP_DOCS="${P_SCANON[$REPLY]}"
+  else
+    _rp_project ""
+  fi
+  # the period: the state's record of the file, else its Period line
+  rec=""
+  [[ ! -f "$REPORT_STATE" ]] ||
+    rec=$(jq -r --arg f "$file" 'select(.file == $f) | "\(.start_epoch) \(.end_epoch)"' "$REPORT_STATE" 2>/dev/null | tail -1) || rec=""
+  if [[ -n "$rec" ]]; then
+    RP_START="${rec% *}" RP_END="${rec#* }"
+  else
+    line=$(grep -m1 '^\*\*Period: ' "$file") || anfs_fail 1 "$(anfs_display "$file"): no Period line"
+    local re='^\*\*Period: (.+) → ([^(]+[^ (])( \(([^)]+)\))?'
+    [[ "$line" =~ $re ]] || anfs_fail 1 "$(anfs_display "$file"): its Period line is not one this reads"
+    local a="${BASH_REMATCH[1]}" b="${BASH_REMATCH[2]}" z="${BASH_REMATCH[4]}"
+    a="${a%%\*\**}" a="${a%% · *}"
+    _rp_when "$a${z:+ ($z)}" || anfs_fail 1 "$(anfs_display "$file"): the period's start '$a' is not a time"
+    RP_START="$REPLY"
+    _rp_when "$b${z:+ ($z)}" || anfs_fail 1 "$(anfs_display "$file"): the period's end '$b' is not a time"
+    RP_END="$REPLY"
+  fi
+  facts=$(mktemp "${TMPDIR:-/tmp}/chorus-check.XXXXXX")
+  _rp_facts "$kind" "$RP_START" "$RP_END" > "$facts"
+  findings=$(_rp_check "$file" "$kind" "$facts")
+  rm -f -- "$facts"
+  {
+    [[ -z "$findings" ]] || while IFS=$'\t' read -r c d; do anfs_row "$c" "$d" "$file"; done <<< "$findings"
+  } | anfs_table
+  [[ -z "$findings" ]]
+}
+
+# --- The daily timer --------------------------------------------------------------------------
+
+TIMER_LABEL=io.anfs.chorus-report
+TIMER_UNIT=chorus-report
+
+# This platform (macos, linux) into REPLY, and the timer's files into TIMER_FILES (one per line)
+_timer_files() {
+  case "${CHORUS_TEST_OS:-$OSTYPE}" in
+    darwin*|macos) REPLY=macos TIMER_FILES="$HOME/Library/LaunchAgents/$TIMER_LABEL.plist" ;;
+    *) REPLY=linux
+       TIMER_FILES="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$TIMER_UNIT.service"$'\n'
+       TIMER_FILES+="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$TIMER_UNIT.timer" ;;
+  esac
+}
+
+# A template of report/timer/ with its @NAME@ words replaced, on stdout
+_timer_fill() {
+  local t
+  t=$(< "$CHORUS_LIB/report/timer/$1")
+  t="${t//@CHORUS@/$TIMER_CHORUS}" t="${t//@PROJECT@/$TIMER_PROJECT}" t="${t//@PATH@/$PATH}"
+  t="${t//@HOME@/$HOME}" t="${t//@HOUR@/$((10#$TIMER_HOUR))}" t="${t//@MINUTE@/$((10#$TIMER_MINUTE))}"
+  t="${t//@AT@/$TIMER_HOUR:$TIMER_MINUTE}" t="${t//@LOG@/$CHORUS_STATE_HOME/timer.log}"
+  t="${t//@LABEL@/$TIMER_LABEL}"
+  printf '%s\n' "$t"
+}
+
+cmd_timer_install() {
+  local at="${CLI_OPT[at]:-18:00}" dry=${CLI_OPT[dry-run]:-false} os f
+  [[ "$at" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])$ ]] || cli_usage_err "--at $at: HH:MM, 00:00 to 23:59"
+  TIMER_HOUR="${BASH_REMATCH[1]}" TIMER_MINUTE="${BASH_REMATCH[2]}"
+  _report_lib
+  _rp_project "${CLI_OPT[project]:-}"
+  TIMER_PROJECT="$RP_NAME"
+  TIMER_CHORUS="$HOME/.local/bin/chorus"
+  _timer_files; os="$REPLY"
+  if $dry; then
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      anfs_item "$(anfs_display "$f")" "would write" "daily at $at: chorus report tech summary --project $RP_NAME"
+    done <<< "$TIMER_FILES"
+    return 0
+  fi
+  mkdir -p -- "$CHORUS_STATE_HOME"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    mkdir -p -- "${f%/*}"
+    anfs_write_atomic "$f" "$(_timer_fill "${f##*.}")"$'\n' || anfs_fail 1 "cannot write $(anfs_display "$f")"
+    anfs_item "$(anfs_display "$f")" written "daily at $at"
+  done <<< "$TIMER_FILES"
+  if [[ "$os" == macos ]]; then
+    launchctl bootout "gui/$(id -u)/$TIMER_LABEL" >/dev/null 2>&1 || true
+    launchctl bootstrap "gui/$(id -u)" "$TIMER_FILES" >/dev/null 2>&1 ||
+      anfs_warn "launchctl could not load it (no GUI session?): it loads at the next login"
+  else
+    systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now "$TIMER_UNIT.timer" >/dev/null 2>&1 ||
+      anfs_warn "systemctl --user could not enable $TIMER_UNIT.timer (no user manager?)"
+  fi
+  anfs_next "chorus timer status"
+}
+
+cmd_timer_remove() {
+  local f os n=0
+  _timer_files; os="$REPLY"
+  while IFS= read -r f; do [[ -z "$f" || ! -e "$f" ]] || n=$(( n + 1 )); done <<< "$TIMER_FILES"
+  [[ $n -gt 0 ]] || { anfs_info "chorus: no daily timer here"; return 0; }
+  anfs_confirm "unload the daily reports' timer and delete its files" "Remove it?"
+  if [[ "$os" == macos ]]; then
+    launchctl bootout "gui/$(id -u)/$TIMER_LABEL" >/dev/null 2>&1 || true
+  else
+    systemctl --user disable --now "$TIMER_UNIT.timer" >/dev/null 2>&1 || true
+  fi
+  while IFS= read -r f; do
+    [[ -n "$f" && -e "$f" ]] || continue
+    rm -f -- "$f"
+    anfs_item "$(anfs_display "$f")" removed
+  done <<< "$TIMER_FILES"
+  [[ "$os" == macos ]] || systemctl --user daemon-reload >/dev/null 2>&1 || true
+}
+
+cmd_timer_status() {
+  local os f status=missing at="" command=""
+  _timer_files; os="$REPLY"
+  f="${TIMER_FILES%%$'\n'*}"
+  if [[ -f "$f" ]]; then
+    status="not loaded"
+    if [[ "$os" == macos ]]; then
+      launchctl print "gui/$(id -u)/$TIMER_LABEL" >/dev/null 2>&1 && status=loaded
+      local h m
+      h=$(sed -n 's:.*<key>Hour</key><integer>\([0-9]*\)</integer>.*:\1:p' "$f" | head -1)
+      m=$(sed -n 's:.*<key>Minute</key><integer>\([0-9]*\)</integer>.*:\1:p' "$f" | head -1)
+      [[ -z "$h" ]] || printf -v at '%02d:%02d' "$h" "${m:-0}"
+      command=$(awk '/<key>ProgramArguments<\/key>/ { on = 1; next } on && /<\/array>/ { exit }
+        on && /<string>/ { s = $0; sub(/.*<string>/, "", s); sub(/<\/string>.*/, "", s); printf "%s ", s }' "$f")
+    else
+      systemctl --user is-active -q "$TIMER_UNIT.timer" >/dev/null 2>&1 && status=loaded
+      at=$(sed -n 's/^OnCalendar=\*-\*-\* \([0-9:]*\):00$/\1/p' "${TIMER_FILES#*$'\n'}" 2>/dev/null)
+      command=$(sed -n 's/^ExecStart=//p' "$f")
+    fi
+  fi
+  anfs_field timer "$TIMER_LABEL"
+  anfs_field status "$status"
+  anfs_field file "$f"
+  anfs_field at "$at"
+  anfs_field command "${command% }"
+  anfs_detail
+}
+
 # `chorus skip <reason>` is `chorus skip new <reason>`: a group's default takes an option, not a
 # word, so the word is placed here (the global options before the command skipped)
 _skip_shorthand() {
@@ -1531,6 +1928,23 @@ _skip_shorthand() {
       new|list|ls|end|help|-*) ;;
       *) a=("${a[@]:0:$(( n + 1 ))}" new "${a[@]:$(( n + 1 ))}") ;;
     esac
+  fi
+  # `chorus report <kind>...` is `chorus report new <kind>...`; `chorus report [new] --facts ...`
+  # is `chorus report facts ...`
+  if [[ "${a[$n]:-}" == report && $(( n + 1 )) -lt ${#a[@]} ]]; then
+    local -a rest=()
+    local m facts=false
+    for m in "${a[@]:$(( n + 1 ))}"; do
+      if [[ "$m" == --facts ]]; then facts=true; else rest+=("$m"); fi
+    done
+    if $facts; then
+      [[ "${rest[0]:-}" != new ]] || rest=("${rest[@]:1}")
+      a=("${a[@]:0:$(( n + 1 ))}" facts ${rest[@]+"${rest[@]}"})
+    else
+      case "${a[$(( n + 1 ))]}" in
+        tech|summary|direction) a=("${a[@]:0:$(( n + 1 ))}" new "${a[@]:$(( n + 1 ))}") ;;
+      esac
+    fi
   fi
   ARGS=("${a[@]}")
 }
