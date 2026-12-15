@@ -81,6 +81,7 @@ _fmt_require_v2() {
 
 # Every unit and item of the source, from their front matter:
 #   UNITS (ids, by name), U_FILE[id] U_DOC[id] (the document's index), U_STATE[id] U_OBJ[id]
+#   U_TAGS[id] (space-separated: its areas are its area/ tags)
 #   ITEMS (ids, by file), I_FILE[id] (relative to the source) I_DOC[id] I_TITLE I_KIND I_STATE
 #   I_UNIT I_AFTER (space-separated) I_NEEDS I_AKA (space-separated) I_CREATED I_CLOSED
 #   I_PRIORITY I_ASSIGNEE I_TAGS I_REPOS (space-separated)
@@ -92,7 +93,7 @@ _fmt_load() {
   local f base stem i rel id v
   local -a files=()
   UNITS=() ITEMS=() I_DUP=() FMT_MAIN_ITEMS=() FMT_MAIN_UNITS=() FMT_NODOC=() FMT_OPEN=()
-  declare -gA U_FILE=() U_DOC=() U_STATE=() U_OBJ=()
+  declare -gA U_FILE=() U_DOC=() U_STATE=() U_OBJ=() U_TAGS=()
   declare -gA I_FILE=() I_DOC=() I_TITLE=() I_KIND=() I_STATE=() I_UNIT=() I_AFTER=() I_NEEDS=() I_AKA=() I_CREATED=() AKA=()
   declare -gA I_CLOSED=() I_PRIORITY=() I_ASSIGNEE=() I_TAGS=() I_REPOS=()
   DOC_FILES=() DOC_KEYS=() OPEN_FILES=() DOC_VAL=() DOC_KIND=()
@@ -123,6 +124,7 @@ _fmt_load() {
       UNITS+=("$id") U_FILE[$id]="$rel" U_DOC[$id]="$i"
       _val "$i" state; U_STATE[$id]="$REPLY"
       _val "$i" objective; U_OBJ[$id]="${REPLY//$'\n'/ }"
+      v="${DOC_VAL["$i$US"tags]:-}"; U_TAGS[$id]="${v//$RS/ }"
     else
       if [[ -z "$id" ]]; then [[ "$stem" =~ ^($FMT_ID_PAT)(-|$) ]] && id="${BASH_REMATCH[1]}" || id="$stem"; fi
       if [[ -n "${I_FILE[$id]:-}" ]]; then I_DUP+=("$rel $id"); continue; fi
@@ -149,14 +151,25 @@ _fmt_load() {
 }
 
 # The item or unit <ref> names, into REPLY (the id) and FOUND (item or unit); 1 when none. A ref
-# is an id, an old name (aka: machines/09), a unit's id, or a path to an item's file (or to an
-# attachment of it)
+# is an id, an old name (aka: machines/09, crm#deal-outcome), a unit's id, a catalog's row
+# (<unit>#<slug>: its item, or FOUND row and REPLY the row's index), or a path to an item's file
+# (or to an attachment of it)
 _fmt_find() {
   local ref="$1" base id
   FOUND="" REPLY=""
   if [[ -n "${I_FILE[$ref]:-}" ]]; then REPLY="$ref" FOUND=item; return 0; fi
   if [[ -n "${AKA[$ref]:-}" ]]; then REPLY="${AKA[$ref]}" FOUND=item; return 0; fi
   if [[ -n "${U_FILE[$ref]:-}" ]]; then REPLY="$ref" FOUND=unit; return 0; fi
+  # a catalog's row, <unit>#<slug>: its item when it names one, else the row (FOUND row, REPLY
+  # its index)
+  if [[ "$ref" == *#* && "$ref" != */* ]]; then
+    _fmt_rows_load
+    local r="${ROW_OF[$ref]:-}"
+    [[ -n "$r" ]] || return 1
+    if [[ -n "${R_ITEM[$r]}" && -n "${I_FILE[${R_ITEM[$r]}]:-}" ]]; then REPLY="${R_ITEM[$r]}" FOUND=item; return 0; fi
+    REPLY="$r" FOUND=row
+    return 0
+  fi
   base="${ref##*/}"
   if [[ "$base" =~ ^($FMT_ID_PAT)([-.]|$) ]]; then
     id="${BASH_REMATCH[1]}"
@@ -190,7 +203,9 @@ _fmt_attachments() {
 # so the commit that writes an item's own file is never its progress. Nothing when the source is
 # no project's (FMT_PI empty). Into PG_MERGED[id] (its trailered commits on a default branch),
 # PG_OPEN[id] (on a branch not merged), PG_BRANCH[id] (the branches named for it, "repo:branch"
-# space-separated), PG_COMMITS[id] (GS-terminated records: repo US sha US merged|open US subject)
+# space-separated), PG_COMMITS[id] (GS-terminated records: repo US sha US merged|open US subject).
+# A trailer naming a catalog's row (Chorus-Item: <unit>#<slug>) counts for the row's item (its
+# Item cell, or an item whose aka is the slug), else under the slug itself
 _fmt_progress() {
   local r id b label def m sha subj ids k
   local -a repos=() idl=() ws=()
@@ -198,6 +213,8 @@ _fmt_progress() {
   declare -gA PG_MERGED=() PG_OPEN=() PG_BRANCH=() PG_COMMITS=()
   FMT_PG_DONE=1
   [[ -n "$FMT_PI" ]] || return 0
+  # a trailer may name a catalog's row (<unit>#<slug>)
+  _fmt_rows_load
   IFS="$RS" read -ra repos <<< "${P_RCANON[$FMT_PI]}"
   # the source is never counted, nor a worktree of it
   local seen=" ${P_SCOMMON[$FMT_PI]} "
@@ -213,7 +230,8 @@ _fmt_progress() {
       IFS="$RS" read -ra idl <<< "$ids" || true
       for id in "${idl[@]}"; do
         id="${id//[[:space:]]/}"
-        [[ "$id" =~ $FMT_ID_RE ]] || continue
+        _fmt_trailer_key "$id" || continue
+        id="$REPLY"
         _fmt_repo_of "$id" "$label" || continue
         if [[ "$m" == merged ]]; then PG_MERGED[$id]=$(( ${PG_MERGED[$id]:-0} + 1 ))
         else PG_OPEN[$id]=$(( ${PG_OPEN[$id]:-0} + 1 ))
@@ -359,6 +377,208 @@ _fmt_unit_current() {
     $0 == B { on = 1; found = 1; next } $0 == E { on = 0; next } on { print }
     END { exit !found }' "$1") || return 1
   REPLY="$out"
+}
+
+# --- Feature catalogs (FORMAT.md 2.7) -------------------------------------------------------------
+
+# Every unit's feature catalog, read once: the ## Features section of units/<unit>.md, else the
+# whole of units/<unit>.features.md. Its rows are the rows of each Markdown table there whose
+# header has a P (or Priority) column and a Feature column; other tables, and other columns (Where,
+# a survey's), are the document's own. Row order is the build order. Into:
+#   ROWS (indexes, in order: unit by unit, row by row), ROW_OF[<unit>#<slug>]=index
+#   R_UNIT R_N (its place in the unit's order, from 1) R_FILE (relative) R_LINE R_P (the P cell as
+#   written) R_PRIO (0-4; "" none) R_DONE R_DEFER (1 or "") R_FEATURE R_WHAT R_ITEM (the item id
+#   its Item cell names; "" none) R_ITEMCOL (the Item column's place, from 1; 0 none) R_AREA (its Area
+#   cell, else the heading above its table) R_AREACOL (1: from an Area cell) R_AREATAG (the area
+#   as a tag: area/<its words, lowercase, joined by ->; "" none) R_REF R_SLUG
+#   (<unit>#<slug>: its Slug cell, else the feature's name as a slug)
+#   U_CATALOG[unit] (the file read; "" none), FMT_CAT_BOTH (units with both: the section is read)
+_fmt_rows_load() {
+  local u f file ln head p feat what icell area acol slug ref hasi idx n
+  [[ -z "${FMT_ROWS_DONE:-}" ]] || return 0
+  FMT_ROWS_DONE=1
+  ROWS=() FMT_CAT_BOTH=()
+  declare -gA ROW_OF=() U_CATALOG=() R_UNIT=() R_N=() R_FILE=() R_LINE=() R_P=() R_PRIO=() R_DONE=() R_DEFER=()
+  declare -gA R_FEATURE=() R_WHAT=() R_ITEM=() R_ITEMCOL=() R_AREA=() R_AREACOL=() R_AREATAG=() R_REF=() R_SLUG=()
+  local -a files=()
+  local -A unit_of=() has_section=()
+  for u in "${UNITS[@]}"; do
+    f="$FMT_SRC/${U_FILE[$u]}"
+    if grep -q '^## Features[[:space:]]*$' "$f" 2>/dev/null; then
+      has_section[$u]=1 U_CATALOG[$u]="${U_FILE[$u]}"
+      [[ ! -f "$FMT_SRC/units/$u.features.md" ]] || FMT_CAT_BOTH+=("$u")
+    elif [[ -f "$FMT_SRC/units/$u.features.md" ]]; then
+      U_CATALOG[$u]="units/$u.features.md"
+    else
+      continue
+    fi
+    files+=("$FMT_SRC/${U_CATALOG[$u]}") unit_of["$FMT_SRC/${U_CATALOG[$u]}"]="$u"
+  done
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  idx=0
+  local -A count=()
+  while IFS="$US" read -r file ln head p feat what icell area acol slug ref hasi; do
+    u="${unit_of[$file]:-}"
+    [[ -n "$u" ]] || continue
+    n=$(( ${count[$u]:-0} + 1 )); count[$u]=$n
+    idx=$(( idx + 1 ))
+    ROWS+=("$idx")
+    R_UNIT[$idx]="$u" R_N[$idx]="$n" R_FILE[$idx]="${file#"$FMT_SRC"/}" R_LINE[$idx]="$ln" R_P[$idx]="$p"
+    R_FEATURE[$idx]="$feat" R_WHAT[$idx]="$what" R_ITEMCOL[$idx]="$hasi" R_REF[$idx]="$ref"
+    area="${area#area/}"
+    if [[ -n "$area" ]]; then R_AREA[$idx]="$area" R_AREACOL[$idx]="$acol"; else R_AREA[$idx]="$head" R_AREACOL[$idx]=""; fi
+    _fmt_area_tag "${R_AREA[$idx]}"; R_AREATAG[$idx]="$REPLY"
+    R_PRIO[$idx]="" R_DONE[$idx]="" R_DEFER[$idx]="" R_ITEM[$idx]=""
+    [[ ! "$p" =~ (^|[^A-Za-z0-9])[Pp]?([0-4])([^0-9]|$) ]] || R_PRIO[$idx]="${BASH_REMATCH[2]}"
+    [[ "$p" != *✓* && "$p" != *✔* ]] || R_DONE[$idx]=1
+    [[ "${p,,}" != *deferred* ]] || R_DEFER[$idx]=1
+    [[ ! "$icell" =~ ($FMT_ID_PAT) ]] || R_ITEM[$idx]="${BASH_REMATCH[1]}"
+    R_SLUG[$idx]="$u#$slug"
+    [[ -n "${ROW_OF[$u#$slug]:-}" ]] || ROW_OF[$u#$slug]="$idx"
+  done < <(awk -v US="$US" "$_FMT_AWK_CATALOG" "${files[@]}")
+}
+
+# <area> as its tag into REPLY: area/ and its words, lowercase a-z and 0-9 joined by - ("" none)
+_fmt_area_tag() {
+  local a="${1,,}"
+  a="${a//[^a-z0-9]/-}"
+  while [[ "$a" == *--* ]]; do a="${a//--/-}"; done
+  a="${a#-}" a="${a%-}"
+  REPLY="${a:+area/$a}"
+}
+
+# The catalogs' rows (see _fmt_rows_load), one record per row: file US line US heading US P US
+# feature US what US item cell US area cell US 1 (from an Area cell) US slug US ref US the Item
+# column's place (1 the first cell; 0 none). In units/<unit>.md only the ## Features section is read (its ### headings name the
+# areas); a .features.md file is read whole (its ## and ### headings). Front matter and fenced code
+# are not read; \| in a cell is a |. The slug: the Slug cell, else the feature's name, lowercase
+# words of a-z and 0-9 joined by -, at most 40 characters (an item's file name's rule)
+# shellcheck disable=SC2016
+_FMT_AWK_CATALOG='
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function cells(line, arr,   n, i, t) {
+  gsub(/\\\|/, "\001", line)
+  sub(/^[ \t]*\|/, "", line); sub(/\|[ \t]*$/, "", line)
+  n = split(line, arr, "|")
+  for (i = 1; i <= n; i++) { t = trim(arr[i]); gsub(/\001/, "|", t); gsub(US, " ", t); arr[i] = t }
+  return n
+}
+function slugify(s,   t) {
+  t = tolower(s); gsub(/`[^`]*`/, "", t); gsub(/\[[^]]*\]\([^)]*\)/, "", t)
+  gsub(/[^a-z0-9]+/, "-", t); sub(/^-+/, "", t); sub(/-+$/, "", t)
+  if (length(t) > 40) { t = substr(t, 1, 41); sub(/-[^-]*$/, "", t) }
+  sub(/-+$/, "", t)
+  return t == "" ? "row" : t
+}
+function reset() { cp = cf = cw = ci = ca = cs = cr = 0; intable = 0; pend = 0 }
+FNR == 1 { whole = (FILENAME ~ /\.features\.md$/); on = whole; head = ""; fence = 0; reset()
+           fm = ($0 ~ /^---[ \t]*$/); if (fm) next }
+fm { if ($0 ~ /^(---|\.\.\.)[ \t]*$/) fm = 0; next }
+{ sub(/\r$/, "") }
+/^[ \t]*(```|~~~)/ { fence = !fence; reset(); next }
+fence { next }
+/^#+[ \t]/ {
+  reset()
+  if (!whole && $0 ~ /^## /) { on = ($0 ~ /^## Features[ \t]*$/); head = ""; next }
+  if (on && $0 ~ /^##+[ \t]/) { head = $0; sub(/^#+[ \t]+/, "", head); sub(/[ \t]+#*$/, "", head); if (head == "Features") head = "" }
+  next
+}
+!on { next }
+/^[ \t]*\|/ {
+  if (intable) {
+    n = cells($0, c)
+    if (cp && cf && c[cf] != "") {
+      slug = (cs && c[cs] != "") ? c[cs] : slugify(c[cf])
+      print FILENAME US FNR US head US c[cp] US c[cf] US (cw ? c[cw] : "") US (ci ? c[ci] : "") US (ca ? c[ca] : "") US \
+        (ca && c[ca] != "" ? 1 : "") US slug US (cr ? c[cr] : "") US ci
+    }
+    next
+  }
+  if (pend && $0 ~ /^[ \t]*\|[ \t:|-]+$/) { intable = 1; pend = 0; next }
+  n = cells($0, c)
+  cp = cf = cw = ci = ca = cs = cr = 0
+  for (i = 1; i <= n; i++) {
+    h = tolower(c[i])
+    if (h == "p" || h == "priority") cp = i
+    else if (h == "feature") cf = i
+    else if (h == "what") cw = i
+    else if (h == "item") ci = i
+    else if (h == "area") ca = i
+    else if (h == "slug") cs = i
+    else if (h == "ref" || h == "refs" || h == "provenance") cr = i
+  }
+  pend = 1
+  next
+}
+{ if (intable || pend) reset() }
+'
+
+# A row's state word into REPLY: its item's state when it names one, else done (✓), deferred, or
+# "" (a row not scheduled)
+_fmt_row_state() {
+  local r="$1"
+  if [[ -n "${R_ITEM[$r]}" && -n "${I_FILE[${R_ITEM[$r]}]:-}" ]]; then REPLY="${I_STATE[${R_ITEM[$r]}]}"
+  elif [[ -n "${R_DONE[$r]}" ]]; then REPLY=done
+  elif [[ -n "${R_DEFER[$r]}" ]]; then REPLY=deferred
+  else REPLY=""
+  fi
+}
+
+# A row's progress into REPLY: its item's (FORMAT.md 7), else its own slug's (commits whose
+# Chorus-Item: is <unit>#<slug>), "-" none
+_fmt_row_progress() {
+  local r="$1"
+  if [[ -n "${R_ITEM[$r]}" ]]; then _fmt_progress_of "${R_ITEM[$r]}"; else _fmt_progress_of "${R_SLUG[$r]}"; fi
+}
+
+# A trailer's value as the key progress is counted under, into REPLY; 1 when it is none: an item's
+# id; a row's slug (<unit>#<slug>: its item when its row or an item's aka names one, else the slug)
+_fmt_trailer_key() {
+  local v="$1" r
+  REPLY=""
+  if [[ "$v" =~ $FMT_ID_RE ]]; then REPLY="$v"; return 0; fi
+  [[ "$v" == *#* ]] || return 1
+  if [[ -n "${AKA[$v]:-}" ]]; then REPLY="${AKA[$v]}"; return 0; fi
+  r="${ROW_OF[$v]:-}"
+  [[ -n "$r" ]] || return 1
+  REPLY="${R_ITEM[$r]:-$v}"
+}
+
+# The project's settings beyond what it governs (FORMAT.md 2.6), from the source's chorus.yml:
+# CFG_PLANNED (the repos to come, space-separated), CFG_PRIO[0-4] (what each priority means),
+# CFG_ADR_DIR CFG_ADR_PATTERN (the decision records' directory and file-name glob; "" the
+# default), CFG_ERR (what is wrong in them: RS-joined lines "<key> <why>")
+_fmt_config() {
+  local kind a b json
+  CFG_PLANNED="" CFG_ADR_DIR="" CFG_ADR_PATTERN="" CFG_ERR=""
+  declare -gA CFG_PRIO=()
+  [[ -f "$FMT_SRC/chorus.yml" ]] || return 0
+  json=$(yq -o=json -I=0 '.' "$FMT_SRC/chorus.yml" 2>/dev/null) || return 0
+  # shellcheck disable=SC2016
+  while IFS=$'\t' read -r kind a b; do
+    case "$kind" in
+      Q) CFG_PLANNED+="${CFG_PLANNED:+ }$a" ;;
+      P) CFG_PRIO[$a]="$b" ;;
+      D) CFG_ADR_DIR="$a" ;;
+      G) CFG_ADR_PATTERN="$a" ;;
+      E) CFG_ERR+="${CFG_ERR:+$RS}$a $b" ;;
+    esac
+  done < <(jq -r '
+    if type != "object" then empty else
+    (if .planned == null then empty elif (.planned|type) != "array" then "E\tplanned\tnot a list of repo names"
+     else .planned[] | if type == "string" and test("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$") then "Q\t" + .
+       else "E\tplanned\t\(tostring): not a repo name" end end),
+    (if .priorities == null then empty elif (.priorities|type) != "object" then "E\tpriorities\tnot a map of 0-4 to what each means"
+     else .priorities | to_entries[] | if (.key|test("^[0-4]$")) and (.value|type) == "string" then "P\t\(.key)\t\(.value|gsub("[\t\n]"; " "))"
+       else "E\tpriorities\t\(.key): a priority is 0-4, its meaning a string" end end),
+    (if .adr == null then empty elif (.adr|type) != "object" then "E\tadr\tnot a map ({dir: adrs, pattern: \"[0-9][0-9][0-9][0-9]-*.md\"})"
+     else
+       (if .adr.dir == null then empty elif (.adr.dir|type) == "string" and (.adr.dir|test("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$")) and (.adr.dir|test("(^|/)\\.\\.(/|$)")|not)
+          then "D\t\(.adr.dir|sub("/$"; ""))" else "E\tadr\tdir: a directory of the source, relative" end),
+       (if .adr.pattern == null then empty elif (.adr.pattern|type) == "string" and (.adr.pattern|test("/")|not)
+          then "G\t\(.adr.pattern)" else "E\tadr\tpattern: a file-name glob, no /" end)
+     end)
+    end' <<< "$json" 2>/dev/null)
 }
 
 # --- Lint -------------------------------------------------------------------------------------
@@ -523,11 +743,128 @@ _fmt_lint() {
     done
   done
 
+  # the feature catalogs, tags with a meaning, the project's other settings
+  _fmt_lint_catalogs
+  _fmt_lint_tags
+  _fmt_lint_config
+
   # the bodies: markers, decisions, links (one awk over the documents)
   _fmt_lint_bodies
 
   # git: ids never change, and done is merged
   _fmt_lint_git
+}
+
+# The feature catalogs (FORMAT.md 2.7), [lint: features]: an item a row names exists, belongs to
+# the catalog's unit and is named by no other row; a done item's row shows ✓, and a ✓ row's item is
+# done; a row's priority is its item's; a Deferred row's item is tagged deferred; slugs are unique
+# in a unit and plain; an Area cell is an area the unit declares (when it declares any)
+_fmt_lint_catalogs() {
+  local r id u rel st slug area
+  local -A by=() slugs=()
+  _fmt_rows_load
+  for u in ${FMT_CAT_BOTH[@]+"${FMT_CAT_BOTH[@]}"}; do
+    _lint "units/$u.features.md" 0 features warning "units/$u.md has a ## Features section too: only the section is read"
+  done
+  for r in ${ROWS[@]+"${ROWS[@]}"}; do
+    rel="${R_FILE[$r]}" u="${R_UNIT[$r]}" id="${R_ITEM[$r]}" slug="${R_SLUG[$r]#*#}"
+    if [[ -n "${slugs[$u#$slug]:-}" ]]; then
+      _lint "$rel" "${R_LINE[$r]}" features error "$u#$slug again (line ${slugs[$u#$slug]}): a row's slug is unique in its unit (a Slug column sets one)"
+    else
+      slugs[$u#$slug]="${R_LINE[$r]}"
+    fi
+    [[ "$slug" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] ||
+      _lint "$rel" "${R_LINE[$r]}" features error "slug '$slug': lowercase words of a-z and 0-9 joined by -"
+    [[ -z "${R_P[$r]}" || -n "${R_PRIO[$r]}" || -n "${R_DONE[$r]}" || -n "${R_DEFER[$r]}" || "${R_P[$r]}" == - ]] ||
+      _lint "$rel" "${R_LINE[$r]}" features warning "P '${R_P[$r]}': P0-P4, ✓ (done), Deferred, or -"
+    area="${R_AREATAG[$r]}"
+    if [[ -n "${R_AREACOL[$r]}" && -n "$area" ]] && [[ " ${U_TAGS[$u]:-} " == *" area/"* ]]; then
+      _fmt_in "$area" "${U_TAGS[$u]}" ||
+        _lint "$rel" "${R_LINE[$r]}" features warning "area ${R_AREA[$r]}: units/$u.md declares no $area (its tags)"
+    fi
+    [[ -n "$id" ]] || continue
+    if [[ -z "${I_FILE[$id]:-}" ]]; then
+      _lint "$rel" "${R_LINE[$r]}" features error "$id: no such item"
+      continue
+    fi
+    if [[ -n "${by[$id]:-}" ]]; then
+      _lint "$rel" "${R_LINE[$r]}" features error "$id is row ${by[$id]}'s item too: an item is one row's"
+    else
+      by[$id]="${R_SLUG[$r]}"
+    fi
+    [[ -z "${I_UNIT[$id]}" || "${I_UNIT[$id]}" == "$u" ]] ||
+      _lint "$rel" "${R_LINE[$r]}" features warning "$id is unit ${I_UNIT[$id]}'s, in $u's catalog"
+    st="${I_STATE[$id]}"
+    if [[ "$st" == done && -z "${R_DONE[$r]}" ]]; then
+      _lint "$rel" "${R_LINE[$r]}" features warning "$id is done: its row's P shows ✓"
+    elif [[ -n "${R_DONE[$r]}" && "$st" != done ]]; then
+      _lint "$rel" "${R_LINE[$r]}" features warning "the row shows ✓, and $id is ${st:-in no state}"
+    fi
+    if [[ -n "${R_PRIO[$r]}" && "${I_PRIORITY[$id]}" != "${R_PRIO[$r]}" ]]; then
+      _lint "$rel" "${R_LINE[$r]}" features warning "the row is P${R_PRIO[$r]}, $id's priority ${I_PRIORITY[$id]:-is unset} (chorus set $id priority ${R_PRIO[$r]})"
+    fi
+    if [[ -n "${R_DEFER[$r]}" ]] && ! _fmt_in deferred "${I_TAGS[$id]}"; then
+      _lint "$rel" "${R_LINE[$r]}" features warning "the row is Deferred, and $id has no tag deferred"
+    fi
+  done
+}
+
+# Tags with a meaning (FORMAT.md 2.8), [lint: tags]: an item's area/<x> is one its unit declares;
+# deferred is on a draft item only
+_fmt_lint_tags() {
+  local id t u
+  for id in "${ITEMS[@]}"; do
+    u="${I_UNIT[$id]}"
+    for t in ${I_TAGS[$id]}; do
+      if [[ "$t" == area/* && -n "$u" && -n "${U_FILE[$u]:-}" ]] && ! _fmt_in "$t" "${U_TAGS[$u]:-}"; then
+        _lint "${I_FILE[$id]}" 1 tags warning "tag $t: units/$u.md does not declare it (its tags: the unit's areas)"
+      elif [[ "$t" == deferred ]]; then
+        case "${I_STATE[$id]}" in draft|"") ;; *)
+          _lint "${I_FILE[$id]}" 1 tags warning "tag deferred on a ${I_STATE[$id]} item: deferred is a draft put off (state: draft), else take the tag out" ;;
+        esac
+      fi
+    done
+  done
+}
+
+# The project's other settings (FORMAT.md 2.6: planned, priorities, adr), [lint: project] and
+# [lint: adr]: what is wrong in them; a planned repo that exists now (move it to repos); with adr:,
+# a decision record whose name does not match the pattern
+_fmt_lint_config() {
+  local e n f base
+  [[ -f "$FMT_SRC/chorus.yml" ]] || return 0
+  _fmt_config
+  if [[ -n "$CFG_ERR" ]]; then
+    local -a es
+    IFS="$RS" read -ra es <<< "$CFG_ERR"
+    for e in "${es[@]}"; do
+      n=$(grep -n -m1 -E "^${e%% *}:" "$FMT_SRC/chorus.yml" 2>/dev/null) && n="${n%%:*}" || n=0
+      _lint chorus.yml "$n" project error "${e%% *}: ${e#* }"
+    done
+  fi
+  if [[ -n "$CFG_PLANNED" ]]; then
+    _project_lib
+    _pj_lists
+    for e in $CFG_PLANNED; do
+      [[ -z "${PJ_KNOWN[$e]:-}" ]] && continue
+      n=$(grep -n -m1 -F -- "$e" "$FMT_SRC/chorus.yml" 2>/dev/null) && n="${n%%:*}" || n=0
+      _lint chorus.yml "$n" project warning "planned: $e is a repo anfs knows now: move it to repos (or report.repos)"
+    done
+  fi
+  [[ -n "$CFG_ADR_DIR" ]] || return 0
+  if [[ ! -d "$FMT_SRC/$CFG_ADR_DIR" ]]; then
+    _lint chorus.yml 0 adr error "adr.dir: $CFG_ADR_DIR is no directory of the source"
+    return 0
+  fi
+  [[ -n "$CFG_ADR_PATTERN" ]] || return 0
+  shopt -s nullglob
+  for f in "$FMT_SRC/$CFG_ADR_DIR"/*.md; do
+    base="${f##*/}"
+    # shellcheck disable=SC2053 # the pattern is a glob
+    [[ "$base" == $CFG_ADR_PATTERN || "${base,,}" == readme.md || "${base,,}" == index.md ]] ||
+      _lint "$CFG_ADR_DIR/$base" 0 adr warning "not named as adr.pattern says ($CFG_ADR_PATTERN)"
+  done
+  shopt -u nullglob
 }
 
 # The bodies of units, items and every other document of the source (not reports/, MIGRATION.md)
@@ -807,6 +1144,10 @@ _fmt_cmd_show() {
   fi
   id="$REPLY"
   _fmt_progress
+  if [[ "$FOUND" == row ]]; then
+    _fmt_show_row "$id"
+    return 0
+  fi
   if [[ "$FOUND" == unit ]]; then
     i="${U_DOC[$id]}"
     anfs_field id "$id"
@@ -820,6 +1161,18 @@ _fmt_cmd_show() {
       [[ "${I_UNIT[$it]}" == "$id" ]] || continue
       _fmt_progress_of "$it"
       anfs_entry items "$it" "${I_KIND[$it]}, ${I_STATE[$it]}$( [[ "$REPLY" == - ]] || printf ', %s' "$REPLY"): ${I_TITLE[$it]}"
+    done
+    # its feature catalog, in its order (chorus features <unit> has every column)
+    _fmt_rows_load
+    anfs_field catalog "${U_CATALOG[$id]:+$FMT_SRC/${U_CATALOG[$id]}}"
+    local r st pg note
+    for r in ${ROWS[@]+"${ROWS[@]}"}; do
+      [[ "${R_UNIT[$r]}" == "$id" ]] || continue
+      _fmt_row_state "$r"; st="$REPLY"
+      _fmt_row_progress "$r"; pg="$REPLY"; [[ "$pg" != - ]] || pg=""
+      note="${R_ITEM[$r]}${st:+${R_ITEM[$r]:+, }$st}${pg:+, $pg}"
+      anfs_entry --text "${R_N[$r]}. ${R_PRIO[$r]:+P${R_PRIO[$r]} }${R_FEATURE[$r]}" features "${R_SLUG[$r]}" "$note" \
+        "priority=${R_PRIO[$r]}" "feature=${R_FEATURE[$r]}" "item=${R_ITEM[$r]}" "state=$st" "progress=$pg"
     done
   else
     i="${I_DOC[$id]}"
@@ -896,6 +1249,61 @@ _fmt_cmd_show() {
     fi
   done
   anfs_detail
+}
+
+# chorus show <unit>#<slug>, a catalog's row with no item: its cells, what git says of its slug
+_fmt_show_row() {
+  local r="$1" st pg note="" rec repo sha m subj
+  _fmt_row_state "$r"; st="$REPLY"
+  _fmt_row_progress "$r"; pg="$REPLY"; [[ "$pg" != - ]] || pg=""
+  anfs_field id "${R_SLUG[$r]}"
+  anfs_field kind feature
+  anfs_field path "$FMT_SRC/${R_FILE[$r]}" "line ${R_LINE[$r]}, row ${R_N[$r]} of the unit's order"
+  anfs_field state "$st"
+  (( ${PG_MERGED[${R_SLUG[$r]}]:-0} == 0 )) || note="${PG_MERGED[${R_SLUG[$r]}]} merged"
+  (( ${PG_OPEN[${R_SLUG[$r]}]:-0} == 0 )) || note="${note:+$note, }${PG_OPEN[${R_SLUG[$r]}]} on branches"
+  anfs_field progress "$pg" "$note"
+  anfs_field title "${R_FEATURE[$r]}"
+  anfs_field unit "${R_UNIT[$r]}"
+  anfs_field priority "${R_PRIO[$r]}"
+  anfs_field merged "${PG_MERGED[${R_SLUG[$r]}]:-0}"
+  anfs_field unmerged "${PG_OPEN[${R_SLUG[$r]}]:-0}"
+  # shellcheck disable=SC2086
+  anfs_items tags ${R_AREATAG[$r]:+"${R_AREATAG[$r]}"} ${R_DEFER[$r]:+deferred}
+  local -a recs=()
+  IFS="$GS" read -ra recs <<< "${PG_COMMITS[${R_SLUG[$r]}]:-}" || true
+  for rec in "${recs[@]}"; do
+    [[ -n "$rec" ]] || continue
+    IFS="$US" read -r repo sha m subj <<< "$rec"
+    anfs_entry --text "$repo@$sha $subj" commit_log "$sha" "$([[ "$m" == merged ]] || echo "not merged")" \
+      repo="$repo" subject="$subj" merged="$([[ "$m" == merged ]] && echo true || echo false)"
+  done
+  anfs_block body "${R_WHAT[$r]}"
+  anfs_detail
+}
+
+# chorus features [unit]: the units' feature catalogs as one table, a row per feature in the build
+# order (FORMAT.md 2.7): # UNIT P STATE PROGRESS ITEM FEATURE AREA; --json every key
+_fmt_cmd_features() {
+  local unit="${1:-}" r st pg rows=()
+  _fmt_source "${CLI_OPT[source]:-}"
+  _fmt_require_v2
+  _fmt_load
+  [[ -z "$unit" || -n "${U_FILE[$unit]:-}" ]] || anfs_fail_next "$EX_NOTFOUND" "chorus units list" "$unit: no such unit"
+  _fmt_rows_load
+  if [[ -n "$unit" && -z "${U_CATALOG[$unit]:-}" ]] && ! anfs_json_on; then
+    anfs_info "$unit has no feature catalog (a ## Features section in units/$unit.md, or units/$unit.features.md)"
+  fi
+  _fmt_progress
+  for r in ${ROWS[@]+"${ROWS[@]}"}; do
+    [[ -z "$unit" || "${R_UNIT[$r]}" == "$unit" ]] || continue
+    _fmt_row_state "$r"; st="$REPLY"
+    _fmt_row_progress "$r"; pg="$REPLY"; [[ "$pg" != - ]] || pg=""
+    rows+=("$(anfs_row "${R_N[$r]}" "${R_UNIT[$r]}" "${R_PRIO[$r]}" "$st" "$pg" "${R_ITEM[$r]}" "${R_FEATURE[$r]}" \
+      "${R_AREA[$r]}" "${R_SLUG[$r]}" "${R_WHAT[$r]}" "${R_REF[$r]}" "$([[ -n "${R_DONE[$r]}" ]] && echo true || echo false)" \
+      "$([[ -n "${R_DEFER[$r]}" ]] && echo true || echo false)" "${R_P[$r]}" "$FMT_SRC/${R_FILE[$r]}" "${R_LINE[$r]}")")
+  done
+  if [[ ${#rows[@]} -gt 0 ]]; then printf '%s\n' "${rows[@]}" | anfs_table; else anfs_table < /dev/null; fi
 }
 
 # chorus units list [dir]

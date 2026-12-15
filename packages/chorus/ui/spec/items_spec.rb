@@ -18,6 +18,10 @@ RSpec.describe "the Items plugin" do
       %w[wsm repo list] => fixture("wsm-repo-list.json"),
       ["chorus", "list", "--repo", repo] => fixture("list.json"),
       ["chorus", "show", "anfs-skck", "--repo", repo] => fixture("show-anfs-skck.json"),
+      # written for anfs-krnm (anfs's docs keep no catalog yet), in chorus features' and project show's keys
+      ["chorus", "features", "crm", "--repo", repo] => fixture("features-crm.json"),
+      ["chorus", "features", "toolkit-api", "--repo", repo] => [],
+      ["chorus", "project", "show", "--repo", repo] => fixture("project-show.json"),
       %w[anfs inbox ls] => inbox
     }
   end
@@ -213,6 +217,53 @@ RSpec.describe "the Items plugin" do
       get "/items/anfs-zzzz"
 
       expect(body).to include("chorus did not answer", "no fixture for chorus show anfs-zzzz")
+    end
+  end
+
+  describe "a unit's feature catalog" do
+    it "is one table in build order: #, P, feature and what, area, state, the item or the row's slug" do
+      get "/items/units/crm"
+
+      expect(last_response).to be_ok
+      expect(reads).to include(["chorus", "features", "crm", "--repo", repo])
+      expect(body).to include("crm: features", "4 features, in build order: 1 done, 1 scheduled as items, 1 deferred.")
+      features = body.scan(/<td class="title">(?:<a [^>]*>|<span>)([^<]+)</).flatten
+      expect(features).to eq(["Contacts", "Filters, sort | search", "Duplicate merge", "Deal outcome"])
+      expect(body).to include('data-href="/items/anfs-skck"', "Every list filtered, sorted and searched alike",
+                              '<code title="Chorus-Item: crm#deal-outcome">crm#deal-outcome</code>')
+      first = %r{<tr class="quiet" data-keys-row="" data-href="/items/anfs-skck".*?<td class="num muted">1</td>}
+      expect(body).to match(first)
+      expect(body).to match(%r{badge tone-warn[^"]*">deferred</span>})
+      expect(body).to match(%r{badge tone-warn[^"]*">active</span>})
+    end
+
+    it "says what each priority means, from the project's chorus.yml" do
+      get "/items/units/crm"
+
+      expect(body).to include("<dt>P1</dt><dd>a small team misses it in week one</dd>")
+    end
+
+    it "says how to keep one when the unit has none" do
+      get "/items/units/toolkit-api"
+
+      expect(last_response).to be_ok
+      expect(body).to include("toolkit-api keeps no feature catalog", "units/toolkit-api.features.md")
+    end
+
+    it "is linked from an item's unit and from the list's unit groups" do
+      get "/items/anfs-skck"
+      expect(body).to include('<a href="/items/units/toolkit-api">toolkit-api</a>')
+      get "/items", group: "unit"
+      expect(body).to include('<a href="/items/units/chorus" class="items-catalog-link text-xs">features</a>')
+    end
+
+    it "groups the list by area (area/ tags) when an item has one" do
+      get "/items"
+      expect(body).not_to include("group=area")
+      items = [{ "id" => "a", "tags" => ["area/records"] }, { "id" => "b", "tags" => [] }]
+      expect(ChorusUi.group(items, "area").map(&:first)).to eq(["records", ""])
+      expect(ChorusUi::Filters.parse("group=area", []).group).to eq("area")
+      expect(ChorusUi::Filters.parse("group=nope", []).group).to eq("state")
     end
   end
 

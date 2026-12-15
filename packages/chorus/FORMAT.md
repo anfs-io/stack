@@ -29,6 +29,7 @@ Four rules carry the format:
   chorus.yml                      the project: its name, prefix, level and repos, by id (2.6)
   units/<unit>.md                 a unit (2.2)
   units/<unit>.<part>.<ext>       a unit's attachment (a README, an old log): MAY
+  units/<unit>.features.md        its feature catalog, when not a section of the unit (2.7): MAY
   items/<id>-<slug>.md            an item: every piece of work (2.3)
   items/<id>-<slug>.log.md        its log, when it is long (2.5)
   items/<id>-<slug>.<part>[.<ext>]  its other attachments: a review, findings, a directory of
@@ -62,8 +63,8 @@ a document is).
 |---|---|---|
 | `type` | `unit`, `item` (and `note`, `adr`, `roadmap`, `deliverable`, `report` where used) | required on a unit and an item **[lint: type]**: `unit` under `units/`, `item` under `items/` |
 | `generated` | map `{by: <actor>, at: <datetime>}` | SHOULD when an agent wrote the document; actor `<harness>/<version>` (`claude-code/2.3.1`), `human:<id>`, `process:<id>` |
-| `verified` | list of `{by, at}` | MAY: a person's review. A report marks a claim that rests on a document an agent generated and nobody verified since (`verified[].at` ≥ `generated.at`) |
-| `tags` | list of strings | MAY |
+| `verified` | list of `{by, at}` | MAY: a person's review. A report marks a claim that rests on a document an agent generated and nobody verified since (`verified[].at` ≥ `generated.at`). `chorus verify <id>` adds one (the person's; refused for an agent) |
+| `tags` | list of strings | MAY; the namespaces chorus reads are 2.8's |
 | `status` | `draft`, `stable`, `deprecated` | MAY: OKF's meaning (settledness), never work state |
 
 ### 2.2 Units: `units/<unit>.md`
@@ -75,10 +76,11 @@ a document is).
 | `objective` | one sentence | yes | **[lint: required]** |
 | `state` | `idea`, `active`, `paused`, `dropped` | yes | intent only **[lint: enum]**; a unit is *done* when every item of it is `done` or `dropped` (derived) |
 | `milestones` | list of `M<n>` | no | DELIVERABLE.md's milestones it serves |
+| `tags` | list | no | its product areas, `area/<x>` (2.8), when it has some |
 | `v1_status` | string | no | the status sentence format 1 wrote; kept by the migration for one release, then removed |
 
-Body: the case; `## Decisions` (3); `## Open questions`; `## Completion criteria`; and the
-generated list of its items, between two comment lines that `chorus units sync` rewrites:
+Body: the case; `## Features`, its feature catalog (2.7), when it keeps one; `## Decisions` (3);
+`## Open questions`; `## Completion criteria`; and the generated list of its items, between two comment lines that `chorus units sync` rewrites:
 
 ```
 ## Items
@@ -167,6 +169,11 @@ repos:                          # what the project governs: ids, never paths
   - anfs-dev/runtime            #   a wsm repository id, <space>/<path> (wsm repo list)
 report:
   repos: [cnfs, anfs-dev/events]   # optional: read by its reports, never governed
+planned: [mail]                 # optional: repos to come, by the name they will have
+priorities:                     # optional: what each priority (0-4) means in this project
+  1: a small team misses it in week one
+  2: wanted in the first months
+adr: {dir: adrs, pattern: "[0-9][0-9][0-9][0-9]-*.md"}   # optional: where its ADRs are (3)
 ```
 
 - **Ids, never paths.** An id with a `/` is a wsm repository's, else a source's alias; each is
@@ -179,10 +186,93 @@ report:
   anfs knows here (no such source, no such wsm repository, a path) is an error naming it, and a
   warning elsewhere; one known but not cloned on this host is a warning (it is not governed here
   until it is).
+- **`planned`**: the repos the project will have and does not yet (an engine not split out, a
+  service to come), by the name they will have. Named, never resolved or governed: an item's
+  `repos:` and a catalog's own columns may name one. **[lint: project]** a name that is a repo anfs
+  knows here now is a warning: move it to `repos` (or `report.repos`).
+- **`priorities`**: what `priority` 0-4 means here, in words (a product's P1 is "a small team misses
+  it in week one", not beads' urgency). `P1` in a catalog's row is `priority: 1`. A key that is not
+  0-4, or a meaning that is not a string, is **[lint: project]** an error. `chorus project show`
+  prints them.
+- **`adr`**: the directory of the project's decision records (`dir`, relative to the source;
+  default `adr`) and their file names (`pattern`, a glob; default section 3's), for a project whose
+  ADRs were published before it adopted the format and are cited by their names ("ADR 0008"). A
+  record keeps its name and its own shape there; **[lint: adr]** the directory exists (error) and a
+  `.md` in it that does not match the pattern is a warning (a README or index.md aside).
 - **What is the machine's** is only the level: `CHORUS_LEVEL` (chorus's setting: `chorus config
   set CHORUS_LEVEL='anfs=warn'`; a bare level is every project's) wins over the file's.
 - chorus 0.10's hand-written `~/.config/chorus/projects/<name>.yml` is not read:
   `chorus project import <name>` writes its `chorus.yml`.
+
+### 2.7 Feature catalogs
+
+A unit MAY keep a **feature catalog**: what the product is to do, one table row per feature, read
+by a person as one page. It is the unit's product document as much as its backlog: a row is the
+record of a feature until the feature needs more than a row, and then it becomes an item (one
+file, 2.3) that the row names. Any project may keep one; none has to.
+
+- **Where**: the section `## Features` of `units/<unit>.md` (its `###` headings name its areas),
+  else the file `units/<unit>.features.md` (OKF `type: note`; read whole, its `##` and `###`
+  headings the areas). Both: the section is read, and **[lint: features]** warns.
+- **Its rows** are those of each Markdown table there whose header has a `P` (or `Priority`) column
+  and a `Feature` column; other tables (a survey's, a gem table) and other columns (`Where`, a
+  survey's notes) are the document's own and are not read. The columns chorus reads, by header:
+
+  | Column | What |
+  |---|---|
+  | `P` | the priority, `P0`-`P4` (`P1` is `priority: 1`; the project says what each means, 2.6); `✓` when the feature is done (`P1 ✓`); `Deferred` for not now, kept (2.8) |
+  | `Feature` | its name, one line |
+  | `What` | what it does, one or two sentences (MAY) |
+  | `Item` | the item it became: its id, or a link to its file (MAY; empty until it is scheduled) |
+  | `Area` | its product area, when the table holds several (MAY; else the heading above the table) |
+  | `Slug` | its slug, when the name's is not wanted (MAY: a name changed, a slug kept) |
+  | `Ref` | where it was surveyed from, as words (MAY: `Twenty, HubSpot`; features only, never code) |
+
+- **Row order is the build order**: the first row of the unit's catalog is built first. No `rank:`
+  key; to change the order, move the row. Priority (how much it matters) and order (when it is
+  built) are apart; dependencies between scheduled rows are their items' `after:`.
+- **A row's id is its slug**, `<unit>#<slug>`: the `Slug` cell, else the feature's name as an
+  item's file name makes it (lowercase words of a-z and 0-9 joined by `-`, at most 40 characters):
+  `crm#filters-sort-search`. It is valid wherever an item's id is read: `chorus show
+  crm#filters-sort-search`, and the trailer `Chorus-Item: crm#filters-sort-search` (7), so work on
+  a row needs no item file. A feature renamed keeps its slug with a `Slug` cell.
+- **A row becomes an item** when it needs more than a row (a spec, a plan, a log, `needs`):
+  `chorus promote <unit>#<slug>` writes a plan item (its title the feature, its Spec the row's What,
+  its unit, `priority`, area tag, `deferred`, state `done` for a ✓ row, and `aka: [<unit>#<slug>]`,
+  so trailers already written with the slug stay its) and names it in the row's `Item` cell.
+- **[lint: features]**: an item a row names exists (error), is named by no other row (error) and
+  belongs to the catalog's unit (warning); a done item's row shows `✓`, and a `✓` row's item is
+  done; a row's priority is its item's; a `Deferred` row's item is tagged `deferred` (warnings);
+  a slug is unique in its unit and plain (errors); a `P` cell is one of the forms above, and an
+  `Area` cell an area the unit declares when it declares any (warnings).
+- `chorus features [<unit>]` is the catalog as one table (`# UNIT P STATE PROGRESS ITEM FEATURE
+  AREA`, `--json` every column); `chorus show <unit>` lists it; the ui's Items pages show a unit's
+  catalog.
+
+```markdown
+## Features
+
+### Records
+
+| P | Feature | What | Item | Where |
+|---|---|---|---|---|
+| P1 ✓ | Contacts | People and companies, merged by email | [cnfs-7k3q](../items/cnfs-7k3q-contacts.md) | crm |
+| P1 | Filters, sort, search | Every list filtered, sorted and searched alike | | partitia |
+| Deferred | Duplicate merge | Two records made one, by hand | | |
+```
+
+### 2.8 Tags with a meaning
+
+`tags` is OKF's field (2.1): free words, on any document. Chorus reads three namespaces; every
+other tag is the project's own.
+
+| Tag | On | Means | Checked |
+|---|---|---|---|
+| `area/<x>` | a unit: the product areas it has; an item: the area it is in | a grouping inside a unit (records, pipeline) | **[lint: tags]** an item's `area/<x>` is one its unit declares (warning) |
+| `ref/<x>` | an item | where it was surveyed from (`ref/twenty`, `ref/hubspot`): provenance, features only | no |
+| `deferred` | an item | not now, kept: a `draft` put off on purpose (not `dropped`) | **[lint: tags]** on an item that is not `draft` (warning) |
+
+`chorus list --tags area/records` filters by them; the ui's filter bar offers each.
 
 ## 3. Decisions
 
@@ -191,7 +281,9 @@ report:
   **[lint: decisions]** the numbers are unique and increase; a superseded D<m> exists. Link one as
   `units/chorus.md#d20`. Decisions numbered in a list before format 2 stay as they are.
 - An ADR when a decision crosses units, layers or projects: `adr/<prefix>-NNN-<slug>.md`, MADR 4
-  (`type: adr`, `status: proposed|accepted|rejected|deprecated|superseded`, `superseded_by`).
+  (`type: adr`, `status: proposed|accepted|rejected|deprecated|superseded`, `superseded_by`). A
+  project whose ADRs are published under other names (`adrs/0008-sessions.md`, cited as "ADR 0008")
+  keeps them: `adr:` in its `chorus.yml` (2.6) names their directory and pattern.
 
 ## 4. Markers: exactly three
 
@@ -298,6 +390,9 @@ issue types (Bug, Task, Feature), only for an organization that has them.
   the source (chorus 0.9.0, anfs-ay5g).
 - **Trailers** on every commit of an item, in every repo, the docs included:
   `Chorus-Item: <id>` (provisional; it takes the workflow package's name when that is decided).
+  A catalog's row is named by its slug, `Chorus-Item: <unit>#<slug>` (2.7): it counts for the
+  row's item when the row names one (or an item's `aka` is the slug), else for the row. Branch
+  names are not read for slugs: a topic branch carries several rows; the trailers say which.
   `git log --format='%(trailers:key=Chorus-Item,valueonly)'` reads them.
 - Commits from before format 2 carry no trailer. The report groups them by an item's `aka`
   (`machines/09` in the message), an id in the message, or an item's path; such a group is
@@ -316,7 +411,7 @@ id is the stable part, so a title change that renames the slug is a rename the l
   never `-a`, never a commit of the whole index.
 - An item's state, kind and fields change through chorus where it can: `chorus state <id>
   <state> [--note]` (`closed:` and a `## Log` line), `chorus promote <id>` (a plan, its sections
-  added), `chorus set <id> priority|assignee|unit|after|tags <value>`, each one commit of the item
+  added; `<unit>#<slug>`: a catalog's row made an item), `chorus verify <id>` (the person's review), `chorus set <id> priority|assignee|unit|after|tags <value>`, each one commit of the item
   (and the units whose list changed) with its trailer.
 - New work, a finding or a bug is a new item: `chorus new item --kind idea --unit <unit> "<title>"`
   allocates the id. Never append to another agent's item to add work.
@@ -329,11 +424,17 @@ id is the stable part, so a title change that renames the slug is a rename the l
 RULE SEVERITY MESSAGE`; `--json` an array of `{file, line, rule, severity, message}`. Exit 0
 clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter`, `type`, `id`,
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
-`marker`, `retired`, `link`, `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `unmerged`
+`marker`, `retired`, `link`, `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
+`features` (2.7), `tags` (2.8), `unmerged`
 (the last only when the source belongs to a project chorus manages: it reads the project's repos).
 
 ## 11. Changes
 
+- **2**, 2026-12-16 (chorus 0.14.0, anfs-krnm): feature catalogs (2.7), rows addressed by slug
+  (`<unit>#<slug>`, a trailer too), `chorus features`, `chorus promote <unit>#<slug>`; tags with a
+  meaning (2.8: `area/`, `ref/`, `deferred`); `chorus.yml`'s `planned`, `priorities` and `adr`
+  (2.6); `chorus verify`; `[lint: features]`, `[lint: tags]`, `[lint: adr]`. Converting a project
+  that plans otherwise: [CONVERTING.md](CONVERTING.md).
 - **2**, 2026-12-16: the project is defined by the source's `chorus.yml` (2.6), its repos by id;
   `[lint: project]`.
 - **2** (2026-12-15): items replace plans' directories and BACKLOG.md; `state` replaces status

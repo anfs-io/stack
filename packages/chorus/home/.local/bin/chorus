@@ -111,14 +111,31 @@ unmerged, branches, commits, tasks_done, tasks_total." \
   --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total#"
 cli_cmd show "One item or unit: its fields, what git says of it, its files
 
-REF is an id (anfs-7k3q), an old name (machines/09), a path, or a unit.
+REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, or a
+row of a unit's feature catalog (crm#deal-outcome: its item, else the row).
 --json: list's keys, then commit_log (each commit: sha, repo, subject,
 merged), files, body and sections (the body's ## sections as text, by
-heading: spec, plan, tasks, log, ...), fields (the front matter)." --arg "ref" \
+heading: spec, plan, tasks, log, ...), fields (the front matter); a unit's
+catalog and features (its rows: chorus features has every column)." --arg "ref" \
   --opt "--source dir: The source (default: the current directory's project's)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --detail "id kind path state progress title unit priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] files[] body:- sections{}:- fields{}"
+  --detail "id kind path state progress title unit priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] catalog features[slug,priority,feature,item,state,progress] files[] body:- sections{}:- fields{}"
+cli_cmd features "A unit's feature catalog, one row per feature in build order
+
+# UNIT P STATE PROGRESS ITEM FEATURE AREA: the rows of the ## Features section
+of units/<unit>.md (or of units/<unit>.features.md), every unit's without
+UNIT (FORMAT.md 2.7). # is the row's place in its unit's order (the build
+order); P its priority (0-4: P1 is 1); STATE its item's state, else done (✓
+in its P cell), deferred, or nothing (not scheduled); PROGRESS what git says
+of its item, else of commits whose Chorus-Item: is its slug (<unit>#<slug>).
+--json adds slug, what, ref, done, deferred, p (the P cell as written), file
+and line." \
+  --arg "[unit]" \
+  --opt "--source dir: The source (default: the current directory's project's)" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --table "#:n# UNIT:unit P:priority# STATE:state PROGRESS:progress ITEM:item FEATURE:feature AREA:area :slug :what :ref :done? :deferred? :p :file :line#"
 
 # The format's other commands: not on the hot path (check, brief)
 if ! $_CHORUS_HOT; then
@@ -172,8 +189,19 @@ cli_cmd promote "Make an item a plan: kind plan, and the plan's sections it lack
 
 Spec (an acceptance line to write), Plan and Tasks go below its body (before
 its ## Log), nothing removed; a line in its log; its state is not changed.
-One commit, as state's." \
-  --arg "id" "${_CHORUS_WRITE_OPTS[@]}"
+One commit, as state's. A feature catalog's row (crm#deal-outcome) becomes a
+plan item: the feature its title, What its Spec, the row's priority, area
+and Deferred, aka the slug; the row's Item cell then names it." \
+  --arg "id" "${_CHORUS_WRITE_OPTS[@]}" \
+  --example "chorus promote 'crm#deal-outcome'"
+cli_cmd verify "Record the person's review of an item: verified: {by, at}
+
+The person's, never an agent's (refused under CHORUS_AGENT, 77): a report
+marks a claim resting on a document an agent generated and nobody verified
+since (FORMAT.md 2.1). One commit, as state's." \
+  --arg "id" "${_CHORUS_WRITE_OPTS[@]}" \
+  --opt "--by actor: Who reviewed it (default human:<user>)" \
+  --opt "--note text: Why, in one line (into the commit's subject)"
 cli_cmd set "Set a field of an item: priority, assignee, unit, after or tags
 
 priority 0 (highest) to 4; assignee an actor; unit a unit's id; after item
@@ -230,11 +258,13 @@ cli_cmd "project show" "One project: its file, level, source and repos
 
 Each repo by its id, with its clone here and its git common directory, by
 which its worktrees are matched; Reported: the repos its reports also read,
-not governed (report.repos); Unresolved: the ids that name no repo here.
+not governed (report.repos); Unresolved: the ids that name no repo here;
+Planned: the repos to come (planned:); Priorities: what each priority means
+(priorities:); adr: where its decision records are (FORMAT.md 2.6).
 --repo or --space in place of PROJECT: the project whose source that is." --arg "[project]" \
   --opt "--repo id: The wsm repository of its source (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The wsm space whose one chorus source it is" \
-  --detail "project:Name file level level_from:- prefix source{} source.id:Source_id source.type:Source_type source.path:Source repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity]"
+  --detail "project:Name file level level_from:- prefix source{} source.id:Source_id source.type:Source_type source.path:Source repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
 cli_cmd "project add" "Write a project's chorus.yml in its source: its repos by id
 
 The source is a repository anfs knows here (--source: its id, or its
@@ -643,6 +673,7 @@ _format_lib() {
 
 cmd_list() { _format_lib; _fmt_cmd_list "$@"; }
 cmd_show() { _format_lib; _fmt_cmd_show "$@"; }
+cmd_features() { _format_lib; _fmt_cmd_features "$@"; }
 cmd_units_list() { _format_lib; _fmt_cmd_units_list "$@"; }
 cmd_units_sync() { _format_lib; _fmt_cmd_units_sync "$@"; }
 cmd_new_item() { _format_lib; _fmt_cmd_new_item "$@"; }
@@ -656,6 +687,7 @@ _write_lib() {
 cmd_state() { _write_lib; _fmt_cmd_state "$@"; }
 cmd_promote() { _write_lib; _fmt_cmd_promote "$@"; }
 cmd_set() { _write_lib; _fmt_cmd_set "$@"; }
+cmd_verify() { _write_lib; _fmt_cmd_verify "$@"; }
 cmd_migrate() {
   _format_lib
   anfs_require jq "ppm install core/anfs"
@@ -1322,6 +1354,19 @@ cmd_project_show() {
     sev="${u%% *}" u="${u#* }"
     anfs_entry unresolved "${u%% *}" "${u#* }" "severity=$sev"
   done
+  # its other settings (FORMAT.md 2.6): planned repos, what each priority means, its ADRs
+  _format_lib
+  FMT_SRC="${P_FILE[$i]%/*}"
+  _fmt_config
+  # shellcheck disable=SC2086 # a list of words
+  anfs_items planned $CFG_PLANNED
+  if [[ ${#CFG_PRIO[@]} -gt 0 ]]; then
+    anfs_group priorities
+    for n in 0 1 2 3 4; do [[ -z "${CFG_PRIO[$n]:-}" ]] || anfs_field --label "P$n" "priorities.$n" "${CFG_PRIO[$n]}"; done
+    anfs_group_end
+  fi
+  anfs_field adr.dir "${CFG_ADR_DIR:+${P_FILE[$i]%/*}/$CFG_ADR_DIR}"
+  anfs_field adr.pattern "$CFG_ADR_PATTERN"
   anfs_detail
 }
 

@@ -235,24 +235,32 @@ A project's source is in chorus format 2: [FORMAT.md](FORMAT.md) is the one sour
 work, `kind` plan, bug, idea or task, `state` draft, ready, done or dropped. Ids are beads-style,
 `<prefix>-<base36>` (`anfs-7k3q`; the prefix its `chorus.yml`'s `prefix:`, else its name). Whether
 an item is active or merged comes from git: the trailer `Chorus-Item: <id>` on its commits, and a
-branch named for it.
+branch named for it. A unit may keep a **feature catalog** (FORMAT.md 2.7): a table row per
+feature, in build order, in its `## Features` section or `units/<unit>.features.md`; a row is
+addressed by its slug, `<unit>#<slug>` (`chorus show`, and the trailer `Chorus-Item:
+crm#deal-outcome`), and becomes an item only when it needs more than a row (`chorus promote
+crm#deal-outcome`). Tags with a meaning (2.8): `area/<x>` (a unit's product areas), `ref/<x>`
+(provenance), `deferred`. A project that plans in FEATURES.md and ROADMAP.md files converts by
+[CONVERTING.md](CONVERTING.md).
 
 ```bash
 chorus ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a]   # ID KIND STATE PROGRESS UNIT TITLE
-chorus show <id|old name|path|unit>                 # an item's fields, its progress, its files
+chorus show <id|old name|path|unit|unit#slug>       # an item's fields, its progress, its files
+chorus features [unit]                               # a unit's feature catalog: # UNIT P STATE PROGRESS ITEM FEATURE AREA
 chorus units [ls|sync [-n]]                          # the units; rewrite their generated lists
 chorus new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
 chorus state <id> <draft|ready|done|dropped> [--note TEXT]   # state, closed:, a log line; one commit
-chorus promote <id>                                  # kind plan, the plan's sections it lacks
+chorus promote <id>|<unit#slug>                      # kind plan, the plan's sections it lacks; a catalog's row made an item
 chorus set <id> priority|assignee|unit|after|tags <value>    # one field ('-' takes it out); one commit
+chorus verify <id> [--by actor]                      # the person's review: verified: {by, at}; one commit
 chorus lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
 chorus format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
 chorus migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
 ```
 
 Every one of these takes `--repo <id>` or `--space <id>` in place of the current directory (the
-ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `units`, `new item`,
-`lint`, `state`, `promote`, `set`, and `project list|show`. `--repo` is a wsm repository's id
+ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `features`, `units`, `new
+item`, `lint`, `state`, `promote`, `set`, `verify`, and `project list|show`. `--repo` is a wsm repository's id
 (`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
 when exactly one of its repositories here is a chorus format 2 source (`items/`, or `chorus-format:
 2` in its README; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
@@ -278,6 +286,17 @@ such section). Lists are arrays, always.
 (each `## ` section's text, keyed by its heading in lowercase, `_` between words: `spec`, `plan`,
 `tasks`, `log`, `test_spec`), `fields` (the front matter, every key).
 
+**`features [unit]`** is the units' feature catalogs as one table, a row per feature in build
+order (every unit's, with no unit): `#` (its place in its unit's order), `UNIT`, `P` (its priority,
+0-4), `STATE` (its item's state, else `done` for a ✓ row, `deferred`, or nothing), `PROGRESS` (its
+item's, else that of commits whose trailer is its slug), `ITEM`, `FEATURE`, `AREA` (its Area cell,
+else the heading above its table). `--json` adds `slug`, `what`, `ref`, `done`, `deferred`, `p` (the
+P cell as written), `file`, `line`. `show <unit>` adds `catalog` (the file) and `features` (the
+rows: slug, priority, feature, item, state, progress); `show <unit>#<slug>` is the row's item, or
+the row itself (`kind: feature`, its What as the body, its commits). `project show` adds
+`planned`, `priorities` (what each priority means) and `adr` (the ADRs' directory and names),
+chorus.yml's keys of FORMAT.md 2.6.
+
 **The write commands** (`~/.local/lib/chorus/format/write.sh`; anfs-zr85) each change the one
 item's file, written atomically, rewrite the generated list of the units whose list changed, and
 commit those files with `git commit --only` and the trailer `Chorus-Item: <id>` (`--trailer` adds
@@ -291,6 +310,14 @@ more, `-m` sets the subject, `--no-commit` commits nothing). `--json` is the res
 - `promote`: `kind: plan`, and `## Spec` (an acceptance line to write), `## Plan`, `## Tasks` for
   each it lacks, below the body and before its `## Log`; nothing removed, state unchanged; a log
   line.
+- `promote <unit>#<slug>`: a catalog's row made a plan item: its title the feature, its Spec the
+  row's What (and its Ref), its unit, `priority`, the area tag when the unit declares it,
+  `deferred`, state `done` for a ✓ row, `aka: [<unit>#<slug>]`; the row's Item cell then links it
+  (refused when the row has an item, or its table no Item column). One commit: the item, the
+  catalog, the unit's list.
+- `verify`: a `{by, at}` entry added to the item's `verified:` (a block list; begun when it has
+  none), `by` `--by`'s, else `human:<user>`. The person's review: refused under `CHORUS_AGENT`
+  (77), as `skip` is.
 - `set`: `priority` 0 to 4, `assignee`, `unit` (a unit of the source), `after` (items of the
   source, comma-separated; an old name is written as its id), `tags` (comma-separated words); `-`
   or empty takes the field out.
@@ -481,7 +508,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `write.bats` (state, promote, set), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `write.bats` (state, promote, set), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

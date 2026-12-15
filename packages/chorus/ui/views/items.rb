@@ -241,7 +241,7 @@ module Views
       def view_template
         form(method: "get", action: @path, class: "items-filters mb-3", **form_data) do
           (@filters.negated & @filters.selected.keys).each { input(type: "hidden", name: "not", value: it) }
-          input(type: "hidden", name: "group", value: "unit") if @filters.group == "unit"
+          input(type: "hidden", name: "group", value: @filters.group) if @filters.group != "state"
           div(class: "flex flex-wrap items-center gap-2") do
             @filters.active.each { |filter, values| chip(filter, values) }
             add_filter
@@ -347,7 +347,8 @@ module Views
       def group_by
         span(class: "items-group-by ml-auto inline-flex items-center gap-2 text-sm") do
           span(class: "text-muted-foreground") { "Group by" }
-          %w[state unit].each do |by|
+          bys = ChorusUi.areas?(@filters.items) ? ChorusUi::Filters::GROUPS : %w[state unit]
+          bys.each do |by|
             current = @filters.group == by ? "true" : nil
             a(href: @filters.href(@path, group: by), data: LINK, aria_current: current,
               class: "aria-[current=true]:font-semibold") { by }
@@ -393,6 +394,10 @@ module Views
             th(colspan: 7, scope: "rowgroup") do
               strong { name.empty? ? "no #{@group}" : name }
               span(class: "muted") { " #{items.size}" }
+              if @group == "unit" && !name.empty?
+                whitespace
+                a(href: "/items/units/#{name}", class: "items-catalog-link text-xs") { "features" }
+              end
             end
           end
           items.each { row(it) }
@@ -521,7 +526,7 @@ module Views
 
       def facts
         dl(class: "items-facts") do
-          fact("Unit") { plain @item["unit"].to_s }
+          fact("Unit") { @item["unit"] ? a(href: "/items/units/#{@item["unit"]}") { @item["unit"] } : plain("") }
           fact("Created") do
             plain [@item["created"], @item["closed"] && "closed #{@item["closed"]}"].compact.join(", ")
           end
@@ -595,6 +600,122 @@ module Views
               whitespace
               plain commit["subject"].to_s
             end
+          end
+        end
+      end
+    end
+
+    # A unit's feature catalog (FORMAT.md 2.7; chorus features <unit> --json): one compact table in
+    # build order, the first row built first. A row with an item opens it (Enter, a click); a row
+    # without one shows its slug, the id its commits' Chorus-Item: trailer takes. Done and deferred
+    # rows are quieter; what each priority means (chorus.yml's priorities) is said under the table.
+    class Catalog < Phlex::HTML
+      include Parts
+
+      FEATURE_TONES = { "ready" => "good", "deferred" => "warn" }.freeze
+
+      def initialize(unit:, result:, project_detail: nil)
+        @unit = unit
+        @result = result
+        @detail = project_detail
+      end
+
+      def view_template
+        return failure(@result) unless @result&.ok?
+
+        rows = Array(@result.rows)
+        section(class: "items-catalog") do
+          header(class: "items-catalog-head") do
+            h2 do
+              plain "#{@unit}: features"
+            end
+            summary(rows) unless rows.empty?
+          end
+          rows.empty? ? empty : table_of(rows)
+          legend
+        end
+      end
+
+      private
+
+      def summary(rows)
+        c = ChorusUi.catalog_counts(rows)
+        p(class: "muted") do
+          plain "#{c["features"]} features, in build order: #{c["done"]} done, #{c["scheduled"]} scheduled as items"
+          plain ", #{c["deferred"]} deferred" if c["deferred"].positive?
+          plain "."
+        end
+      end
+
+      def empty
+        p(class: "muted items-none") do
+          plain "#{@unit} keeps no feature catalog. A unit keeps one as a "
+          code { "## Features" }
+          plain " section of its file, or as "
+          code { "units/#{@unit}.features.md" }
+          plain ": a table row per feature, in build order (chorus FORMAT.md 2.7)."
+        end
+      end
+
+      def table_of(rows)
+        table(class: "items-list items-catalog-table") do
+          thead do
+            tr do
+              th(scope: "col", class: "num") { "#" }
+              th(scope: "col") { "P" }
+              th(scope: "col") { "Feature" }
+              th(scope: "col") { "Area" }
+              th(scope: "col") { "State" }
+              th(scope: "col") { "Item" }
+            end
+          end
+          tbody { rows.each { row(it) } }
+        end
+      end
+
+      # A row with an item is selectable as the list's rows are (J/K, Enter, S and P act on its item)
+      def row_keys(feature)
+        return {} unless feature["item"]
+
+        { keys_row: "", href: "/items/#{feature["item"]}", id: feature["item"], action: "click->items--items#pick" }
+      end
+
+      def row(feature)
+        tr(class: ChorusUi.quiet?(feature) ? "quiet" : nil, data: row_keys(feature)) do
+          td(class: "num muted") { feature["n"].to_s }
+          td { priority(feature) }
+          td(class: "title") { feature_cell(feature) }
+          td(class: "muted") { feature["area"].to_s }
+          td do
+            badge(feature["state"], FEATURE_TONES.fetch(feature["state"], "mute")) if feature["state"]
+            whitespace
+            progress_badge(feature)
+          end
+          td(class: "id") { feature["item"] ? item_link(feature["item"]) : slug(feature["slug"]) }
+        end
+      end
+
+      def feature_cell(feature)
+        if feature["item"]
+          a(href: "/items/#{feature["item"]}") { feature["feature"] }
+        else
+          span { feature["feature"] }
+        end
+        div(class: "items-what muted") { feature["what"] } if feature["what"]
+      end
+
+      # A row with no item: its slug, the trailer's value its commits carry
+      def slug(slug) = code(title: "Chorus-Item: #{slug}") { slug }
+
+      # What each priority means in this project, when chorus.yml says (project show's priorities)
+      def legend
+        meanings = @detail&.ok? ? (@detail.rows["priorities"] || {}) : {}
+        return if meanings.empty?
+
+        dl(class: "items-facts items-legend") do
+          meanings.sort.each do |n, text|
+            dt { "P#{n}" }
+            dd { text }
           end
         end
       end

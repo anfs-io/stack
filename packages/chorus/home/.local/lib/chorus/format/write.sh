@@ -119,7 +119,7 @@ _fmt_write_open() {
   _fmt_load
   _fmt_find "$1" && [[ "$FOUND" == item ]] ||
     anfs_fail_next "$EX_NOTFOUND" "chorus list" "$1: no item of $(anfs_display "$FMT_SRC") has that id or old name"
-  W_ID="$REPLY" W_FILE="$FMT_SRC/${I_FILE[$REPLY]}" W_UNITS=() W_COMMIT=""
+  W_ID="$REPLY" W_FILE="$FMT_SRC/${I_FILE[$REPLY]}" W_UNITS=() W_EXTRA=() W_COMMIT=""
   _fmt_lines "$W_FILE" || anfs_fail 1 "$(anfs_display "$W_FILE"): its front matter does not close"
 }
 
@@ -146,7 +146,10 @@ _fmt_write_close() {
     anfs_warn "$(anfs_display "$FMT_SRC") is not a git repository: nothing committed"
     return 0
   fi
-  local -a paths=("$W_FILE" ${W_UNITS[@]+"${W_UNITS[@]}"})
+  local -a paths=("$W_FILE")
+  for u in ${W_UNITS[@]+"${W_UNITS[@]}"} ${W_EXTRA[@]+"${W_EXTRA[@]}"}; do
+    _fmt_in "$u" "${paths[*]}" || paths+=("$u")
+  done
   local tr="Chorus-Item: $W_ID" t
   if [[ -n "${CLI_OPT[trailer]:-}" ]]; then
     while IFS= read -r t; do [[ -z "$t" ]] || tr+=$'\n'"$t"; done <<< "${CLI_OPT[trailer]}"
@@ -222,9 +225,11 @@ _fmt_cmd_state() {
   _fmt_write_said "state $from → $to" state "$from" "$to"
 }
 
-# chorus promote <id>: kind plan, and the plan's sections it lacks, below its body
+# chorus promote <id>: kind plan, and the plan's sections it lacks, below its body. A catalog's
+# row (<unit>#<slug>) with no item: _fmt_promote_row
 _fmt_cmd_promote() {
   local ref="$1" from j sec today
+  if [[ "$ref" == *#* && "$ref" != */* ]]; then _fmt_promote_row "$ref"; return; fi
   _fmt_write_open "$ref"
   from="${I_KIND[$W_ID]}"
   local -A has=()
@@ -315,4 +320,117 @@ _fmt_cmd_set() {
   _fmt_fm_set "$field" "$line"
   _fmt_write_close "$W_ID: $field ${value:-unset}" ${units[@]+"${units[@]}"}
   _fmt_write_said "$field ${from:-unset} → ${value:-unset}" "$field" "$from" "$value"
+}
+
+# chorus promote <unit>#<slug>: the row becomes an item (FORMAT.md 2.7), a plan: its title the
+# feature, its Spec the row's What, its unit, priority, area tag (one the unit declares), deferred,
+# state done for a ✓ row, and aka the slug (so a Chorus-Item: <unit>#<slug> trailer stays its); the
+# row's Item cell then names it. One commit: the item, the catalog, the unit's list
+_fmt_promote_row() {
+  local ref="$1" r u id file title today state tags="" line cat q
+  _fmt_source
+  _fmt_require_v2
+  _fmt_load
+  _fmt_rows_load
+  r="${ROW_OF[$ref]:-}"
+  [[ -n "$r" ]] || anfs_fail_next "$EX_NOTFOUND" "chorus features ${ref%%#*}" "$ref: no row of a feature catalog has that slug"
+  if [[ -n "${R_ITEM[$r]}" ]]; then
+    anfs_fail_next 1 "chorus promote ${R_ITEM[$r]}" "$ref is ${R_ITEM[$r]} already (its Item cell)"
+  fi
+  if [[ -n "${AKA[$ref]:-}" ]]; then
+    anfs_fail_next 1 "chorus show ${AKA[$ref]}" "$ref is ${AKA[$ref]}'s old name already: name it in the row's Item cell"
+  fi
+  (( ${R_ITEMCOL[$r]:-0} > 0 )) ||
+    anfs_fail 1 "${R_FILE[$r]}:${R_LINE[$r]}: its table has no Item column, where the item is named: add one (| Item |)"
+  u="${R_UNIT[$r]}" title="${R_FEATURE[$r]}"
+  [[ ${#title} -le 100 ]] || title="${title:0:97}..."
+  _fmt_new_id; id="$REPLY"
+  _fmt_slug "$title"
+  file="$FMT_SRC/items/$id-$REPLY.md"
+  _now; printf -v today '%(%Y-%m-%d)T' "$REPLY"
+  state=draft
+  [[ -z "${R_DONE[$r]}" ]] || state=done
+  [[ -z "${R_AREATAG[$r]}" ]] || ! _fmt_in "${R_AREATAG[$r]}" "${U_TAGS[$u]:-}" || tags="${R_AREATAG[$r]}"
+  [[ -z "${R_DEFER[$r]}" ]] || tags+="${tags:+ }deferred"
+  q="${title//\\/\\\\}"; q="${q//\"/\\\"}"
+  FL=("---" "type: item" "id: $id" "title: \"$q\"" "kind: plan" "state: $state" "unit: $u")
+  [[ -z "${R_PRIO[$r]}" ]] || FL+=("priority: ${R_PRIO[$r]}")
+  [[ -z "$tags" ]] || FL+=("tags: [${tags// /, }]")
+  FL+=("aka: [\"$ref\"]" "created: $today")
+  [[ "$state" != done ]] || FL+=("closed: $today")
+  if [[ -n "${CHORUS_AGENT:-}" ]]; then _now; _rp_iso_now "$REPLY"; FL+=("generated: {by: $CHORUS_AGENT, at: \"$REPLY\"}"); fi
+  FL+=("---" "" "# $title" "" "## Spec" "" "${R_WHAT[$r]:-(to write)}" "")
+  [[ -z "${R_REF[$r]}" ]] || FL+=("Surveyed from: ${R_REF[$r]}." "")
+  FL+=("Row ${R_N[$r]} of [$u's feature catalog](../${R_FILE[$r]}) (\`$ref\`)." ""
+       "Acceptance (to write): When ..., the tool shall ..." "" "## Plan" "" "(to write: the approach, the files to read first, the test spec)" ""
+       "## Tasks" "" "- [ ] T001 (to write)")
+  _fmt_lines_end
+  _fmt_actor
+  _fmt_log_add "- promoted from the catalog's row $ref ($REPLY)"
+  # the row's Item cell
+  cat="$FMT_SRC/${R_FILE[$r]}"
+  line=$(_fmt_row_with_item "$cat" "${R_LINE[$r]}" "${R_ITEMCOL[$r]}" "[$id](../items/${file##*/})") ||
+    anfs_fail 1 "${R_FILE[$r]}:${R_LINE[$r]}: the row could not be read again"
+  anfs_write_atomic "$cat" "$line"$'\n' || anfs_fail 1 "cannot write $(anfs_display "$cat")"
+  W_ID="$id" W_FILE="$file" W_UNITS=() W_EXTRA=("$cat") W_COMMIT=""
+  _fmt_write_close "$id: promoted from $ref" "$u"
+  _fmt_write_said "promoted from $ref" kind "" plan
+}
+
+# FL_END for FL as built (its front matter's closing line)
+_fmt_lines_end() {
+  local j
+  for (( j = 1; j < ${#FL[@]}; j++ )); do [[ "${FL[$j]}" != --- ]] || { FL_END=$j; return 0; }; done
+}
+
+# <file>'s text with line <n>'s cell <k> (a table row's, from 1) set to <text>, on stdout
+_fmt_row_with_item() {
+  FMT_T="$4" awk -v N="$2" -v K="$3" '
+    BEGIN { T = ENVIRON["FMT_T"] }
+    FNR == N {
+      line = $0; gsub(/\\\|/, "\001", line)
+      lead = line; sub(/\|.*/, "", lead)
+      rest = substr(line, length(lead) + 2)
+      n = split(rest, c, "|")
+      if (K > n) exit 1
+      c[K] = " " T " "
+      out = lead "|" c[1]
+      for (i = 2; i <= n; i++) out = out "|" c[i]
+      gsub(/\001/, "\\|", out)
+      print out; next
+    }
+    { print }' "$1"
+}
+
+# chorus verify <id> [--note text]: the person's review of an item (FORMAT.md 2.1's verified): a
+# {by, at} entry added to its verified: list (a block list; one is begun when it has none). The
+# person's, never an agent's: refused under CHORUS_AGENT (77), as chorus skip is. One commit
+_fmt_cmd_verify() {
+  local ref="$1" by at j start=-1 stop=-1 entry
+  if [[ -n "${CHORUS_AGENT:-}" ]]; then
+    anfs_fail 77 "verify is the person's review of what an agent wrote: an agent ($CHORUS_AGENT) does not verify; ask the person to run it"
+  fi
+  _fmt_write_open "$ref"
+  by="${CLI_OPT[by]:-human:${USER:-$(id -un)}}"
+  [[ "$by" =~ ^[A-Za-z0-9_][A-Za-z0-9_.:@/+-]*$ ]] || cli_usage_err "--by: an actor (human:<id>, <harness>/<version>)"
+  _now; _rp_iso_now "$REPLY"; at="$REPLY"
+  entry="  - {by: $by, at: \"$at\"}"
+  for (( j = 1; j < FL_END; j++ )); do
+    if (( start < 0 )); then
+      [[ "${FL[$j]}" =~ ^verified[[:space:]]*: ]] && start=$j
+      continue
+    fi
+    [[ "${FL[$j]}" =~ ^[[:space:]] ]] || { stop=$j; break; }
+  done
+  (( start < 0 || stop >= 0 )) || stop=$FL_END
+  if (( start < 0 )); then
+    FL=("${FL[@]:0:$FL_END}" "verified:" "$entry" "${FL[@]:$FL_END}")
+  elif [[ "${FL[$start]}" =~ ^verified[[:space:]]*:[[:space:]]*$ ]]; then
+    FL=("${FL[@]:0:$stop}" "$entry" "${FL[@]:$stop}")
+  else
+    anfs_fail 1 "$W_ID: its verified: is not a block list (verified:, then - {by, at} lines): change it by hand"
+  fi
+  _fmt_lines_end
+  _fmt_write_close "$W_ID: verified by $by${CLI_OPT[note]:+: ${CLI_OPT[note]}}"
+  _fmt_write_said "verified by $by" verified "" "$at"
 }

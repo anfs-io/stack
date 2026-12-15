@@ -5,6 +5,7 @@
 # --json`; written only by `chorus state|set` as the ui's jobs, through anfs rpc (chorus's
 # package.yml meta.rpc says which verbs). The project is a setting per browser (a cookie, or
 # ?repo=<id>), the first chorus project wsm knows the source of by default, and the page says which.
+# A unit's feature catalog is its own page (/items/units/<unit>: chorus features, in build order).
 # The list and the board are filtered here, over the one list read (lib/filters.rb: the declared
 # filters, the URL is the view), not by passing chorus list its flags: the bar's choices and counts
 # need every item anyway, and one cached read serves the list, the board and every filter change.
@@ -48,6 +49,13 @@ Anfs::Plugin.define("items", label: "Items") do
     r.get "waiting" do
       inbox = plugin.read("anfs", "inbox", "ls")
       page.call("Waiting on you", Views::Items::Waiting.new(result: list.call, inbox:))
+    end
+    # A unit's feature catalog, in build order (chorus features <unit>); what each priority means
+    # from the project's chorus.yml (project show)
+    r.get "units", ChorusUi::ROUTE_UNIT do |unit|
+      rows = project && plugin.read("chorus", "features", unit, "--repo", project.repo)
+      detail = project && plugin.read("chorus", "project", "show", "--repo", project.repo)
+      page.call("#{unit}: features", Views::Items::Catalog.new(unit:, result: rows, project_detail: detail))
     end
     r.get ChorusUi::ROUTE_ID do |id|
       item = project && plugin.read("chorus", "show", id, "--repo", project.repo)

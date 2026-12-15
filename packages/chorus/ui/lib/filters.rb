@@ -30,6 +30,8 @@ module ChorusUi
     ].freeze
     BY_KEY = DECLARED.to_h { [it.key, it] }.freeze
     NONE = "none"
+    # The list's groupings: by state (the default), by unit, by product area (area/ tags)
+    GROUPS = %w[state unit area].freeze
     QUERY_MAX = 200
 
     attr_reader :items, :selected, :negated, :query, :group
@@ -52,7 +54,7 @@ module ChorusUi
       not_keys = words(raw, "not")
       DECLARED.each { pick(it, words(raw, it.key), not_keys) }
       @query = Array(raw["q"]).last.to_s.strip[0, QUERY_MAX]
-      @group = Array(raw["group"]).last == "unit" ? "unit" : "state"
+      @group = GROUPS.find { it == Array(raw["group"]).last } || "state"
     end
 
     # An item's values for a filter: its field's, or none
@@ -99,7 +101,7 @@ module ChorusUi
       pairs = DECLARED.flat_map { |filter| Array(selected[filter.key]).map { [filter.key, it] } }
       pairs += (negated & selected.keys).map { ["not", it] }
       pairs << ["q", query] unless query.empty?
-      pairs << %w[group unit] if group == "unit"
+      pairs << ["group", group] if group != "state"
       pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
     end
 

@@ -1,0 +1,6 @@
+[
+ {"n":1,"unit":"crm","priority":1,"state":"done","progress":"merged","item":"anfs-skck","feature":"Contacts","area":"Records","slug":"crm#contacts","what":"People and companies, merged by email","ref":"Twenty, HubSpot","done":true,"deferred":false,"p":"P1 ✓","file":"/home/me/spaces/anfs-dev/docs/units/crm.md","line":17},
+ {"n":2,"unit":"crm","priority":1,"state":null,"progress":"active","item":null,"feature":"Filters, sort | search","area":"Records","slug":"crm#filters-sort-search","what":"Every list filtered, sorted and searched alike","ref":null,"done":false,"deferred":false,"p":"P1","file":"/home/me/spaces/anfs-dev/docs/units/crm.md","line":18},
+ {"n":3,"unit":"crm","priority":null,"state":"deferred","progress":null,"item":null,"feature":"Duplicate merge","area":"Records","slug":"crm#duplicate-merge","what":null,"ref":null,"done":false,"deferred":true,"p":"Deferred","file":"/home/me/spaces/anfs-dev/docs/units/crm.md","line":19},
+ {"n":4,"unit":"crm","priority":2,"state":null,"progress":null,"item":null,"feature":"Deal outcome","area":"pipeline","slug":"crm#deal-outcome","what":"Won or lost, and why","ref":null,"done":false,"deferred":false,"p":"P2","file":"/home/me/spaces/anfs-dev/docs/units/crm.md","line":24}
+]

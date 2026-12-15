@@ -339,8 +339,12 @@ _rp_docs_facts() {
   if (( end >= REPLY - 60 )); then
     uncommitted=$(git -C "$dir" status --porcelain 2>/dev/null | grep -vc ' reports/' || true)
   fi
+  # the decision records' directory: chorus.yml's adr.dir (FORMAT.md 2.6), else adr/
+  local adrdir=adr
+  [[ ! -f "$dir/chorus.yml" ]] || adrdir=$(yq -r '.adr.dir // "adr"' "$dir/chorus.yml" 2>/dev/null) || adrdir=adr
+  adrdir="${adrdir%/}"
   jq -n --arg p "$dir" --arg base "${base:0:7}" --arg head "${head:0:7}" --argjson unc "${uncommitted:-0}" \
-    --argjson units "$units" --arg kind "$kind" \
+    --argjson units "$units" --arg kind "$kind" --arg adr "${adrdir:-adr}/" \
     --rawfile diff "$tmp/diff" --rawfile msh "$tmp/ms-head" \
     --rawfile msb "$tmp/ms-base" --rawfile deliv "$tmp/deliverable" \
     --rawfile ddiff "$tmp/deliv-diff" "$_RP_JQ_DOCS"
@@ -353,7 +357,7 @@ def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
 def norm: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
 def boldtitle: (capture("\\*\\*(?<t>[^*]+)\\*\\*") | .t) // null;
 def kindof: if test("^notes/") then "note" elif test("^reviews/") or test("review[^/]*\\.md$") then "review"
-  elif test("^adr/") then "adr" elif test("^items/[^/]+\\.log\\.md$") then "log" elif test("^items/[^/.]+\\.md$") then "item"
+  elif test("^adr/") or startswith($adr) then "adr" elif test("^items/[^/]+\\.log\\.md$") then "log" elif test("^items/[^/.]+\\.md$") then "item"
   elif test("^items/") then "attachment" elif test("^units/[^/.]+\\.md$") then "unit" else "doc" end;
 def itemid: capture("^items/(?<i>[a-z][a-z0-9]*-[0-9a-z]+)") | .i;
 rows($diff) as $R |

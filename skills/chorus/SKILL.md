@@ -30,8 +30,10 @@ project you are in; its check stops (or warns about) a change on a governed repo
   later (a bug in a tool, a loose end, a decision made) is a new item in the project's source
   (`chorus new item --kind bug|idea|task --unit <unit> <title>`), so the next session finds it.
 - **Commits carry the item**: the trailer `Chorus-Item: <id>` on every commit for an item, in
-  every repo; that is how its progress is known (never write progress by hand). In the source,
-  commit only your paths: `git commit --only -m ... -- <paths>`, never `-a`.
+  every repo; that is how its progress is known (never write progress by hand). Work on a row of
+  a unit's feature catalog that has no item carries the row's slug, `Chorus-Item: <unit>#<slug>`
+  (`chorus features <unit>`); `chorus promote <unit>#<slug>` makes it an item when it needs one.
+  In the source, commit only your paths: `git commit --only -m ... -- <paths>`, never `-a`.
 - **What waits on the person** is `needs: person` in the item's front matter, and the step under
   the marker `**Needs the person:**` in its body. When the step is taken, take `needs` off; when
   the work is done, `state: done`.

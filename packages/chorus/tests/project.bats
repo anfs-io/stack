@@ -50,7 +50,7 @@ Repos:
 Reported:
   - stack  (~/stack)" ]
   run chorus project show --repo acme/docs --json
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "project,file,level,level_from,prefix,source,repos,report_repos,unresolved" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "project,file,level,level_from,prefix,source,repos,report_repos,unresolved,planned,priorities,adr" ]
   [ "$(jf "$output" '.repos[0] | [.id, .path, .common] | join(",")')" = "core,$HOME/core,$HOME/core/.git" ]
   [ "$(jf "$output" '.source.id')" = acme/docs ]
   [ "$(jf "$output" '.level_from')" = file ]
