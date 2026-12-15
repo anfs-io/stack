@@ -59,7 +59,15 @@ stub() {
 @test "help lists the commands, and an unknown one is a usage error" {
   run "$RFS" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"mount, up [-a] [label...]"* ]]
+  [[ "$output" == *"Commands:"* ]]
+  [[ "$output" == *"mount, up "*"Mount what is not mounted yet"* ]]
+  # a summary is one line; the rest is the command's own --help
+  [[ "$output" == *"add  "*"Define a mount"$'\n'* ]]
+  [[ "$output" == *"cd  "*"Change to a mountpoint, mounting it first"$'\n'* ]]
+  run "$RFS" mount -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: remotefs mount [FLAGS] [LABEL…]"* ]]
+  [[ "$output" == *"-a, --all"* ]]
   run "$RFS" bogus
   [ "$status" -eq 64 ]
 }
