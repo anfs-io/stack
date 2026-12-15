@@ -35,6 +35,12 @@ project you are in; its check stops (or warns about) a change on a governed repo
 - **What waits on the person** is `needs: person` in the item's front matter, and the step under
   the marker `**Needs the person:**` in its body. When the step is taken, take `needs` off; when
   the work is done, `state: done`.
+- **Never drop a commit when you sync.** Never `git reset --hard` or `git reset --keep` a clone
+  onto its upstream (a source, a worktree, the project's source, runtime) while its branch has
+  commits the upstream lacks (`git log @{u}..HEAD`; `anfs src ls`'s AHEAD): push them, or keep
+  them on a branch (`git branch <name> <sha>`) first. When a sync would drop commits, stop and
+  ask the person. `anfs src update` keeps them itself (it rebases only when that is clean) and
+  ends with `<source>: N unpushed`: say those to the person.
 - Run `chorus lint` after changing the source; fix what it flags.
 - A warn (the project's level) does not stop the change, but it is against how the project works:
   say so to the person.
