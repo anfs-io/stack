@@ -335,6 +335,23 @@ status` says whether it is loaded and when; `chorus timer remove` unloads and de
 their command lines the report's and the timer's commands and the config group are not declared
 (check.bats's timing test: under 50 ms).
 
+## Notifications from every host (chorus notify)
+
+With the chorus stack, the bus joins hosts (core/nats: a hub and its leaves, units/remote-agents
+03). `chorus-notify`, a user service written at install (launchd `io.anfs.chorus-notify`, systemd
+`chorus-notify.service`, after the bus), runs `chorus notify run`: a durable consumer,
+`chorus-notify-<host>`, on the stream `ANFS` (the hub's, through its JetStream domain, on a leaf),
+filtered to the types of `CHORUS_NOTIFY_EVENTS`, as the bus's reader user. Each event from a host
+of `CHORUS_NOTIFY_HOSTS` (empty: every host) becomes one OS notification (osascript, notify-send;
+`CHORUS_NOTIFY_CMD` in their place) naming the next command:
+
+    chorus: a report filed on mbp2
+    r-20261215-1: the build is red. Next: anfs report show r-20261215-1 --host mbp2
+
+Once each: the ids notified are kept in `$XDG_STATE_HOME/chorus/notify.seen`. `CHORUS_NOTIFY=off`
+writes no service. `chorus notify status` shows the service, the bus it reads and the settings;
+`chorus notify handle -v` notifies the event lines on its stdin, as run does, and says why not.
+
 ## Tests
 
 `bats packages/chorus/tests </dev/null`, against the installed core libraries (or
