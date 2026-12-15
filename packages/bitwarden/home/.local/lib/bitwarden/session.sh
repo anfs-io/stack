@@ -68,6 +68,47 @@ bitwarden_need_bw() {
   command -v bw >/dev/null 2>&1 || { echo "bitwarden: bw is not installed (ppm install bitwarden)" >&2; return 69; }
 }
 
+# --- fnox's version --------------------------------------------------------------------------------
+
+# The oldest fnox this package works with (package.yml's meta.fnox.min, read where this library
+# really lives), into REPLY; empty when it cannot be read
+bitwarden_fnox_min() {
+  local lib
+  REPLY=""
+  lib=$(cd -P -- "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd -P) || return 0
+  REPLY=$(yq -r '.meta.fnox.min // ""' "${lib%/home/.local/lib/bitwarden}/package.yml" 2>/dev/null) || REPLY=""
+}
+
+# The fnox on PATH's version (`fnox 1.52.0`), into REPLY; empty: none, or it said no version
+bitwarden_fnox_version() {
+  REPLY=""
+  command -v fnox >/dev/null 2>&1 || return 0
+  [[ "$(fnox --version 2>/dev/null)" =~ ([0-9]+(\.[0-9]+)+) ]] && REPLY="${BASH_REMATCH[1]}"
+  return 0
+}
+
+# True when version <a> is older than <b> (dotted numbers; a missing part is 0)
+bitwarden_version_lt() {
+  local -a a b
+  local i x y
+  IFS=. read -ra a <<< "$1"
+  IFS=. read -ra b <<< "$2"
+  for (( i = 0; i < ${#a[@]} || i < ${#b[@]}; i++ )); do
+    x=$((10#${a[i]:-0})) y=$((10#${b[i]:-0}))
+    (( x == y )) || return $(( x > y ))
+  done
+  return 1
+}
+
+# True when the fnox on PATH is older than the minimum; REPLY its version, BW_FNOX_MIN the
+# minimum. False when either is unknown (no fnox is bitwarden_need's, not this)
+bitwarden_fnox_old() {
+  bitwarden_fnox_min
+  BW_FNOX_MIN="$REPLY"
+  bitwarden_fnox_version
+  [[ -n "$REPLY" && -n "$BW_FNOX_MIN" ]] && bitwarden_version_lt "$REPLY" "$BW_FNOX_MIN"
+}
+
 # --- the keychain ---------------------------------------------------------------------------------
 
 # fnox on the private keychain config. Usage: _bitwarden_kc_fnox <fnox args...>

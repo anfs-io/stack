@@ -7,6 +7,8 @@
 # network, no service manager. vsm's plugin: tests/vsm-plugin.bats.
 # Run: bats packages/bitwarden/tests/bitwarden.bats </dev/null
 
+bats_require_minimum_version 1.5.0
+
 unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
 
 not() { ! "$@"; }
@@ -82,6 +84,7 @@ S
   cat > "$d/fnox" <<'S'
 #!/usr/bin/env bash
 echo "fnox $*" >> "$BWT/fnox.log"
+[[ "$*" != --version ]] || echo "fnox $(cat "$BWT/fnox-version" 2>/dev/null || echo 1.53.0)"
 S
   cat > "$d/systemctl" <<'S'
 #!/usr/bin/env bash
@@ -166,9 +169,45 @@ logged_in() { echo "${2:-ada@example.com}" > "$BWT/login-${1:-default}"; }
   logged_in
   run "$TOOL" status --json
   [ "$status" -eq 0 ]
-  [ "$(yq -p json -r 'keys | join(",")' <<< "$output")" = "account,profile,state,until,left,server,agent,api_key" ]
+  [ "$(yq -p json -r 'keys | join(",")' <<< "$output")" = "account,profile,state,until,left,server,agent,api_key,fnox" ]
   [ "$(yq -p json -r '.account + " " + .state + " " + .api_key' <<< "$output")" = "ada@example.com locked none" ]
   not grep -q 'session=sess' "$BWT/bw.log"
+}
+
+@test "fnox: the package declares the oldest it works with; status warns on an older one, naming the upgrade" {
+  [ "$(yq -r '.meta.fnox.min' "$PKG/package.yml")" = 1.53.0 ]
+  run "$TOOL" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Fnox: 1.53.0"* && "$output" != *warning* ]]
+  echo 1.52.0 > "$BWT/fnox-version"
+  run --separate-stderr "$TOOL" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Fnox: 1.52.0 (older than 1.53.0: ppm upgrade fnox)"* ]]
+  [[ "$stderr" == *"warning: fnox 1.52.0 is older than 1.53.0, which a Bitwarden provider with a collection needs: ppm upgrade fnox"* ]]
+  # --json: the version alone; the warning stays on stderr
+  run --separate-stderr "$TOOL" status --json
+  [ "$(yq -p json -r '.fnox' <<< "$output")" = 1.52.0 ]
+  [[ "$stderr" == *"ppm upgrade fnox"* ]]
+  # newer, by number not by text
+  echo 1.100.0 > "$BWT/fnox-version"
+  run --separate-stderr "$TOOL" status
+  [[ "$stderr" != *warning* ]]
+  # no fnox: no version, no warning
+  rm "$T/stub/fnox"
+  run --separate-stderr "$TOOL" status --json
+  [ "$(yq -p json -r '.fnox' <<< "$output")" = null ]
+  [[ "$stderr" != *warning* ]]
+}
+
+@test "version order: by number, a missing part is 0" {
+  source "$PKG/home/.local/lib/bitwarden/session.sh"
+  bitwarden_version_lt 1.52.0 1.53.0
+  bitwarden_version_lt 1.9 1.53.0
+  not bitwarden_version_lt 1.53.0 1.53.0
+  not bitwarden_version_lt 1.53 1.53.0
+  not bitwarden_version_lt 1.100.0 1.53.0
+  not bitwarden_version_lt 2.0.0 1.53.0
+  bitwarden_version_lt 1.53.0 1.53.1
 }
 
 @test "unlock: needs a terminal (77) and a login; bw asks, the session goes to the keychain, never a file or argv" {

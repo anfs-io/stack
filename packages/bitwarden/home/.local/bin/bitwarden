@@ -38,10 +38,14 @@ CLI_DESCRIPTION="Your Bitwarden login and its session, for vsm and fnox"
 CLI_COMMON="status unlock lock login"
 
 _bw_profile_opt=(--opt "--profile PROFILE: bw's login to use (default: BITWARDEN_PROFILE, else default)")
-cli_cmd status "Locked or unlocked, and until when" \
+cli_cmd status "Locked or unlocked, and until when
+
+The account, its state and when its session ends, the agent and the API key;
+and the fnox that resolves the secrets: one older than the package needs
+(package.yml's meta.fnox.min) is a warning naming the upgrade." \
   "${_bw_profile_opt[@]}" \
   --example "bitwarden status" \
-  --detail "account profile state until left server agent api_key:API_key"
+  --detail "account profile state until left server agent api_key:API_key fnox"
 cli_cmd unlock "Unlock: bw asks your master password; kept until it ends
 
 bw itself asks for the master password (never kept). Its session is kept in this
@@ -188,6 +192,14 @@ cmd_status() {
   anfs_field server "$BW_ST_SERVER"
   anfs_field agent "$agent"
   anfs_field api_key "$key"
+  # fnox resolves the secrets: one older than package.yml's meta.fnox.min breaks a provider with a
+  # collection (vsm's provider per vault). The note and a warning name the upgrade
+  if bitwarden_fnox_old; then
+    anfs_field fnox "$REPLY" "older than $BW_FNOX_MIN: ppm upgrade fnox"
+    anfs_warn "fnox $REPLY is older than $BW_FNOX_MIN, which a Bitwarden provider with a collection needs: ppm upgrade fnox"
+  else
+    anfs_field fnox "$REPLY"
+  fi
   anfs_detail
 }
 

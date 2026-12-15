@@ -82,6 +82,15 @@ manages it; with no organization or several it says to make it in the web vault.
 moves an item between two shared folders of one organization (`bw edit item-collections`; its id
 stays) and rewrites the secrets' provider. bw has no description for a collection: no stamp.
 
+## fnox's version
+
+A provider with a collection (vsm's provider per vault) needs fnox 1.53.0 or newer (older ones
+pass `--collectionid` to `bw get`, which refuses it: jdx/fnox#1376). The package declares it,
+`meta.fnox.min` in its package.yml (`ppm list --meta fnox.min --json` for a reader), and `bitwarden
+status` shows the fnox it runs on, with a warning naming `ppm upgrade fnox` when it is older. When
+mise's cached list of versions does not have the new one yet: `MISE_FETCH_REMOTE_VERSIONS_CACHE=0
+ppm upgrade fnox`.
+
 ## Settings
 
 `~/.config/bitwarden/bitwarden.env`: `BITWARDEN_SESSION_TTL`, `BITWARDEN_PROFILE`,
