@@ -6,9 +6,9 @@
 .items-toolbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 14px; }
 .key-button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text); cursor: pointer; }
-.items-filter { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin: 0 0 10px; }
-.items-filter a[aria-current] { font-weight: 600; }
-.items-filter input { min-width: 280px; }
+
+/* The filter bar (Views::Items::FilterBar) is ruby_ui's components on Tailwind's utilities (core/ui) */
+.items-none { margin: 18px 0; }
 
 .items-list { width: 100%; border-collapse: collapse; background: var(--surface); }
 .items-list td, .items-list th { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: left; }

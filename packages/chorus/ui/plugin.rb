@@ -5,6 +5,9 @@
 # --json`; written only by `chorus state|set` as the ui's jobs, through anfs rpc (chorus's
 # package.yml meta.rpc says which verbs). The project is a setting per browser (a cookie, or
 # ?repo=<id>), the first chorus project wsm knows the source of by default, and the page says which.
+# The list and the board are filtered here, over the one list read (lib/filters.rb: the declared
+# filters, the URL is the view), not by passing chorus list its flags: the bar's choices and counts
+# need every item anyway, and one cached read serves the list, the board and every filter change.
 require_relative "lib/chorus_ui"
 
 Anfs::Plugin.define("items", label: "Items") do
@@ -20,8 +23,16 @@ Anfs::Plugin.define("items", label: "Items") do
     projects, failed = ChorusUi.projects(plugin)
     asked = r.params["repo"] || r.cookies["anfs_items_repo"]
     project = ChorusUi.choose(projects, asked)
-    page = ->(title, view) { plugin_page(title, Views::Items::Page.new(project:, projects:, failed:, view:)) }
+    page = lambda do |title, view, bar = nil|
+      plugin_page(title, Views::Items::Page.new(project:, projects:, failed:, view:, bar:))
+    end
     list = -> { project && plugin.read("chorus", "list", "--repo", project.repo) }
+    # The filter bar's view of the list (lib/filters.rb): the query string, over the items read
+    filtered = lambda do |path, title, view|
+      result = list.call
+      filters = ChorusUi::Filters.parse(r.query_string, result&.ok? ? Array(result.rows) : [])
+      page.call(title, view.new(result:, filters:, path:), Views::Items::FilterBar.new(filters:, path:))
+    end
 
     # The setting: which project, kept per browser
     r.get "project" do
@@ -32,10 +43,8 @@ Anfs::Plugin.define("items", label: "Items") do
       r.redirect(r.params["back"].to_s.start_with?("/items") ? r.params["back"] : "/items")
     end
 
-    r.is do
-      page.call("Items", Views::Items::List.new(result: list.call, group: r.params["group"], query: r.params["q"].to_s))
-    end
-    r.get("board") { page.call("Board", Views::Items::Board.new(result: list.call)) }
+    r.is { filtered.call("/items", "Items", Views::Items::List) }
+    r.get("board") { filtered.call("/items/board", "Board", Views::Items::Board) }
     r.get "waiting" do
       inbox = plugin.read("anfs", "inbox", "ls")
       page.call("Waiting on you", Views::Items::Waiting.new(result: list.call, inbox:))

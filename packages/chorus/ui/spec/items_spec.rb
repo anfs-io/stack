@@ -32,7 +32,7 @@ RSpec.describe "the Items plugin" do
   def body = last_response.body
 
   describe "the list" do
-    it "groups by state (ready, draft, done), the highest priority first, with the filter's tokens" do
+    it "groups by state (ready, draft, done), the highest priority first" do
       get "/items"
 
       expect(last_response).to be_ok
@@ -41,8 +41,6 @@ RSpec.describe "the Items plugin" do
       expect(groups).to eq(%w[ready draft done])
       ready = body[%r{rowgroup"><strong>ready.*?</tbody>}m]
       expect(ready.scan(/data-id="([^"]+)"/).flatten.first).to eq("anfs-skck") # P0 first
-      expect(body).to include('data-tokens="state:ready kind:plan unit:toolkit-api needs:person priority:0 ' \
-                              'progress:active"')
       expect(body).to include('data-href="/items/anfs-skck"',
                               'data-branch="anfs-skck-a-linear-style-ui-over-chorus-items-for"')
       expect(reads).to include(["chorus", "list", "--repo", repo])
@@ -70,6 +68,121 @@ RSpec.describe "the Items plugin" do
       expect(body).to include('id="items-state-form" method="post" action="/items/action"',
                               '<input type="hidden" name="repo" value="anfs-dev/docs">',
                               'name="state" value="dropped" disabled', 'name="priority" value="0" disabled')
+    end
+  end
+
+  describe "the filter bar" do
+    def ids = body.scan(/<tr data-keys-row="" data-href="[^"]+" data-id="([^"]+)"/).flatten
+
+    def checked(key) = body.scan(/name="#{key}" value="([^"]+)" checked>/).flatten
+
+    it "is a GET form that reloads the page's frame and advances the URL, F, /, Apply for no JS" do
+      get "/items"
+
+      expect(body).to include('<turbo-frame id="items-page" target="_top">',
+                              '<form method="get" action="/items" class="items-filters mb-3" ' \
+                              'data-turbo-frame="items-page" data-turbo-action="advance" ' \
+                              'data-controller="items--filters"',
+                              'data-key="f" data-key-label="Add a filter"', 'data-controller="ruby-ui--combobox"',
+                              'data-action="ruby-ui--combobox#togglePopover"', "data-keys-filter",
+                              'data-items--filters-target="apply">Apply</button>', "12 items")
+      expect(body).to match(/<input type="search" [^<]*data-keys-filter=""[^<]*name="q" value=""/)
+      expect(body).not_to include("items-chip-key", ">Clear<")
+    end
+
+    it "offers every declared filter, its choices from the items, with how many each would show" do
+      get "/items"
+
+      menu = body[%r{data-ruby-ui--combobox-target="popover".*?No filter matches</div>}m]
+      expect(menu.scan(/role="group" label="(\w+)"/).flatten).to eq(%w[State Kind Unit Priority Needs Assignee Tags])
+      choices = ->(key) { menu.scan(/name="#{key}" value="([^"]+)"/).flatten }
+      expect(choices.call("state")).to eq(%w[draft ready done dropped])
+      expect(choices.call("kind")).to eq(%w[bug idea plan task])
+      expect(choices.call("priority")).to eq(%w[0 1 2 3 4 none])
+      expect(choices.call("needs")).to eq(%w[person none])
+      expect(choices.call("assignee")).to eq(%w[none])
+      expect(choices.call("tags")).to eq(%w[now-units toolkit none])
+      count = ->(text, n) { %r{data-text="#{text}"[^>]*><span>[^<]+</span><span class="items-choice-count[^"]*">#{n}<} }
+      expect(menu).to match(count.call("State: ready", 4)).and match(count.call("Priority: P0", 1))
+      # a choice nothing would show is muted
+      expect(menu).to match(/text-muted-foreground" role="option" [^<]*><input [^<]*data-text="State: dropped"/)
+    end
+
+    it "filters server-side: several values of one filter any, filters all, chips for each" do
+      get "/items?state=ready&state=draft&kind=bug,task"
+
+      expect(ids).to contain_exactly("anfs-1whd", "anfs-2erw", "anfs-ox8c", "anfs-dj40", "anfs-j0ud", "anfs-0a2f")
+      expect(checked("state")).to eq(%w[draft ready])
+      expect(checked("kind")).to eq(%w[bug task])
+      expect(body).to include('text-muted-foreground">State</span>', ">is any of</a>", ">draft, ready</button>",
+                              'text-muted-foreground">Kind</span>', "6 of 12 items",
+                              'href="/items?kind=bug&kind=task" class="items-chip-x',
+                              'href="/items?state=draft&state=ready&kind=bug&kind=task&not=state" ' \
+                              'class="items-chip-op')
+      expect(body).to match(%r{<a href="/items" [^>]*items-clear[^>]*data-turbo-frame="items-page"[^>]*>Clear</a>})
+      # the counts on a filter's choices hold the other filters: bugs and tasks by state
+      expect(body).to match(%r{data-text="State: done"[^>]*><span>done</span><span class="items-choice-count[^"]*">1<})
+    end
+
+    it "negates a filter with not=<key> or chorus's ^, and matches none (no value)" do
+      get "/items?state=done&not=state&priority=none"
+      expect(ids.size).to eq(8)
+      expect(body).to include(">is not</a>", '<input type="hidden" name="not" value="state">')
+
+      get "/items?state=^done,dropped&needs=person"
+      expect(ids).to contain_exactly("anfs-skck", "anfs-dj40", "anfs-j0ud")
+    end
+
+    it "searches the id and title, every word" do
+      get "/items?q=LINEAR%20ui"
+      expect(ids).to eq(["anfs-skck"])
+
+      get "/items?q=anfs-1whd"
+      expect(ids).to eq(["anfs-1whd"])
+    end
+
+    it "reads only declared params and values that are a filter's choices; the rest never reaches the page" do
+      get "/items?state=active&state=%3Cscript%3E&unit=CHORUS&evil=1&q=#{"x" * 300}"
+
+      expect(checked("state")).to be_empty
+      expect(checked("unit")).to eq(["chorus"])
+      expect(body).not_to include("<script>", "evil")
+      expect(body).to include("maxlength=\"200\"", "No item matches.")
+      expect(body).not_to include("x" * 201)
+    end
+
+    it "keeps the filters across List and Board, and the grouping" do
+      get "/items?unit=chorus&group=unit"
+
+      expect(body).to include('<a href="/items/board?unit=chorus&group=unit">Board</a>',
+                              '<input type="hidden" name="group" value="unit">',
+                              'href="/items?unit=chorus" data-turbo-frame="items-page" ' \
+                              'data-turbo-action="advance" class="aria-[current=true]:font-semibold">state')
+      expect(body.scan(%r{scope="rowgroup"><strong>([\w-]+)</strong>}).flatten).to eq(["chorus"])
+    end
+
+    it "filters the board's columns" do
+      get "/items/board?kind=bug"
+
+      columns = body.scan(/<section class="items-column items-column-(\w+)"><h2>[^<]+<span class="muted"> (\d+)/).to_h
+      expect(columns).to eq("draft" => "0", "ready" => "2", "active" => "0", "done" => "1")
+      expect(body).to include('action="/items/board" class="items-filters', "3 of 12 items")
+      expect(body).not_to include("items-group-by")
+    end
+  end
+
+  describe "the filters' model (ChorusUi::Filters)" do
+    let(:items) { fixture("list.json") }
+
+    it "takes repeated and comma values, case-insensitively, as the choice is written" do
+      filters = ChorusUi::Filters.parse("state=READY,draft&state=ready&tags=Toolkit", items)
+
+      expect(filters.selected).to eq("state" => %w[draft ready], "tags" => ["toolkit"])
+      expect(filters.href("/items")).to eq("/items?state=draft&state=ready&tags=toolkit")
+    end
+
+    it "takes a query string it cannot parse as no filter" do
+      expect(ChorusUi::Filters.parse("q=%E0%A4%A&state=%", items).any?).to be(false)
     end
   end
 

@@ -432,12 +432,27 @@ verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "pro
 
 | Page | Path | What |
 |---|---|---|
-| List | `/items` | every item grouped by state (`?group=unit`: by unit), the highest priority first; kind, progress, tasks, needs-you badges; the filter (`state:ready needs:person kind:bug unit:chorus tag:x`) |
-| Board | `/items/board` | draft, ready, active (derived from git: read only), done (the latest 30) |
+| List | `/items` | the filtered items grouped by state (`?group=unit`: by unit), the highest priority first; kind, progress, tasks, needs-you badges |
+| Board | `/items/board` | the filtered items: draft, ready, active (derived from git: read only), done (the latest 30) |
 | Item | `/items/<id>` | the fields, what waits on the person, tasks, blocked by and blocks, branches, its sections as Markdown, a timeline of its commits (`show --json`'s `commit_log`) and its Log |
 | Waiting on you | `/items/waiting` | `needs: person` items not done or dropped, with their line, and `anfs inbox ls`; its count is in the nav |
 
-Keys (`?` lists them): J/K move, Enter opens, `/` filters, S sets the state (draft, ready, done,
+**The filter bar** (List and Board, the same filters; core/ui's Tailwind and ruby_ui): a chip per
+filter in use (its × removes it, its word toggles is / is not, its values open the menu at it),
+Add filter (F: a combobox of every filter's choices, grouped, searched as typed, ↑↓ Enter, each with
+how many items it would show given the other filters), a search over id and title (`/`), the count,
+Clear. Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`), not by passing chorus
+its flags: the choices and counts need every item anyway, and one cached read serves every change.
+The filters are declared once (state, kind, unit, priority, needs, assignee, tags), only declared
+params are read and a value must be one of its filter's choices (from the items; `none`: no value),
+so nothing else reaches a match or a link. **The URL is the view** (share it, bookmark it: saved
+views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit` (repeated or comma lists;
+`not=<key>` or chorus's leading `^` negates; filters AND). The bar is a GET form reloading the page's
+Turbo frame with `data-turbo-action="advance"` (the address bar and Back follow); a change sends it,
+the search after a pause, and the focus (and the open menu) come back after; without JS its Apply
+button sends it.
+
+Keys (`?` lists them): J/K move, Enter opens, `/` searches, F adds a filter, S sets the state (draft, ready, done,
 dropped), P the priority (0-4), ⌘K every verb for the selection, ⌘. copies the id, ⌘⇧. the
 branch name (`<id>-<slug>`, a branch chorus derives progress from), Esc goes back. A write is one
 job (Activity) running `chorus state <id> <state> --repo <repo>` or `chorus set <id> priority <n>
@@ -448,7 +463,8 @@ The project is chorus's `--repo <wsm repository id>`: a setting per browser (the
 cookie; `?repo=anfs-dev/docs` too), by default the first project chorus found (`project list`)
 whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
 page says which. Its specs, with the ui's bundle and recorded `chorus`/`wsm` JSON
-(`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`.
+(`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`; the filter bar's JS:
+`node --test ui/spec/js`.
 
 ## Tests
 

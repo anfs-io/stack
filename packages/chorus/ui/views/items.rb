@@ -4,7 +4,9 @@ module Views
   # The Items plugin's pages (plugin.rb): Page is the frame (project, tabs, keys, the menus that
   # write), List, Board, Item and Waiting what goes in it. Rows and cards are data-keys-row (J/K,
   # Enter: the ui's keys controller); public/items_controller.js keeps the selection for S, P, ⌘K,
-  # ⌘. and ⌘⇧., public/palette_controller.js is ⌘K.
+  # ⌘. and ⌘⇧., public/palette_controller.js is ⌘K. List and Board have the filter bar (FilterBar,
+  # lib/filters.rb; public/filters_controller.js): the page is one Turbo frame, which the bar's form
+  # and links reload, advancing the address bar, so the URL is always the view.
   module Items
     STATE_TONES = { "ready" => "good", "draft" => "mute", "done" => "mute", "dropped" => "mute" }.freeze
     PROGRESS_TONES = { "active" => "warn", "merged" => "good" }.freeze
@@ -47,32 +49,45 @@ module Views
     class Page < Phlex::HTML
       include Parts
 
-      TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"]].freeze
+      register_element :turbo_frame
 
-      def initialize(project:, projects:, failed:, view:)
+      TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"]].freeze
+      FILTERED = ["/items", "/items/board"].freeze
+
+      # bar: the filter bar (List and Board), nil elsewhere
+      def initialize(project:, projects:, failed:, view:, bar: nil)
         @project = project
         @projects = projects
         @failed = failed
         @view = view
+        @bar = bar
+        @filters = bar&.filters
       end
 
       def view_template
         section(id: "items", data: { controller: "items--items", items__items_repo_value: @project&.repo }) do
-          header(class: "page-head items-head") do
-            h1 { "Items" }
-            project_setting
-            nav(class: "items-tabs") { TABS.each { |label, href| a(href:) { label } } }
-          end
-          render Views::PluginFlash.new
-          next no_project unless @project
+          # The bar's form and links reload this frame (data-turbo-frame); everything else leaves it
+          turbo_frame(id: FilterBar::FRAME, target: "_top") do
+            header(class: "page-head items-head") do
+              h1 { "Items" }
+              project_setting
+              nav(class: "items-tabs") { TABS.each { |label, href| a(href: tab(href)) { label } } }
+            end
+            render Views::PluginFlash.new
+            next no_project unless @project
 
-          toolbar
-          render @view
-          menus
+            toolbar
+            render @bar if @bar
+            render @view
+            menus
+          end
         end
       end
 
       private
+
+      # List and Board keep the filters between them
+      def tab(href) = @filters && FILTERED.include?(href) ? @filters.href(href) : href
 
       # Which project, said; another is a GET that sets the cookie
       def project_setting
@@ -156,7 +171,9 @@ module Views
             command("Copy the id", type: "button", data: { action: "items--items#copyId" })
             command("Copy the branch name", type: "button", data: { action: "items--items#copyBranch" })
             command("Open", type: "button", data: { action: "items--items#open" })
-            TABS.each { |label, href| li { a(href:, data: { items__palette_target: "command" }) { "Go to #{label}" } } }
+            TABS.each do |label, href|
+              li { a(href: tab(href), data: { items__palette_target: "command" }) { "Go to #{label}" } }
+            end
           end
         end
       end
@@ -173,40 +190,179 @@ module Views
       end
     end
 
-    # Every item, grouped by state (or ?group=unit), sorted by priority; the ui's filter
-    # (key:value words: state:ready kind:bug needs:person unit:chorus tag:x)
-    class List < Phlex::HTML
+    # The bar (Page), on ruby_ui's components (core/ui's Tailwind): chips (Badge) for the filters in
+    # use, each removed by its ×, is / is not toggled by its word, its values found in the menu by a
+    # click; Add filter (F), a Combobox of every declared filter's choices (from the items, with how
+    # many each would show), searched as typed, ↑↓ and Enter; the search over id and title (/); the
+    # count, Clear, and on the list Group by. A GET form: without JS the Apply button sends it; with
+    # JS (filters_controller.js) a change sends it, the search after a pause, and Apply goes.
+    class FilterBar < Phlex::HTML
       include Parts
+      include RubyUI
 
-      def initialize(result:, group: nil, query: "")
-        @result = result
-        @group = group == "unit" ? "unit" : "state"
-        @query = query
+      FRAME = "items-page"
+      LINK = { turbo_frame: FRAME, turbo_action: "advance" }.freeze
+      CHIP_PART = "px-2 py-0.5 border-l border-border text-muted-foreground hover:bg-accent hover:text-foreground " \
+                  "hover:no-underline"
+
+      attr_reader :filters
+
+      def initialize(filters:, path:)
+        @filters = filters
+        @path = path
       end
 
       def view_template
-        return failure(@result) unless @result&.ok?
-
-        div(data: { controller: "filter" }) do
-          div(class: "items-filter") do
-            input(type: "search", name: "q", value: @query, autocomplete: "off",
-                  placeholder: "Filter, e.g. state:ready needs:person kind:bug",
-                  data: { filter_target: "input", action: "input->filter#apply" })
-            span(class: "muted", data: { filter_target: "count" })
-            span(class: "muted") { "Group by" }
-            a(href: "/items", aria_current: (@group == "state" ? "true" : nil)) { "state" }
-            a(href: "/items?group=unit", aria_current: (@group == "unit" ? "true" : nil)) { "unit" }
-          end
-          table(class: "items-list") do
-            ChorusUi.group(Array(@result.rows), @group).each { |name, items| group(name, items) }
+        form(method: "get", action: @path, class: "items-filters mb-3", **form_data) do
+          (@filters.negated & @filters.selected.keys).each { input(type: "hidden", name: "not", value: it) }
+          input(type: "hidden", name: "group", value: "unit") if @filters.group == "unit"
+          div(class: "flex flex-wrap items-center gap-2") do
+            @filters.active.each { |filter, values| chip(filter, values) }
+            add_filter
+            search
+            span(class: "items-count text-xs text-muted-foreground") { count }
+            clear if @filters.any?
+            group_by if @path == "/items"
+            Button(type: :submit, variant: :secondary, size: :sm, data: { items__filters_target: "apply" }) { "Apply" }
           end
         end
       end
 
       private
 
+      def form_data
+        { data: { turbo_frame: FRAME, turbo_action: "advance", controller: "items--filters",
+                  action: "formdata->items--filters#prune change->items--filters#changed " \
+                          "input->items--filters#typed" } }
+      end
+
+      def chip(filter, values)
+        negated = @filters.negated?(filter.key)
+        name = filter.label.downcase
+        Badge(variant: :outline, size: :sm, class: "items-chip p-0 overflow-hidden font-normal",
+              data: { filter: filter.key }) do
+          span(class: "items-chip-key px-2 py-0.5 text-muted-foreground") { filter.label }
+          a(href: @filters.toggled(@path, filter.key), class: "items-chip-op #{CHIP_PART}", data: LINK,
+            title: negated ? "Show what matches" : "Show what does not match") { operator(values, negated) }
+          button(type: "button", class: "items-chip-values #{CHIP_PART} font-medium text-foreground cursor-pointer",
+                 title: "Change the #{name}", data: { filter: filter.label, action: "items--filters#reveal" }) do
+            values.map { choice_label(filter, it) }.join(", ")
+          end
+          a(href: @filters.without(@path, filter.key), class: "items-chip-x #{CHIP_PART}", data: LINK,
+            title: "Remove the #{name} filter", aria_label: "Remove the #{name} filter") { "×" }
+        end
+      end
+
+      def operator(values, negated)
+        return negated ? "is not" : "is" if values.size == 1
+
+        negated ? "is none of" : "is any of"
+      end
+
+      def choice_label(filter, value)
+        filter.key == "priority" && value != ChorusUi::Filters::NONE ? "P#{value}" : value
+      end
+
+      # F: every declared filter's choices in one Combobox, grouped by filter, searched as typed
+      def add_filter
+        Combobox(class: "items-add-filter") do
+          Button(variant: :outline, size: :sm, class: "gap-1.5", aria_haspopup: "listbox", aria_expanded: "false",
+                 data: { key: "f", key_label: "Add a filter", placeholder: "Add filter",
+                         ruby_ui__combobox_target: "trigger", items__filters_target: "add",
+                         action: "ruby-ui--combobox#togglePopover" }) do
+            kbd { "F" }
+            plain "Add filter"
+            span(class: "sr-only", data: { ruby_ui__combobox_target: "triggerContent" })
+          end
+          ComboboxPopover(data: { items__filters_target: "menu", action: "toggle->items--filters#opened" }) do
+            ComboboxSearchInput(placeholder: "Filter by state, kind, unit…", data: { items__filters_target: "find" })
+            ComboboxList(class: "max-h-96") do
+              ChorusUi::Filters::DECLARED.each { dimension(it) }
+              ComboboxEmptyState { "No filter matches" }
+            end
+          end
+        end
+      end
+
+      def dimension(filter)
+        choices = @filters.choices(filter)
+        return if choices.empty?
+
+        counts = @filters.counts(filter)
+        ComboboxListGroup(label: filter.label, data: { filter: filter.key }) do
+          choices.each do |value|
+            n = counts.fetch(value, 0)
+            ComboboxItem(class: n.zero? ? "text-muted-foreground" : nil) do
+              ComboboxCheckbox(name: filter.key, value:, checked: @filters.selected?(filter.key, value),
+                               data: { text: "#{filter.label}: #{choice_label(filter, value)}" })
+              span { choice_label(filter, value) }
+              span(class: "items-choice-count ml-auto text-xs tabular-nums text-muted-foreground") { n.to_s }
+            end
+          end
+        end
+      end
+
+      def search
+        Input(type: :search, name: "q", value: @filters.query, autocomplete: "off", placeholder: "Search id or title",
+              aria_label: "Search the id or title", maxlength: ChorusUi::Filters::QUERY_MAX, class: "h-8 w-56",
+              data: { keys_filter: "" })
+      end
+
+      def clear
+        Link(href: @filters.cleared(@path), variant: :ghost, size: :sm, class: "items-clear", data: LINK) { "Clear" }
+      end
+
+      def count
+        shown = @filters.apply.size
+        total = @filters.items.size
+        shown == total ? "#{total} items" : "#{shown} of #{total} items"
+      end
+
+      def group_by
+        span(class: "items-group-by ml-auto inline-flex items-center gap-2 text-sm") do
+          span(class: "text-muted-foreground") { "Group by" }
+          %w[state unit].each do |by|
+            current = @filters.group == by ? "true" : nil
+            a(href: @filters.href(@path, group: by), data: LINK, aria_current: current,
+              class: "aria-[current=true]:font-semibold") { by }
+          end
+        end
+      end
+    end
+
+    # The filtered items, grouped by state (or ?group=unit), sorted by priority
+    class List < Phlex::HTML
+      include Parts
+
+      def initialize(result:, filters:, path: "/items")
+        @result = result
+        @filters = filters
+        @group = filters.group
+        @path = path
+      end
+
+      def view_template
+        return failure(@result) unless @result&.ok?
+
+        items = @filters.apply
+        return nothing_matches if items.empty?
+
+        table(class: "items-list") do
+          ChorusUi.group(items, @group).each { |name, group| group(name, group) }
+        end
+      end
+
+      private
+
+      def nothing_matches
+        p(class: "muted items-none") do
+          plain "No item matches. "
+          a(href: @filters.cleared(@path), data: FilterBar::LINK) { "Clear the filters" } if @filters.any?
+        end
+      end
+
       def group(name, items)
-        tbody(data: { filter_target: "group" }) do
+        tbody do
           tr(class: "group") do
             th(colspan: 7, scope: "rowgroup") do
               strong { name.empty? ? "no #{@group}" : name }
@@ -218,7 +374,7 @@ module Views
       end
 
       def row(item)
-        tr(data: { filter_target: "row", tokens: ChorusUi.tokens(item), **row_data(item) }) do
+        tr(data: row_data(item)) do
           td(class: "id") { item_link(item["id"]) }
           td { priority(item) }
           td(class: "title") do
@@ -234,21 +390,24 @@ module Views
       end
     end
 
-    # Draft, ready, active (derived from git, read only), done. S on a card sets its state.
+    # Draft, ready, active (derived from git, read only), done, of the filtered items. S on a card sets
+    # its state.
     class Board < Phlex::HTML
       include Parts
 
       DONE_SHOWN = 30
 
-      def initialize(result:)
+      def initialize(result:, filters:, path: "/items/board")
         @result = result
+        @filters = filters
+        @path = path
       end
 
       def view_template
         return failure(@result) unless @result&.ok?
 
         div(class: "items-board") do
-          ChorusUi.board(Array(@result.rows)).each { |column, items| column(column, items) }
+          ChorusUi.board(@filters.apply).each { |column, items| column(column, items) }
         end
       end
 
