@@ -31,21 +31,17 @@ FMT_ITEMS_END='<!-- /chorus:items -->'
 
 # --- The source -------------------------------------------------------------------------------
 
-# The source to read into FMT_SRC: --project's source (CLI_OPT[project]: the ui, through anfs rpc,
-# runs in $HOME); <dir> when given; else the current directory's project's
+# The source to read into FMT_SRC: the wsm repository --repo or --space names (_wsm_source: the
+# ui, through anfs rpc, runs in $HOME); <dir> when given; else the current directory's project's
 # source (the work tree of the docs the current directory is in, when that is a worktree of the
 # source); else the current directory. FMT_PI: the project whose source it is ("" none)
 _fmt_source() {
   local dir="${1:-}" i
   FMT_PI="" FMT_SRC=""
   _projects_load
-  if [[ -n "${CLI_OPT[project]:-}" ]]; then
-    [[ -z "$dir" ]] || cli_usage_err "give a directory or --project, not both"
-    _project_index "${CLI_OPT[project]}" ||
-      anfs_fail_next "$EX_NOTFOUND" "chorus project list" "${CLI_OPT[project]}: no such project"
-    i="$REPLY"
-    FMT_SRC="${P_SCANON[$i]}"
-    [[ -d "$FMT_SRC" ]] || fail "$EX_NOTFOUND" "$(anfs_display "${P_SPATH[$i]}"): project ${P_NAME[$i]}'s source is not there"
+  if _wsm_source; then
+    [[ -z "$dir" ]] || cli_usage_err "give a directory, or --repo or --space, not both"
+    FMT_SRC=$(cd -P "$REPLY" && pwd -P)
   elif [[ -n "$dir" ]]; then
     [[ -d "$dir" ]] || fail "$EX_NOTFOUND" "$dir: no such directory"
     FMT_SRC=$(cd -P "$dir" && pwd -P)

@@ -94,7 +94,7 @@ CLI_COMMON="brief check list show lint project report"
 
 cli_cmd list "The items of the project's source: ID KIND STATE PROGRESS UNIT TITLE
 
-The source is DIR, --project's, else the current directory's project's
+The source is DIR, --repo's or --space's, else the current directory's project's
 (chorus format 2: FORMAT.md). STATE is written (draft, ready, done,
 dropped); PROGRESS is what git says, from the project's code repos (the
 item's repos:, else every governed repo but the source): active (a branch
@@ -105,7 +105,8 @@ default branch), - (nothing). Filter by any key, a comma list each:
 assignee, closed, tags, needs and needs_line, after and blocks, merged,
 unmerged, branches, commits, tasks_done, tasks_total." \
   --alias ls --arg "[dir]" \
-  --opt "--project name: The project whose source to read (from anywhere: anfs rpc runs in ~)" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
   --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total#"
 cli_cmd show "One item or unit: its fields, what git says of it, its files
 
@@ -114,7 +115,8 @@ REF is an id (anfs-7k3q), an old name (machines/09), a path, or a unit.
 merged), files, body and sections (the body's ## sections as text, by
 heading: spec, plan, tasks, log, ...), fields (the front matter)." --arg "ref" \
   --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--project name: The project whose source to read" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
   --detail "id kind path state progress title unit priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] files[] body:- sections{}:- fields{}"
 
 # The format's other commands: not on the hot path (check, brief)
@@ -123,11 +125,13 @@ cli_group units "The units of the project's source" --default list
 cli_cmd "units list" "The units: UNIT STATE ITEMS OPEN DONE OBJECTIVE
 
 OPEN counts the items draft or ready; DONE those done or dropped." --alias ls --arg "[dir]" \
-  --opt "--project name: The project whose source to read" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
   --table "UNIT:unit STATE:state ITEMS:items OPEN:open DONE:done OBJECTIVE:objective :path"
 cli_cmd "units sync" "Rewrite each unit's generated list of its items (## Items)" \
   --opt "-n --dry-run: Say which units would change; write nothing" --arg "[dir]" \
-  --opt "--project name: The project whose source to read"
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space"
 
 cli_group new "A new record in the project's source"
 cli_cmd "new item" "A new item with a fresh id: items/<id>-<slug>.md
@@ -140,13 +144,15 @@ git commit --only -- <paths>, the commit carrying Chorus-Item: <id>." \
   --opt "--after ids: Items that must be done first (comma-separated)" \
   --opt "--needs who: person: a step only the person can take" \
   --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--project name: The project whose source to write in" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
   --arg "title..." \
   --example "chorus new item --kind bug --unit machines 'pmm show misses snapshots'"
 
 # An item's lifecycle, one commit each (anfs-zr85; ~/.local/lib/chorus/format/write.sh)
 _CHORUS_WRITE_OPTS=(
-  --opt "--project name: The project whose source to write in (default: the current directory's)"
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs; default: the current directory's)"
+  --opt "--space id: The source: the one chorus source of this wsm space"
   --opt "--no-commit: Write the file; commit nothing"
   --opt "-m --message text: The commit's subject (default: what changed)"
   --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
@@ -183,7 +189,8 @@ FILE LINE RULE SEVERITY MESSAGE, a row per finding. Exit 0 clean, 1 an
 error, 2 warnings only (0 with --warn-ok). With the project's repos (the
 source is a project's): done items whose commits are not merged." --arg "[dir]" \
   --opt "--warn-ok: Warnings alone exit 0" \
-  --opt "--project name: The project whose source to check" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
   --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
 
 cli_group format "Chorus format 2 for other tools"
@@ -212,11 +219,16 @@ cli_group project "The projects chorus manages (~/.config/chorus/projects/<name>
 cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
 
 A project file that cannot be read is a warning naming it, and is left out." \
+  --opt "--repo id: Only the project whose source is this wsm repository (anfs-dev/docs)" \
+  --opt "--space id: Only the project of the one chorus source of this wsm space" \
   --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file"
 cli_cmd "project show" "One project: its file, source, level and repos
 
 Each repo with its git common directory, by which its worktrees are matched;
-Reported: the repos its reports also read, not governed (report.repos)." --arg "project" \
+Reported: the repos its reports also read, not governed (report.repos).
+--repo or --space in place of PROJECT: the project whose source that is." --arg "[project]" \
+  --opt "--repo id: The wsm repository of its source (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The wsm space whose one chorus source it is" \
   --detail "project:Name file level source{} source.type:Source_type source.path:Source repos[path,common] report_repos[path]:Reported"
 cli_cmd "project add" "Write a project's file: its source, the repos it governs, its level
 
@@ -402,7 +414,9 @@ active work. chorus list shows STATE (written) and PROGRESS (derived).
   chorus lint                              the source against FORMAT.md
   chorus migrate [-n]                      format 1 to 2, once
 
-Each takes --project <name> in place of the current directory. Progress
+Each takes --repo <wsm repository id> (anfs-dev/docs, as wsm repo list prints
+it) or --space <wsm space id> (its one chorus source) in place of the current
+directory; chorus finds the project by its source. Progress
 comes from the project's code repos (an item's repos:, else every governed
 repo but the source); the commits of state, promote and set carry
 Chorus-Item: <id>.
@@ -614,6 +628,57 @@ cmd_migrate() {
   # shellcheck source=/dev/null
   source "$CHORUS_LIB/format/migrate.sh"
   _mg_cmd "$@"
+}
+
+# --- A source named by wsm (--repo, --space) ----------------------------------------------
+
+# The chorus source --repo (a wsm repository id: anfs-dev/docs, as `wsm repo list` prints it) or
+# --space (a wsm space id, when exactly one of its repositories is a chorus format 2 source) names,
+# into REPLY (its directory, as wsm says it). 1 when neither is given; a failure when it names none
+# (1), or a space holds several (2, naming them). Resolved by `wsm repo list --json`, never by
+# guessing paths
+_wsm_source() {
+  local repo="${CLI_OPT[repo]:-}" space="${CLI_OPT[space]:-}" out d id
+  local -a cands=()
+  [[ -n "$repo$space" ]] || return 1
+  [[ -z "$repo" || -z "$space" ]] || cli_usage_err "give --repo or --space, not both"
+  anfs_require wsm "ppm install core/wsm"
+  anfs_require jq "ppm install core/anfs"
+  if [[ -n "$repo" ]]; then
+    out=$(wsm repo list --json --repository="$repo" 2>/dev/null) || anfs_fail 1 "wsm repo list failed"
+    out=$(jq -r --arg r "$repo" '.[] | select(.repository == $r) | "found\t\(.dir // "")"' <<< "$out" 2>/dev/null | head -1)
+    [[ -n "$out" ]] || anfs_fail_next 1 "wsm repo list" "$repo: no such wsm repository"
+    d="${out#found$'\t'}"
+    [[ -n "$d" && -d "$d" ]] || anfs_fail_next 1 "wsm repo install" "$repo: not cloned here"
+    REPLY="$d"
+    return 0
+  fi
+  out=$(wsm repo list --json --space="$space" 2>/dev/null) || anfs_fail 1 "wsm repo list failed"
+  while IFS=$'\t' read -r id d; do
+    [[ -n "$d" && -d "$d" ]] || continue
+    if [[ -d "$d/items" ]] || grep -qx 'chorus-format: 2' "$d/README.md" 2>/dev/null; then cands+=("$id"$'\t'"$d"); fi
+  done < <(jq -r --arg s "$space" '.[] | select(.space == $s) | "\(.repository)\t\(.dir // "")"' <<< "$out" 2>/dev/null)
+  case ${#cands[@]} in
+    0) anfs_fail_next 1 "wsm repo list $space" "space $space: none of its repositories here is a chorus source (format 2)" ;;
+    1) REPLY="${cands[0]#*$'\t'}" ;;
+    *) local names=""
+       for d in "${cands[@]}"; do names+="${names:+, }${d%%$'\t'*}"; done
+       anfs_fail 2 "space $space has ${#cands[@]} chorus sources ($names): name one with --repo" ;;
+  esac
+}
+
+# The project whose source is <dir> (or a worktree of it), into REPLY (its index); 1 when none
+_project_of_source() {
+  local i dir
+  _canon "$1"; dir="$REPLY"
+  _projects_load
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok ]] || continue
+    if [[ "$dir" == "${P_SCANON[$i]}" ]]; then REPLY="$i"; return 0; fi
+    if _common_of "$dir" && [[ -n "${P_SCOMMON[$i]}" && "$REPLY" == "${P_SCOMMON[$i]}" ]]; then REPLY="$i"; return 0; fi
+  done
+  REPLY=""
+  return 1
 }
 
 # --- Projects -----------------------------------------------------------------------------
@@ -1094,11 +1159,16 @@ _brief_item() {
 # --- Commands: projects --------------------------------------------------------------------
 
 cmd_project_list() {
-  local i repos
+  local i repos only=""
   _projects_load
+  if _wsm_source; then
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project"
+    only="$REPLY"
+  fi
   {
     for i in "${!P_NAME[@]}"; do
       [[ "${P_STATUS[$i]}" == ok ]] || continue
+      [[ -z "$only" || "$i" == "$only" ]] || continue
       # a list cell's items are shown as they are: ~ for home here (JSON has the whole paths)
       repos="${P_REPOS[$i]//$RS/ }"
       if ! anfs_json_on && [[ "${ANFS_TABLE:-}" != json ]]; then
@@ -1116,7 +1186,13 @@ cmd_project_list() {
 cmd_project_show() {
   local i r n
   local -a rs cs
-  _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$1: no such project"
+  if _wsm_source; then
+    [[ -z "${1:-}" ]] || cli_usage_err "give a project, or --repo or --space, not both"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project"
+  else
+    [[ -n "${1:-}" ]] || cli_usage_err "give a project (chorus project list), or --repo or --space"
+    _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$1: no such project"
+  fi
   i="$REPLY"
   IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
   IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"

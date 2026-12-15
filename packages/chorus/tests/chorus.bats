@@ -274,19 +274,55 @@ setup() {
   [[ "$output" != *"## Spec"* ]]
 }
 
-@test "--project: list, show, units and lint read a project's source from anywhere (the ui's anfs rpc runs in ~)" {
+# A stub wsm: `wsm repo list --json` prints the repositories (wsm's keys), ignoring its filters
+stub_wsm() {
+  cat > "$BATS_TEST_TMPDIR/bin/wsm" <<STUB
+#!/usr/bin/env bash
+[[ "\$1 \$2" == "repo list" ]] || exit 64
+printf '%s\n' '[{"repository":"acme/docs","status":"clean","space":"acme","path":"docs","dir":"$HOME/docs"},
+ {"repository":"acme/code","status":"clean","space":"acme","path":"code","dir":"$HOME/code"},
+ {"repository":"two/docs","status":"clean","space":"two","path":"docs","dir":"$HOME/docs"},
+ {"repository":"two/more","status":"clean","space":"two","path":"more","dir":"$HOME/more"},
+ {"repository":"acme/gone","status":"not installed","space":"acme","path":"gone","dir":null}]'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/wsm"
+}
+
+@test "--repo, --space: list, show, units, lint and project read a source wsm names, from anywhere (the ui's anfs rpc runs in ~)" {
+  stub_wsm
+  repo code
   cd "$HOME"
-  run chorus ls --project acme
+  run chorus ls --repo acme/docs
   [ "${#lines[@]}" -eq 3 ]
-  run chorus show acme-k3q7 --project acme --json
+  run chorus ls --space acme
+  [ "${#lines[@]}" -eq 3 ]
+  run chorus show acme-k3q7 --repo acme/docs --json
   [ "$(jf "$output" .id)" = acme-k3q7 ]
-  run chorus units ls --project acme
+  run chorus units ls --space acme
   [[ "${lines[0]}" == alpha* ]]
-  run chorus lint --project acme
+  run chorus lint --repo acme/docs
   [ "$status" -eq 0 ]
-  run chorus ls --project nope
+  run chorus project show --repo acme/docs --json
+  [ "$(jf "$output" .project)" = acme ]
+  run chorus project ls --space acme
+  [[ "$output" == acme* && "${#lines[@]}" -eq 1 ]]
+  # none, not cloned, several, both, a directory too
+  run chorus ls --repo acme/nope
   [ "$status" -eq 1 ]
-  [[ "$output" == *"nope: no such project"* ]]
-  run chorus ls docs --project acme
+  [[ "$output" == *"acme/nope: no such wsm repository"* ]]
+  run chorus ls --repo acme/gone
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not cloned here"* ]]
+  mkdir -p more/items
+  run chorus ls --space two
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"two/docs, two/more"* ]]
+  run chorus ls --space nope
+  [ "$status" -eq 1 ]
+  run chorus ls --repo acme/docs --space acme
+  [ "$status" -eq 64 ]
+  run chorus ls docs --repo acme/docs
+  [ "$status" -eq 64 ]
+  run chorus project show acme --repo acme/docs
   [ "$status" -eq 64 ]
 }

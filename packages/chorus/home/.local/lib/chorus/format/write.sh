@@ -2,7 +2,7 @@
 # chorus format 2: an item changed by a command, not by hand (anfs-zr85): chorus state, promote
 # and set. Sourced by chorus for those commands only, after format.sh.
 #
-# Each one: reads the source (_fmt_source, --project), changes the one item's file (front matter
+# Each one: reads the source (_fmt_source: --repo, --space), changes the one item's file (front matter
 # and, for state and promote, its ## Log), written atomically; rewrites the generated list of the
 # units whose list changed (chorus units sync's, those units only); commits the files with
 # `git commit --only` and the trailer Chorus-Item: <id> (and --trailer's), unless --no-commit;

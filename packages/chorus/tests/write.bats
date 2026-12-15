@@ -158,15 +158,22 @@ last_files() { git show --name-only --format= HEAD | sort | tr '\n' ' '; }
   [ "$status" -eq 0 ]
 }
 
-@test "--project: state, promote and set from anywhere; --trailer and --message on the commit" {
+@test "--repo: state, promote and set from anywhere (a stub wsm); --trailer and --message on the commit" {
+  cat > "$BATS_TEST_TMPDIR/bin/wsm" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' '[{"repository":"acme/docs","space":"acme","path":"docs","dir":"$HOME/docs"}]'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/wsm"
   cd "$HOME"
-  run chorus set acme-x9z2 priority 0 --project acme --trailer "Co-Authored-By: a <a@example.com>" -m "two: first"
+  run chorus set acme-x9z2 priority 0 --repo acme/docs --trailer "Co-Authored-By: a <a@example.com>" -m "two: first"
   [ "$status" -eq 0 ]
   msg=$(git -C "$HOME/docs" log -1 --format=%B)
   [[ "$msg" == "two: first"*"Chorus-Item: acme-x9z2"*"Co-Authored-By: a <a@example.com>"* ]]
-  run chorus promote acme-x9z2 --project acme --json
+  run chorus promote acme-x9z2 --space acme --json
   [ "$(jf "$output" .result.to)" = plan ]
-  run chorus state acme-x9z2 ready --project acme
+  run chorus state acme-x9z2 ready --repo acme/docs
   [ "$status" -eq 0 ]
   grep -q '^state: ready$' "$HOME/docs/items/acme-x9z2-two.md"
+  run chorus state acme-x9z2 ready --project acme
+  [ "$status" -eq 64 ]
 }

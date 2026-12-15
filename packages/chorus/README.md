@@ -11,7 +11,7 @@ knows of a project is its own config.
 chorus project add anfs --source ~/spaces/anfs-dev/docs \
   --repo ~/.local/share/anfs/sources/core --repo ~/.local/share/anfs/sources/stack
 chorus project list [--json]     # PROJECT LEVEL SOURCE REPOS
-chorus project show <name>       # its file, source, level, repos (with their git common directory)
+chorus project show <name>|--repo <wsm repo id>   # its file, source, level, repos (with their git common directory)
 chorus project remove <name>     # deletes the file, nothing else
 
 chorus check <path> [--json]     # may <path> be changed now: exit 1 for block
@@ -224,9 +224,14 @@ chorus format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from th
 chorus migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
 ```
 
-Every one of these takes `--project <name>` in place of the current directory (the ui calls
-chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `units`, `new item`, `lint`,
-`state`, `promote`, `set`.
+Every one of these takes `--repo <id>` or `--space <id>` in place of the current directory (the
+ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `units`, `new item`,
+`lint`, `state`, `promote`, `set`, and `project list|show`. `--repo` is a wsm repository's id
+(`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
+when exactly one of its repositories here is a chorus format 2 source (`items/`, or `chorus-format:
+2` in its README; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
+by guessing paths; chorus then finds the project by that source (a project's `source.path`, or a
+worktree of it).
 
 **Progress** is read from the project's code repos only: the item's `repos:` (a governed clone's
 directory name), else every governed repo but the source (FORMAT.md 7), so the docs commit that
@@ -402,7 +407,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--project`), `write.bats` (state, promote, set), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `write.bats` (state, promote, set), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is
