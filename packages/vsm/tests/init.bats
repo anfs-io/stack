@@ -231,3 +231,58 @@ EOF
   [[ "$output" == *"accounts.yml:7: ignore: an account id"* ]]
   [[ "$output" == *"accounts.yml:8: unknown key 'colour'"* ]]
 }
+
+@test "a second account, no default yet: the question says what a default is; Enter keeps the account there before" {
+  # the person's case (2026-12-15): personal was there, no default; a new account added
+  run "$VSM" init -y --add personal=ACC2PERSONAL
+  [ "$status" -eq 0 ]
+  vsm_link_files
+  [ "$(yq -r '.accounts[0].default // "none"' "$SRC_FILES/accounts.yml")" = none ]
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<'EOF2'
+y
+
+
+EOF2
+  [ "$status" -eq 0 ]
+  # the new account's name: what it is for, the names taken, the suggestion
+  [[ "$output" == *"  Short name for this new account; taken: personal (roteoh): "* ]]
+  # why the default is asked, then the question: what it means, the choices, the suggestion
+  [[ "$output" == *"You have several accounts and none is the default yet."* ]]
+  [[ "$output" == *"Default account: the one used when a command names none [personal/roteoh] (personal): "* ]]
+  [[ "$output" == *"DEFAULT account personal: used when a command names none"* ]]
+  [ "$(yq -r '.accounts[] | select(.default) | .name' "$SRC_FILES/accounts.yml")" = personal ]
+}
+
+@test "the plan shows the default before it asks; -n writes nothing; an existing default is not asked about" {
+  run "$VSM" init -y --add personal=ACC2PERSONAL
+  [ "$status" -eq 0 ]
+  vsm_link_files
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -n <<'EOF2'
+y
+
+roteoh
+EOF2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"DEFAULT account roteoh: used when a command names none"* && "$output" == *"-n: nothing changed"* ]]
+  [ "$(yq -r '[.accounts[] | select(.default)] | length' "$SRC_FILES/accounts.yml")" = 0 ]
+  # without -y and without a terminal for the confirmation: refused (77), nothing written
+  ANFS_TEST_TERMINAL=1 run "$VSM" init --default personal --add roteoh
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"DEFAULT account personal"* ]]
+  [ "$(yq -r '[.accounts[] | select(.default)] | length' "$SRC_FILES/accounts.yml")" = 0 ]
+  # a default set: adding another account asks nothing about it and leaves it
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y --default personal <<< "n"
+  [ "$status" -eq 0 ]
+  backend_account ACC3BW bitwarden.com me@bw.example individual
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<'EOF2'
+y
+
+EOF2
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Default account"* && "$output" != *"DEFAULT"* ]]
+  [ "$(yq -r '.accounts[] | select(.default) | .name' "$SRC_FILES/accounts.yml")" = personal ]
+  # --default moves it, and says what it was
+  run "$VSM" init -y --default bitwarden
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"DEFAULT account bitwarden: used when a command names none (was personal)"* ]]
+}

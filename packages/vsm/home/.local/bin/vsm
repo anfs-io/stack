@@ -279,9 +279,10 @@ complete_source() {
 _vsm_terminal() { [[ -t 0 || "${ANFS_TEST_TERMINAL:-}" == 1 ]]; }
 
 # Ask a question on stderr; the answer, or the default on Enter, into REPLY. End of input is
-# "nothing done". Usage: _vsm_ask <question> [default]
+# "nothing done". A question lists its choices in [ ]; the default is shown as "(default):".
+# Usage: _vsm_ask <question> [default]
 _vsm_ask() {
-  printf '%s%s ' "$1" "${2:+ [$2]}" >&2
+  printf '%s%s ' "$1" "${2:+ ($2):}" >&2
   IFS= read -r REPLY || { printf '\n' >&2; anfs_fail 1 "nothing done"; }
   REPLY=${REPLY#"${REPLY%%[![:space:]]*}"}
   REPLY=${REPLY%"${REPLY##*[![:space:]]}"}
@@ -456,8 +457,11 @@ cmd_init() {
         ${n_ign[k]} || ign_add+=("$k")
         continue
       fi
+      local q="  Short name for this new account"
+      [[ -z "${chosen// /}" ]] || q+="; taken: $(xargs <<< "$chosen")"
+      [[ -n "${n_sugg[k]}" ]] || q+=":"
       while :; do
-        _vsm_ask "  Short name for it" "${n_sugg[k]}"
+        _vsm_ask "$q" "${n_sugg[k]}"
         if [[ ! "$REPLY" =~ $VSM_NAME_RE ]]; then
           anfs_warn "lower case letters, digits, - and _"
         elif [[ "$chosen" == *" $REPLY "* ]]; then
@@ -495,8 +499,11 @@ cmd_init() {
     _vsm_in "$dflt" "$all" || cli_usage_err "--default: $dflt is not an account (${all:-none})"
   elif [[ -z "$current" ]] && (( ${#keep[@]} )) && (( $(wc -w <<< "$all") > 1 )); then
     if [[ -z "${CLI_OPT[add]:-}" ]] && _vsm_terminal; then
+      # The suggestion is an account there before this run: answering Enter never moves the
+      # default onto the account just added
+      anfs_info "You have several accounts and none is the default yet."
       while :; do
-        _vsm_ask "Default account ($all)" "${all%% *}"
+        _vsm_ask "Default account: the one used when a command names none [${all// //}]" "${all%% *}"
         _vsm_in "$REPLY" "$all" && break
         anfs_warn "one of: $all"
       done
@@ -535,7 +542,7 @@ cmd_init() {
   for j in ${ign_add[@]+"${ign_add[@]}"}; do
     plan_lines+=("IGNORE  account ${n_url[j]} (${n_email[j]}, ${n_type[j]}): not offered again (vsm init --all)")
   done
-  [[ -z "$dflt" ]] || plan_lines+=("DEFAULT $dflt")
+  [[ -z "$dflt" ]] || plan_lines+=("DEFAULT account $dflt: used when a command names none${current:+ (was $current)}")
   plan_lines+=("WRITE   $(anfs_display "$pfile") (fnox's providers)")
   _vsm_plan "${plan_lines[@]}" || return 0
   anfs_confirm "init writes your accounts in $(anfs_display "$afile")" "Write them?"
