@@ -58,7 +58,7 @@ _solana_agave() {
   if [[ ! -x "$release/bin/solana" ]]; then
     local tmp
     tmp=$(mktemp -d)
-    git clone -q --depth 1 --branch "$tag" https://github.com/anza-xyz/agave.git "$tmp/agave" &&
+    git clone -q -c advice.detachedHead=false --depth 1 --branch "$tag" https://github.com/anza-xyz/agave.git "$tmp/agave" &&
       (cd "$tmp/agave" && ./scripts/cargo-install-all.sh "$release") ||
       { rm -rf "$tmp"; ppm_fail "solana: building Agave $tag failed"; return 1; }
     rm -rf "$tmp"
@@ -82,9 +82,14 @@ _solana_txtx() {
   local tag asset tmp
   tag=$(_solana_latest solana-foundation/txtx) || { ppm_fail "solana: could not find txtx's latest release"; return 1; }
   command -v txtx >/dev/null 2>&1 && [[ "$(txtx --version 2>/dev/null)" == *"${tag#v}"* ]] && return
+  # From a clone, not cargo install --git: the repo has a submodule with no .gitmodules entry
+  # (addons/evm/.../openzeppelin-contracts), which cargo's checkout fails on; the build needs none
   if _solana_source_build; then
-    cargo install --git https://github.com/solana-foundation/txtx --tag "$tag" txtx-cli --locked --force \
-      --root "$HOME/.local" || ppm_fail "solana: building txtx $tag failed"
+    tmp=$(mktemp -d)
+    git clone -q -c advice.detachedHead=false --depth 1 --branch "$tag" https://github.com/solana-foundation/txtx.git "$tmp/txtx" &&
+      cargo install --path "$tmp/txtx/crates/txtx-cli" --locked --force --root "$HOME/.local" ||
+      { rm -rf "$tmp"; ppm_fail "solana: building txtx $tag failed"; return 1; }
+    rm -rf "$tmp"
     return
   fi
   case "$(os)-$(arch)" in
