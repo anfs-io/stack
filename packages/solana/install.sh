@@ -9,9 +9,17 @@ SOLANA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/solana/install"
 
 post_install() {
   command -v cargo >/dev/null 2>&1 || source <(mise activate bash)
+  # A source build's tree and cargo install's target dir go in $TMPDIR: on disk, not /tmp, which is
+  # a tmpfs of half the memory on Debian 13 and fills up (Agave's target alone is tens of GB)
+  if _solana_source_build; then
+    export TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/solana/build"
+    mkdir -p "$TMPDIR"
+  fi
   _solana_agave || return
   _solana_anchor || return
-  _solana_txtx
+  _solana_txtx || return
+  _solana_source_build && rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/solana/build"
+  return 0
 }
 
 post_remove() {
