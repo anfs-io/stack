@@ -31,14 +31,22 @@ FMT_ITEMS_END='<!-- /chorus:items -->'
 
 # --- The source -------------------------------------------------------------------------------
 
-# The source to read into FMT_SRC: <dir> when given; else the current directory's project's
+# The source to read into FMT_SRC: --project's source (CLI_OPT[project]: the ui, through anfs rpc,
+# runs in $HOME); <dir> when given; else the current directory's project's
 # source (the work tree of the docs the current directory is in, when that is a worktree of the
 # source); else the current directory. FMT_PI: the project whose source it is ("" none)
 _fmt_source() {
   local dir="${1:-}" i
   FMT_PI="" FMT_SRC=""
   _projects_load
-  if [[ -n "$dir" ]]; then
+  if [[ -n "${CLI_OPT[project]:-}" ]]; then
+    [[ -z "$dir" ]] || cli_usage_err "give a directory or --project, not both"
+    _project_index "${CLI_OPT[project]}" ||
+      anfs_fail_next "$EX_NOTFOUND" "chorus project list" "${CLI_OPT[project]}: no such project"
+    i="$REPLY"
+    FMT_SRC="${P_SCANON[$i]}"
+    [[ -d "$FMT_SRC" ]] || fail "$EX_NOTFOUND" "$(anfs_display "${P_SPATH[$i]}"): project ${P_NAME[$i]}'s source is not there"
+  elif [[ -n "$dir" ]]; then
     [[ -d "$dir" ]] || fail "$EX_NOTFOUND" "$dir: no such directory"
     FMT_SRC=$(cd -P "$dir" && pwd -P)
   elif _project_here; then
@@ -78,7 +86,8 @@ _fmt_require_v2() {
 # Every unit and item of the source, from their front matter:
 #   UNITS (ids, by name), U_FILE[id] U_DOC[id] (the document's index), U_STATE[id] U_OBJ[id]
 #   ITEMS (ids, by file), I_FILE[id] (relative to the source) I_DOC[id] I_TITLE I_KIND I_STATE
-#   I_UNIT I_AFTER (space-separated) I_NEEDS I_AKA (space-separated) I_CREATED
+#   I_UNIT I_AFTER (space-separated) I_NEEDS I_AKA (space-separated) I_CREATED I_CLOSED
+#   I_PRIORITY I_ASSIGNEE I_TAGS I_REPOS (space-separated)
 #   AKA[name]=id; I_DUP: "<file> <id>" of files whose id another file has
 #   FMT_MAIN_ITEMS FMT_MAIN_UNITS: the main files read (relative), FMT_NODOC: those with no front
 #   matter, FMT_OPEN: those whose front matter never closes
@@ -89,6 +98,7 @@ _fmt_load() {
   UNITS=() ITEMS=() I_DUP=() FMT_MAIN_ITEMS=() FMT_MAIN_UNITS=() FMT_NODOC=() FMT_OPEN=()
   declare -gA U_FILE=() U_DOC=() U_STATE=() U_OBJ=()
   declare -gA I_FILE=() I_DOC=() I_TITLE=() I_KIND=() I_STATE=() I_UNIT=() I_AFTER=() I_NEEDS=() I_AKA=() I_CREATED=() AKA=()
+  declare -gA I_CLOSED=() I_PRIORITY=() I_ASSIGNEE=() I_TAGS=() I_REPOS=()
   DOC_FILES=() DOC_KEYS=() OPEN_FILES=() DOC_VAL=() DOC_KIND=()
   shopt -s nullglob
   for f in "$FMT_SRC"/units/*.md; do
@@ -126,6 +136,11 @@ _fmt_load() {
       _val "$i" state; I_STATE[$id]="$REPLY"
       _val "$i" unit; I_UNIT[$id]="$REPLY"
       _val "$i" created; I_CREATED[$id]="$REPLY"
+      _val "$i" closed; I_CLOSED[$id]="$REPLY"
+      _val "$i" priority; I_PRIORITY[$id]="$REPLY"
+      _val "$i" assignee; I_ASSIGNEE[$id]="${REPLY//$'\n'/ }"
+      v="${DOC_VAL["$i$US"tags]:-}"; I_TAGS[$id]="${v//$RS/ }"
+      v="${DOC_VAL["$i$US"repos]:-}"; I_REPOS[$id]="${v//$RS/ }"
       v="${DOC_VAL["$i$US"after]:-}"; I_AFTER[$id]="${v//$RS/ }"
       v="${DOC_VAL["$i$US"needs]:-}"; I_NEEDS[$id]="${v//$RS/ }"
       v="${DOC_VAL["$i$US"aka]:-}"; I_AKA[$id]="${v//$RS/ }"
@@ -174,51 +189,63 @@ _fmt_attachments() {
 
 # --- Progress, from git (FORMAT.md 7) ---------------------------------------------------------
 
-# What git says of each item, in the project's governed repos and its source: PG_MERGED[id] (its
-# trailered commits on a default branch), PG_OPEN[id] (on a branch not merged), PG_BRANCH[id]
-# (the branches named for it, "repo:branch" space-separated). Nothing when the source is no
-# project's (FMT_PI empty) but the source itself
+# What git says of each item (FORMAT.md 7), in the project's governed code repos only: the item's
+# repos: (by name: a clone's directory name), else every governed repo but the project's source,
+# so the commit that writes an item's own file is never its progress. Nothing when the source is
+# no project's (FMT_PI empty). Into PG_MERGED[id] (its trailered commits on a default branch),
+# PG_OPEN[id] (on a branch not merged), PG_BRANCH[id] (the branches named for it, "repo:branch"
+# space-separated), PG_COMMITS[id] (GS-terminated records: repo US sha US merged|open US subject)
 _fmt_progress() {
-  local r ids id b label
-  local -a repos=() rs=()
-  declare -gA PG_MERGED=() PG_OPEN=() PG_BRANCH=()
+  local r id b label def m sha subj ids k
+  local -a repos=() idl=() ws=()
   [[ -z "${FMT_PG_DONE:-}" ]] || return 0
+  declare -gA PG_MERGED=() PG_OPEN=() PG_BRANCH=() PG_COMMITS=()
   FMT_PG_DONE=1
-  if [[ -n "$FMT_PI" ]]; then
-    IFS="$RS" read -ra rs <<< "${P_RCANON[$FMT_PI]}"
-    repos=("${rs[@]}")
-  fi
-  repos+=("$FMT_SRC")
-  local seen=" "
+  [[ -n "$FMT_PI" ]] || return 0
+  IFS="$RS" read -ra repos <<< "${P_RCANON[$FMT_PI]}"
+  # the source is never counted, nor a worktree of it
+  local seen=" ${P_SCOMMON[$FMT_PI]} "
   for r in "${repos[@]}"; do
     [[ -n "$r" && -d "$r" ]] || continue
     _locate "$r" || continue
     [[ "$seen" != *" $L_COMMON "* ]] || continue
     seen+="$L_COMMON "
-    label="${L_TOP##*/}"
-    local def="$L_DEFAULT"
+    label="${r##*/}"
+    def="$L_DEFAULT"
     git -C "$r" show-ref -q --verify "refs/heads/$def" 2>/dev/null || def=HEAD
-    while read -r id; do
-      [[ "$id" =~ $FMT_ID_RE ]] || continue
-      PG_MERGED[$id]=$(( ${PG_MERGED[$id]:-0} + 1 ))
-    done < <(git -C "$r" log "$def" --grep='^Chorus-Item: ' --format='%(trailers:key=Chorus-Item,valueonly,separator=%x0A)' 2>/dev/null)
-    while read -r id; do
-      [[ "$id" =~ $FMT_ID_RE ]] || continue
-      PG_OPEN[$id]=$(( ${PG_OPEN[$id]:-0} + 1 ))
-    done < <(git -C "$r" log --branches --not "$def" --grep='^Chorus-Item: ' --format='%(trailers:key=Chorus-Item,valueonly,separator=%x0A)' 2>/dev/null)
+    while IFS="$US" read -r m sha subj ids; do
+      IFS="$RS" read -ra idl <<< "$ids" || true
+      for id in "${idl[@]}"; do
+        id="${id//[[:space:]]/}"
+        [[ "$id" =~ $FMT_ID_RE ]] || continue
+        _fmt_repo_of "$id" "$label" || continue
+        if [[ "$m" == merged ]]; then PG_MERGED[$id]=$(( ${PG_MERGED[$id]:-0} + 1 ))
+        else PG_OPEN[$id]=$(( ${PG_OPEN[$id]:-0} + 1 ))
+        fi
+        PG_COMMITS[$id]+="$label$US$sha$US$m$US${subj//$GS/ }$GS"
+      done
+    done < <(
+      git -C "$r" log "$def" --grep='^Chorus-Item: ' \
+        --format="merged$US%h$US%s$US%(trailers:key=Chorus-Item,valueonly,separator=%x1e)" 2>/dev/null
+      git -C "$r" log --branches --not "$def" --grep='^Chorus-Item: ' \
+        --format="open$US%h$US%s$US%(trailers:key=Chorus-Item,valueonly,separator=%x1e)" 2>/dev/null)
     while read -r b; do
       [[ "$b" != "$def" ]] || continue
       # each word of the branch's name, and each pair (anfs-7k3q), that is an item's id
-      local -a ws=()
       IFS='/_-' read -ra ws <<< "$b"
-      local k
       for (( k = 0; k + 1 < ${#ws[@]}; k++ )); do
         id="${ws[$k]}-${ws[$((k + 1))]}"
         [[ -n "${I_FILE[$id]:-}" ]] || continue
+        _fmt_repo_of "$id" "$label" || continue
         [[ " ${PG_BRANCH[$id]:-} " == *" $label:$b "* ]] || PG_BRANCH[$id]="${PG_BRANCH[$id]:+${PG_BRANCH[$id]} }$label:$b"
       done
     done < <(git -C "$r" for-each-ref refs/heads --format='%(refname:short)' 2>/dev/null)
   done
+}
+
+# Whether repo <label> counts for item <id>: its repos: names it, or it names none
+_fmt_repo_of() {
+  [[ -z "${I_REPOS[$1]:-}" ]] || _fmt_in "$2" "${I_REPOS[$1]}"
 }
 
 # An item's progress word into REPLY: active (a branch named for it, or trailered commits not
@@ -622,21 +649,122 @@ _fmt_lint_git() {
 
 # --- Commands ---------------------------------------------------------------------------------
 
-# chorus list [dir]: the items, ID KIND STATE PROGRESS UNIT TITLE
+# What each item's body says, from one awk over the items' files: B_NEEDS[id] (the line of its
+# **Needs the person:** marker, its list bullet taken off; "" none), B_DONE[id] and B_TOTAL[id]
+# (the ticked and all checkboxes of its ## Tasks section; "" when it has none). Fenced code is not
+# read
+_fmt_bodies() {
+  local file needs done total id
+  local -a files=()
+  declare -gA B_NEEDS=() B_DONE=() B_TOTAL=()
+  local -A idof=()
+  for id in "${ITEMS[@]}"; do files+=("$FMT_SRC/${I_FILE[$id]}"); idof["$FMT_SRC/${I_FILE[$id]}"]="$id"; done
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  while IFS="$US" read -r file needs done total; do
+    id="${idof[$file]:-}"
+    [[ -n "$id" ]] || continue
+    B_NEEDS[$id]="$needs" B_DONE[$id]="$done" B_TOTAL[$id]="$total"
+  done < <(awk -v US="$US" "$_FMT_AWK_ITEMBODY" "${files[@]}")
+}
+
+# shellcheck disable=SC2016
+_FMT_AWK_ITEMBODY='
+function flush() { if (f != "") printf "%s%s%s%s%s%s%s\n", f, US, needs, US, (tasks ? done : ""), US, (tasks ? total : "") }
+FNR == 1 { flush(); f = FILENAME; needs = ""; tasks = 0; done = 0; total = 0; sec = ""; fence = 0
+           fm = ($0 ~ /^---[ \t]*$/); if (fm) next }
+fm { if ($0 ~ /^(---|\.\.\.)[ \t]*$/) fm = 0; next }
+{ sub(/\r$/, "") }
+/^[ \t]*(```|~~~)/ { fence = !fence; next }
+fence { next }
+/^## / { sec = $0; sub(/^##[ \t]+/, "", sec); sub(/[ \t]+$/, "", sec); if (sec == "Tasks") tasks = 1; next }
+{
+  s = $0; sub(/^[ \t]*([-*+] |[0-9]+\. )?[ \t]*/, "", s)
+  if (needs == "" && s ~ /^\*\*Needs the person:\*\*/) { needs = s; gsub(/[\t\037]/, " ", needs) }
+  if (sec == "Tasks" && $0 ~ /^[ \t]*[-*+] \[[ xX]\]/) { total++; if ($0 ~ /^[ \t]*[-*+] \[[xX]\]/) done++ }
+}
+END { flush() }
+'
+
+# What blocks each item: the items whose after: names it, into BLOCKS[id] (space-separated)
+_fmt_blocks() {
+  local id a
+  declare -gA BLOCKS=()
+  for id in "${ITEMS[@]}"; do
+    for a in ${I_AFTER[$id]}; do BLOCKS[$a]="${BLOCKS[$a]:+${BLOCKS[$a]} }$id"; done
+  done
+}
+
+# An item's trailered commits as "repo@sha" words into REPLY
+_fmt_commit_words() {
+  local rec repo sha out=""
+  local -a recs=()
+  IFS="$GS" read -ra recs <<< "${PG_COMMITS[$1]:-}" || true
+  for rec in "${recs[@]}"; do
+    [[ -n "$rec" ]] || continue
+    IFS="$US" read -r repo sha _ <<< "$rec"
+    out+="${out:+ }$repo@$sha"
+  done
+  REPLY="$out"
+}
+
+# chorus list [dir]: the items, ID KIND STATE PROGRESS UNIT TITLE; --json every key (the list's
+# --table). Filters, sort and columns are the toolkit's list flags (table.sh)
 _fmt_cmd_list() {
-  local id form rows=() kept=() line n first
+  local id rows=() line progress
   _fmt_source "${1:-}"
   _fmt_require_v2
   _fmt_load
   _fmt_progress
+  _fmt_bodies
+  _fmt_blocks
   for id in "${ITEMS[@]}"; do
-    _fmt_progress_of "$id"
-    line="$(anfs_row "$id" "${I_KIND[$id]}" "${I_STATE[$id]}" "$REPLY" "${I_UNIT[$id]}" "${I_TITLE[$id]}" \
-      "$FMT_SRC/${I_FILE[$id]}" "${I_NEEDS[$id]}" "${I_AFTER[$id]// /$RS}" "${I_AKA[$id]// /$RS}" "${I_CREATED[$id]}")"
+    _fmt_progress_of "$id"; progress="$REPLY"
+    [[ "$progress" != - ]] || progress=""
+    _fmt_commit_words "$id"
+    line="$(anfs_row "$id" "${I_KIND[$id]}" "${I_STATE[$id]}" "$progress" "${I_UNIT[$id]}" "${I_TITLE[$id]}" \
+      "$FMT_SRC/${I_FILE[$id]}" "${I_NEEDS[$id]}" "${B_NEEDS[$id]:-}" "${I_AFTER[$id]}" "${BLOCKS[$id]:-}" \
+      "${I_AKA[$id]}" "${I_CREATED[$id]}" "${I_CLOSED[$id]}" "${I_PRIORITY[$id]}" "${I_ASSIGNEE[$id]}" \
+      "${I_TAGS[$id]}" "${I_REPOS[$id]}" "${PG_MERGED[$id]:-0}" "${PG_OPEN[$id]:-0}" "${PG_BRANCH[$id]:-}" \
+      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}")"
     rows+=("$line")
   done
   [[ ${#rows[@]} -gt 0 ]] || return 0
   printf '%s\n' "${rows[@]}" | anfs_table
+}
+
+# An item's body (below its front matter) into REPLY
+_fmt_body_of() {
+  REPLY=$(awk 'NR == 1 && /^---[ \t]*$/ { fm = 1; next } fm && /^(---|\.\.\.)[ \t]*$/ { fm = 0; next } !fm { sub(/\r$/, ""); print }' "$1")
+  REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
+}
+
+# The ## sections of an item's body, into SECT_KEYS (in order) and SECT[key] (the text under the
+# heading, trimmed): the key the heading in lowercase, words joined by _ (Test spec: test_spec);
+# a heading given twice is one section, its texts joined. Fenced code is the section's text
+_fmt_sections() {
+  local body="$1" line key="" fence=false h
+  SECT_KEYS=()
+  declare -gA SECT=()
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^[[:space:]]*(\`\`\`|~~~) ]]; then if $fence; then fence=false; else fence=true; fi; fi
+    if ! $fence && [[ "$line" =~ ^##[[:space:]]+(.+)$ ]]; then
+      h="${BASH_REMATCH[1],,}"
+      h="${h//[^a-z0-9]/_}"
+      while [[ "$h" == *__* ]]; do h="${h//__/_}"; done
+      h="${h#_}" h="${h%_}"
+      [[ "$h" =~ ^[a-z] ]] || h="s_$h"
+      key="$h"
+      if [[ -z "${SECT[$key]+x}" ]]; then SECT_KEYS+=("$key"); SECT[$key]=""; else SECT[$key]+=$'\n\n'; fi
+      continue
+    fi
+    [[ -n "$key" ]] || continue
+    SECT[$key]+="$line"$'\n'
+  done <<< "$body"
+  for key in "${SECT_KEYS[@]}"; do
+    h="${SECT[$key]}"
+    h="${h#"${h%%[![:space:]]*}"}" h="${h%"${h##*[![:space:]]}"}"
+    SECT[$key]="$h"
+  done
 }
 
 # chorus show <ref>: one item (or unit)
@@ -668,33 +796,76 @@ _fmt_cmd_show() {
     done
   else
     i="${I_DOC[$id]}"
+    _fmt_bodies
+    _fmt_blocks
     anfs_field id "$id"
     anfs_field kind "${I_KIND[$id]}"
     anfs_field path "$FMT_SRC/${I_FILE[$id]}"
     anfs_field state "${I_STATE[$id]}"
     _fmt_progress_of "$id"
-    local note=""
+    local note="" progress="$REPLY"
+    [[ "$progress" != - ]] || progress=""
     (( ${PG_MERGED[$id]:-0} == 0 )) || note="${PG_MERGED[$id]} merged"
     (( ${PG_OPEN[$id]:-0} == 0 )) || note="${note:+$note, }${PG_OPEN[$id]} on branches"
-    [[ -z "${PG_BRANCH[$id]:-}" ]] || note="${note:+$note; }branch ${PG_BRANCH[$id]// /, }"
-    anfs_field progress "$REPLY" "$note"
+    anfs_field progress "$progress" "$note"
     anfs_field title "${I_TITLE[$id]}"
     anfs_field unit "${I_UNIT[$id]}"
+    anfs_field priority "${I_PRIORITY[$id]}"
+    anfs_field assignee "${I_ASSIGNEE[$id]}"
+    anfs_field needs "${I_NEEDS[$id]}"
+    anfs_field needs_line "${B_NEEDS[$id]:-}"
+    anfs_field created "${I_CREATED[$id]}"
+    anfs_field closed "${I_CLOSED[$id]}"
+    if [[ -n "${B_TOTAL[$id]:-}" ]]; then
+      anfs_field --text "${B_DONE[$id]} of ${B_TOTAL[$id]} done" tasks_done "${B_DONE[$id]}"
+      anfs_field tasks_total "${B_TOTAL[$id]}"
+    fi
+    anfs_field merged "${PG_MERGED[$id]:-0}"
+    anfs_field unmerged "${PG_OPEN[$id]:-0}"
+    # shellcheck disable=SC2086 # lists of words
+    {
+      anfs_items after ${I_AFTER[$id]}
+      anfs_items blocks ${BLOCKS[$id]:-}
+      anfs_items aka ${I_AKA[$id]}
+      anfs_items tags ${I_TAGS[$id]}
+      anfs_items repos ${I_REPOS[$id]}
+      anfs_items branches ${PG_BRANCH[$id]:-}
+      _fmt_commit_words "$id"
+      anfs_items commits $REPLY
+    }
+    local rec repo sha m subj
+    local -a recs=()
+    IFS="$GS" read -ra recs <<< "${PG_COMMITS[$id]:-}" || true
+    for rec in "${recs[@]}"; do
+      [[ -n "$rec" ]] || continue
+      IFS="$US" read -r repo sha m subj <<< "$rec"
+      anfs_entry --text "$repo@$sha $subj" commit_log "$sha" "$([[ "$m" == merged ]] || echo "not merged")" \
+        repo="$repo" subject="$subj" merged="$([[ "$m" == merged ]] && echo true || echo false)"
+    done
     _fmt_attachments "$id"
     anfs_items files ${ATTACH[@]+"${ATTACH[@]}"}
+    _fmt_body_of "$FMT_SRC/${I_FILE[$id]}"
+    local body="$REPLY"
+    anfs_block body "$body"
+    _fmt_sections "$body"
+    for key in "${SECT_KEYS[@]}"; do anfs_block --label - "sections.$key" "${SECT[$key]}"; done
   fi
   IFS="$US" read -ra keys <<< "${DOC_KEYS[$i]}" || true
+  local lbl
   for key in "${keys[@]}"; do
     case "$key" in type|id|title|kind|state|unit) continue ;; esac
+    # what the item's own keys show is in fields{} for --json only
+    lbl=()
+    [[ "$FOUND" != item ]] || ! _fmt_in "$key" "priority assignee needs created closed after aka tags repos" || lbl=(--label -)
     kind="${DOC_KIND["$i$US$key"]}" val="${DOC_VAL["$i$US$key"]}"
     if [[ "$kind" == l ]]; then
       items=()
       [[ -z "$val" ]] || IFS="$RS" read -ra items <<< "$val" || true
-      anfs_items "fields.$key" ${items[@]+"${items[@]}"}
+      anfs_items "${lbl[@]}" "fields.$key" ${items[@]+"${items[@]}"}
     elif [[ "$kind" == s && "$val" == *"$GS"* ]]; then
-      anfs_block "fields.$key" "${val//$GS/$'\n'}"
+      anfs_block "${lbl[@]}" "fields.$key" "${val//$GS/$'\n'}"
     elif [[ "$kind" == s ]]; then
-      anfs_field "fields.$key" "$val"
+      anfs_field "${lbl[@]}" "fields.$key" "$val"
     fi
   done
   anfs_detail

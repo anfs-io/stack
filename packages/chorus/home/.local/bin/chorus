@@ -94,18 +94,28 @@ CLI_COMMON="brief check list show lint project report"
 
 cli_cmd list "The items of the project's source: ID KIND STATE PROGRESS UNIT TITLE
 
-The source is DIR, else the current directory's project's (chorus format 2:
-FORMAT.md). STATE is written (draft, ready, done, dropped); PROGRESS is what
-git says: active (a branch named for it, or its Chorus-Item commits not
-merged), merged (all on a default branch), - (nothing). Filter by any column:
---unit machines, --state ready,draft, --kind bug." \
+The source is DIR, --project's, else the current directory's project's
+(chorus format 2: FORMAT.md). STATE is written (draft, ready, done,
+dropped); PROGRESS is what git says, from the project's code repos (the
+item's repos:, else every governed repo but the source): active (a branch
+named for it, or its Chorus-Item commits not merged), merged (all on a
+default branch), - (nothing). Filter by any key, a comma list each:
+--state ready,draft --kind bug --unit machines --needs person --assignee
+'claude*'; --sort=priority, --columns. --json has every key: priority,
+assignee, closed, tags, needs and needs_line, after and blocks, merged,
+unmerged, branches, commits, tasks_done, tasks_total." \
   --alias ls --arg "[dir]" \
-  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :after[] :aka[] :created"
+  --opt "--project name: The project whose source to read (from anywhere: anfs rpc runs in ~)" \
+  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total#"
 cli_cmd show "One item or unit: its fields, what git says of it, its files
 
-REF is an id (anfs-7k3q), an old name (machines/09), a path, or a unit." --arg "ref" \
+REF is an id (anfs-7k3q), an old name (machines/09), a path, or a unit.
+--json: list's keys, then commit_log (each commit: sha, repo, subject,
+merged), files, body and sections (the body's ## sections as text, by
+heading: spec, plan, tasks, log, ...), fields (the front matter)." --arg "ref" \
   --opt "--source dir: The source (default: the current directory's project's)" \
-  --detail "id kind path state progress title unit items[] files[] fields{}"
+  --opt "--project name: The project whose source to read" \
+  --detail "id kind path state progress title unit priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] files[] body:- sections{}:- fields{}"
 
 # The format's other commands: not on the hot path (check, brief)
 if ! $_CHORUS_HOT; then
@@ -113,9 +123,11 @@ cli_group units "The units of the project's source" --default list
 cli_cmd "units list" "The units: UNIT STATE ITEMS OPEN DONE OBJECTIVE
 
 OPEN counts the items draft or ready; DONE those done or dropped." --alias ls --arg "[dir]" \
+  --opt "--project name: The project whose source to read" \
   --table "UNIT:unit STATE:state ITEMS:items OPEN:open DONE:done OBJECTIVE:objective :path"
 cli_cmd "units sync" "Rewrite each unit's generated list of its items (## Items)" \
-  --opt "-n --dry-run: Say which units would change; write nothing" --arg "[dir]"
+  --opt "-n --dry-run: Say which units would change; write nothing" --arg "[dir]" \
+  --opt "--project name: The project whose source to read"
 
 cli_group new "A new record in the project's source"
 cli_cmd "new item" "A new item with a fresh id: items/<id>-<slug>.md
@@ -128,8 +140,42 @@ git commit --only -- <paths>, the commit carrying Chorus-Item: <id>." \
   --opt "--after ids: Items that must be done first (comma-separated)" \
   --opt "--needs who: person: a step only the person can take" \
   --opt "--source dir: The source (default: the current directory's project's)" \
+  --opt "--project name: The project whose source to write in" \
   --arg "title..." \
   --example "chorus new item --kind bug --unit machines 'pmm show misses snapshots'"
+
+# An item's lifecycle, one commit each (anfs-zr85; ~/.local/lib/chorus/format/write.sh)
+_CHORUS_WRITE_OPTS=(
+  --opt "--project name: The project whose source to write in (default: the current directory's)"
+  --opt "--no-commit: Write the file; commit nothing"
+  --opt "-m --message text: The commit's subject (default: what changed)"
+  --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
+)
+cli_cmd state "Set an item's state: draft, ready, done or dropped
+
+Writes state:, closed: (done, dropped; taken out otherwise) and a line in
+its ## Log (the date, who, the note); rewrites its unit's list of items;
+commits the files (git commit --only) with Chorus-Item: <id>. done is refused
+while the item's commits are on a branch not merged (it names the branch).
+--json: the result {id, path, field, from, to, commit, units}." \
+  --arg "id" --arg "state" "${_CHORUS_WRITE_OPTS[@]}" \
+  --opt "--note text: Why, in one line (into the log)" \
+  --example "chorus state anfs-7k3q done --note 'merged in stack 0.9.0'"
+cli_cmd promote "Make an item a plan: kind plan, and the plan's sections it lacks
+
+Spec (an acceptance line to write), Plan and Tasks go below its body (before
+its ## Log), nothing removed; a line in its log; its state is not changed.
+One commit, as state's." \
+  --arg "id" "${_CHORUS_WRITE_OPTS[@]}"
+cli_cmd set "Set a field of an item: priority, assignee, unit, after or tags
+
+priority 0 (highest) to 4; assignee an actor; unit a unit's id; after item
+ids, comma-separated (each must be an item); tags comma-separated words. An
+empty value, or -, takes the field out. One commit, as state's; a unit
+changed rewrites both units' lists." \
+  --arg "id" --arg "field" --arg "value" "${_CHORUS_WRITE_OPTS[@]}" \
+  --example "chorus set anfs-7k3q priority 1" \
+  --example "chorus set anfs-7k3q after anfs-0ld1,anfs-f1x0"
 
 cli_cmd lint "Check the source against chorus format 2 (FORMAT.md)
 
@@ -137,6 +183,7 @@ FILE LINE RULE SEVERITY MESSAGE, a row per finding. Exit 0 clean, 1 an
 error, 2 warnings only (0 with --warn-ok). With the project's repos (the
 source is a project's): done items whose commits are not merged." --arg "[dir]" \
   --opt "--warn-ok: Warnings alone exit 0" \
+  --opt "--project name: The project whose source to check" \
   --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
 
 cli_group format "Chorus format 2 for other tools"
@@ -348,9 +395,17 @@ active work. chorus list shows STATE (written) and PROGRESS (derived).
   chorus list [--unit U] [--state ready]   the items
   chorus show <id|old name|unit>           one, with its files and git
   chorus new item --kind bug "<title>"     a new item, its id allocated
+  chorus state <id> done --note "..."      state, closed:, a log line; a commit
+  chorus promote <id>                      an idea made a plan
+  chorus set <id> priority 1               priority, assignee, unit, after, tags
   chorus units [sync]                      the units; rewrite their lists
   chorus lint                              the source against FORMAT.md
   chorus migrate [-n]                      format 1 to 2, once
+
+Each takes --project <name> in place of the current directory. Progress
+comes from the project's code repos (an item's repos:, else every governed
+repo but the source); the commits of state, promote and set carry
+Chorus-Item: <id>.
 TOPIC
 }
 
@@ -545,6 +600,14 @@ cmd_units_sync() { _format_lib; _fmt_cmd_units_sync "$@"; }
 cmd_new_item() { _format_lib; _fmt_cmd_new_item "$@"; }
 cmd_lint() { _format_lib; _fmt_cmd_lint "$@"; }
 cmd_format_github() { _format_lib; _fmt_cmd_github "$@"; }
+_write_lib() {
+  _format_lib
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/format/write.sh"
+}
+cmd_state() { _write_lib; _fmt_cmd_state "$@"; }
+cmd_promote() { _write_lib; _fmt_cmd_promote "$@"; }
+cmd_set() { _write_lib; _fmt_cmd_set "$@"; }
 cmd_migrate() {
   _format_lib
   anfs_require jq "ppm install core/anfs"

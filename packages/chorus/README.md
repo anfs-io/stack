@@ -212,14 +212,57 @@ an item is active or merged comes from git: the trailer `Chorus-Item: <id>` on i
 branch named for it.
 
 ```bash
-chorus ls [dir] [--unit u] [--kind k] [--state s]   # ID KIND STATE PROGRESS UNIT TITLE
+chorus ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a]   # ID KIND STATE PROGRESS UNIT TITLE
 chorus show <id|old name|path|unit>                 # an item's fields, its progress, its files
 chorus units [ls|sync [-n]]                          # the units; rewrite their generated lists
 chorus new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
+chorus state <id> <draft|ready|done|dropped> [--note TEXT]   # state, closed:, a log line; one commit
+chorus promote <id>                                  # kind plan, the plan's sections it lacks
+chorus set <id> priority|assignee|unit|after|tags <value>    # one field ('-' takes it out); one commit
 chorus lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
 chorus format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
 chorus migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
 ```
+
+Every one of these takes `--project <name>` in place of the current directory (the ui calls
+chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `units`, `new item`, `lint`,
+`state`, `promote`, `set`.
+
+**Progress** is read from the project's code repos only: the item's `repos:` (a governed clone's
+directory name), else every governed repo but the source (FORMAT.md 7), so the docs commit that
+writes an item is not its progress.
+
+**`list`** is a toolkit list (core AGENTS.md, "Lists and --json"): every key filters (`--state
+ready,draft`, `--needs person`, `--assignee 'claude*'`, `--tags ui`, `--priority 0`; a leading `^`
+negates), `--sort`, `--columns`. Its `--json` keys: `id`, `kind`, `state`, `progress` (`active`,
+`merged`; null: nothing), `unit`, `title`, `path`, `needs`, `needs_line` (the `**Needs the
+person:**` line), `after`, `blocks` (the items whose `after` names it), `aka`, `created`,
+`closed`, `priority` (a number), `assignee`, `tags`, `repos`, `merged`, `unmerged` (numbers: its
+trailered commits on a default branch, on a branch not merged), `branches` (`repo:branch`, named
+for it), `commits` (`repo@sha`), `tasks_done`, `tasks_total` (the `## Tasks` checkboxes; null: no
+such section). Lists are arrays, always.
+
+**`show --json`** has the list's keys, then `commit_log` (`[{sha, repo, subject, merged}]`),
+`items` (a unit's), `files` (the item's attachments), `body` (below the front matter), `sections`
+(each `## ` section's text, keyed by its heading in lowercase, `_` between words: `spec`, `plan`,
+`tasks`, `log`, `test_spec`), `fields` (the front matter, every key).
+
+**The write commands** (`~/.local/lib/chorus/format/write.sh`; anfs-zr85) each change the one
+item's file, written atomically, rewrite the generated list of the units whose list changed, and
+commit those files with `git commit --only` and the trailer `Chorus-Item: <id>` (`--trailer` adds
+more, `-m` sets the subject, `--no-commit` commits nothing). `--json` is the result,
+`{"result":{id, path, field, from, to, commit, units}}`. Exit 64 used wrongly, 1 otherwise.
+
+- `state`: `state:`; `closed:` today for done and dropped (taken out for draft and ready); a line
+  in its `## Log` (`- state: ready → done (<who>): <note>` under today's `### YYYY-MM-DD`, a new
+  entry or section when there is none); `<who>` is `CHORUS_AGENT`, else `human:<user>`. `done` is
+  refused while its commits are on a branch not merged (lint's unmerged rule), naming the branch.
+- `promote`: `kind: plan`, and `## Spec` (an acceptance line to write), `## Plan`, `## Tasks` for
+  each it lacks, below the body and before its `## Log`; nothing removed, state unchanged; a log
+  line.
+- `set`: `priority` 0 to 4, `assignee`, `unit` (a unit of the source), `after` (items of the
+  source, comma-separated; an old name is written as its id), `tags` (comma-separated words); `-`
+  or empty takes the field out.
 
 Format 1 (`units/<unit>/NN-name/plan.md`, BACKLOG.md) is not read: list, show and lint say to run
 `chorus migrate`, which is idempotent (MIGRATION.md keeps the ids) and makes a series of commits,
@@ -359,7 +402,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--project`), `write.bats` (state, promote, set), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

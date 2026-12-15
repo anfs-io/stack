@@ -252,12 +252,16 @@ issue types (Bug, Task, Feature), only for an organization that has them.
 
 | What | From |
 |---|---|
-| *merged* | commits with the trailer `Chorus-Item: <id>` on a governed repo's default branch |
+| *merged* | commits with the trailer `Chorus-Item: <id>` on a governed code repo's default branch |
 | *active* | a local branch whose name holds the id (`anfs-7k3q-cloud-init`, `work/anfs-7k3q`), or trailered commits on a branch not merged into the default |
 | *done* | `state: done`; **[lint: unmerged]** error when its trailered commits are on a branch not merged into the default ("done but not merged") |
 | a unit's progress | its items, counted by state and by derived progress |
 | waits on the person | `needs: person` on an item that is not done or dropped, with its marker's line |
 
+- **The code repos** are the item's `repos:` (by name: a governed clone's directory name), else
+  every governed repo but the project's source. Progress is read from them only: the commit that
+  writes an item's own file (which carries its trailer) is never its progress, nor is a branch of
+  the source (chorus 0.9.0, anfs-ay5g).
 - **Trailers** on every commit of an item, in every repo, the docs included:
   `Chorus-Item: <id>` (provisional; it takes the workflow package's name when that is decided).
   `git log --format='%(trailers:key=Chorus-Item,valueonly)'` reads them.
@@ -276,6 +280,10 @@ id is the stable part, so a title change that renames the slug is a rename the l
 
 - Commit only your paths: `git add -- <new files>` then `git commit --only -m "..." -- <paths>`;
   never `-a`, never a commit of the whole index.
+- An item's state, kind and fields change through chorus where it can: `chorus state <id>
+  <state> [--note]` (`closed:` and a `## Log` line), `chorus promote <id>` (a plan, its sections
+  added), `chorus set <id> priority|assignee|unit|after|tags <value>`, each one commit of the item
+  (and the units whose list changed) with its trailer.
 - New work, a finding or a bug is a new item: `chorus new item --kind idea --unit <unit> "<title>"`
   allocates the id. Never append to another agent's item to add work.
 - A shared file (a unit's decisions, ROADMAP) is changed in one small commit, at once.

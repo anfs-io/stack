@@ -193,3 +193,100 @@ setup() {
   run chorus ls a b
   [ "$status" -eq 64 ]
 }
+
+@test "list --json is valid JSON: every list key an array, several values each an item (anfs-ay5g)" {
+  item acme-m4ny-many "id: acme-m4ny\ntitle: Many\nkind: task\nstate: ready\nunit: alpha\naka: [alpha/02, old-name]\nafter:\n  - acme-k3q7\n  - acme-x9z2\ntags: [ui, cli]\nrepos: [code]\npriority: 1\nassignee: claude-code\nclosed: 2026-12-16\n" "# Many\n"
+  run chorus ls --json
+  [ "$status" -eq 0 ]
+  jq -e . <<< "$output" >/dev/null
+  [ "$(jf "$output" '.[] | select(.id == "acme-m4ny") | "\(.aka | join("|")) \(.after | join("|")) \(.tags | join("|")) \(.repos | join("|"))"')" = "alpha/02|old-name acme-k3q7|acme-x9z2 ui|cli code" ]
+  [ "$(jf "$output" '.[] | select(.id == "acme-m4ny") | "\(.priority | type) \(.priority) \(.assignee) \(.closed)"')" = "number 1 claude-code 2026-12-16" ]
+  [ "$(jf "$output" '[.[] | .aka, .after, .tags, .repos, .blocks, .branches, .commits | type] | unique | join(" ")')" = array ]
+  # blocks: the reverse of after
+  [ "$(jf "$output" '.[] | select(.id == "acme-k3q7") | .blocks | join(" ")')" = "acme-m4ny acme-x9z2" ]
+  [ "$(jf "$output" '.[] | select(.id == "acme-x9z2") | .needs_line')" = "**Needs the person:** a key." ]
+}
+
+@test "progress: an item's own docs commit is not progress; code repos only, the item's repos: when it names them (anfs-ay5g)" {
+  repo code
+  repo other
+  project acme "source: {type: chorus, path: ~/docs}\nrepos: [~/code, ~/other, ~/docs]\nprefix: acme\n"
+  # the docs commit that writes an item, with its trailer: governed or not, the source never counts
+  run chorus new item --kind idea Fresh idea
+  f=$(ls items/acme-*-fresh-idea.md); id=$(basename "$f"); id="${id:0:9}"
+  git add -- "$f" && git commit -qm "$(printf 'new item\n\nChorus-Item: %s' "$id")"
+  git checkout -qb "$id-docs-work" && git checkout -q main
+  run chorus ls --json
+  [ "$(jf "$output" ".[] | select(.id == \"$id\") | .progress")" = null ]
+  run chorus ls --state draft --kind idea
+  [[ "$output" == *$'\t'draft$'\t'-$'\t'*"Fresh idea"* ]]
+  # a code commit is
+  git -C "$HOME/other" commit -q --allow-empty -m "$(printf 'work\n\nChorus-Item: %s' "$id")"
+  run chorus ls --json
+  [ "$(jf "$output" ".[] | select(.id == \"$id\") | \"\(.progress) \(.merged) \(.commits[0] | sub(\"@.*\"; \"\"))\"")" = "merged 1 other" ]
+  # an item that names its repos counts only theirs
+  item acme-r3p0-scoped "id: acme-r3p0\ntitle: Scoped\nkind: task\nstate: ready\nrepos: [code]\n"
+  git -C "$HOME/other" commit -q --allow-empty -m "$(printf 'elsewhere\n\nChorus-Item: acme-r3p0')"
+  git -C "$HOME/other" branch acme-r3p0-other
+  run chorus ls --json
+  [ "$(jf "$output" '.[] | select(.id == "acme-r3p0") | "\(.progress) \(.branches | length)"')" = "null 0" ]
+  git -C "$HOME/code" checkout -qb acme-r3p0-work
+  git -C "$HOME/code" commit -q --allow-empty -m "$(printf 'here\n\nChorus-Item: acme-r3p0')"
+  run chorus ls --json
+  [ "$(jf "$output" '.[] | select(.id == "acme-r3p0") | "\(.progress) \(.unmerged) \(.branches | join(","))"')" = "active 1 code:acme-r3p0-work" ]
+}
+
+@test "list filters: the toolkit's list flags, comma lists; --needs, --assignee, --priority, --tags" {
+  item acme-m4ny-many "id: acme-m4ny\ntitle: Many\nkind: task\nstate: ready\nunit: alpha\ntags: [ui, cli]\npriority: 1\nassignee: claude-code\n"
+  run chorus ls --state ready,draft
+  [ "${#lines[@]}" -eq 3 ]
+  run chorus ls --needs person
+  [ "${lines[*]}" = $'acme-x9z2\tbug\tdraft\t-\talpha\tTwo: quoted' ]
+  run chorus ls --assignee 'claude*'
+  [[ "$output" == acme-m4ny* && "${#lines[@]}" -eq 1 ]]
+  run chorus ls --tags cli --priority 1
+  [[ "$output" == acme-m4ny* && "${#lines[@]}" -eq 1 ]]
+  run chorus ls --state ^done --kind bug,task
+  [ "${#lines[@]}" -eq 2 ]
+  run chorus ls --nope x
+  [ "$status" -eq 64 ]
+}
+
+@test "show --json: the list's keys, the commits, the body's sections, the tasks' counts" {
+  repo code
+  project acme "source: {type: chorus, path: ~/docs}\nrepos: [~/code]\nprefix: acme\n"
+  item acme-k3q7-build-the-one "id: acme-k3q7\ntitle: Build the one\nkind: plan\nstate: ready\nunit: alpha\naka: [alpha/01]\ncreated: 2026-12-01\npriority: 2\n" \
+    "# One\n\nIntro.\n\n## Spec\n\nWhen x, it shall y.\n\n## Plan\n\n1. Do it.\n\n## Tasks\n\n- [x] T001 one\n- [ ] T002 two\n\n\`\`\`\n## Not a heading\n- [ ] not a task\n\`\`\`\n\n## Log\n\n### 2026-12-15\n\nStarted.\n"
+  git -C "$HOME/code" commit -q --allow-empty -m "$(printf 'the first part\n\nChorus-Item: acme-k3q7')"
+  run chorus show acme-k3q7 --json
+  [ "$status" -eq 0 ]
+  [ "$(jf "$output" '"\(.priority) \(.tasks_done) \(.tasks_total) \(.merged) \(.unmerged) \(.progress)"')" = "2 1 2 1 0 merged" ]
+  [ "$(jf "$output" '.commit_log[0] | "\(.repo) \(.subject) \(.merged)"')" = "code the first part true" ]
+  [ "$(jf "$output" '.blocks | join(",")')" = acme-x9z2 ]
+  [ "$(jf "$output" '.sections | keys_unsorted | join(",")')" = "spec,plan,tasks,log" ]
+  [ "$(jf "$output" '.sections.spec')" = "When x, it shall y." ]
+  [[ "$(jf "$output" '.sections.tasks')" == *"## Not a heading"* ]]
+  [[ "$(jf "$output" '.body')" == "# One"*"Started." ]]
+  [ "$(jf "$output" '.fields.priority')" = 2 ]
+  run chorus show acme-k3q7
+  [[ "$output" == *"Priority: 2"*"Tasks: 1 of 2 done"* ]]
+  [[ "$output" == *"Blocks:"*"acme-x9z2"*"Commits:"*"code@"*"the first part"* ]]
+  [[ "$output" != *"## Spec"* ]]
+}
+
+@test "--project: list, show, units and lint read a project's source from anywhere (the ui's anfs rpc runs in ~)" {
+  cd "$HOME"
+  run chorus ls --project acme
+  [ "${#lines[@]}" -eq 3 ]
+  run chorus show acme-k3q7 --project acme --json
+  [ "$(jf "$output" .id)" = acme-k3q7 ]
+  run chorus units ls --project acme
+  [[ "${lines[0]}" == alpha* ]]
+  run chorus lint --project acme
+  [ "$status" -eq 0 ]
+  run chorus ls --project nope
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nope: no such project"* ]]
+  run chorus ls docs --project acme
+  [ "$status" -eq 64 ]
+}
