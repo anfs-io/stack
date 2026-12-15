@@ -21,12 +21,12 @@ the `glitchtip` database and passes the connection string in as
 database URL nor the defaults from `.env.schema`, so use pcm (or `--pcm`).
 
 Web UI: <http://localhost:8000> (`GLITCHTIP_PORT`). Log in as the admin
-(`GLITCHTIP_ADMIN_EMAIL` / `GLITCHTIP_ADMIN_PASSWORD`), which the provision hook
+(`GLITCHTIP_ADMIN_EMAIL` / `GLITCHTIP_ADMIN_PASSWORD`), which the bind hook
 creates; no sign-up form needed.
 
 ## Getting a DSN
 
-The `provision` hook sets GlitchTip up for a consumer and prints its DSN, through
+The `bind` hook sets GlitchTip up for a consumer and prints its DSN, through
 the Django ORM in the web container. pcm runs it once `web` is healthy.
 
 A pcm definition declares it:
@@ -44,8 +44,8 @@ and gets `PCM_GLITCHTIP_DSN` and the other keys below. A host-run app, such as a
 Rails app using sentry-rails, asks pcm directly:
 
 ```sh
-pcm provision --as partitia/shop glitchtip project=shop    # KEY=VALUE on stdout
-pcm deprovision --as partitia/shop glitchtip project=shop  # when it's gone
+pcm bind --as partitia/shop glitchtip project=shop    # KEY=VALUE on stdout
+pcm unbind --as partitia/shop glitchtip project=shop  # when it's gone
 ```
 
 | Arg | Default | |
@@ -66,13 +66,13 @@ key. Re-running changes nothing and prints the same values:
 | `ORG`, `PROJECT` | the slugs |
 | `URL` | the project's issues page, `http://localhost:<port>/<org>/issues?project=<id>` |
 
-The DSN is a credential: the hooks never log it. `deprovision` (run by
-`pcm remove <dependent>`, or `pcm deprovision`) deletes the project with its
+The DSN is a credential: the hooks never log it. `unbind` (run by
+`pcm remove <dependent>`, or `pcm unbind`) deletes the project with its
 events. It never deletes the org, team or admin: GlitchTip records nothing about who
 created an org, so it can't tell an org the hook made from one in use.
 
 GlitchTip reserves some slugs (`admin`, `api`, `issues`, ... for orgs, `new` for
-projects); provision fails on those rather than renaming.
+projects); bind fails on those rather than renaming.
 
 By hand instead: log in, create an organization and a project, and copy the DSN
 from the project's settings. That DSN is the `DSN` above.
@@ -89,8 +89,8 @@ then the schema defaults, and validates the result before starting anything.
 
 > **Secrets:** `GLITCHTIP_SECRET_KEY` and `GLITCHTIP_ADMIN_PASSWORD` ship with
 > insecure dev defaults. Set real ones (`openssl rand -hex 32`) before exposing
-> GlitchTip beyond localhost. The admin password only applies when provision first
+> GlitchTip beyond localhost. The admin password only applies when bind first
 > creates the user; change it in the UI after that.
 
 If you move the UI off `localhost`, set `GLITCHTIP_DOMAIN`: the UI then shows DSNs
-on that host, while provision's `DSN` stays on `localhost:<GLITCHTIP_PORT>`.
+on that host, while bind's `DSN` stays on `localhost:<GLITCHTIP_PORT>`.

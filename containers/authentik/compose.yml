@@ -64,7 +64,7 @@ services:
       - ${PCM_VOLUMES_HOME}/authentik/data:/data:U
       - ${PCM_VOLUMES_HOME}/authentik/certs:/certs:U
       - ${PCM_VOLUMES_HOME}/authentik/custom-templates:/templates:U
-      # Written by the provision hook (pcm-<slug>.yaml) and applied with
+      # Written by the bind hook (pcm-<slug>.yaml) and applied with
       # `ak apply_blueprint custom/<file>` here: the worker is what applies
       # blueprints (paths are relative to /blueprints), the server never reads them.
       - ${PCM_VOLUMES_HOME}/authentik/blueprints:/blueprints/custom:U

@@ -41,7 +41,7 @@ If that admin has no password (the wizard was never finished), set one with
 
 ## Register an application (OIDC)
 
-### From a dependent: the provision hook
+### From a dependent: the bind hook
 
 A definition that depends on authentik gets an OAuth2/OpenID client registered on
 `pcm up`, and it is removed again on `pcm remove`:
@@ -86,16 +86,16 @@ at that host then says `"issuer": "http://172.31.16.185:9000/application/o/<slug
 An app that isn't a pcm definition calls the same hooks through pcm:
 
 ```sh
-pcm provision --as partitia/shop authentik slug=shop \
+pcm bind --as partitia/shop authentik slug=shop \
   redirect=http://localhost:3000/auth/callback redirect=http://127.0.0.1:3000/auth/callback
-pcm provision --as partitia/shop authentik slug=shop \
+pcm bind --as partitia/shop authentik slug=shop \
   redirect=http://localhost:3000/auth/callback \
   'redirect_regex=http://[a-z0-9-]+\.localhost:3000/auth/callback'   # every tenant subdomain
-pcm provision --json authentik slug=shop redirect=...    # the keys: the {"result":{...}} line
-pcm deprovision --as partitia/shop authentik slug=shop
+pcm bind --json authentik slug=shop redirect=...    # the keys: the {"result":{...}} line
+pcm unbind --as partitia/shop authentik slug=shop
 ```
 
-How it works: `provision` writes the blueprint `pcm-<slug>.yaml` into
+How it works: `bind` writes the blueprint `pcm-<slug>.yaml` into
 `${PCM_VOLUMES_HOME}/authentik/blueprints/` (mounted on the worker at
 `/blueprints/custom`) and applies it synchronously with
 `podman exec <worker> ak apply_blueprint custom/pcm-<slug>.yaml`. The blueprint
@@ -105,7 +105,7 @@ default invalidation flow, the openid/email/profile scopes, grant types
 `authorization_code` and `refresh_token`) and the application bound to it. It is
 labelled `instantiate: "false"`, so the worker's file discovery leaves it alone and
 only the hooks apply it. Applying is idempotent; every `pcm up` re-applies it, which
-also puts back anything edited in the UI. `deprovision` rewrites the file with
+also puts back anything edited in the UI. `unbind` rewrites the file with
 `state: absent`, applies it, checks the app and provider are gone, then deletes it.
 
 ### By hand

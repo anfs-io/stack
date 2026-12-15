@@ -1,7 +1,7 @@
 # Valkey — shared pcm key-value store (Redis-compatible, https://valkey.io).
 #
 # pcm service: dependents declare it in x-pcm.depends_on and get their own
-# logical database from ./provision, injected as PCM_VALKEY_URL — the same model
+# logical database from ./bind, injected as PCM_VALKEY_URL — the same model
 # as the shared postgres. Every variable, with its default, lives in .env.schema.
 
 services:

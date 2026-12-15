@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# provision — pcm dependency hook for valkey
+# bind — pcm dependency hook for valkey
 #
 # Run by pcm (from this directory) once valkey is healthy, for each service
 # that declares it in x-pcm.depends_on:
 #
-#   provision
+#   bind
 #
 # Gives each dependent its own logical database, allocated once and recorded in
 # the pcm:databases hash in db 0, so the number is stable across restarts. Prints
@@ -18,7 +18,7 @@ max="${VALKEY_DATABASES:?not set; run via pcm (varlock resolves it from .env.sch
 dependent="${PCM_DEPENDENT:?not set; run via pcm}"
 
 for arg in "$@"; do
-  echo "provision: unknown setting '$arg'" >&2
+  echo "bind: unknown setting '$arg'" >&2
   exit 1
 done
 
@@ -27,7 +27,7 @@ container=$(podman ps \
   --filter "label=com.docker.compose.service=valkey" \
   --format '{{.Names}}' | head -n1)
 if [[ -z "$container" ]]; then
-  echo "provision: valkey container is not running" >&2
+  echo "bind: valkey container is not running" >&2
   exit 1
 fi
 
@@ -48,10 +48,10 @@ return top + 1'
 db=$(podman exec "$container" valkey-cli -n 0 --no-raw EVAL "$allocate" 1 pcm:databases "$dependent" "$max")
 db="${db#(integer) }"
 if [[ ! "$db" =~ ^[0-9]+$ ]]; then
-  echo "provision: allocating a database for $dependent failed: $db" >&2
+  echo "bind: allocating a database for $dependent failed: $db" >&2
   exit 1
 fi
-echo "provision: $dependent uses db $db" >&2
+echo "bind: $dependent uses db $db" >&2
 
 # Container name resolves via DNS on the shared network
 cat <<OUT

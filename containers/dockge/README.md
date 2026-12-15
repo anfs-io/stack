@@ -23,7 +23,7 @@ To bring an existing compose project under Dockge, move it there and use
 **Scan Stacks Folder** in the UI.
 
 These stacks are not pcm services: `pcm validate` doesn't check them and they
-don't get `x-pcm` dependencies, provisioning or the shared network. pcm services
+don't get `x-pcm` dependencies, binding or the shared network. pcm services
 started with `pcm up` still show up in Dockge as running containers — manage
 those with pcm.
 

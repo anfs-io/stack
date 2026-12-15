@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# provision — pcm proxy hook for traefik
+# bind — pcm proxy hook for traefik
 #
 # Run by pcm once traefik is healthy, for each service with x-pcm.ingress, with
 # the same key=value args as `labels`. Prints the URL of the service's first
