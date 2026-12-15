@@ -364,13 +364,13 @@ rows($diff) as $R |
 ($units.names | sort_by(-length) | join("|")) as $alt |
 ($R | map(select(.[0] == "S" and (.[1] | test("^items/[^/.]+\\.md$")))) | group_by(.[1]) |
    map({path:.[0][1], from:(map(select(.[2] == "-"))[0][3] // null), to:(map(select(.[2] == "+"))[0][3] // null)}) |
-   map(select(.from != .to and .to != null)) | map(. + {id:(.path | itemid)} | . + {title:($I[.id].title // null), kind:($I[.id].kind // null), unit:($I[.id].unit // null)})) as $changed |
+   map(select(.from != .to and .to != null)) | map(. + {id:(.path | itemid)} | . + {title:($I[.id].title // null), kind:($I[.id].kind // null), unit:($I[.id].unit // null), aka:($I[.id].aka // [])})) as $changed |
 {
   path: $p, status: "ok", base: $base, head: $head, uncommitted_files: $unc,
   items_changed: ($changed | map(select(.from != null))),
   items_added: ($R | map(select(.[0] == "F" and .[2] == "A" and (.[1] | test("^items/[^/.]+\\.md$")))) | map(.[1] | itemid) |
-                map({id:., title:($I[.].title // null), kind:($I[.].kind // null), state:($I[.].state // null), unit:($I[.].unit // null)})),
-  items_closed: ($changed | map(select(.to == "done" or .to == "dropped")) | map({id, title, kind, unit, state:.to})),
+                map({id:., title:($I[.].title // null), kind:($I[.].kind // null), state:($I[.].state // null), unit:($I[.].unit // null), aka:($I[.].aka // [])})),
+  items_closed: ($changed | map(select(.to == "done" or .to == "dropped")) | map({id, title, kind, unit, aka, state:.to})),
   roadmap_ticked: ($plus | map(select((.file | test("^ROADMAP")) and (.text | test("\\[x\\]|~~")))) | map({file, text})),
   decisions: ($plus | map(select((.file | test("^reports/") | not) and (
                  (.text | test("^### D[0-9]+\\. "))
@@ -379,7 +379,7 @@ rows($diff) as $R |
   documents: ($R | map(select(.[0] == "F")) | map({path:.[1], change:({"A":"added","M":"changed","D":"deleted"}[.[2]]), kind:(.[1] | kindof)})
               | map(select(.path | test("^reports/") | not))),
   open_items: (($units.items // []) | map(select(.kind == "plan" and (.state == "draft" or .state == "ready"))) |
-               map({id, title, unit, state, progress})),
+               map({id, title, unit, state, progress, aka})),
   open_counts: (($units.items // []) | map(select(.state == "draft" or .state == "ready")) | group_by(.kind) | map({key:.[0].kind, value:length}) | from_entries),
   waits: (($units.items // []) | map(select(.wait != null)) | map({file:.path, line:.wait.line, entry:.title, text:.wait.text, marked:true, id})),
   milestones: (rows($msb) as $B | rows($msh) | map(. as $m |
@@ -527,7 +527,7 @@ _rp_facts() {
     --slurpfile repos <(cat "$tmp"/repo-*.json) --slurpfile docs "$tmp/docs.json" \
     --slurpfile events "$tmp/events.json" '
     ($repos | map(.commits[]) | sort_by(.time)) as $commits |
-    (($units.items // []) | map({key:.id, value:{id, path, title, kind, state, unit, progress}}) | from_entries) as $items |
+    (($units.items // []) | map({key:.id, value:{id, path, title, kind, state, unit, aka, progress}}) | from_entries) as $items |
     {
       project:$project, kind:(if $kind == "" then null else $kind end), host:$host,
       period:{start:$s, end:$e, tz:$tz, start_epoch:$se, end_epoch:$ee},

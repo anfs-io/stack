@@ -28,6 +28,16 @@ sha() { git -C "$HOME/core" log -1 --format=%h --grep "$1"; }
   [ "${#lines[@]}" -eq 3 ]
 }
 
+@test "tech: an item by its id or by an old name (aka) of the facts passes; an unknown id does not" {
+  report 2026-12-15T0600-tech.md "## Open\n\n- cli/10, anfs-10nx; anfs-09ac done\n"
+  run chorus report check reports/2026-12-15T0600-tech.md
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  report 2026-12-15T0600-tech.md "## Open\n\n- anfs-zz99\n"
+  run chorus report check reports/2026-12-15T0600-tech.md
+  [ "$status" -eq 1 ]
+  [ "$output" = "$(printf 'item\tanfs-zz99 is in no fact')" ]
+}
+
 @test "a commit before the period is not one of it" {
   report 2026-12-15T0600-tech.md "## Done\n\n- $(sha 'old:')\n"
   run chorus report check reports/2026-12-15T0600-tech.md
