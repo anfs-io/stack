@@ -201,37 +201,33 @@ codemode script's tool calls reach `tool_call` too, and are checked the same way
 stack's `skills/chorus/SKILL.md` (psm), with the default format's method in its
 `references/method.md` (the old `skills/methodology.md`).
 
-## Chorus documents
+## Chorus documents (format 2)
 
-A chorus document is a markdown file that opens with YAML frontmatter: a unit
-(`docs/units/<unit>.md`, with `objective:` and `status:`), or a file of one of its plans
-(`<unit>/<plan>/log.md`: `plan`, `job`, `date`, `summary`, ...). A unit's plans are the
-directories of its sibling directory (`<unit>/`, beside `<unit>.md`).
+A project's source is in chorus format 2: [FORMAT.md](FORMAT.md) is the one source of its rules
+(versioned; `chorus lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
+`### D<n>.`, a generated list of its items), and `items/<id>-<slug>.md`, one file per piece of
+work, `kind` plan, bug, idea or task, `state` draft, ready, done or dropped. Ids are beads-style,
+`<prefix>-<base36>` (`anfs-7k3q`; the prefix the project file's `prefix:`, else its name). Whether
+an item is active or merged comes from git: the trailer `Chorus-Item: <id>` on its commits, and a
+branch named for it.
 
 ```bash
-chorus ls [path] [-r]             # NAME STATUS PLANS OBJECTIVE: the documents directly in a directory
-                                  # (default .), with -r those below too; a file: that one.
-                                  # --status='*merged*': the list flags (globs, any case; a,b: either)
-chorus show <path>                # every frontmatter field of one document (a file, or its path without .md)
+chorus ls [dir] [--unit u] [--kind k] [--state s]   # ID KIND STATE PROGRESS UNIT TITLE
+chorus show <id|old name|path|unit>                 # an item's fields, its progress, its files
+chorus units [ls|sync [-n]]                          # the units; rewrite their generated lists
+chorus new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
+chorus lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
+chorus format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
+chorus migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
 ```
 
-NAME is the path from the directory listed, without `.md`. PLANS is the unit's plan count (`-`: no
-sibling directory). OBJECTIVE is `objective`, else `summary` (a log's). On a terminal STATUS is cut
-at 40 characters and each line at the terminal's width; piped (tab-separated) and `--json`, nothing
-is cut. `--json` is an array of objects: `name`, `path` (the whole path), `plans` (the count;
-null: no sibling directory), then every frontmatter key in the file's order (a key named `name`,
-`path` or `plans` is left out). A value is a string, null (empty, `~`, `null`) or, for a list, an
-array. `chorus show --json` is the one object.
+Format 1 (`units/<unit>/NN-name/plan.md`, BACKLOG.md) is not read: list, show and lint say to run
+`chorus migrate`, which is idempotent (MIGRATION.md keeps the ids) and makes a series of commits,
+only the paths it changed. The front matter is read by awk, not yq (quotes, flow and block lists,
+block scalars, continued values, CRLF); `--json` gives every field.
 
-The frontmatter is read by awk, not yq: `key: value`, quoted values (`"..."` with its escapes,
-`'...'`), a plain value's trailing `# comment`, flow lists (`[a, b]`), block lists (`- a`), block
-scalars (`|` keeps the newlines, `>` joins with spaces) and plain values that go on over indented
-lines (joined). A nested map is the text of its lines. A key given twice keeps its last value. A
-file whose first line is not `---`, or whose frontmatter never closes (`---` or `...`), is not a
-document: named on the line it is exit 1, in a directory it is left out (`chorus -d ls` says
-which). With `-r`, hidden directories and `node_modules` are skipped.
-
-Exit codes: 0 done (an empty list too); 1 no such path, or not a document; 64 used wrongly.
+Exit codes: 0 done (an empty list too); 1 not found, or lint's errors; 2 lint's warnings only;
+64 used wrongly.
 
 ## Reports
 

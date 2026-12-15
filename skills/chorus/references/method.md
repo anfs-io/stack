@@ -14,118 +14,26 @@ Tiers are always sequential: foundation → production → platform.
 
 ## Plans
 
-Each unit is decomposed into numbered plans (01-slug, 02-slug, etc.) that are sequential within the unit. Each plan is a self-contained unit of work with:
+The fields, files, ids and markers are [FORMAT.md](../../../packages/chorus/FORMAT.md)'s, the one
+source of the rules; this is how a plan is written and sized. A plan is an item, `kind: plan`
+(`chorus new item --kind plan --unit <unit> <title>`), `items/<id>-<slug>.md`. Plans of a unit
+are ordered by `after:`, not by numbers. Each is self-contained, in FORMAT.md's optional
+sections:
 
-- **Context section** — files to read before starting
-- **Implementation spec** — what to build and how
-- **Test spec** — what tests to write
-- **Verification** — concrete pass/fail checks
+- **`## Spec`**: what and why; acceptance criteria as checkable lines
+- **`## Plan`**: the files to read first, the implementation, the test spec
+- **`## Tasks`**: a checkbox list (`- [ ] T001 [P] text`)
+- **`## Log`** (or `<id>-<slug>.log.md`): what happened, under dated headings
 
-## Document Structure
-
-Plans live inside the project's `chorus/units/` directory, using Chorus's nested layout:
-
-```
-chorus/units/
-  foundation.md                      # unit metadata (YAML frontmatter + narrative)
-  foundation/
-    01-{slug}/
-      plan.md                        # plan spec (YAML frontmatter + markdown body)
-      log.md                         # execution log (created by CC on completion)
-    02-{slug}/
-      plan.md
-      log.md
-    ...
-  production.md
-  production/
-    01-{slug}/
-      plan.md
-    ...
-  platform.md
-  platform/
-    ...
-```
-
-### Unit file format (`{unit}.md`)
-
-```markdown
----
-objective: It works
-status: in_progress
----
-
-Foundation tier. Brief narrative of what this unit covers.
-
-## Completion Criteria
-
-- Criterion one
-- Criterion two
-```
-
-### Plan file format (`plan.md`)
-
-```markdown
----
----
-
-# Plan 01 — Descriptive Name
-
-## Context — read these files first
-
-- `lib/path/to/file.rb` — what to look for
-- `spec/path/to/spec.rb` — existing tests
-
-## Overview
-
-What this plan does and why.
-
-## Implementation
-
-Step-by-step implementation spec.
-
-## Test Spec
-
-What tests to write.
-
-## Verification
-
-Concrete pass/fail checks.
-```
-
-### Log file format (`log.md`)
-
-Created by Claude Code on plan completion. Presence of `log.md` indicates the plan is complete — no separate state tracking file needed.
-
-```markdown
----
-status: complete
-summary: Brief description of what was done
-started_at: "2026-02-01T10:00:00+08:00"
-completed_at: "2026-02-01T10:30:00+08:00"
----
-
-Narrative of execution: deviations, decisions, notable details.
-```
-
-## What waits on the person
-
-A step only the person can take (a tag, a login, a purchase, a live test, a decision) is marked
-where it is written, in a backlog entry or a plan, with the label `**Needs the person:**`:
-
-```markdown
-- **Tag events v1.2.0** (2026-12-15): the spec is final.
-  **Needs the person:** the tag, signed with their key.
-```
-
-The reports (`chorus report`) list each marked step under what waits on the person, and fall
-back to phrases ("waits for the person", "the person's step") for entries not yet marked. A
-done entry (`**Done**`, struck through) is not read.
+`state` is the intent (draft, ready, done, dropped); progress (active, merged) comes from git,
+from the trailer `Chorus-Item: <id>` on every commit for it. A step only the person can take is
+`needs: person` and a `**Needs the person:**` line in the body (FORMAT.md 4).
 
 ## Workflow: Claude Desktop → Claude Code
 
 1. **Design** (Claude Desktop): Discuss the unit, work through features, make architectural decisions
-2. **Document** (Claude Desktop): Write the unit `.md` file and plan files to `chorus/units/{unit}/`
-3. **Build** (Claude Code): Read plans, implement, test, write log on completion
+2. **Document** (Claude Desktop): Write the unit's `units/<unit>.md` and its plans, items under `items/`
+3. **Build** (Claude Code): Read plans, implement, test, write the log; `state: done` on completion
 4. **Feedback** (manual): Test in console, discuss issues in next session
 5. **Iterate** (Claude Code): Pick up next plan, or revise current one based on feedback
 
@@ -133,8 +41,8 @@ done entry (`**Done**`, struck through) is not read.
 
 When designing a unit with Claude Desktop:
 
-- Write the unit `.md` file first (objective, status, completion criteria)
-- Then write each plan's `plan.md` with full implementation spec
+- Write the unit's file first (objective, state, completion criteria)
+- Then write each plan item with its full spec
 - Plans should reference existing code by file path so Claude Code can read them
 - Include test specs in every plan — tests are deliverables, not optional
 - Each plan should be independently executable by Claude Code in a single session
@@ -145,7 +53,7 @@ Plans are natural compaction boundaries. After completing each plan, the full st
 
 **After completing each plan, Claude Code should:**
 
-1. Write `log.md` alongside the completed `plan.md`
+1. Write the plan's log (`## Log` or `<id>-<slug>.log.md`) and set `state: done`
 2. Run all specs to confirm green
 3. Print this exact message for the user to copy-paste:
 
@@ -168,7 +76,8 @@ Note: Built-in commands like `/compact` cannot be invoked programmatically from 
 Before handing off to Claude Code, verify:
 
 - [ ] `CLAUDE.md` exists at the project root with project context
-- [ ] `chorus/units/{unit}.md` exists with unit overview and completion criteria
-- [ ] All plan directories created with `plan.md` files
-- [ ] Plan dependencies are documented (which plans depend on which)
+- [ ] `units/<unit>.md` exists with unit overview and completion criteria
+- [ ] Every plan is an item (`kind: plan`, `state: ready`)
+- [ ] Plan dependencies are in `after:`
+- [ ] `chorus lint` is clean
 - [ ] Fixture/test data is defined

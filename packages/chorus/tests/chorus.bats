@@ -1,209 +1,177 @@
 #!/usr/bin/env bats
-# chorus: the frontmatter of chorus documents (units and their plans), listed and shown.
+# chorus: a source in chorus format 2 (FORMAT.md): its items and units listed and shown, a new
+# item, the units' generated lists, chorus lint, the GitHub issue forms. The fixture is project
+# acme's (prefix acme), not anfs's: nothing in chorus is anfs's.
 # Run: bats packages/chorus/tests/chorus.bats </dev/null
 
 load helper
+
+# item <id-slug> <front matter lines, \n-escaped> [body]: items/<id-slug>.md in ~/docs
+item() { file "docs/items/$1.md" "---\ntype: item\n$2---\n\n${3:-}"; }
+
 setup() {
   chorus_setup
-  # A unit with plans, one without, a plan's log, and files that are not documents
-  file units/alpha.md "---\nobjective: The first unit\nstatus: plan 01 written\n---\n\n# Alpha\n"
-  file units/alpha/01-one/plan.md "# Plan 01\n"
-  file units/alpha/01-one/log.md "---\nplan: alpha/01-one\njob: alpha-01\ndate: 2026-10-23\nsummary: Built the one\n---\n# Log\n"
-  file units/alpha/02-two/plan.md "---\n---\n# Plan 02\n"
-  file units/alpha/README.md "# not a plan\n"
-  file units/beta.md "---\nobjective: \"The second: quoted\"\nstatus: Merged 2026-10-23\n---\n"
-  file units/plain.md "# No frontmatter\n"
-  file units/open.md "---\nstatus: never closed\n"
-  file units/.hidden/x.md "---\nstatus: hidden\n---\n"
-  file units/node_modules/y.md "---\nstatus: vendored\n---\n"
+  git init -q -b main "$HOME/docs"
+  file docs/units/alpha.md "---\ntype: unit\nid: alpha\nobjective: The first unit\nstate: active\n---\n\n# Alpha\n\n## Decisions\n\n### D1. A thing\n\n*Decided 2026-12-15 by human:person.*\n"
+  file docs/units/beta.md "---\ntype: unit\nid: beta\nobjective: \"The second: quoted\"\nstate: idea\n---\n\n# Beta\n"
+  item acme-k3q7-build-the-one "id: acme-k3q7\ntitle: Build the one\nkind: plan\nstate: ready\nunit: alpha\naka: [alpha/01]\ncreated: 2026-12-01\n" "# One\n\nSee [two](acme-x9z2-two.md).\n"
+  item acme-x9z2-two "id: acme-x9z2\ntitle: \"Two: quoted\"\nkind: bug\nstate: draft\nunit: alpha\nafter: [acme-k3q7]\nneeds: person\n" "**Needs the person:** a key.\n"
+  item acme-d0n3-old "id: acme-d0n3\ntitle: Old\nkind: idea\nstate: done\nunit: beta\n"
+  file docs/items/acme-k3q7-build-the-one.log.md "## 2026-12-15\n\nStarted.\n"
+  git -C "$HOME/docs" add -A && git -C "$HOME/docs" commit -qm init
+  project acme "source: {type: chorus, path: ~/docs}\nrepos: []\nprefix: acme\n"
+  cd "$HOME/docs"
+  chorus units sync >/dev/null
+  git -C "$HOME/docs" commit -qam sync
 }
 
-@test "list: the documents directly in a directory, by name: NAME STATUS PLANS OBJECTIVE" {
-  run chorus list units
-  [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 2 ]
-  [ "${lines[0]}" = "alpha"$'\t'"plan 01 written"$'\t'"2"$'\t'"The first unit" ]
-  [ "${lines[1]}" = "beta"$'\t'"Merged 2026-10-23"$'\t'"-"$'\t'"The second: quoted" ]
-  cd units
+@test "list: ID KIND STATE PROGRESS UNIT TITLE, every item; --unit, --kind, --state filter" {
   run chorus ls
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = $'acme-d0n3\tidea\tdone\t-\tbeta\tOld' ]
+  [ "${lines[1]}" = $'acme-k3q7\tplan\tready\t-\talpha\tBuild the one' ]
+  [ "${lines[2]}" = $'acme-x9z2\tbug\tdraft\t-\talpha\tTwo: quoted' ]
+  run chorus ls --unit alpha
   [ "${#lines[@]}" -eq 2 ]
-  [[ "${lines[0]}" == alpha$'\t'* ]]
-  run chorus ls ./
-  [[ "${lines[0]}" == alpha$'\t'* ]]
+  run chorus ls --kind bug
+  [ "$output" = $'acme-x9z2\tbug\tdraft\t-\talpha\tTwo: quoted' ]
+  run chorus ls --state done
+  [ "${#lines[@]}" -eq 1 ]
 }
 
-@test "list -r: the documents below too, named by their path; hidden and node_modules skipped" {
-  run chorus ls -r units
-  [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 4 ]
-  [ "${lines[0]}" = "alpha"$'\t'"plan 01 written"$'\t'"2"$'\t'"The first unit" ]
-  # a log has no objective: its summary
-  [ "${lines[1]}" = "alpha/01-one/log"$'\t'"-"$'\t'"-"$'\t'"Built the one" ]
-  [ "${lines[2]}" = "alpha/02-two/plan"$'\t'"-"$'\t'"-"$'\t'"-" ]
-  [[ "${lines[3]}" == beta$'\t'* ]]
-  [[ "$output" != *hidden* && "$output" != *vendored* && "$output" != *never* ]]
-}
-
-@test "list FILE: that document; a file that is not one, or no such path, is exit 1" {
-  run chorus ls units/alpha.md
-  [ "$status" -eq 0 ]
-  [ "$output" = "alpha"$'\t'"plan 01 written"$'\t'"2"$'\t'"The first unit" ]
-  run chorus ls units/plain.md
+@test "list --json: the fields, after, aka and needs; another directory; format 1 is refused" {
+  run chorus ls --json
+  [ "$(jf "$output" '.[1] | "\(.aka | join(",")) \(.created) \(.path | sub(".*/"; ""))"')" = "alpha/01 2026-12-01 acme-k3q7-build-the-one.md" ]
+  [ "$(jf "$output" '.[2] | "\(.after | join(",")) \(.needs)"')" = "acme-k3q7 person" ]
+  cd "$HOME"
+  run chorus ls docs
+  [ "${#lines[@]}" -eq 3 ]
+  file old/units/a.md "---\nstatus: x\n---\n"
+  file old/units/a/01-one/plan.md "# 01\n"
+  run chorus ls old
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not a chorus document"* ]]
-  run chorus ls units/open.md
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"not closed"* ]]
-  run chorus ls nope
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"nope: no such file or directory"* ]]
+  [[ "$output" == *"chorus migrate"* ]]
 }
 
-@test "list of a directory with no documents prints nothing, and [] with --json" {
-  mkdir -p empty
-  run chorus ls empty
+@test "show: by id, by an old name, by path; its fields, its files; a unit; no such ref is exit 1" {
+  run chorus show acme-k3q7
   [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  run chorus ls empty --json
-  [ "$output" = "[]" ]
-}
-
-@test "list takes the list flags: --status= globs, any case, a comma list either; --json and the cut too" {
-  run chorus ls units --status='merged*'
-  [ "$output" = "beta"$'\t'"Merged 2026-10-23"$'\t'"-"$'\t'"The second: quoted" ]
-  run chorus ls units --status='*WRITTEN*'
-  [[ "$output" == alpha$'\t'* && "${#lines[@]}" -eq 1 ]]
-  run chorus ls units --status='merged*,*written*'
-  [ "${#lines[@]}" -eq 2 ]
-  run chorus ls -r units --status=nothing
+  [[ "$output" == *"Id: acme-k3q7"*"Kind: plan"*"State: ready"*"Title: Build the one"*"Unit: alpha"* ]]
+  [[ "$output" == *"acme-k3q7-build-the-one.log.md"* ]]
+  run chorus show alpha/01
+  [[ "$output" == *"Id: acme-k3q7"* ]]
+  run chorus show items/acme-x9z2-two.md
+  [[ "$output" == *"Needs: person"* ]]
+  run chorus show alpha
   [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  run chorus ls units --status='merged*' --json
-  [[ "$output" == '[{"name":"beta",'* && "$output" != *alpha* ]]
-  run chorus ls units --sort=-name --columns=name
-  [ "$output" = $'beta\nalpha' ]
-  # the flag it was is gone
-  run chorus ls units -s merged
-  [ "$status" -eq 64 ]
-}
-
-@test "list --json: every frontmatter key, and name, path (the whole path) and plans" {
-  run chorus ls -r units --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == '[{"name":"alpha","path":"'"$HOME"'/units/alpha.md","plans":"2","objective":"The first unit","status":"plan 01 written"},'* ]]
-  [[ "$output" == *'{"name":"alpha/01-one/log","path":"'"$HOME"'/units/alpha/01-one/log.md","plans":null,"plan":"alpha/01-one","job":"alpha-01","date":"2026-10-23","summary":"Built the one"}'* ]]
-  [[ "$output" == *'{"name":"alpha/02-two/plan","path":"'"$HOME"'/units/alpha/02-two/plan.md","plans":null}'* ]]
-  [[ "$output" == *'"objective":"The second: quoted"'*']' ]]
-  cd units
-  run chorus --json ls alpha.md
-  [ "$output" = '[{"name":"alpha","path":"'"$HOME"'/units/alpha.md","plans":"2","objective":"The first unit","status":"plan 01 written"}]' ]
-}
-
-@test "frontmatter: quotes, comments, nulls, lists, block scalars, continued values, CRLF" {
-  file d/shapes.md '---\r
-dq: "say \\"hi\\" # not a comment"\r
-sq: '"'"'it'"'"''"'"'s'"'"'\r
-plain: a value # a comment\r
-url: http://x.y/z#frag\r
-none: null\r
-tilde: ~\r
-empty:\r
-flow: [a, "b c", d]\r
-block:\r
-  - one\r
-  - "two"\r
-folded: >-\r
-  first line\r
-  second line\r
-literal: |\r
-  line one\r
-  line two\r
-continued: starts here\r
-  and goes on\r
-# a comment line\r
-nested:\r
-  inner: value\r
-dup: first\r
-dup: second\r
----\r
-'
-  run chorus ls d --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"dq":"say \"hi\" # not a comment"'* ]]
-  [[ "$output" == *'"sq":"it'"'"'s"'* ]]
-  [[ "$output" == *'"plain":"a value"'* ]]
-  [[ "$output" == *'"url":"http://x.y/z#frag"'* ]]
-  [[ "$output" == *'"none":null,"tilde":null,"empty":null'* ]]
-  [[ "$output" == *'"flow":["a","b c","d"]'* ]]
-  [[ "$output" == *'"block":["one","two"]'* ]]
-  [[ "$output" == *'"folded":"first line second line"'* ]]
-  [[ "$output" == *'"literal":"line one\nline two"'* ]]
-  [[ "$output" == *'"continued":"starts here and goes on"'* ]]
-  [[ "$output" == *'"nested":"inner: value"'* ]]
-  [[ "$output" == *'"dup":"second"}]' ]]
-  [[ "$output" != *'"dup":"first"'* ]]
-}
-
-@test "frontmatter closed by ... is a document; a key that collides with name, path or plans is ours" {
-  file d/dots.md "---\nstatus: done\nname: theirs\n...\n"
-  run chorus ls d --json
-  [ "$output" = '[{"name":"dots","path":"'"$HOME"'/d/dots.md","plans":null,"status":"done"}]' ]
-}
-
-@test "on a terminal STATUS is cut at 40 characters and each line at the terminal's width" {
-  file t/long.md "---\nstatus: $(printf 'x%.0s' {1..60})\nobjective: $(printf 'o%.0s' {1..100})\n---\n"
-  # widths are in characters, so the locale is UTF-8's (C.UTF-8: on macOS and Debian alike)
-  LC_ALL=C.UTF-8 ANFS_TABLE=aligned COLUMNS=80 run chorus ls t
-  [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 2 ]
-  [ "${lines[0]}" = "NAME  STATUS                                    PLANS  OBJECTIVE" ]
-  [ "${lines[1]}" = "long  $(printf 'x%.0s' {1..39})…  -      $(printf 'o%.0s' {1..24})…" ]
-  # piped, nothing is cut
-  COLUMNS=80 run chorus ls t
-  [ "$output" = "long"$'\t'"$(printf 'x%.0s' {1..60})"$'\t'"-"$'\t'"$(printf 'o%.0s' {1..100})" ]
-}
-
-@test "show: every field of one document, its plans, by file or by its path without .md" {
-  file units/gamma.md "---\nobjective: Third\ntags: [a, b]\nnotes: |\n  one\n  two\nstatus:\n---\n"
-  mkdir -p units/gamma/01-x
-  run chorus show units/gamma.md
-  [ "$status" -eq 0 ]
-  # lib/anfs/detail.sh: the single values in the header (an empty one left out), then the plans,
-  # each list and each multi-line value a section
-  [ "$output" = "Name: gamma
-Path: ~/units/gamma.md
-Objective: Third
-
-Plans:
-  - 01-x
-
-Tags:
-  - a
-  - b
-
-Notes:
-  one
-  two" ]
-  run chorus show units/beta
-  [ "$output" = "Name: beta
-Path: ~/units/beta.md
-Objective: The second: quoted
-Status: Merged 2026-10-23" ]
-  run chorus show units/gamma --json
-  [ "$output" = '{"name":"gamma","path":"'"$HOME"'/units/gamma.md","plans":"1","objective":"Third","tags":["a","b"],"notes":"one\ntwo","status":null}' ]
-}
-
-@test "show: no such document, or not one, is exit 1; no argument is a usage error" {
-  run chorus show units/nope
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"units/nope: no such document"* ]]
-  run chorus show units/plain.md
-  [ "$status" -eq 1 ]
-  run chorus show units/open
+  [[ "$output" == *"The first unit"* ]]
+  run chorus show acme-zzzz
   [ "$status" -eq 1 ]
   run chorus show
   [ "$status" -eq 64 ]
-  [[ "$output" == *"usage: chorus show <path>"* ]]
+}
+
+@test "units: UNIT STATE ITEMS OPEN DONE OBJECTIVE; sync writes each unit's generated list" {
+  run chorus units ls
+  [ "${lines[0]}" = $'alpha\tactive\t2\t2\t0\tThe first unit' ]
+  [ "${lines[1]}" = $'beta\tidea\t1\t0\t1\tThe second: quoted' ]
+  grep -q '^<!-- chorus:items' units/alpha.md
+  grep -q 'acme-k3q7' units/alpha.md
+  run chorus units sync -n
+  [ -z "$output" ] || [[ "$output" != *"would update"* ]]
+  item acme-n3w1-new "id: acme-n3w1\ntitle: New\nkind: task\nstate: draft\nunit: beta\n"
+  run chorus units sync -n
+  [[ "$output" == *"units/beta.md"*"would update"* ]]
+  not grep -q acme-n3w1 units/beta.md
+  chorus units sync
+  grep -q acme-n3w1 units/beta.md
+}
+
+@test "new item: a fresh id with the project's prefix, the slug, its front matter; the commit it suggests" {
+  run chorus new item --kind task --unit alpha --after acme-k3q7 --needs person Do a thing, now
+  [ "$status" -eq 0 ]
+  f=$(ls items/acme-*-do-a-thing-now.md)
+  [[ "$f" =~ ^items/acme-[0-9a-z]{4}-do-a-thing-now\.md$ ]]
+  grep -q '^kind: task$' "$f"
+  grep -q '^unit: alpha$' "$f"
+  grep -q '^state: draft$' "$f"
+  grep -q '^title: "Do a thing, now"$' "$f"
+  [[ "$output" == *"Chorus-Item: acme-"* ]]
+  run chorus lint --warn-ok
+  [ "$status" -eq 0 ]
+  run chorus new item --kind chore x
+  [ "$status" -eq 64 ]
+}
+
+@test "lint: clean; then each rule: enum, ref, field, marker, link, id" {
+  run chorus lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"clean (2 units, 3 items)"* ]]
+  item acme-b4d1-bad "id: acme-b4d1\ntitle: Bad\nkind: chore\nstate: started\nunit: nope\nafter: [acme-zzzz]\ncolour: red\n" "**Status:** going.\n\nSee [gone](gone.md) and \`items/acme-0000-x.md\`.\n"
+  item acme-q1q2-wrong "id: acme-q1q1\ntitle: Wrong name\nkind: idea\nstate: draft\n"
+  run chorus lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *$'enum\terror\tkind: chore'* ]]
+  [[ "$output" == *$'enum\terror\tstate: started'* ]]
+  [[ "$output" == *$'ref\terror\tafter: acme-zzzz is no item'* ]]
+  [[ "$output" == *$'ref\terror\tunit: nope is no unit'* ]]
+  [[ "$output" == *$'field\twarning\tunknown field: colour'* ]]
+  [[ "$output" == *$'marker\twarning\t**Status:**'* ]]
+  [[ "$output" == *$'link\terror\tgone.md: no such file'* ]]
+  [[ "$output" == *$'link\terror\titems/acme-0000-x.md: no such file'* ]]
+  [[ "$output" == *$'id\terror\tid acme-q1q1'* ]]
+  run chorus lint --json
+  [ "$(jf "$output" 'map(.rule) | unique | join(" ")')" = "enum field id link marker ref" ]
+}
+
+@test "lint: warnings alone exit 2, 0 with --warn-ok; a renamed id is an error" {
+  item acme-k3q7-build-the-one "id: acme-k3q7\ntitle: Build the one\nkind: plan\nstate: ready\nunit: alpha\naka: [alpha/01]\ncreated: 2026-12-01\nsize: big\n" "# One\n"
+  run chorus lint
+  [ "$status" -eq 2 ]
+  run chorus lint --warn-ok
+  [ "$status" -eq 0 ]
+  git checkout -q -- items
+  git mv items/acme-d0n3-old.md items/acme-d0n4-old.md
+  sed -i.bak 's/acme-d0n3/acme-d0n4/' items/acme-d0n4-old.md && rm items/acme-d0n4-old.md.bak
+  git commit -qam rename
+  run chorus lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"renamed"*"acme-d0n3"* ]]
+}
+
+@test "lint: a done item whose Chorus-Item commits are not merged is unmerged" {
+  repo code
+  project acme "source: {type: chorus, path: ~/docs}\nrepos: [~/code]\nprefix: acme\n"
+  git -C "$HOME/code" checkout -q -b acme-d0n3-old
+  git -C "$HOME/code" commit -q --allow-empty -m "$(printf 'work\n\nChorus-Item: acme-d0n3')"
+  run chorus lint
+  [[ "$output" == *$'unmerged'*"acme-d0n3"* ]]
+  run chorus ls --json
+  [ "$(jf "$output" 'map(select(.id == "acme-d0n3"))[0].progress')" = active ]
+  git -C "$HOME/code" checkout -q main
+  git -C "$HOME/code" merge -q --ff-only acme-d0n3-old
+  git -C "$HOME/code" branch -qd acme-d0n3-old
+  run chorus lint
+  [[ "$output" != *unmerged* ]]
+  run chorus ls --json
+  [ "$(jf "$output" 'map(select(.id == "acme-d0n3"))[0].progress')" = merged ]
+}
+
+@test "format github: the issue forms, valid YAML, the unit dropdown the source's units" {
+  run chorus format github --out "$HOME/forms"
+  [ "$status" -eq 0 ]
+  for f in bug idea plan config; do yq -e '.' "$HOME/forms/$f.yml" >/dev/null; done
+  [ "$(yq '.body[] | select(.id == "unit") | .attributes.options | join(" ")' "$HOME/forms/bug.yml")" = "(none) alpha beta" ]
+  [ "$(yq '[.body[].attributes.label | select(. != null)] | join("|")' "$HOME/forms/bug.yml")" = "Unit|What was expected|What happened|Steps to reproduce|Diagnostics|Needs the person" ]
+  [ "$(yq '[.body[].attributes.label | select(. != null)] | join("|")' "$HOME/forms/plan.yml")" = "Unit|Spec|Acceptance criteria|Plan|Tasks|Needs the person" ]
+  [ "$(yq '.body[] | select(.id == "kind") | .attributes.options | join(" ")' "$HOME/forms/idea.yml")" = "idea task" ]
+  [ "$(yq '.blank_issues_enabled' "$HOME/forms/config.yml")" = false ]
+  [ "$(yq '.labels | join(",")' "$HOME/forms/bug.yml")" = bug ]
+  not grep -q '^type:' "$HOME/forms/bug.yml"
+  chorus format github --out "$HOME/forms" --types >/dev/null
+  [ "$(yq '.type' "$HOME/forms/bug.yml")" = Bug ]
+  run chorus format github
+  [ "$status" -eq 64 ]
 }
 
 @test "the options every tool takes: help, --version, an unknown option or command" {
@@ -214,7 +182,7 @@ Status: Merged 2026-10-23" ]
   [[ "$output" == *"-d, --debug"* ]]
   [[ "$output" == *"chorus help documents"* ]]
   run chorus help documents
-  [[ "$output" == *"A chorus document is"* ]]
+  [[ "$output" == *"FORMAT.md"* ]]
   run chorus --version
   [[ "$output" == "chorus "[0-9]* ]]
   run chorus ls --bogus

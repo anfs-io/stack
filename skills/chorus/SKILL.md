@@ -13,8 +13,9 @@ project you are in; its check stops (or warns about) a change on a governed repo
 
 1. Run `chorus brief` in the directory you work in (it is what the session's start showed, if it
    started there). Nothing printed: chorus does not manage it; this skill does not apply.
-2. The project's source holds the work. Find the plan for what you are asked to change and read it
-   before changing code; when there is none, say so to the person rather than inventing one.
+2. The project's source holds the work. Find the item for what you are asked to change
+   (`chorus list --unit <unit>`, `chorus show <id>`) and read it before changing code; when there
+   is none, say so to the person rather than inventing one.
 3. `chorus check <path>` says whether a path may be changed now, and why.
 
 ## Working
@@ -26,18 +27,21 @@ project you are in; its check stops (or warns about) a change on a governed repo
   is recorded. When a change is blocked, tell the person what was blocked and why, and offer to do
   it on a branch.
 - **Findings go to the source**, not only to the conversation: what you learned that matters
-  later (a bug in a tool, a loose end, a decision made) goes into the project's backlog in its
-  source, in the source's format, so the next session finds it.
-- **What waits on the person** is marked: a step only the person can take (a tag, a login, a
-  purchase, a live test, a decision) is written in the backlog or the plan with the label
-  `**Needs the person:**` and the step, on the entry's line or a line under it. Reports read the
-  marker exactly (the words "waits for the person" and the like only as a fallback). When the
-  step is taken, the entry is marked done (`**Done**`, or struck through), as any other.
+  later (a bug in a tool, a loose end, a decision made) is a new item in the project's source
+  (`chorus new item --kind bug|idea|task --unit <unit> <title>`), so the next session finds it.
+- **Commits carry the item**: the trailer `Chorus-Item: <id>` on every commit for an item, in
+  every repo; that is how its progress is known (never write progress by hand). In the source,
+  commit only your paths: `git commit --only -m ... -- <paths>`, never `-a`.
+- **What waits on the person** is `needs: person` in the item's front matter, and the step under
+  the marker `**Needs the person:**` in its body. When the step is taken, take `needs` off; when
+  the work is done, `state: done`.
+- Run `chorus lint` after changing the source; fix what it flags.
 - A warn (the project's level) does not stop the change, but it is against how the project works:
   say so to the person.
 
 ## The method
 
-How the work is written down is the source's. For chorus's default format (units, their plans
-and logs, a roadmap, a backlog), read [references/method.md](references/method.md) before
-writing a plan or a log.
+How the work is written down is the source's. Chorus's format is
+[FORMAT.md](../../packages/chorus/FORMAT.md) (format 2), the one source of its rules: read it before
+writing an item, a log or a decision. [references/method.md](references/method.md) is how a plan
+is sized and handed over.

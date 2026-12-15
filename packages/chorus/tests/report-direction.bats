@@ -11,12 +11,11 @@ setup() {
   # more of the period: a plan of machines carried out, a commit to a package named after a unit,
   # a decision not the person's, a change to DELIVERABLE.md's text
   commit_at docs 12000 "machines: units" \
-    units/machines.md '---\nstatus: started\n---\n\n# machines\n' \
-    units/machines/01-files/plan.md '---\nstatus: draft\n---\n\n# 01\n' \
-    units/other.md '---\nstatus: idea\n---\n\n## Decision 3: a choice\n\nNot the person.\n'
+    units/machines.md '---\ntype: unit\nid: machines\nobjective: machines\nstate: active\n---\n\n# machines\n' \
+    items/anfs-m01f-files.md '---\ntype: item\nid: anfs-m01f\ntitle: Machine files\nkind: plan\nstate: draft\nunit: machines\naka: [machines/01]\n---\n\n# 01\n' \
+    units/other.md '---\ntype: unit\nid: other\nobjective: other\nstate: idea\n---\n\n### D3. A choice\n\n*Decided 2026-12-15 by claude-code.*\n'
   commit_at docs 14000 "machines/01: done" \
-    units/machines/01-files/plan.md '---\nstatus: done\n---\n\n# 01\n' \
-    units/machines/01-files/log.md '---\nstatus: done\n---\n\n# log\n' \
+    items/anfs-m01f-files.md '---\ntype: item\nid: anfs-m01f\ntitle: Machine files\nkind: plan\nstate: done\nunit: machines\naka: [machines/01]\n---\n\n# 01\n\n## Log\n\n### 2026-12-15\n\nDone.\n' \
     DELIVERABLE.md '# The deliverable\n\n| # | Milestone | Done when | Status |\n|---|---|---|---|\n| M1 | **One toolkit** | every tool passes; cli | **Nearly done.** cli/09 done |\n| M2 | **Machines** | machines from repos; `cli vm` gone | **Started.** machines/01 done |\n\nNew line.\n'
   commit_at core 15000 "machines: a fix" packages/machines/x.sh 'x\n'
   commit_at core 15100 "other work" packages/other/x.sh 'x\n'
@@ -38,13 +37,13 @@ dfacts() { chorus report facts direction --json --since "2026-12-15 00:00 +08"; 
   run dfacts
   [ "$(jf "$output" '.milestones | map(.id) | join(" ")')" = "M1 M2" ]
   [ "$(jf "$output" '.milestones[0].units | map(.unit) | join(" ")')" = cli ]
-  [ "$(jf "$output" '.milestones[0].plans[0] | "\(.plan) \(.status) \(.log)"')" = "cli/09 done 2026-12-15 done" ]
-  [ "$(jf "$output" '.milestones[0].moved.status_changes | map(.path) | join(" ")')" = "units/cli/09-actions/log.md units/cli/09-actions/plan.md" ]
+  [ "$(jf "$output" '.milestones[0].plans[0] | "\(.plan) \(.id) \(.status) \(.log)"')" = "cli/09 anfs-09ac done written" ]
+  [ "$(jf "$output" '.milestones[0].moved.status_changes | map("\(.id) \(.from) \(.to)") | join(" ")')" = "anfs-09ac draft done" ]
   [ "$(jf "$output" '.milestones[0].moved.commits')" = 2 ]   # core's cli/09 commit and the docs'
   # M2 names machines/01 (a plan) and machines (a unit); `cli vm` in backticks names no unit
   [ "$(jf "$output" '.milestones[1].units | map(.unit) | join(" ")')" = machines ]
-  [ "$(jf "$output" '.milestones[1].plans[0] | "\(.plan) \(.status) \(.log)"')" = "machines/01 done done" ]
-  [ "$(jf "$output" '.milestones[1].moved.commits_by_area | to_entries | map("\(.key)=\(.value)") | join(" ")')" = "machines=1 machines/01=2" ]   # core's package, the docs' plan
+  [ "$(jf "$output" '.milestones[1].plans[0] | "\(.plan) \(.status) \(.log)"')" = "machines/01 done written" ]
+  [ "$(jf "$output" '.milestones[1].moved.commits_by_area | to_entries | map("\(.key)=\(.value)") | join(" ")')" = "anfs-m01f=2 machines=1" ]   # the docs' item, core's package
   [ "$(jf "$output" '.milestones[1].was')" = '**Not started.**' ]
   [ "$(jf "$output" '.milestones[1].changed')" = true ]
 }
@@ -67,7 +66,7 @@ dfacts() { chorus report facts direction --json --since "2026-12-15 00:00 +08"; 
 @test "ROADMAP ticks, the person's decisions only, DELIVERABLE.md's changes, waits, identifiers" {
   run dfacts
   [ "$(jf "$output" '.roadmap_ticked[0]')" = '- [x] `cli/09`: actions (done 2026-12-15)' ]
-  [ "$(jf "$output" '.decisions | map(.text) | join("|")')" = "## Decided (the person, 2026-12-15)" ]
+  [ "$(jf "$output" '.decisions | map(.text) | join("|")')" = "" ]   # D1 and D3 are by-lines, not "(the person"
   [ "$(jf "$output" '.deliverable.in_period')" = changed ]
   [[ "$(jf "$output" '.deliverable.changes | map(.sign + .text) | join("|")')" == *"+| M2 | **Machines**"* ]]
   [ "$(jf "$output" '.waits[0].entry')" = "Push the repos" ]
@@ -79,7 +78,7 @@ dfacts() { chorus report facts direction --json --since "2026-12-15 00:00 +08"; 
   [ "$status" -eq 0 ]
   [[ "$output" == *"Project: anfs (direction)"* ]]
   [[ "$output" == *"  M2 Machines: **Started.** machines/01 done (was: **Not started.**)"* ]]
-  [[ "$output" == *"    machines/01: done; log: done"* ]]
+  [[ "$output" == *"    machines/01: done; log written"* ]]
   [[ "$output" == *"Commits: 7; outside the milestones: other 1; ungrouped 1"* ]]
 }
 

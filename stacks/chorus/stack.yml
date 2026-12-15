@@ -1,4 +1,4 @@
-version: 0.2.0
+version: 0.3.0
 description: "Scale up to several machines and agents: the bus, anfsd, the dashboard, chorus"
 # The chorus stack (units/chorus.md decision 20, 2026-12-15). The base, core/system, is the toolkit
 # with no background process; install this when you want more than one machine, or agents run for
@@ -10,5 +10,7 @@ description: "Scale up to several machines and agents: the bus, anfsd, the dashb
 # `anfs remove chorus` stops and removes them again; the toolkit stays.
 stacks: [core/system]
 packages: [core/nats, core/anfsd, stack/chorus]
+# chorus's skill, linked from this source (live: it points at packages/chorus/FORMAT.md), not a copy
+skills: [stack/chorus]
 containers:
   - core/ui: { status: running }

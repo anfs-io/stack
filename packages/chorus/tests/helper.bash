@@ -140,19 +140,23 @@ report_fixture() {
   commit_at core 5400 "work in progress on the next thing"
   git -C "$HOME/core" checkout -q main
   git init -q -b main "$HOME/docs"
+  # the docs, in chorus format 2 (FORMAT.md): a unit, its plans (cli/09 and cli/10 before), a
+  # backlog idea and bug
   commit_at docs -7200 "docs: the start" \
-    units/cli.md '---\nobjective: one CLI\nstatus: started\n---\n\n# cli\n' \
-    units/cli/09-actions/plan.md '---\nstatus: draft\n---\n\n# 09\n' \
-    units/cli/10-next/plan.md '---\nstatus: draft 2026-12-15\n---\n\n# 10\n' \
+    units/cli.md '---\ntype: unit\nid: cli\nobjective: one CLI\nstate: active\n---\n\n# cli\n' \
+    items/anfs-09ac-actions.md '---\ntype: item\nid: anfs-09ac\ntitle: Actions speak JSON\nkind: plan\nstate: draft\nunit: cli\naka: [cli/09]\n---\n\n# 09\n' \
+    items/anfs-10nx-next.md '---\ntype: item\nid: anfs-10nx\ntitle: chorus next\nkind: plan\nstate: draft\nunit: cli\naka: [cli/10]\n---\n\n# 10\n' \
+    items/anfs-0ld1-old-entry.md '---\ntype: item\nid: anfs-0ld1\ntitle: Old entry\nkind: idea\nstate: draft\n---\n\nStill open.\n' \
+    items/anfs-f1x0-fixed-thing.md '---\ntype: item\nid: anfs-f1x0\ntitle: Fixed thing\nkind: bug\nstate: ready\n---\n\nBroken.\n' \
     ROADMAP.md '# Roadmap\n\n- [ ] `cli/09`: actions\n- [ ] `cli/10`: next\n' \
-    BACKLOG.md '# Backlog\n\n- **Old entry**: still open.\n- **Fixed thing**: broken.\n' \
     DELIVERABLE.md '# The deliverable\n\n| # | Milestone | Done when | Status |\n|---|---|---|---|\n| M1 | **One toolkit** | every tool passes; cli | **Started.** cli/09 open |\n| M2 | **Machines** | machines from repos | **Not started.** |\n'
   commit_at docs 10800 "cli/09: done; backlog; decided" \
-    units/cli.md '---\nobjective: one CLI\nstatus: started\n---\n\n# cli\n\n## Decided (the person, 2026-12-15)\n\n1. **JSON Lines** for actions.\n' \
-    units/cli/09-actions/plan.md '---\nstatus: done 2026-12-15\n---\n\n# 09\n' \
-    units/cli/09-actions/log.md '---\nstatus: done\n---\n\n# log\n' \
+    units/cli.md '---\ntype: unit\nid: cli\nobjective: one CLI\nstate: active\n---\n\n# cli\n\n## Decisions\n\n### D1. JSON Lines for actions\n\n*Decided 2026-12-15 by human:person.*\n' \
+    items/anfs-09ac-actions.md '---\ntype: item\nid: anfs-09ac\ntitle: Actions speak JSON\nkind: plan\nstate: done\nunit: cli\naka: [cli/09]\n---\n\n# 09\n' \
+    items/anfs-09ac-actions.log.md '## 2026-12-15\n\nDone.\n' \
+    items/anfs-f1x0-fixed-thing.md '---\ntype: item\nid: anfs-f1x0\ntitle: Fixed thing\nkind: bug\nstate: done\n---\n\nBroken; fixed.\n' \
+    items/anfs-pu5h-push-the-repos.md '---\ntype: item\nid: anfs-pu5h\ntitle: Push the repos\nkind: task\nstate: ready\nneeds: person\n---\n\n**Needs the person:** the push, from their key.\n' \
     ROADMAP.md '# Roadmap\n\n- [x] `cli/09`: actions (done 2026-12-15)\n- [ ] `cli/10`: next\n' \
-    BACKLOG.md '# Backlog\n\n- **Old entry**: still open.\n- **Done** (core abc): ~~**Fixed thing**~~: fixed.\n- **Push the repos**: waits for the person (the push).\n' \
     notes/idea.md '# An idea\n' \
     DELIVERABLE.md '# The deliverable\n\n| # | Milestone | Done when | Status |\n|---|---|---|---|\n| M1 | **One toolkit** | every tool passes; cli | **Nearly done.** cli/09 done |\n| M2 | **Machines** | machines from repos | **Not started.** |\n'
   project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/core\nlevel: block\n"

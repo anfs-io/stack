@@ -90,17 +90,76 @@ EX_NOTFOUND=1
 
 CLI_TOOL=chorus
 CLI_DESCRIPTION="projects: an agent-first project manager: guard, brief, reports"
-CLI_COMMON="brief check list project report"
+CLI_COMMON="brief check list show lint project report"
 
-cli_cmd list "Chorus documents (*.md with frontmatter) in a directory, or one file
+cli_cmd list "The items of the project's source: ID KIND STATE PROGRESS UNIT TITLE
 
-The directory defaults to the current one. NAME STATUS PLANS OBJECTIVE.
---json: every frontmatter key, and name, path, plans" \
-  --alias ls \
-  --opt "-r --recursive: Also the documents in the directories below it (a unit's plans)" \
-  --arg "[path]" --table "NAME:name STATUS:status PLANS:plans OBJECTIVE:objective"
-cli_cmd show "One document's frontmatter fields (a file, or its path without .md)" --arg "path" \
-  --detail "name:Name path plans[] fields{}" --detail-json records
+The source is DIR, else the current directory's project's (chorus format 2:
+FORMAT.md). STATE is written (draft, ready, done, dropped); PROGRESS is what
+git says: active (a branch named for it, or its Chorus-Item commits not
+merged), merged (all on a default branch), - (nothing). Filter by any column:
+--unit machines, --state ready,draft, --kind bug." \
+  --alias ls --arg "[dir]" \
+  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :after[] :aka[] :created"
+cli_cmd show "One item or unit: its fields, what git says of it, its files
+
+REF is an id (anfs-7k3q), an old name (machines/09), a path, or a unit." --arg "ref" \
+  --opt "--source dir: The source (default: the current directory's project's)" \
+  --detail "id kind path state progress title unit items[] files[] fields{}"
+
+# The format's other commands: not on the hot path (check, brief)
+if ! $_CHORUS_HOT; then
+cli_group units "The units of the project's source" --default list
+cli_cmd "units list" "The units: UNIT STATE ITEMS OPEN DONE OBJECTIVE
+
+OPEN counts the items draft or ready; DONE those done or dropped." --alias ls --arg "[dir]" \
+  --table "UNIT:unit STATE:state ITEMS:items OPEN:open DONE:done OBJECTIVE:objective :path"
+cli_cmd "units sync" "Rewrite each unit's generated list of its items (## Items)" \
+  --opt "-n --dry-run: Say which units would change; write nothing" --arg "[dir]"
+
+cli_group new "A new record in the project's source"
+cli_cmd "new item" "A new item with a fresh id: items/<id>-<slug>.md
+
+Prints its path. Commit it with your other paths: git add -- <file>, then
+git commit --only -- <paths>, the commit carrying Chorus-Item: <id>." \
+  --opt "--kind kind: plan, bug, idea (the default) or task" \
+  --opt "--unit unit: The unit it belongs to" \
+  --opt "--state state: draft (the default), ready, done or dropped" \
+  --opt "--after ids: Items that must be done first (comma-separated)" \
+  --opt "--needs who: person: a step only the person can take" \
+  --opt "--source dir: The source (default: the current directory's project's)" \
+  --arg "title..." \
+  --example "chorus new item --kind bug --unit machines 'pmm show misses snapshots'"
+
+cli_cmd lint "Check the source against chorus format 2 (FORMAT.md)
+
+FILE LINE RULE SEVERITY MESSAGE, a row per finding. Exit 0 clean, 1 an
+error, 2 warnings only (0 with --warn-ok). With the project's repos (the
+source is a project's): done items whose commits are not merged." --arg "[dir]" \
+  --opt "--warn-ok: Warnings alone exit 0" \
+  --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
+
+cli_group format "Chorus format 2 for other tools"
+cli_cmd "format github" "Write GitHub issue forms from the format: bug, idea or task, plan
+
+Into --out (a repo's .github/ISSUE_TEMPLATE): bug.yml, idea.yml, plan.yml and
+config.yml, their fields the items' (FORMAT.md 6.1); the unit a dropdown of the
+source's units. Run it again when the units change." --arg "[dir]" \
+  --opt "--out dir: Where to write them" \
+  --opt "--types: Also set each form's GitHub issue type (Bug, Task, Feature): only where the organization has them"
+
+cli_cmd migrate "Move a source from chorus format 1 to format 2
+
+Plans' directories are moved with git mv to items/<id>-<slug>.md (and
+.log.md, and their other files), BACKLOG.md's entries split into items,
+statuses mapped to state, links rewritten, units given their front matter
+and lists, MIGRATION.md written (old path → id, and what to review). It is
+idempotent: what MIGRATION.md maps keeps its id. -n says what it would do." \
+  --opt "-n --dry-run: Say what it would do; change nothing" \
+  --opt "--commit: Commit each step (a series of commits, only the paths it changed)" \
+  --opt "--trailer text: A trailer for each commit's message (give it once per trailer)" \
+  --arg "[dir]"
+fi
 
 cli_group project "The projects chorus manages (~/.config/chorus/projects/<name>.yml)"
 cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
@@ -119,6 +178,7 @@ repository yet, or a source that does not exist, is a warning: the file is writt
   --opt "--source dir: Where the project's work is written down (a chorus-format docs repo)" \
   --opt "--repo dir: A repo the project governs (a clone's path); give it once per repo" \
   --opt "--level level: block (the default) or warn" \
+  --opt "--prefix prefix: Its items' id prefix (default: its name; FORMAT.md 2.4)" \
   --arg "name"
 cli_cmd "project remove" "Delete a project's file (nothing else)" --alias rm \
   --opt "-y --yes: Do not ask" --arg "project"
@@ -253,7 +313,7 @@ cli_help_epilogue() {
 }
 
 cli_topic projects "A project's file, its repos, and the guard on their default branch"
-cli_topic documents "What list and show read: units, plans and logs"
+cli_topic documents "The source's format: units and items (chorus format 2)"
 cli_topic reports "The three reports, their period, the facts, the narrative, the checks"
 
 topic_projects() {
@@ -272,17 +332,25 @@ TOPIC
 
 topic_documents() {
   cat <<'TOPIC'
-A chorus document is a markdown file whose first line is --- and whose
-frontmatter closes with another ---: a unit (docs/units/<unit>.md: objective,
-status), or a file of one of its plans (<unit>/<plan>/log.md: plan, job, date,
-summary). NAME is the path from the directory listed, without .md. PLANS is
-how many directories the unit's sibling directory (<unit>/) holds: its plans.
-OBJECTIVE is the objective, else the summary (a log's). On a terminal STATUS
-is cut at 40 characters and OBJECTIVE at the terminal's width; piped and
---json, nothing is cut.
+A project's source is in chorus format 2 (FORMAT.md, beside chorus's README):
+units/<unit>.md, one per unit (objective, state, decisions as ### D<n>.
+headings, a generated list of its items), and items/<id>-<slug>.md, every
+piece of work (kind: plan, bug, idea or task; state: draft, ready, done or
+dropped; unit, after, needs: person), its log in a "## Log" section or a
+sibling <id>-<slug>.log.md. Ids are <prefix>-<hash> (anfs-7k3q), the
+project's prefix and lowercase base36, as beads makes them; they never
+change. notes/, adr/, reports/ are as they were.
 
-Hidden directories and node_modules are skipped with -r. A file named on the
-line that is not a document is exit 1; in a directory, one is left out.
+Progress is not written: git says it. A commit for an item carries the
+trailer Chorus-Item: <id>; a branch named for it (anfs-7k3q-cloud-init) is
+active work. chorus list shows STATE (written) and PROGRESS (derived).
+
+  chorus list [--unit U] [--state ready]   the items
+  chorus show <id|old name|unit>           one, with its files and git
+  chorus new item --kind bug "<title>"     a new item, its id allocated
+  chorus units [sync]                      the units; rewrite their lists
+  chorus lint                              the source against FORMAT.md
+  chorus migrate [-n]                      format 1 to 2, once
 TOPIC
 }
 
@@ -459,221 +527,30 @@ _val() {
   REPLY="${v//$GS/$'\n'}"
 }
 
-# The plans of the document <file>: the directories in its sibling directory (<name>/ beside
-# <name>.md), into PLANS (their names); 1 when it has no sibling directory
-_plans() {
-  local sib="${1%.md}" d
-  PLANS=()
-  [[ -d "$sib" ]] || return 1
-  shopt -s nullglob
-  for d in "$sib"/*/; do d="${d%/}"; PLANS+=("${d##*/}"); done
-  shopt -u nullglob
-  return 0
+# --- Commands: the source (chorus format 2, ~/.local/lib/chorus/format/) ---------------------
+
+# The format library, once
+_format_lib() {
+  [[ -z "${_FMT_LOADED:-}" ]] || return 0
+  anfs_require git
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/format/format.sh"
+  _FMT_LOADED=1
 }
 
-# The absolute path of <path>, its directory resolved logically (a link in it kept)
-_abs() {
-  local p="$1" d
-  if [[ -d "$p" ]]; then (cd "$p" && pwd); return; fi
-  d=$(cd "$(dirname "$p")" && pwd)
-  printf '%s/%s\n' "${d%/}" "${p##*/}"
-}
-
-# One document as a JSON object: <index> <name> <path> <plans or empty>
-_json_doc() {
-  local i="$1" name="$2" path="$3" plans="$4" key kind val first=1 item
-  local -a keys items
-  printf '{'
-  _anfs_json_str name; printf ':'; _anfs_json_str "$name"
-  printf ','; _anfs_json_str path; printf ':'; _anfs_json_str "$path"
-  printf ','; _anfs_json_str plans; printf ':'
-  if [[ -n "$plans" ]]; then _anfs_json_str "$plans"; else printf 'null'; fi
-  IFS="$US" read -ra keys <<< "${DOC_KEYS[$i]}" || true
-  for key in "${keys[@]}"; do
-    case "$key" in name|path|plans) continue ;; esac
-    kind="${DOC_KIND["$i$US$key"]}" val="${DOC_VAL["$i$US$key"]}"
-    printf ','; _anfs_json_str "$key"; printf ':'
-    case "$kind" in
-      n) printf 'null' ;;
-      l)
-        printf '['
-        first=1
-        if [[ -n "$val" ]]; then
-          IFS="$RS" read -ra items <<< "$val" || true
-          for item in "${items[@]}"; do
-            (( first )) || printf ','
-            first=0
-            _anfs_json_str "$item"
-          done
-        fi
-        printf ']' ;;
-      *) _anfs_json_str "${val//$GS/$'\n'}" ;;
-    esac
-  done
-  printf '}'
-}
-
-# Cut <text> to <width> characters, an ellipsis last, into REPLY
-_cut() {
-  REPLY="$1"
-  (( $2 > 0 && ${#REPLY} > $2 )) || return 0
-  REPLY="${REPLY:0:$(( $2 - 1 ))}…"
-}
-
-# The terminal's width, or 0 when it is not known
-_columns() {
-  local size
-  if [[ "${COLUMNS:-}" =~ ^[0-9]+$ ]]; then printf '%s\n' "$COLUMNS"; return; fi
-  size=$(stty size </dev/tty 2>/dev/null) || size=""
-  if [[ "$size" =~ ^[0-9]+\ ([0-9]+)$ ]]; then printf '%s\n' "${BASH_REMATCH[1]}"; else echo 0; fi
-}
-
-# --- Commands -----------------------------------------------------------------------------
-
-cmd_list() {
-  local target="${1:-.}" base file name abs status objective i n form cols line
-  local -a files=() order=() rows=() kept=()
-  [[ -e "$target" ]] || fail "$EX_NOTFOUND" "$target: no such file or directory"
-
-  if [[ -d "$target" ]]; then
-    base="${target%/}"
-    [[ -n "$base" ]] || base=/
-    local -a depth=(-maxdepth 1)
-    [[ "${CLI_OPT[recursive]:-false}" == true ]] && depth=()
-    while IFS= read -r -d '' file; do
-      [[ -f "$file" && -r "$file" ]] && files+=("$file")
-    done < <(find -H "$base" -mindepth 1 "${depth[@]}" \( -name '.*' -o -name node_modules \) -prune \
-               -o \( -type f -o -type l \) -name '*.md' -print0 2>/dev/null)
-    abs=$(_abs "$base")
-  else
-    files=("$target")
-  fi
-
-  _read_docs "${files[@]}"
-  if [[ ! -d "$target" ]]; then
-    [[ ${#OPEN_FILES[@]} -eq 0 ]] || fail "$EX_NOTFOUND" "$target: the frontmatter is not closed (no second ---)"
-    [[ ${#DOC_FILES[@]} -gt 0 ]] || fail "$EX_NOTFOUND" "$target: not a chorus document (no frontmatter)"
-  fi
-  for file in "${OPEN_FILES[@]}"; do anfs_debug "$file: the frontmatter is not closed; left out"; done
-
-  # name <US> index, sorted by name
-  for i in "${!DOC_FILES[@]}"; do
-    file="${DOC_FILES[$i]}"
-    if [[ -d "$target" ]]; then name="${file#"$base"/}"; else name="${file##*/}"; fi
-    name="${name%.md}"
-    order+=("$name$US$i")
-  done
-  if [[ ${#order[@]} -gt 0 ]]; then
-    mapfile -t order < <(printf '%s\n' "${order[@]}" | LC_ALL=C sort -t"$US" -k1,1)
-  fi
-
-  # Each document's row, whole: the list flags (--status=, --name=, ...) take them before
-  # anything is cut, and the --json of what they leave
-  for line in "${order[@]}"; do
-    name="${line%%"$US"*}" i="${line##*"$US"}"
-    _val "$i" status; status="${REPLY//$'\n'/ }"
-    _val "$i" objective; objective="${REPLY//$'\n'/ }"
-    if [[ -z "$objective" ]]; then _val "$i" summary; objective="${REPLY//$'\n'/ }"; fi
-    local plans=""
-    if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
-    line="$(anfs_row "$name" "$status" "$plans" "$objective")"
-    anfs_list_match "$line" || continue
-    rows+=("$line") kept+=("$i")
-  done
-
-  form="${ANFS_TABLE:-}"
-  if [[ -z "$form" ]]; then
-    if anfs_json_on; then form=json; elif [[ -t 1 ]]; then form=aligned; else form=tsv; fi
-  fi
-
-  if [[ "$form" == json ]]; then
-    printf '['
-    n=0
-    for n in "${!kept[@]}"; do
-      i="${kept[$n]}" name="${rows[$n]%%"$US"*}"
-      file="${DOC_FILES[$i]}"
-      if [[ -d "$target" ]]; then file="$abs/${file#"$base"/}"; else file=$(_abs "$file"); fi
-      local plans=""
-      if _plans "${DOC_FILES[$i]}"; then plans=${#PLANS[@]}; fi
-      (( n == 0 )) || printf ','
-      _json_doc "$i" "$name" "$file" "$plans"
-    done
-    printf ']\n'
-    return 0
-  fi
-
-  [[ ${#rows[@]} -gt 0 ]] || return 0
-  # Filtered above, on the whole values: anfs_table sorts and cuts to --columns, and filters
-  # nothing again (a cut STATUS would not match what the whole one did)
-  if anfs_list_filtering; then
-    # shellcheck disable=SC2034 # read by anfs_table (table.sh), in this function's scope
-    local -a CLI_PATTERNS=()
-    # shellcheck disable=SC2034
-    local -A CLI_FILTER=()
-    # shellcheck disable=SC2034
-    local ANFS_TABLE_NOCACHE=1
-  fi
-  cols=0
-  [[ "$form" != aligned ]] || cols=$(_columns)
-  if [[ "$form" == aligned ]]; then
-    for n in "${!rows[@]}"; do
-      IFS="$US" read -r name status line objective <<< "${rows[$n]}"
-      _cut "$status" 40
-      rows[n]="$(anfs_row "$name" "$REPLY" "$line" "$objective")"
-    done
-  fi
-  if [[ "$form" != aligned ]] || (( cols <= 0 )); then
-    printf '%s\n' "${rows[@]}" | ANFS_TABLE="$form" anfs_table
-    return 0
-  fi
-  while IFS= read -r line; do
-    _cut "$line" "$cols"
-    printf '%s\n' "$REPLY"
-  done < <(printf '%s\n' "${rows[@]}" | NO_COLOR=1 ANFS_TABLE=aligned anfs_table)
-}
-
-cmd_show() {
-  local doc="$1" file name key kind val item
-  local -a keys items
-  if [[ -f "$doc" ]]; then file="$doc"
-  elif [[ -f "$doc.md" ]]; then file="$doc.md"
-  else fail "$EX_NOTFOUND" "$doc: no such document"
-  fi
-  _read_docs "$file"
-  [[ ${#OPEN_FILES[@]} -eq 0 ]] || fail "$EX_NOTFOUND" "$file: the frontmatter is not closed (no second ---)"
-  [[ ${#DOC_FILES[@]} -gt 0 ]] || fail "$EX_NOTFOUND" "$file: not a chorus document (no frontmatter)"
-  name="${file##*/}" name="${name%.md}"
-  local path plans=""
-  path=$(_abs "$file")
-  if _plans "$file"; then plans=${#PLANS[@]}; fi
-
-  if anfs_json_on; then
-    _json_doc 0 "$name" "$path" "$plans"
-    printf '\n'
-    return 0
-  fi
-  # the text (lib/anfs/detail.sh): name and path, the single values, then the plans, the lists
-  # and the multi-line values, each a section; --json is _json_doc's (every key as written)
-  anfs_field name "$name"
-  anfs_field path "$path"
-  IFS="$US" read -ra keys <<< "${DOC_KEYS[0]}" || true
-  for key in "${keys[@]}"; do
-    kind="${DOC_KIND["0$US$key"]}" val="${DOC_VAL["0$US$key"]}"
-    [[ "$kind" != l && "$val" != *"$GS"* ]] || continue
-    [[ "$kind" == n ]] || anfs_field "fields.$key" "$val"
-  done
-  anfs_items plans ${PLANS[@]+"${PLANS[@]}"}
-  for key in "${keys[@]}"; do
-    kind="${DOC_KIND["0$US$key"]}" val="${DOC_VAL["0$US$key"]}"
-    if [[ "$kind" == l ]]; then
-      items=()
-      [[ -z "$val" ]] || IFS="$RS" read -ra items <<< "$val" || true
-      anfs_items "fields.$key" ${items[@]+"${items[@]}"}
-    elif [[ "$kind" != n && "$val" == *"$GS"* ]]; then
-      anfs_block "fields.$key" "${val//$GS/$'\n'}"
-    fi
-  done
-  anfs_detail
+cmd_list() { _format_lib; _fmt_cmd_list "$@"; }
+cmd_show() { _format_lib; _fmt_cmd_show "$@"; }
+cmd_units_list() { _format_lib; _fmt_cmd_units_list "$@"; }
+cmd_units_sync() { _format_lib; _fmt_cmd_units_sync "$@"; }
+cmd_new_item() { _format_lib; _fmt_cmd_new_item "$@"; }
+cmd_lint() { _format_lib; _fmt_cmd_lint "$@"; }
+cmd_format_github() { _format_lib; _fmt_cmd_github "$@"; }
+cmd_migrate() {
+  _format_lib
+  anfs_require jq "ppm install core/anfs"
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/format/migrate.sh"
+  _mg_cmd "$@"
 }
 
 # --- Projects -----------------------------------------------------------------------------
@@ -1093,8 +970,15 @@ _brief() {
   local i="$1" where="$2" what
   printf 'chorus: this is project %s, which chorus manages (level %s).\n' "${P_NAME[$i]}" "${P_LEVEL[$i]}"
   _disp "${P_SPATH[$i]}"
-  printf -- '- Its work is written down in its source (%s format): %s. Read the plan for what you change before changing code.\n' \
-    "${P_STYPE[$i]}" "$REPLY"
+  local src="${P_SCANON[$i]}"
+  if [[ -d "$src/items" ]]; then
+    printf -- '- Its work is written down in its source (chorus format 2): %s: items/<id>-<slug>.md, one per piece of work (chorus list --unit <unit>, chorus show <id>). Read the item for what you change before changing code; new work or a finding is a new item (chorus new item).\n' "$REPLY"
+    printf -- '- Progress comes from git: put the trailer Chorus-Item: <id> on every commit for an item, in every repo; commit only your paths (git commit --only -- <paths>).\n'
+    [[ "$where" != repo ]] || _brief_item "$src"
+  else
+    printf -- '- Its work is written down in its source (%s format): %s. Read the plan for what you change before changing code.\n' \
+      "${P_STYPE[$i]}" "$REPLY"
+  fi
   case "$where" in
     repo)
       case "$V_VERDICT" in
@@ -1120,6 +1004,28 @@ _brief() {
   if _skip_live "${P_NAME[$i]}"; then
     printf -- '- A skip is live until %s: "%s" (by %s).\n' "${S_UNTIL[$REPLY]}" "${S_REASON[$REPLY]}" "${S_BY[$REPLY]}"
   fi
+}
+
+# The item this branch is named for (a pair of its words that is an item's id: anfs-7k3q-cloud-init),
+# a line of the brief; nothing when none. Read from the source's file names, no fork
+_brief_item() {
+  local src="$1" b="$L_BRANCH" k id f line title=""
+  local -a ws=()
+  [[ -n "$b" ]] || return 0
+  IFS='/_-' read -ra ws <<< "$b"
+  for (( k = 0; k + 1 < ${#ws[@]}; k++ )); do
+    id="${ws[$k]}-${ws[$((k + 1))]}"
+    [[ "$id" =~ ^[a-z][a-z0-9]{0,11}-[0-9a-z]{4,8}$ ]] || continue
+    for f in "$src/items/$id"-*.md "$src/items/$id.md"; do
+      [[ -f "$f" && "${f##*/}" != *.*.md ]] || continue
+      while IFS= read -r line; do
+        case "$line" in title:*) title="${line#title:}"; title="${title# }"; title="${title#\"}"; title="${title%\"}"; break ;; esac
+      done < "$f"
+      _disp "$f"
+      printf -- '- This branch is item %s: %s (%s). Its commits carry Chorus-Item: %s.\n' "$id" "$title" "$REPLY" "$id"
+      return 0
+    done
+  done
 }
 
 # --- Commands: projects --------------------------------------------------------------------
@@ -1212,6 +1118,11 @@ cmd_project_add() {
     done
   fi
   body+="level: $level"$'\n'
+  if [[ -n "${CLI_OPT[prefix]:-}" ]]; then
+    [[ "${CLI_OPT[prefix]}" =~ ^[a-z][a-z0-9]{0,11}$ ]] ||
+      cli_usage_err "--prefix: lowercase letters and digits, a letter first, at most 12"
+    body+="prefix: ${CLI_OPT[prefix]}   # its items' ids: ${CLI_OPT[prefix]}-7k3q (chorus FORMAT.md 2.4)"$'\n'
+  fi
   mkdir -p -- "$PROJECTS_DIR" || fail 1 "cannot make $(anfs_display "$PROJECTS_DIR")"
   anfs_write_atomic "$file" "$body" 644 || fail 1 "cannot write $(anfs_display "$file")"
   if anfs_json_on; then anfs_result project "$name" file "$file"; return 0; fi
@@ -1683,6 +1594,7 @@ _report_lib() {
   anfs_require git
   # shellcheck source=/dev/null
   source "$CHORUS_LIB/report/report.sh"
+  _format_lib
   _RP_LOADED=1
 }
 

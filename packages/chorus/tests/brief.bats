@@ -66,3 +66,46 @@ setup() { chorus_setup; }
   run chorus brief /nonexistent
   [ "$status" -eq 1 ]
 }
+
+@test "a source in format 2: items, the Chorus-Item trailer, --only; a branch named for an item" {
+  governed
+  file docs/items/anfs-7k3q-cloud-init.md "---\ntype: item\nid: anfs-7k3q\ntitle: \"Cloud init\"\nkind: plan\nstate: ready\n---\n"
+  run chorus brief repo
+  [[ "$output" == *"(chorus format 2): ~/docs: items/<id>-<slug>.md"* ]]
+  [[ "$output" == *"Chorus-Item: <id>"*"git commit --only"* ]]
+  [[ "$output" != *"This branch is item"* ]]
+  git -C repo checkout -q -b anfs-7k3q-cloud-init
+  run chorus brief repo
+  [[ "$output" == *"- This branch is item anfs-7k3q: Cloud init (~/docs/items/anfs-7k3q-cloud-init.md). Its commits carry Chorus-Item: anfs-7k3q."* ]]
+  git -C repo checkout -q -b feature/anfs-zzzz-gone
+  run chorus brief repo
+  [[ "$output" != *"This branch is item"* ]]
+}
+
+# best <command...>: the best of 5 runs' milliseconds, after a warm run, into BEST
+best() {
+  local b=999999 i s e
+  "$@" >/dev/null
+  for i in 1 2 3 4 5; do
+    s=${EPOCHREALTIME/./}; "$@" >/dev/null; e=${EPOCHREALTIME/./}
+    (( e - s >= b )) || b=$(( e - s ))
+  done
+  BEST=$(( b / 1000 ))
+}
+
+# bats test_tags=slow
+@test "timing: brief with a format 2 source (200 items, a branch named for one) costs no more than format 1's" {
+  governed
+  git -C repo checkout -q -b anfs-0150-t
+  best chorus brief repo; local v1=$BEST
+  local n
+  mkdir -p docs/items
+  for n in $(seq 1 200); do
+    printf -- '---\ntype: item\nid: anfs-%04d\ntitle: t\nkind: idea\nstate: draft\n---\n' "$n" > "docs/items/anfs-$(printf %04d "$n")-t.md"
+  done
+  best chorus brief repo; local v2=$BEST
+  echo "# chorus brief: format 1 ${v1} ms, format 2 ${v2} ms (best of 5)" >&3
+  [[ "$(chorus brief repo)" == *"This branch is item anfs-0150"* ]]
+  (( v2 <= v1 + 3 ))
+  (( v2 < 60 ))   # check's budget is 50 ms (check.bats); brief runs once, at a session's start
+}
