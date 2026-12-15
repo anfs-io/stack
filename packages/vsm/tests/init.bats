@@ -238,7 +238,8 @@ EOF
   [ "$status" -eq 0 ]
   vsm_link_files
   [ "$(yq -r '.accounts[0].default // "none"' "$SRC_FILES/accounts.yml")" = none ]
-  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<'EOF2'
+  # -n: asked, the plan shown, nothing written
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -n <<'EOF2'
 y
 
 
@@ -248,8 +249,15 @@ EOF2
   [[ "$output" == *"  Short name for this new account; taken: personal (roteoh): "* ]]
   # why the default is asked, then the question: what it means, the choices, the suggestion
   [[ "$output" == *"You have several accounts and none is the default yet."* ]]
-  [[ "$output" == *"Default account: the one used when a command names none [personal/roteoh] (personal): "* ]]
+  [[ "$output" == *"Default account: the one used when a command names none"$'\n'"  1) personal: $PT, my.1password.com"$'\n'"  2) roteoh: $PT, roteoh.1password.com (new)"* ]]
   [[ "$output" == *"DEFAULT account personal: used when a command names none"* ]]
+  [ "$(yq -r '[.accounts[] | select(.default)] | length' "$SRC_FILES/accounts.yml")" = 0 ]
+  # -y takes the first, the account there before, unasked
+  ANFS_TEST_TERMINAL=1 run "$VSM" init -y <<'EOF2'
+y
+
+EOF2
+  [ "$status" -eq 0 ]
   [ "$(yq -r '.accounts[] | select(.default) | .name' "$SRC_FILES/accounts.yml")" = personal ]
 }
 

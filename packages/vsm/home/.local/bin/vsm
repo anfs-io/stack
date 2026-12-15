@@ -499,14 +499,18 @@ cmd_init() {
     _vsm_in "$dflt" "$all" || cli_usage_err "--default: $dflt is not an account (${all:-none})"
   elif [[ -z "$current" ]] && (( ${#keep[@]} )) && (( $(wc -w <<< "$all") > 1 )); then
     if [[ -z "${CLI_OPT[add]:-}" ]] && _vsm_terminal; then
-      # The suggestion is an account there before this run: answering Enter never moves the
-      # default onto the account just added
-      anfs_info "You have several accounts and none is the default yet."
-      while :; do
-        _vsm_ask "Default account: the one used when a command names none [${all// //}]" "${all%% *}"
-        _vsm_in "$REPLY" "$all" && break
-        anfs_warn "one of: $all"
+      # A pick, each account described; the first, which Enter (and -y) takes, is an account
+      # there before this run, so the default never moves onto the one just added unasked
+      local -a opts=()
+      for (( j = 0; j < ${#VSM_A_NAME[@]}; j++ )); do
+        opts+=("${VSM_A_NAME[j]}: ${VSM_A_TYPE[j]}${VSM_A_URL[j]:+, ${VSM_A_URL[j]}}")
       done
+      for (( k = 0; k < ${#keep[@]}; k++ )); do
+        j=${keep[k]}
+        opts+=("${keepn[k]}: ${n_type[j]}${n_url[j]:+, ${n_url[j]}} (new)")
+      done
+      anfs_info "You have several accounts and none is the default yet."
+      anfs_choose --default "Default account: the one used when a command names none" "${opts[@]}"
       dflt=$REPLY
     else
       cli_usage_err "several accounts and no default: pass --default, one of: $all"
