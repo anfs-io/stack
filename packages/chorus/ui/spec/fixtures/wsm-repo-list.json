@@ -1,0 +1,20 @@
+[
+ {
+  "repository": "lgat/next/docs",
+  "status": "clean",
+  "url": "git@github.com:lgat-io/docs",
+  "ahead": "0",
+  "space": "lgat/next",
+  "path": "docs",
+  "dir": "/home/me/spaces/lgat/next/docs"
+ },
+ {
+  "repository": "anfs-dev/docs",
+  "status": "unpushed",
+  "url": "git@github.com:anfs-io/docs",
+  "ahead": "26",
+  "space": "anfs-dev",
+  "path": "docs",
+  "dir": "/home/me/spaces/anfs-dev/docs"
+ }
+]

@@ -1,0 +1,15 @@
+[
+ {
+  "project": "anfs",
+  "level": "block",
+  "source": "/home/me/spaces/anfs-dev/docs",
+  "repos": [
+   "/home/me/.local/share/anfs/sources/core",
+   "/home/me/.local/share/anfs/sources/stack",
+   "/home/me/.local/share/anfs/sources/anfs-dev",
+   "/home/me/spaces/anfs-dev/runtime"
+  ],
+  "source_type": "chorus",
+  "file": "/home/me/.config/chorus/projects/anfs.yml"
+ }
+]

@@ -396,6 +396,33 @@ Once each: the ids notified are kept in `$XDG_STATE_HOME/chorus/notify.seen`. `C
 writes no service. `chorus notify status` shows the service, the bus it reads and the settings;
 `chorus notify handle -v` notifies the event lines on its stdin, as run does, and says why not.
 
+## Items in the ui (anfs-skck)
+
+`ui/` is a core/ui plugin: the Items pages, a Linear-like front end on a project's items for
+people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
+chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
+verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "project list"
+"project show"`, writes `state promote set`; nothing else of chorus is reachable over the API).
+
+| Page | Path | What |
+|---|---|---|
+| List | `/items` | every item grouped by state (`?group=unit`: by unit), the highest priority first; kind, progress, tasks, needs-you badges; the filter (`state:ready needs:person kind:bug unit:chorus tag:x`) |
+| Board | `/items/board` | draft, ready, active (derived from git: read only), done (the latest 30) |
+| Item | `/items/<id>` | the fields, what waits on the person, tasks, blocked by and blocks, branches, its sections as Markdown, a timeline of its commits (`show --json`'s `commit_log`) and its Log |
+| Waiting on you | `/items/waiting` | `needs: person` items not done or dropped, with their line, and `anfs inbox ls`; its count is in the nav |
+
+Keys (`?` lists them): J/K move, Enter opens, `/` filters, S sets the state (draft, ready, done,
+dropped), P the priority (0-4), ⌘K every verb for the selection, ⌘. copies the id, ⌘⇧. the
+branch name (`<id>-<slug>`, a branch chorus derives progress from), Esc goes back. A write is one
+job (Activity) running `chorus state <id> <state> --repo <repo>` or `chorus set <id> priority <n>
+--repo <repo>` (one commit, with the trailer); the page refreshes when it ends. The body is edited
+in an editor, never here.
+
+The project is chorus's `--repo <wsm repository id>`: a setting per browser (the Project select, a
+cookie; `?repo=anfs-dev/docs` too), by default the first project whose source `wsm repo list`
+knows; the page says which. Its specs, with the ui's bundle and recorded `chorus`/`wsm` JSON
+(`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`.
+
 ## Tests
 
 `bats packages/chorus/tests </dev/null`, against the installed core libraries (or
