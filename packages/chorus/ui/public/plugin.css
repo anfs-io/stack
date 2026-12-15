@@ -1,11 +1,7 @@
 /* The Items plugin (chorus): on the ui's variables (app.css). */
-.items-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
-.items-project label { display: flex; gap: 6px; align-items: baseline; }
-.items-tabs { display: flex; gap: 14px; padding: 0; background: none; border: 0; }
-.items-tabs a { color: var(--muted); }
+.items-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.items-project label { display: flex; gap: 8px; align-items: center; }
 .items-toolbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 14px; }
-.key-button { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--surface); color: var(--text); cursor: pointer; }
 
 /* The filter bar (Views::Items::FilterBar) is ruby_ui's components on Tailwind's utilities (core/ui) */
 .items-none { margin: 18px 0; }
@@ -22,15 +18,21 @@
 .items-column { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .items-column h2 { margin: 0 0 8px; font-size: 14px; }
 .items-card { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding: 8px 10px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
-.items-card-head, .items-card-foot { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .05); transition: border-color .15s; }
+.items-card:hover { border-color: var(--muted); }
+.items-card-head, .items-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px;
+  color: var(--muted); }
 .items-card-title { font-weight: 500; }
 .items-waiting { max-width: 900px; }
 
-.items-item { max-width: 960px; }
+.items-item { max-width: 960px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
 .items-item-head h2 { margin: 0 0 6px; }
-.items-badges { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
-.items-needs { margin: 12px 0; padding: 8px 12px; border-left: 3px solid var(--warn); background: var(--surface); }
+.items-badges { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.items-needs { margin: 12px 0; padding: 8px 12px; border-left: 3px solid var(--warn); background: var(--bg);
+  border-radius: 0 6px 6px 0; }
+.items-facts progress { accent-color: var(--good); vertical-align: middle; }
 .items-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 14px 0; }
 .items-facts dt { color: var(--muted); }
 .items-facts dd { margin: 0; }
@@ -38,14 +40,13 @@
 .items-commits { padding-left: 18px; }
 .items-commits li { margin: 3px 0; }
 .items-menu form { display: flex; flex-wrap: wrap; gap: 6px; }
-.items-menu button, .items-palette button { font: inherit; padding: 3px 10px; border: 1px solid var(--line);
-  border-radius: 6px; background: var(--bg); color: var(--text); cursor: pointer; }
-.items-menu button:disabled { opacity: .5; cursor: not-allowed; }
+.items-palette button { font: inherit; color: var(--text); cursor: pointer; }
 .items-palette { inset: 80px 0 auto; margin: 0 auto; width: min(480px, calc(100vw - 16px)); }
-.items-palette input { width: 100%; margin-bottom: 8px; font: inherit; padding: 6px 8px; }
+.items-palette input { width: 100%; margin-bottom: 8px; font: inherit; padding: 6px 10px; color: var(--text);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 .items-palette ul { list-style: none; margin: 0; padding: 0; }
 .items-palette li button, .items-palette li a { display: block; width: 100%; text-align: left; margin: 2px 0;
-  padding: 4px 8px; border: 0; background: none; }
+  padding: 5px 8px; border: 0; border-radius: 5px; background: none; }
 .items-palette li button:hover, .items-palette li a:hover { background: var(--bg); }
 .items-inbox td { padding: 3px 10px; }
 

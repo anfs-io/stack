@@ -13,7 +13,11 @@ module Views
 
     # Badges, links and the like every page uses
     module Parts
-      def badge(text, tone = "mute", title: nil) = span(class: "badge tone-#{tone}", title:) { text.to_s }
+      # A status: the ui's Badge (ruby_ui's, its colour the tone's), as on every page of the ui
+      def badge(text, tone = "mute", title: nil) = render(Views::Badge.new(text, tone:, title:))
+
+      # What kind of item: a word, not a status
+      def kind(item) = span(class: "items-kind text-muted-foreground") { item["kind"].to_s }
 
       def state_badge(item) = badge(item["state"], STATE_TONES.fetch(item["state"].to_s, "mute"))
 
@@ -36,10 +40,14 @@ module Views
       end
 
       def failure(result)
-        div(class: "failure") do
-          strong { "chorus did not answer" }
-          pre { result.error.to_s }
-          pre { "Run this in a terminal: #{Array(result.command).join(" ")}" } if result.needs_terminal?
+        render RubyUI::Alert.new(variant: :destructive, class: "failure") do
+          render RubyUI::AlertTitle.new(class: "mb-1 font-semibold") { "chorus did not answer" }
+          render RubyUI::AlertDescription.new do
+            pre(class: "m-0 whitespace-pre-wrap") { result.error.to_s }
+            if result.needs_terminal?
+              pre(class: "m-0 whitespace-pre-wrap") { "Run this in a terminal: #{Array(result.command).join(" ")}" }
+            end
+          end
         end
       end
     end
@@ -53,6 +61,7 @@ module Views
 
       TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"]].freeze
       FILTERED = ["/items", "/items/board"].freeze
+      HERE = { "List" => "/items", "Board" => "/items/board", "Waiting" => "/items/waiting" }.freeze
 
       # bar: the filter bar (List and Board), nil elsewhere
       def initialize(project:, projects:, failed:, view:, bar: nil)
@@ -71,7 +80,7 @@ module Views
             header(class: "page-head items-head") do
               h1 { "Items" }
               project_setting
-              nav(class: "items-tabs") { TABS.each { |label, href| a(href: tab(href)) { label } } }
+              tabs
             end
             render Views::PluginFlash.new
             next no_project unless @project
@@ -89,12 +98,26 @@ module Views
       # List and Board keep the filters between them
       def tab(href) = @filters && FILTERED.include?(href) ? @filters.href(href) : href
 
+      # The views as ruby_ui's tabs' look (links: each is a page), the current one raised
+      def tabs
+        here = HERE[@view.class.name.split("::").last]
+        nav(class: "items-tabs inline-flex h-9 items-center rounded-lg bg-muted p-1 text-muted-foreground") do
+          TABS.each do |label, href|
+            a(href: tab(href), aria_current: ("page" if href == here),
+              class: "inline-flex h-7 items-center rounded-md px-3 text-sm font-medium hover:text-foreground " \
+                     "hover:no-underline aria-[current=page]:bg-background aria-[current=page]:text-foreground " \
+                     "aria-[current=page]:shadow-sm") { label }
+          end
+        end
+      end
+
       # Which project, said; another is a GET that sets the cookie
       def project_setting
         form(method: "get", action: "/items/project", class: "items-project") do
           label do
             span(class: "muted") { "Project" }
-            select(name: "repo", data: { action: "change->items--items#project" }) do
+            render RubyUI::NativeSelect.new(name: "repo", class: "h-8 bg-background",
+                                            data: { action: "change->items--items#project" }) do
               @projects.each do |project|
                 option(value: project.repo, selected: project == @project) { "#{project.name} (#{project.repo})" }
               end
@@ -130,9 +153,10 @@ module Views
       end
 
       def key_button(key, label, kbd_text, data: {}, **)
-        button(type: "button", class: "key-button", data: { key:, key_label: label, **data }, **) do
-          kbd { kbd_text }
-          plain " #{label}"
+        render RubyUI::Button.new(variant: :ghost, size: :sm, class: "key-button h-7 gap-1.5 px-2 font-normal",
+                                  data: { key:, key_label: label, **data }, **) do
+          render(RubyUI::ShortcutKey.new) { kbd_text }
+          plain label
         end
       end
 
@@ -151,8 +175,10 @@ module Views
             input(type: "hidden", name: "repo", value: @project.repo)
             input(type: "hidden", name: "subject", value: "", data: { items__items_target: "subject" })
             values.each do |value|
-              button(type: "submit", name: field, value:, disabled: true, title: yield(value),
-                     data: { items__items_target: "write" }) { value }
+              render RubyUI::Button.new(type: :submit, variant: :outline, size: :sm, name: field, value:,
+                                        disabled: true, title: yield(value), data: { items__items_target: "write" }) do
+                value
+              end
             end
           end
         end
@@ -382,7 +408,7 @@ module Views
             whitespace
             needs_badge(item)
           end
-          td { badge(item["kind"]) }
+          td { kind(item) }
           td { @group == "state" ? plain(item["unit"].to_s) : state_badge(item) }
           td { progress_badge(item) }
           td(class: "muted") { [ChorusUi.tasks(item), item["assignee"]].compact.join(" · ") }
@@ -434,7 +460,7 @@ module Views
           div(class: "items-card-head") do
             item_link(item["id"])
             priority(item)
-            badge(item["kind"])
+            kind(item)
           end
           a(href: "/items/#{item["id"]}", class: "items-card-title") { item["title"] }
           div(class: "items-card-foot") do
@@ -478,7 +504,7 @@ module Views
             code { @item["id"] }
             state_badge(@item)
             progress_badge(@item)
-            badge(@item["kind"])
+            kind(@item)
             priority(@item)
             if (agent = ChorusUi.agent(@item))
               badge("written by #{agent}", "mute", title: "an agent wrote it (front matter's generated)")

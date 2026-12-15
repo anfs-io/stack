@@ -57,8 +57,9 @@ RSpec.describe "the Items plugin" do
     it "badges what waits on the person, progress, kind, and tasks" do
       get "/items"
 
-      expect(body).to include('class="badge tone-warn" title="**Needs the person:**', "needs you",
-                              '<span class="badge tone-warn">active</span>', "3 of 6")
+      expect(body).to match(/class="[^"]*badge tone-warn[^"]*" title="\*\*Needs the person:\*\*/)
+      expect(body).to match(%r{class="[^"]*badge tone-warn[^"]*">active</span>}).and include("needs you", "3 of 6")
+      expect(body).to include('<span class="items-kind text-muted-foreground">plan</span>')
     end
 
     it "offers the keys: S, P, ⌘K, ⌘., ⌘⇧., and the menus that write" do
@@ -154,8 +155,8 @@ RSpec.describe "the Items plugin" do
     it "keeps the filters across List and Board, and the grouping" do
       get "/items?unit=chorus&group=unit"
 
-      expect(body).to include('<a href="/items/board?unit=chorus&group=unit">Board</a>',
-                              '<input type="hidden" name="group" value="unit">',
+      expect(body).to match(%r{<a href="/items/board\?unit=chorus&group=unit" class="[^"]*">Board</a>})
+      expect(body).to include('<input type="hidden" name="group" value="unit">',
                               'href="/items?unit=chorus" data-turbo-frame="items-page" ' \
                               'data-turbo-action="advance" class="aria-[current=true]:font-semibold">state')
       expect(body.scan(%r{scope="rowgroup"><strong>([\w-]+)</strong>}).flatten).to eq(["chorus"])
@@ -232,7 +233,8 @@ RSpec.describe "the Items plugin" do
     it "counts them in the nav" do
       get "/items"
 
-      expect(body).to include('<a href="/items/waiting" class="plugin-nav">Waiting on you<span class="count">3</span>')
+      nav = %r{<a href="/items/waiting" class="plugin-nav [^"]*">Waiting on you<span class="count [^"]*">3</span>}
+      expect(body).to match(nav)
     end
   end
 
