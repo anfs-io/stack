@@ -286,22 +286,27 @@ function indent(s) { match(s, /^[ \t]*/); return RLENGTH }
 END { flush() }
 '
 
-# What waits on the person, in one document read whole: file TAB line TAB entry TAB text, a line
-# matching the phrases below outside a done entry (**Done**, struck through) and a ticked line
+# What waits on the person, in one document read whole: file TAB line TAB entry TAB text TAB
+# marked (1: the line carries the marker, 0: a phrase matched), a line outside a done entry
+# (**Done**, struck through) and a ticked line. The marker (exact): "Needs the person:", bold or
+# not (`**Needs the person:**`), anywhere in an entry's line. The phrases (the fallback): "waits
+# for the person", "the person's step", "by hand" and the like. Quoted and backticked text is not
+# read for either, so a document that names the convention is not a wait.
 # shellcheck disable=SC2016
 _RP_AWK_WAITS='
 function title(s,   t) { t = s; if (match(t, /\*\*[^*]+\*\*/)) return substr(t, RSTART + 2, RLENGTH - 4); sub(/^[ \t]*([-*] |[0-9]+\. |#+ )/, "", t); return substr(t, 1, 80) }
 /^[ \t]*([-*] |[0-9]+\. |#+ )/ {
   ind = match($0, /[^ \t]/) - 1
-  if ($0 ~ /^#/ || ind == 0) { top = title($0); topdone = ($0 ~ /\*\*Done\*\*|^[ \t]*([-*] |[0-9]+\. )~~|\[x\]/) }
-  entry = title($0); done = topdone || ($0 ~ /\*\*Done\*\*|^[ \t]*([-*] |[0-9]+\. )~~|\[x\]/)
+  if ($0 ~ /^#/ || ind == 0) { top = title($0); topdone = ($0 ~ /\*\*Done(\*\*|:)|^[ \t]*([-*] |[0-9]+\. )~~|\[x\]/) }
+  entry = title($0); done = topdone || ($0 ~ /\*\*Done(\*\*|:)|^[ \t]*([-*] |[0-9]+\. )~~|\[x\]/)
 }
 {
-  l = tolower($0); gsub(/’/, "'\''", l)
+  l = tolower($0); gsub(/’/, "'\''", l); gsub(/`[^`]*`/, "", l); gsub(/"[^"]*"/, "", l)
   if (done || l ~ /~~/) next
-  if (l ~ /wait(s|ing)? (for|on) (the person|you)|the person'\''s (step|call|go-ahead|live test|question|review|hands)|needs the person|needs you|for the person to|the person to (decide|choose|review|test|run|push|answer|tag|unlock|build)/) {
+  m = (l ~ /needs the person:/)
+  if (m || l ~ /wait(s|ing)? (for|on) (the person|you)|the person'\''s (step|steps|call|go-ahead|live test|question|review|hands)|needs the person|needs you|for the person to|the person to (decide|choose|review|test|run|push|answer|tag|unlock|build)|by hand, (before|when|after)/) {
     t = $0; sub(/^[ \t]*([-*] |[0-9]+\. |#+ )?/, "", t); gsub(/\t/, " ", t)
-    printf "%s\t%d\t%s\t%s\n", FILENAME_, NR, entry, substr(t, 1, 300)
+    printf "%s\t%d\t%s\t%s\t%d\n", FILENAME_, NR, entry, substr(t, 1, 300), m
   }
 }
 '
@@ -330,7 +335,7 @@ _rp_docs_facts() {
   head=$(git -C "$dir" rev-list -1 --before="@$(( end - 1 ))" "$ref" 2>/dev/null) || head=""
   [[ -n "$base" ]] || base=$(git -C "$dir" hash-object -t tree /dev/null)
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/chorus-report.XXXXXX")
-  : > "$tmp/diff" ; : > "$tmp/waits"; : > "$tmp/ms-head"; : > "$tmp/ms-base"; : > "$tmp/open"
+  : > "$tmp/diff" ; : > "$tmp/waits"; : > "$tmp/ms-head"; : > "$tmp/ms-base"; : > "$tmp/open"; : > "$tmp/statuses"; : > "$tmp/deliv-diff"
   if [[ -n "$head" ]]; then
     [[ "$base" == "$head" ]] || git -C "$dir" diff -U0 --no-color --no-ext-diff --no-renames "$base" "$head" -- \
       '*.md' ':(exclude)reports/' 2>/dev/null | awk "$_RP_AWK_DIFF" > "$tmp/diff"
@@ -354,6 +359,15 @@ _rp_docs_facts() {
     git -C "$dir" show "$head:DELIVERABLE.md" 2>/dev/null | awk "$_RP_AWK_MILESTONES" > "$tmp/ms-head" || true
     git -C "$dir" show "$base:DELIVERABLE.md" 2>/dev/null | awk "$_RP_AWK_MILESTONES" > "$tmp/ms-base" || true
     git -C "$dir" show "$head:DELIVERABLE.md" > "$tmp/deliverable" 2>/dev/null || : > "$tmp/deliverable"
+    # direction: DELIVERABLE.md's changed lines, and every unit's and plan's status at the end
+    # (the first status: line of each)
+    if [[ "$kind" == direction ]]; then
+      [[ "$base" == "$head" ]] || git -C "$dir" diff -U0 --no-color --no-ext-diff "$base" "$head" -- DELIVERABLE.md 2>/dev/null |
+        awk '/^(\+\+\+|---) / { next } /^[-+]/ && length($0) > 1 { gsub(/\t/, " "); print substr($0, 1, 1) "\t" substr($0, 2, 400) }' > "$tmp/deliv-diff" || true
+      git -C "$dir" grep -m1 '^status:' "$head" -- 'units/*.md' 'units/*/*/plan.md' 'units/*/*/log.md' 2>/dev/null |
+        awk -v h="$head:" '{ sub("^" h, ""); i = index($0, ":status:"); f = substr($0, 1, i - 1); v = substr($0, i + 8);
+          sub(/^[ \t]+/, "", v); gsub(/\t/, " ", v); printf "%s\t%s\n", f, substr(v, 1, 200) }' > "$tmp/statuses" || true
+    fi
   else
     : > "$tmp/deliverable"
   fi
@@ -365,7 +379,8 @@ _rp_docs_facts() {
   jq -n --arg p "$dir" --arg base "${base:0:7}" --arg head "${head:0:7}" --argjson unc "${uncommitted:-0}" \
     --argjson units "$units" --arg kind "$kind" \
     --rawfile diff "$tmp/diff" --rawfile waits "$tmp/waits" --rawfile msh "$tmp/ms-head" \
-    --rawfile msb "$tmp/ms-base" --rawfile deliv "$tmp/deliverable" --rawfile open "$tmp/open" "$_RP_JQ_DOCS"
+    --rawfile msb "$tmp/ms-base" --rawfile deliv "$tmp/deliverable" --rawfile open "$tmp/open" \
+    --rawfile statuses "$tmp/statuses" --rawfile ddiff "$tmp/deliv-diff" "$_RP_JQ_DOCS"
   rm -rf -- "$tmp"
 }
 
@@ -400,7 +415,8 @@ rows($diff) as $R |
   documents: ($R | map(select(.[0] == "F")) | map({path:.[1], change:({"A":"added","M":"changed","D":"deleted"}[.[2]]), kind:(.[1] | kindof)})
               | map(select(.path | test("^reports/") | not))),
   open_plans: (rows($open) | map({plan:(.[0] | capture("^units/(?<u>[^/]+)/(?<n>[0-9]{2}[a-z]?)") | "\(.u)/\(.n)"), path:.[0], status:.[1]})),
-  waits: (rows($waits) | map({file:.[0], line:(.[1]|tonumber), entry:.[2], text:.[3]}) | unique_by(.file, .text)),
+  waits: (rows($waits) | map({file:.[0], line:(.[1]|tonumber), entry:.[2], text:.[3], marked:(.[4] == "1")}) | unique_by(.file, .text)
+          | sort_by((.marked | not), .file, .line)),
   milestones: (rows($msb) as $B | rows($msh) | map(. as $m |
       ([$m[1], $m[2], $m[3]] | join(" ")) as $all |
       { id:$m[0], name:$m[1], criteria:$m[2], status:$m[3],
@@ -409,7 +425,10 @@ rows($diff) as $R |
       .changed = (.was != null and .was != .status))),
   milestones_added: ((rows($msh) | map(.[0])) - (rows($msb) | map(.[0]))),
   milestones_dropped: ((rows($msb) | map(.[0])) - (rows($msh) | map(.[0]))),
-  deliverable: (if ($kind == "direction" or $kind == "") and $deliv != "" then $deliv else null end)
+  deliverable: (if ($kind == "direction" or $kind == "") and $deliv != "" then $deliv else null end),
+  deliverable_changes: (if ($R | map(select(.[0] == "F" and .[1] == "DELIVERABLE.md" and .[2] == "M")) | length) > 0
+                        then rows($ddiff) | map({sign:.[0], text:(.[1] // "")}) else [] end),
+  statuses: (rows($statuses) | map({key:.[0], value:.[1]}) | from_entries)
 }
 '
 
@@ -419,7 +438,8 @@ _rp_units() {
   git -C "$dir" ls-tree -r --name-only HEAD -- units 2>/dev/null |
     jq -Rn '[inputs] as $f | {
       names: ($f | map(capture("^units/(?<u>[^/]+)\\.md$") | .u)),
-      plans: ($f | map(capture("^units/(?<u>[^/]+)/(?<d>(?<n>[0-9]{2}[a-z]?)[^/]*)/plan\\.md$") | {ref:"\(.u)/\(.n)", dir:"units/\(.u)/\(.d)"}))}'
+      plans: ($f | map(capture("^units/(?<u>[^/]+)/(?<d>(?<n>[0-9]{2}[a-z]?)[^/]*)/plan\\.md$") | {ref:"\(.u)/\(.n)", dir:"units/\(.u)/\(.d)"})),
+      logs: ($f | map(capture("^(?<d>units/[^/]+/[0-9]{2}[a-z]?[^/]*)/log\\.md$") | .d))}'
 }
 
 # Notable events in the period from the event log (anfs events ls), as a JSON object
@@ -440,6 +460,26 @@ _rp_events() {
     jq -n '{status:"anfs events ls failed", counts:{}, items:[]}'
 }
 
+# The project's extra repos, reported on and never governed (its file's `report: {repos: [...]}`,
+# ~ expanded), into RP_EXTRA. Read here only, so check and brief never read it
+_rp_extra() {
+  local out r
+  RP_EXTRA=()
+  out=$(yq -r '.report.repos | tag' "${P_FILE[$RP_I]}" 2>/dev/null) || out=""
+  case "$out" in
+    '!!seq') ;;
+    '!!null') return 0 ;;
+    *) anfs_warn "$(anfs_display "${P_FILE[$RP_I]}"): report.repos is not a list of paths; no extra repos"
+       return 0 ;;
+  esac
+  out=$(yq -r '.report.repos[] | select(tag == "!!str")' "${P_FILE[$RP_I]}" 2>/dev/null) || out=""
+  while IFS= read -r r; do
+    [[ -n "$r" ]] || continue
+    if _expand "$r"; then RP_EXTRA+=("$REPLY")
+    else anfs_warn "$(anfs_display "${P_FILE[$RP_I]}"): report.repos: $r is not an absolute path; left out"; fi
+  done <<< "$out"
+}
+
 # Every fact of the period, as one JSON object on stdout: <kind or ""> <start> <end>
 _rp_facts() {
   local kind="$1" start="$2" end="$3" units repos=() r i label tmp n=0 host
@@ -448,15 +488,17 @@ _rp_facts() {
   [[ -n "$units" ]] || units='{"names":[],"plans":[]}'
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/chorus-facts.XXXXXX")
   IFS="$RS" read -ra rs <<< "${P_RCANON[$RP_I]}"
-  # the governed repos and the docs (by their git common directory: a repo listed twice, once)
-  local seen=" "
-  for r in "${rs[@]}" "$RP_DOCS"; do
-    [[ -n "$r" ]] || continue
+  # the governed repos, the docs and the extra repos reported on (by their git common directory:
+  # a repo listed twice, once; an extra repo is read, never governed)
+  local seen=" " governed=true
+  _rp_extra
+  for r in "${rs[@]}" "$RP_DOCS" "" ${RP_EXTRA[@]+"${RP_EXTRA[@]}"}; do
+    if [[ -z "$r" ]]; then governed=false; continue; fi
     if _common_of "$r"; then [[ "$seen" != *" $REPLY "* ]] || continue; seen+="$REPLY "; fi
     label="${r##*/}"
     [[ "$r" != "$RP_DOCS" ]] || label=docs
     n=$(( n + 1 ))
-    _rp_repo_facts "$label" "$r" "$start" "$end" "$units" > "$tmp/repo-$n.json"
+    _rp_repo_facts "$label" "$r" "$start" "$end" "$units" | jq -c --argjson g "$governed" '. + {governed:$g}' > "$tmp/repo-$(printf %03d "$n").json"
   done
   _rp_docs_facts "$RP_DOCS" "$start" "$end" "$units" "$kind" > "$tmp/docs.json"
   _rp_events "$start" "$end" > "$tmp/events.json"
@@ -473,13 +515,13 @@ _rp_facts() {
     {
       project:$project, kind:(if $kind == "" then null else $kind end), host:$host,
       period:{start:$s, end:$e, tz:$tz, start_epoch:$se, end_epoch:$ee},
-      sources:($repos | map({repo, path, branch:(.branch // null), status, commits:(.commits | length)})),
+      sources:($repos | map({repo, path, branch:(.branch // null), status, governed, commits:(.commits | length)})),
       groups:($commits | group_by(.group // "") | map({group:(.[0].group // null), plan:($plandir[.[0].group // ""] // null),
                 commits:map("\(.repo) \(.short)")}) | sort_by(.group == null)),
       commits:$commits,
       versions:($repos | map(.versions[]) ),
       branches:[$repos[] | .repo as $r | .branches[] | {repo:$r} + .],
-      docs:($docs[0] | del(.milestones, .milestones_added, .milestones_dropped, .deliverable, .waits)),
+      docs:($docs[0] | del(.milestones, .milestones_added, .milestones_dropped, .deliverable, .deliverable_changes, .statuses, .waits)),
       waits:$docs[0].waits,
       events:$events[0]
     } + (if $kind == "direction" or $kind == "" then
@@ -487,14 +529,105 @@ _rp_facts() {
           $m + {moved:{groups:([$commits[] | select(.group != null and ((.group | split("/")[0]) as $u | $m.units | index([$u])))] | group_by(.group) | map({group:.[0].group, commits:map("\(.repo) \(.short)")})),
                        plans:([$docs[0].plans[] | select((.path | capture("^units/(?<u>[^/.]+)") | .u) as $u | $m.units | index([$u]))])}})),
        milestones_added:($docs[0].milestones_added // []), milestones_dropped:($docs[0].milestones_dropped // []),
-       deliverable:$docs[0].deliverable}
-      else {} end)'
+       deliverable:$docs[0].deliverable, deliverable_changes:($docs[0].deliverable_changes // [])}
+      else {} end) + (if $kind == "direction" then {statuses:($docs[0].statuses // {})} else {} end)' > "$tmp/facts.json"
+  if [[ "$kind" == direction ]]; then
+    jq --argjson units "$units" "$_RP_JQ_DIRECTION" "$tmp/facts.json"
+  else
+    cat -- "$tmp/facts.json"
+  fi
   rm -rf -- "$tmp"
 }
 
+# The direction report's facts, from every fact of the period: what DELIVERABLE.md's milestones
+# need, and no commit's subject, body or file, no version, branch or event.
+#   milestones: each with the units and plans it names and their status at the end, what moved
+#     it (their status changes in the period, its commits counted by unit or plan);
+#   commits: counted, per milestone and outside them; roadmap_ticked; decisions (the person's);
+#   deliverable: the document, whether it changed in the period and how; waits;
+#   identifiers: the facts' names the no-internals check refuses (repos, packages, events).
+# A milestone names a plan by its reference (cli/03, ranges as machines/06-08), and a unit by a
+# plan of it, by its name in the milestone's name, or by its name anywhere in the row (not in
+# backticks: a command, `ppm vm`, is not its unit); a unit's
+# commits go to the milestones that name it most closely (a plan of it, else its name in the
+# milestone's name, else anywhere), a plan's to those that name the plan. A commit's unit is its
+# group's, else the unit a package it changes is named after.
+# shellcheck disable=SC2016
+_RP_JQ_DIRECTION='
+. as $F |
+($units.names | sort_by(-length) | join("|")) as $alt |
+($units.plans | map({key:.ref, value:.dir}) | from_entries) as $plandir |
+($F.statuses // {}) as $st |
+def two: if . < 10 then "0\(.)" else "\(.)" end;
+def refs($t): if $alt == "" then [] else
+  [$t | scan("(?<![A-Za-z0-9_/.-])(" + $alt + ")/([0-9]{2})(?:-([0-9]{2}))?(?![0-9])")] |
+  map(. as $m | if $m[2] != null then [range(($m[1] | tonumber); ($m[2] | tonumber) + 1)] | map("\($m[0])/\(two)")
+               else ["\($m[0])/\($m[1])"] end) | add // [] | unique end;
+def words($t): if $alt == "" then [] else
+  [$t | gsub("`[^`]*`"; "") | ascii_downcase | scan("(?<![A-Za-z0-9_/.-])(" + $alt + ")(?![A-Za-z0-9_/-])") | .[0]] | unique end;
+def unitof: split("/")[0];
+(($F.milestones // []) | map(. as $m | ([$m.name, $m.criteria, $m.status] | join(" ")) as $row |
+   refs($row) as $plans |
+   {id:$m.id, plans:$plans,
+    prio:(($units.names | map({key:., value:0}) | from_entries)
+          + (words($row) | map({key:., value:1}) | from_entries)
+          + (words($m.name) | map({key:., value:2}) | from_entries)
+          + ($plans | map(unitof) | unique | map({key:., value:3}) | from_entries))})) as $ms |
+# the milestones that own a unit (the closest naming) and a plan (named)
+($units.names | map(. as $u | ($ms | map(.prio[$u] // 0) | max // 0) as $top |
+   {key:$u, value:(if $top == 0 then [] else $ms | map(select((.prio[$u] // 0) == $top) | .id) end)}) | from_entries) as $uown |
+($ms | map(.plans[] as $p | {p:$p, id:.id}) | group_by(.p) | map({key:.[0].p, value:map(.id)}) | from_entries) as $pown |
+($units.names | map({key:., value:true}) | from_entries) as $isunit |
+def area: (.group // ([(.files // [])[] | capture("(^|/)packages/(?<u>[^/]+)/") | .u | select($isunit[.])] | first) // null);
+def owners($a): if $a == null then [] elif ($a | contains("/")) and $pown[$a] then $pown[$a] else $uown[$a | unitof] // [] end;
+(($F.commits // []) | map(area as $a | {area:$a, ms:owners($a)})) as $C |
+def counts: group_by(.area) | map({key:.[0].area, value:length}) | from_entries;
+def short: if . == null then null else .[0:160] end;
+{
+  project:$F.project, kind:$F.kind, host:$F.host, period:$F.period,
+  sources:($F.sources | map({repo, status, governed, commits})),
+  deliverable:{
+    text:$F.deliverable,
+    in_period:((($F.docs.documents // []) | map(select(.path == "DELIVERABLE.md")) | first | .change) // "unchanged"),
+    changes:($F.deliverable_changes // []),
+    milestones_added:($F.milestones_added // []), milestones_dropped:($F.milestones_dropped // [])},
+  milestones:(($F.milestones // []) | map(. as $m | ($ms | map(select(.id == $m.id)) | first) as $x |
+    ($uown | to_entries | map(select(.value | index([$m.id]))) | map(.key)) as $mine |
+    {id:$m.id, name:$m.name, criteria:$m.criteria, status:$m.status, was:$m.was, changed:$m.changed,
+     units:($mine | map({unit:., status:($st["units/\(.).md"] | short)})),
+     plans:($x.plans | map(. as $p | $plandir[$p] as $d |
+                if $d == null then {plan:$p, exists:false}
+                else {plan:$p, status:($st["\($d)/plan.md"] | short),
+                      log:(if ($units.logs // [] | index([$d])) then ($st["\($d)/log.md"] // "written" | short) else null end)} end)),
+     moved:{
+       status_changes:(($F.docs.plans // []) | map(select((.path | capture("^units/(?<u>[^/.]+)(/(?<n>[0-9]{2}[a-z]?))?")) as $c |
+           owners(if $c.n != null then "\($c.u)/\($c.n)" else $c.u end) | index([$m.id]))) |
+           map({path, from:(.from | short), to:(.to | short)})),
+       commits:($C | map(select(.ms | index([$m.id]))) | length),
+       commits_by_area:($C | map(select(.ms | index([$m.id]))) | counts)}})),
+  commits:{
+    total:($C | length),
+    outside_milestones:($C | map(select((.ms | length) == 0 and .area != null)) | counts),
+    ungrouped:($C | map(select(.area == null)) | length)},
+  roadmap_ticked:(($F.docs.roadmap_ticked // []) | map(.text[0:300])),
+  decisions:(($F.docs.decisions // []) | map(select(.text[0:200] | test("\\(the person"))) | map({file, text:.text[0:400]})),
+  documents_changed:(($F.docs.documents // []) | length),
+  events:(($F.events.items // []) | length),
+  waits:(($F.waits // []) | map({file, entry, text:.text[0:200], marked})),
+  identifiers:((($F.sources | map(.repo)) + (($F.versions // []) | map(.package | split("/") | .[-1])) +
+    (($F.events.items // []) | map(.subject // "" | split("/") | .[-1] | select(test("^[a-z][a-z0-9-]+$")))) +
+    ["anfs", "chorus", "git"]) | unique | map(select(length > 1)))
+}
+'
+
+# The facts' counts, either form (every fact; direction's): {commits, versions, documents, waits, events}
+_RP_JQ_COUNTS='{commits:(.commits | if type == "array" then length else .total end), versions:(.versions // [] | length),
+  documents:(.documents_changed // (.docs.documents // [] | length)), waits:(.waits // [] | length),
+  events:(.events | if type == "number" then . else (.items // [] | length) end)}'
+
 # True when the facts hold nothing that was done (no commit, no docs change, no event)
 _rp_nothing() {
-  jq -e '(.commits | length) == 0 and (.docs.documents // [] | length) == 0 and ((.events.items // []) | length) == 0' <<< "$1" >/dev/null
+  jq -e "$_RP_JQ_COUNTS"' | .commits == 0 and .documents == 0 and .events == 0' <<< "$1" >/dev/null
 }
 
 # The facts as text, for a person (report facts without --json)
@@ -503,7 +636,7 @@ _RP_JQ_FACTS_TEXT='
 def p($k): "\n" + $k;
 "Project: \(.project)\(if .kind then " (" + .kind + ")" else "" end)",
 "Period: \(.period.start) → \(.period.end)",
-"Sources: " + ([.sources[] | "\(.repo) \(if .status == "ok" then (.commits|tostring) + " commits" else .status end)"] | join(", ")),
+"Sources: " + ([.sources[] | "\(.repo)\(if .governed == false then " (reported)" else "" end) \(if .status == "ok" then (.commits|tostring) + " commits" else .status end)"] | join(", ")),
 (if (.groups | length) > 0 then p("Commits by plan or unit:"), (.groups[] | "  \(.group // "other"): \(.commits | join(" "))") else empty end),
 (if (.commits | length) > 0 then p("Commits:"), (.commits[] | "  \(.repo) \(.short) \(.subject[0:64])") else empty end),
 (if (.versions | length) > 0 then p("Versions:"), (.versions[] | "  \(.repo)/\(.package) \(.from // "new") → \(.to) (\(.sha))") else empty end),
@@ -515,9 +648,28 @@ def p($k): "\n" + $k;
 (if (.docs.decisions // [] | length) > 0 then p("Decisions:"), (.docs.decisions[] | "  \(.file): \(.text[0:60])") else empty end),
 (if (.docs.documents // [] | length) > 0 then p("Documents:"), (.docs.documents[] | "  \(.change) \(.kind) \(.path)") else empty end),
 (if (.docs.open_plans // [] | length) > 0 then p("Open plans:"), (.docs.open_plans[] | "  \(.plan): \(.status[0:60])") else empty end),
-(if (.waits | length) > 0 then p("Waits on the person:"), (.waits[] | "  \(.file):\(.line) \(.text[0:60])") else empty end),
+(if (.waits | length) > 0 then p("Waits on the person:"), (.waits[] | "  \(if .marked then "[marked] " else "" end)\(.file):\(.line) \(.text[0:60])") else empty end),
 (if (.events.items // [] | length) > 0 then p("Events:"), (.events.counts | to_entries[] | "  \(.key) \(.value)") else empty end),
 (if .milestones then p("Milestones:"), (.milestones[] | "  \(.id) \(.name): \(.status[0:50])\(if .changed then " (changed)" else "" end)") else empty end)
+'
+
+# The direction report's facts as text (report facts direction without --json)
+# shellcheck disable=SC2016
+_RP_JQ_FACTS_TEXT_DIRECTION='
+def p($k): "\n" + $k;
+"Project: \(.project) (direction)",
+"Period: \(.period.start) → \(.period.end)",
+"Sources: " + ([.sources[] | "\(.repo)\(if .governed then "" else " (reported, not governed)" end) \(if .status == "ok" then (.commits|tostring) + " commits" else .status end)"] | join(", ")),
+"Deliverable: \(.deliverable.in_period) in the period\(if (.deliverable.milestones_added | length) > 0 then "; milestones added: " + (.deliverable.milestones_added | join(" ")) else "" end)\(if (.deliverable.milestones_dropped | length) > 0 then "; dropped: " + (.deliverable.milestones_dropped | join(" ")) else "" end)",
+p("Milestones:"),
+(.milestones[] | "  \(.id) \(.name): \(.status[0:60])\(if .changed then " (was: \(.was[0:40]))" else "" end)",
+   "    units: \(.units | map(.unit) | join(", ")); commits: \(.moved.commits)\(if (.moved.commits_by_area | length) > 0 then " (" + (.moved.commits_by_area | to_entries | map("\(.key) \(.value)") | join(", ")) + ")" else "" end)",
+   (.plans[] | "    \(.plan): \(if .exists == false then "no plan file" else (.status // "no status")[0:50] + (if .log then "; log: " + .log[0:30] else "" end) end)"),
+   (.moved.status_changes[] | "    changed \(.path): \((.from // "new")[0:30]) → \(.to[0:40])")),
+p("Commits: \(.commits.total); outside the milestones: \(.commits.outside_milestones | to_entries | map("\(.key) \(.value)") | join(", ")); ungrouped \(.commits.ungrouped)"),
+(if (.roadmap_ticked | length) > 0 then p("ROADMAP ticked:"), (.roadmap_ticked[] | "  \(.[0:76])") else empty end),
+(if (.decisions | length) > 0 then p("Decisions:"), (.decisions[] | "  \(.file): \(.text[0:60])") else empty end),
+(if (.waits | length) > 0 then p("Waits on the person:"), (.waits[] | "  \(if .marked then "[marked] " else "" end)\(.file): \(.text[0:60])") else empty end)
 '
 
 # --- The narrative ----------------------------------------------------------------------------
@@ -620,10 +772,10 @@ _RP_JQ_CHECK='
 $f[0] as $F |
 ($F | tostring) as $FT |
 ($text | split("\n") | map(select(test("^\\*\\*Period:") | not)) | join("\n")) as $body |
-($F.commits | map(.sha)) as $shas |
+($F.commits | if type == "array" then map(.sha) else [] end) as $shas |
 ($plain | split(" ") | map(select(length > 0))) as $plainw |
-(($F.sources | map(.repo)) + ($F.versions | map(.package | split("/") | .[-1])) +
- (($F.events.items // []) | map(.subject // "" | split("/") | .[-1] | select(test("^[a-z][a-z0-9-]+$")))) +
+(($F.sources | map(.repo)) + ($F.identifiers // []) + (($F.versions // []) | map(.package | split("/") | .[-1])) +
+ (($F.events | if type == "object" then .items else null end) // [] | map(.subject // "" | split("/") | .[-1] | select(test("^[a-z][a-z0-9-]+$")))) +
  ["anfs", "chorus", "git"] + (if ($F.host // "") != "" then [$F.host | ascii_downcase] else [] end)
  | unique | map(select(length > 1)) - $plainw) as $ids |
 def tokens($re): [$body | scan($re)] | map(if type == "array" then .[0] else . end) | unique;

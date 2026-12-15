@@ -107,6 +107,20 @@ completed_at: "2026-02-01T10:30:00+08:00"
 Narrative of execution: deviations, decisions, notable details.
 ```
 
+## What waits on the person
+
+A step only the person can take (a tag, a login, a purchase, a live test, a decision) is marked
+where it is written, in a backlog entry or a plan, with the label `**Needs the person:**`:
+
+```markdown
+- **Tag events v1.2.0** (2026-12-15): the spec is final.
+  **Needs the person:** the tag, signed with their key.
+```
+
+The reports (`chorus report`) list each marked step under what waits on the person, and fall
+back to phrases ("waits for the person", "the person's step") for entries not yet marked. A
+done entry (`**Done**`, struck through) is not read.
+
 ## Workflow: Claude Desktop → Claude Code
 
 1. **Design** (Claude Desktop): Discuss the unit, work through features, make architectural decisions

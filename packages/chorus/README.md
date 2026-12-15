@@ -39,6 +39,8 @@ repos:                                                  # what the project gover
   - ~/.local/share/anfs/sources/core
   - ~/.local/share/anfs/sources/stack
 level: block                                            # block (the default) | warn
+report:                                                 # optional: what its reports also read
+  repos: [~/.local/share/anfs/sources/cnfs]             # read-only, never governed (default none)
 ```
 
 - `source.type` is `chorus` (the default format, and the only source chorus knows yet); chorus
@@ -49,6 +51,10 @@ level: block                                            # block (the default) | 
 - A file that cannot be read (not YAML, not a map, no source path, a level that is not `block` or
   `warn`, a repo that is not a path) is a warning naming it, and that project is skipped; it never
   blocks anything.
+- `report.repos` (optional, default none): repos the project's reports read too (their commits
+  and version bumps, as a governed repo's), without governing them: `check` never blocks there.
+  A sibling product, or a spec's own repo. Read only by `report` and `project show` (one yq), so
+  never by `check` or `brief`; a value that is not a list of paths is a warning, and none is read.
 - The files are read by yq once into `$XDG_CACHE_HOME/chorus/projects.tsv`, rebuilt when the
   directory or a file is newer, or a listed repo that was not a git repository has become one.
   `check` and `brief` read only that.
@@ -259,17 +265,30 @@ from this machine's checkouts, read-only:
   trailers, files), each grouped by plan (`unit/NN` in the message, else a `units/<unit>/NN-*/`
   path, else `units/<unit>.md`, else "<unit> decision"); version bumps (`version:` in a
   `package.yml` or `stack.yml`); local branches not merged with commits in the period;
+- each repo of the project file's `report.repos` the same way, marked `governed: false`;
 - the source (a git repo; its diff from the last commit before the start to the last before the
   end, `reports/` left out): plans and units whose frontmatter `status:` changed, ROADMAP lines
   ticked (`[x]`, `~~`), BACKLOG entries added and done (`**Done**`, struck through), decisions
   added ("Decided/Decision N/Agreed (the person ...)", such headings, a unit's new numbered bold
   items), documents added and changed (note, review, adr, log, plan, unit, doc), the open plans,
-  and **what waits on the person** (BACKLOG, ROADMAP, the open plans and the plans changed: lines
-  saying "waits for the person", "the person's step", "needs you" and the like, outside a done
-  entry);
-- for `direction` (or no kind): `DELIVERABLE.md`'s milestone table at the start and the end (each
-  milestone's status, whether it changed, the units it names, and the commits and plan changes of
-  those units), milestones added or dropped, and the document itself;
+  and **what waits on the person** (BACKLOG, ROADMAP, the open plans and the plans changed): a
+  line with the marker `**Needs the person:**` (exact, bold or not; `marked: true`, listed first),
+  else, as a fallback, one saying "waits for the person", "the person's step", "needs you", "by
+  hand, before" and the like (`marked: false`); outside a done entry (`**Done**`, `**Done:`,
+  struck through), and not in quotes or backticks (a document that names the convention);
+- with no kind: `DELIVERABLE.md`'s milestone table at the start and the end (each milestone's
+  status, whether it changed, the units it names, and the commits and plan changes of those
+  units), milestones added or dropped, and the document itself;
+- for `direction`, the facts are trimmed to what it needs (from 600 KB to 40 KB for a busy week):
+  per milestone, the units and plans it names (`cli/03`, a range `machines/06-08`; a unit by a
+  plan of it, by its name in the milestone's name, or anywhere in the row outside backticks)
+  with their status at the end and a plan's log, their status changes in the period, and the
+  commits counted by unit or plan (no subjects); a unit's commits go to the milestones that name
+  it most closely, a plan's to those naming the plan, and a commit with no plan is its package's
+  unit when a unit has the package's name. Also: commits counted outside every milestone and with
+  no unit; ROADMAP ticks; the person's decisions ("(the person" in the heading); DELIVERABLE.md
+  added, changed (its lines) or unchanged; what waits on the person; and the facts'
+  identifiers, for the check. No version, branch, event item or document list;
 - the event log, through `anfs events ls --all --since`: counts per type and the items (type,
   subject, actor, version).
 
@@ -332,7 +351,9 @@ reports': `report-facts.bats` (the facts from fixture repos and docs with commit
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is
 ever called, the cleaning, retries, failures, the timeout, `-n`, `--notify`), `report-check.bats`
-(the checks) and `timer.bats` (the launchd and systemd files, with stub `launchctl` and
+(the checks), `report-direction.bats` (direction's trimmed facts and a run), `report-waits.bats`
+(the marker and the phrases), `report-repos.bats` (`report.repos`), `help.bats` (every summary one
+line, its details after a blank line) and `timer.bats` (the launchd and systemd files, with stub `launchctl` and
 `systemctl`: nothing is loaded). The
 adapters in the harnesses themselves (real OpenCode 2.5.1 sessions; Pi 1.9.0 driven by a scripted
 model) were run by hand: `02-harnesses/log.md`, 02b.

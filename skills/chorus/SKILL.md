@@ -28,6 +28,11 @@ project you are in; its check stops (or warns about) a change on a governed repo
 - **Findings go to the source**, not only to the conversation: what you learned that matters
   later (a bug in a tool, a loose end, a decision made) goes into the project's backlog in its
   source, in the source's format, so the next session finds it.
+- **What waits on the person** is marked: a step only the person can take (a tag, a login, a
+  purchase, a live test, a decision) is written in the backlog or the plan with the label
+  `**Needs the person:**` and the step, on the entry's line or a line under it. Reports read the
+  marker exactly (the words "waits for the person" and the like only as a fallback). When the
+  step is taken, the entry is marked done (`**Done**`, or struck through), as any other.
 - A warn (the project's level) does not stop the change, but it is against how the project works:
   say so to the person.
 

@@ -63,8 +63,8 @@ facts() { chorus report facts --json --since "2026-12-15 00:00 +08" "$@"; }
   [ "$(jf "$output" '.events.items[0].subject')" = home ]
 }
 
-@test "milestones (direction, or no kind): status, what it was, its units, what moved it" {
-  run facts direction
+@test "milestones (no kind: every fact): status, what it was, its units, what moved it" {
+  run facts
   [ "$(jf "$output" '.milestones | map(.id) | join(" ")')" = "M1 M2" ]
   [ "$(jf "$output" '.milestones[0].changed')" = true ]
   [ "$(jf "$output" '.milestones[0].was')" = '**Started.** cli/09 open' ]
@@ -72,6 +72,8 @@ facts() { chorus report facts --json --since "2026-12-15 00:00 +08" "$@"; }
   [ "$(jf "$output" '.milestones[0].moved.groups[0].group')" = cli/09 ]
   [ "$(jf "$output" '.milestones[1].changed')" = false ]
   [[ "$(jf "$output" .deliverable)" == *"| M2 |"* ]]
+  run facts direction
+  [[ "$(jf "$output" .deliverable.text)" == *"| M2 |"* ]]   # direction's own facts: report-direction.bats
   run facts tech
   [ "$(jf "$output" .milestones)" = null ]
 }

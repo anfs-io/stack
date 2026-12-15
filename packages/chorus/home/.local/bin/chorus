@@ -9,6 +9,7 @@
 #   source: {type: chorus, path: ~/spaces/anfs-dev/docs}   where the work is written down
 #   repos: [~/.local/share/anfs/sources/core, ...]         what the project governs (clones' paths)
 #   level: block                                           block | warn
+#   report: {repos: [~/.local/share/anfs/sources/cnfs]}    reports also read these (not governed)
 #
 # A repo is matched by its git common directory, so every worktree of a governed clone is governed
 # too. The rule (`chorus check <path>`): a governed repo's default branch (origin/HEAD, else main,
@@ -91,23 +92,28 @@ CLI_TOOL=chorus
 CLI_DESCRIPTION="projects: an agent-first project manager: guard, brief, reports"
 CLI_COMMON="brief check list project report"
 
-cli_cmd list "Chorus documents (*.md with frontmatter) in a directory (default .), or one file
+cli_cmd list "Chorus documents (*.md with frontmatter) in a directory, or one file
 
-NAME STATUS PLANS OBJECTIVE. --json: every frontmatter key, and name, path, plans" \
+The directory defaults to the current one. NAME STATUS PLANS OBJECTIVE.
+--json: every frontmatter key, and name, path, plans" \
   --alias ls \
   --opt "-r --recursive: Also the documents in the directories below it (a unit's plans)" \
   --arg "[path]" --table "NAME:name STATUS:status PLANS:plans OBJECTIVE:objective"
-cli_cmd show "Every frontmatter field of one document (a file, or its path without .md)" --arg "path" \
+cli_cmd show "One document's frontmatter fields (a file, or its path without .md)" --arg "path" \
   --detail "name:Name path plans[] fields{}" --detail-json records
 
 cli_group project "The projects chorus manages (~/.config/chorus/projects/<name>.yml)"
 cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
+
 A project file that cannot be read is a warning naming it, and is left out." \
   --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file"
-cli_cmd "project show" "One project: its file, source, level and repos (each with its git
-common directory, by which its worktrees are matched)" --arg "project" \
-  --detail "project:Name file level source{} source.type:Source_type source.path:Source repos[path,common]"
+cli_cmd "project show" "One project: its file, source, level and repos
+
+Each repo with its git common directory, by which its worktrees are matched;
+Reported: the repos its reports also read, not governed (report.repos)." --arg "project" \
+  --detail "project:Name file level source{} source.type:Source_type source.path:Source repos[path,common] report_repos[path]:Reported"
 cli_cmd "project add" "Write a project's file: its source, the repos it governs, its level
+
 Paths are made absolute; one under your home is written with ~. A repo that is not a git
 repository yet, or a source that does not exist, is a warning: the file is written anyway." \
   --opt "--source dir: Where the project's work is written down (a chorus-format docs repo)" \
@@ -118,30 +124,36 @@ cli_cmd "project remove" "Delete a project's file (nothing else)" --alias rm \
   --opt "-y --yes: Do not ask" --arg "project"
 
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
+
 Prints one line per finding (nothing when it is not governed, or allowed); --json:
 {path, project, repo, branch, default, verdict, level, reason, brief, skip}. verdict is
 \"not governed\", \"allowed\", \"warn\" or \"block\". Exit 1 for block; 0 otherwise. A path
 that does not exist yet is checked by where it will go." --arg "path" --detail text
 cli_cmd brief "What an agent should know on starting in <dir> (default .)
+
 The project, its source and level, the repo and branch and what check would say, what the
 project expects. Nothing outside every project." --arg "[dir]" --detail text
 
 cli_group skip "Let changes on a project's default branches through, for a while" --default new
 cli_cmd "skip new" "Let changes through for a while (default 1h, at most 24h), recorded
-The person's to run, never an agent's: refused when CHORUS_AGENT is set (77). \`chorus skip <reason>\` is this.
-The project defaults to the one the current directory is in." \
+
+The person's to run, never an agent's: refused when CHORUS_AGENT is set (77).
+\`chorus skip <reason>\` is this. The project defaults to the one the current
+directory is in." \
   --opt "--project project: The project (default: the current directory's)" \
   --opt "--for duration: How long: 30m, 2h, 1h30m (default 1h, at most 24h)" \
   --arg "reason..."
 cli_cmd "skip list" "The live skips and the last 20: PROJECT STATUS UNTIL REASON BY
+
 STATUS is live, ended (chorus skip end) or expired." \
   --alias ls --table "PROJECT:project STATUS:status UNTIL:until REASON:reason BY:by :at"
 cli_cmd "skip end" "End a project's live skip now" \
   --opt "--project project: The project (default: the current directory's)"
 
 cli_group hooks "The adapters that make each harness ask chorus"
-cli_cmd "hooks status" "Each harness chorus has an adapter for (claude-code, opencode, pi): HARNESS STATUS PACKAGE VERSION TESTED
-PACKAGE is the installed package that declares the harness (meta.agent; - none); VERSION the
+cli_cmd "hooks status" "Each harness's adapter: HARNESS STATUS PACKAGE VERSION TESTED
+
+The harnesses chorus has an adapter for: claude-code, opencode, pi. PACKAGE is the installed package that declares the harness (meta.agent; - none); VERSION the
 harness's own (its --version; - unknown); TESTED the versions its adapter was tested with (-
 none declared). STATUS is the adapter's state: ok, untested (in place, but the harness's version
 is outside TESTED: it may not load it; check, or see if stack/chorus has a newer adapter),
@@ -235,6 +247,10 @@ Projects: ~/.config/chorus/projects/<name>.yml, `source: {type: chorus, path:
 `level: block|warn`. On a governed repo's default branch (origin/HEAD, else
 main, else master) check says block (exit 1) or warn, unless the person's
 `chorus skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
+
+`report: {repos: [<dir>, ...]}` (optional, default none): repos the project's
+reports also read, read-only, which it does not govern (a sibling product, a
+spec's repo). check and brief never read them.
 TOPIC
 }
 
@@ -266,9 +282,17 @@ no overlap; --since and --until override it.
 
 1. The facts (chorus report facts), with no AI, from this machine's
    checkouts: the project's governed repos (the default branch's commits,
-   version bumps, unmerged branches) and its source (plans, ROADMAP, BACKLOG,
+   version bumps, unmerged branches), the repos its file's report.repos
+   names (read, not governed), its source (plans, ROADMAP, BACKLOG,
    decisions, documents, what waits on the person, DELIVERABLE.md), and the
-   event log (anfs events ls). No bus.
+   event log (anfs events ls). No bus. direction's facts are trimmed to the
+   milestones: their units' and plans' status and changes, commits counted
+   (no subjects), ROADMAP ticks, the person's decisions, DELIVERABLE.md's
+   changes.
+
+What waits on the person: a line with the marker "**Needs the person:**"
+(exact), else, as a fallback, one with a phrase ("waits for the person",
+"the person's step", ...), outside a done entry; quoted text is not read.
 2. The narrative: CHORUS_REPORT_NARRATIVE (default claude -p, headless) is
    given the facts, the kind's spec and the previous report of the kind as
    the format's example, on stdin; its stdout is the body.
@@ -1124,6 +1148,13 @@ cmd_project_show() {
       anfs_entry repos "${rs[$n]}" "not a git repository"
     fi
   done
+  # the repos its reports read and it does not govern (report.repos): read only here and by report
+  local r
+  while IFS= read -r r; do
+    [[ -n "$r" ]] || continue
+    _expand "$r" || true
+    anfs_entry report_repos "$REPLY"
+  done < <(yq -r '(.report.repos // []) | .[] | select(tag == "!!str")' "${P_FILE[$i]}" 2>/dev/null)
   anfs_detail
 }
 
@@ -1680,7 +1711,7 @@ _report_one() {
   # kept for a look afterwards (CACHE: gathered again by report check)
   mkdir -p -- "$CHORUS_CACHE_HOME/reports" 2>/dev/null && cp -- "$facts" "$CHORUS_CACHE_HOME/reports/$RP_NAME-$kind.json" 2>/dev/null || true
   local counts
-  counts=$(jq -r '"\(.commits | length) commits, \(.versions | length) versions, \(.docs.documents // [] | length) documents, \(.waits | length) waiting, \(.events.items // [] | length) events"' "$facts")
+  counts=$(jq -r "$_RP_JQ_COUNTS"' | "\(.commits) commits, \(.versions) versions, \(.documents) documents, \(.waits) waiting, \(.events) events"' "$facts")
   if _rp_nothing "$(cat "$facts")"; then
     anfs_item "$(anfs_display "$file")" skipped "nothing done: $shown"
     rm -rf -- "$tmp"
@@ -1748,7 +1779,11 @@ cmd_report_facts() {
   if anfs_json_on; then
     _rp_facts "$kind" "$RP_START" "$RP_END"
   else
-    _rp_facts "$kind" "$RP_START" "$RP_END" | jq -r "$_RP_JQ_FACTS_TEXT"
+    if [[ "$kind" == direction ]]; then
+      _rp_facts "$kind" "$RP_START" "$RP_END" | jq -r "$_RP_JQ_FACTS_TEXT_DIRECTION"
+    else
+      _rp_facts "$kind" "$RP_START" "$RP_END" | jq -r "$_RP_JQ_FACTS_TEXT"
+    fi
   fi
 }
 

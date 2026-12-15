@@ -41,7 +41,7 @@ Repos:
   run chorus project show anfs --json
   [ "$(jf "$output" '.repos[1].common')" = "$HOME/stack/.git" ]
   [ "$(jf "$output" '.source.path')" = "$HOME/docs" ]
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "project,file,level,source,repos" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "project,file,level,source,repos,report_repos" ]
   [ "$(jf "$output" '.repos[0] | [keys_unsorted[]] | join(",")')" = "path,common" ]
 }
 
