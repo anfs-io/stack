@@ -44,6 +44,18 @@ cim_hosts_scalar() {
   fi
 }
 
+# What to add to yq's `line` for hosts.yml's real line: yq (4.52) counts from after a file's
+# leading comment block, so a file that starts with comments (the skeleton's does) is short by
+# their lines. From where `all:` really is; 0 when it cannot tell
+cim_hosts_line_offset() {
+  local real said
+  real="$(grep -n -m1 '^all:' "$1" | cut -d: -f1)"
+  said="$(yq '.all | key | line' "$1" 2>/dev/null)"
+  if [[ "$real" =~ ^[0-9]+$ && "$said" =~ ^[0-9]+$ ]] && (( said > 0 )); then echo $(( real - said ))
+  else echo 0
+  fi
+}
+
 # Restore the file and die when what yq reads back is not what was meant
 _cim_hosts_check() {
   local hosts="$1" backup="$2" host="$3" key="$4" value="$5" got
@@ -58,17 +70,19 @@ _cim_hosts_check() {
 # Set one key of a declared host: its line changed in place, or a line added at the end of the
 # host's block. Usage: cim_hosts_set <host> <key> <value>
 cim_hosts_set() {
-  local host="$1" key="$2" value="$3" hosts="$SITE_INV/hosts.yml" n backup indent
+  local host="$1" key="$2" value="$3" hosts="$SITE_INV/hosts.yml" n backup indent off
   backup="$(mktemp)"
   cp "$hosts" "$backup"
+  off="$(cim_hosts_line_offset "$hosts")"
   n="$(H="$host" K="$key" yq '.all.hosts[strenv(H)][strenv(K)] | line' "$hosts")"
   if (( n > 0 )); then
+    n=$(( n + off ))
     python3 -c "$CIM_HOSTSFILE_PY" "$hosts" set "$n" "$(cim_hosts_scalar "$value")" \
       || { cp "$backup" "$hosts"; rm -f "$backup"; anfs_die "could not edit $(anfs_display "$hosts") line $n"; }
   else
-    n="$(H="$host" yq '.all.hosts[strenv(H)] | key | line' "$hosts")"
+    n="$(( $(H="$host" yq '.all.hosts[strenv(H)] | key | line' "$hosts") + off ))"
     indent="$(sed -n "${n}p" "$hosts" | sed -E 's/^([[:space:]]*).*/\1/')  "
-    n="$(H="$host" yq '[.all.hosts[strenv(H)] | .. | line] | max' "$hosts")"
+    n="$(( $(H="$host" yq '[.all.hosts[strenv(H)] | .. | line] | max' "$hosts") + off ))"
     python3 -c "$CIM_HOSTSFILE_PY" "$hosts" insert "$n" "$indent$key: $(cim_hosts_scalar "$value")"
   fi
   _cim_hosts_check "$hosts" "$backup" "$host" "$key" "$value"
@@ -80,7 +94,7 @@ cim_hosts_set() {
 # out). A file with no hosts yet (hosts: {}) is written by yq: there is nothing of the
 # operator's to keep in it.
 cim_hosts_add() {
-  local host="$1" hosts="$SITE_INV/hosts.yml" n backup indent block k v
+  local host="$1" hosts="$SITE_INV/hosts.yml" n backup indent block k v off
   shift
   backup="$(mktemp)"
   cp "$hosts" "$backup"
@@ -95,7 +109,8 @@ cim_hosts_add() {
     done
   else
     # shellcheck disable=SC2016 # yq's $k
-    n="$(yq '(.all.hosts | keys | .[0]) as $k | .all.hosts[$k] | key | line' "$hosts")"
+    off="$(cim_hosts_line_offset "$hosts")"
+    n="$(( $(yq '(.all.hosts | keys | .[0]) as $k | .all.hosts[$k] | key | line' "$hosts") + off ))"
     indent="$(sed -n "${n}p" "$hosts" | sed -E 's/^([[:space:]]*).*/\1/')"
     block=$'\n'"$indent$host:"
     while (( $# >= 2 )); do
@@ -104,7 +119,7 @@ cim_hosts_add() {
       [[ -n "$v" ]] || continue
       block+=$'\n'"$indent  $k: $(cim_hosts_scalar "$v")"
     done
-    n="$(yq '[.all.hosts | .. | line] | max' "$hosts")"
+    n="$(( $(yq '[.all.hosts | .. | line] | max' "$hosts") + off ))"
     python3 -c "$CIM_HOSTSFILE_PY" "$hosts" insert "$n" "$block"
   fi
   H="$host" yq -e '.all.hosts | has(strenv(H))' "$hosts" >/dev/null 2>&1 \
@@ -114,14 +129,15 @@ cim_hosts_add() {
 
 # Take a host out: its block, the rest of the file as written. Usage: cim_hosts_remove <host>
 cim_hosts_remove() {
-  local host="$1" hosts="$SITE_INV/hosts.yml" first last backup
+  local host="$1" hosts="$SITE_INV/hosts.yml" first last backup off
   backup="$(mktemp)"
   cp "$hosts" "$backup"
   if [[ "$(yq '.all.hosts // {} | length' "$hosts")" == 1 ]]; then
     H="$host" yq -i 'del(.all.hosts[strenv(H)]) | .all.hosts style="flow"' "$hosts"
   else
-    first="$(H="$host" yq '.all.hosts[strenv(H)] | key | line' "$hosts")"
-    last="$(H="$host" yq '[.all.hosts[strenv(H)] | .. | line] | max' "$hosts")"
+    off="$(cim_hosts_line_offset "$hosts")"
+    first="$(( $(H="$host" yq '.all.hosts[strenv(H)] | key | line' "$hosts") + off ))"
+    last="$(( $(H="$host" yq '[.all.hosts[strenv(H)] | .. | line] | max' "$hosts") + off ))"
     python3 -c "$CIM_HOSTSFILE_PY" "$hosts" delete "$first" "$last"
   fi
   if cim_hosts_declared "$host" || ! yq '.' "$hosts" >/dev/null 2>&1; then

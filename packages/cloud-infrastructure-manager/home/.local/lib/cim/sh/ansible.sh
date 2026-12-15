@@ -162,7 +162,7 @@ cim_playbook() (
     "${argv[@]}" 2>&1 | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log"
     rc=${PIPESTATUS[0]}
   else
-    "${argv[@]}" 2>&1 | tee >(sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log")
+    "${argv[@]}" 2>&1 | tee >(sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log") >&"$(cim_out_fd)"
     rc=${PIPESTATUS[0]}
     wait "$!" 2>/dev/null || true   # the log's writer (the process substitution) done
   fi

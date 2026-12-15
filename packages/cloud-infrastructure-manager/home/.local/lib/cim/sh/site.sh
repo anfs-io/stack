@@ -99,7 +99,7 @@ cim_site() {
 cim_site_setting_from() {
   if [[ " ${ANFS_CONF_LOADED:-} ${CIM_CONF_FILLED:-} " == *" CIM_SITE "* ]]; then
     local f=""
-    if declare -F anfs_conf_files >/dev/null; then f="$(anfs_conf_files cim | head -n1)"; fi
+    if declare -F anfs_conf_files >/dev/null; then f="$(anfs_conf_files cim | sed -n 1p)"; fi
     printf 'CIM_SITE in %s (cim site use)\n' "$(anfs_display "${f:-cim.local.env}")"
   else
     printf 'CIM_SITE in the environment\n'

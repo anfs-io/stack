@@ -1,7 +1,10 @@
-version: 0.4.1
+version: 0.5.0
 author: rjayroach
-description: A site's cloud, from its metal to its services, converged in layers (cim)
+description: "A site's cloud, from its metal to its services, converged in layers (cim)"
 categories: [pdt]
+# Linux only: ip, /sys/class/net, GNU realpath -m, date -d and stat -c (its tests run in the Linux
+# bench, tests/linux/compose.yml)
+platforms: [linux]
 # network-tools: nmap for discovery; ssh: ssh-keygen and ssh-agent for the site keys; ventoy and
 # pikvm: the boot media. cim's Ansible venv is made with a pinned uv run through mise (core's),
 # and uv fetches the Python; OpenTofu runs through mise too, pinned. No sshpass: first contact is
@@ -10,3 +13,9 @@ depends: [network-tools, ssh, ventoy, pikvm]
 # ~/.local/lib/cim is one link: the library and the commands (sh/), the Ansible, the kinds, the
 # site skeleton
 links: [.local/lib/cim/]
+# The secrets cim reads, set by fnox for the cim command wherever it runs (stack/fnox's
+# "Declared wraps"): never in a file of cim's
+meta:
+  fnox:
+    wrap:
+      cim: [CIM_PROXMOX_API_TOKEN, CIM_SSH_PRIVATE_KEY]

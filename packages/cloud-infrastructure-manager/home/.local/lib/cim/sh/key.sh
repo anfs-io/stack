@@ -104,6 +104,6 @@ cim_key_generate() {
   pub="$(cat "$file.pub")"
   mkdir -p "${auth%/*}"
   printf '%s\n' "$pub" >> "$auth"
-  echo "Made $(anfs_display "$file") (ed25519, no passphrase) and added its public key to $(anfs_display "$auth"): commit that file." >&2
-  echo "To keep the key in 1Password instead: store the private key there and have fnox set CIM_SSH_PRIVATE_KEY from it; the file is then only a fallback, and may go." >&2
+  anfs_item "$(anfs_display "$file")" made "ed25519, no passphrase; its public key added to $(anfs_display "$auth"): commit that file"
+  anfs_note "to keep the key in a password manager instead, store the private key there as CIM_SSH_PRIVATE_KEY for fnox (cim reads it wherever it runs); the file is then only a fallback, and may go"
 }

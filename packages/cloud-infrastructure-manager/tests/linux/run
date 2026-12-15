@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# cim's tests in the bench (compose.yml), against the mounted sources:
+#   run          the bats suite, then each kind's tofu test
+#   run bats     the bats suite alone (more arguments go to bats: -f 'site show')
+#   run tofu     each kind's tofu test, on a copy (tofu writes .terraform beside the module;
+#                the sources are mounted read-only)
+#   run check    anfs tool check on cim, with core's anfs from the mounted core
+set -uo pipefail
+pkg=/src/stack/packages/cloud-infrastructure-manager
+what="${1:-all}"
+[[ $# -eq 0 ]] || shift
+rc=0
+
+run_bats() {
+  bats "$@" "$pkg/tests" </dev/null || rc=1
+}
+
+run_tofu() {
+  local k name w
+  for k in "$pkg"/home/.local/lib/cim/kinds/*/; do
+    [[ -d "$k/tests" ]] || continue
+    name="$(basename "$k")" w="$(mktemp -d)"
+    cp -R "$pkg/home/.local/lib/cim/kinds/." "$w/"
+    echo "# tofu test: $name"
+    (cd "$w/$name" && tofu init -backend=false -input=false >/dev/null && tofu test -no-color) || rc=1
+    rm -rf "$w"
+  done
+}
+
+# anfs tool check in a HOME of its own, anfs's libraries the mounted core's
+run_check() {
+  local h
+  h="$(mktemp -d)"
+  mkdir -p "$h/.local/lib" "$h/.config/anfs"
+  ln -s "$ANFS_TEST_LIB" "$h/.local/lib/anfs"
+  : > "$h/.config/anfs/system.list"
+  HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
+    XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENTS=off \
+    /src/core/packages/anfs/home/.local/bin/anfs tool check "$@" "$pkg" </dev/null || rc=1
+  rm -rf "$h"
+}
+
+case "$what" in
+  all) run_bats "$@"; run_tofu ;;
+  bats) run_bats "$@" ;;
+  tofu) run_tofu ;;
+  check) run_check "$@" ;;
+  *) echo "run: all, bats, tofu or check" >&2; exit 64 ;;
+esac
+exit "$rc"

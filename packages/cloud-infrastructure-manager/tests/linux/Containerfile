@@ -1,0 +1,32 @@
+# cim's test bench: Debian with what cim's bats suite and the kinds' tofu tests need. Built by
+# compose.yml (pcm up / pcm run cim ...); nothing of cim's is in the image: the sources are mounted.
+FROM docker.io/library/debian:trixie
+
+ARG TARGETARCH
+# yq (mikefarah's, not Debian's python yq) and OpenTofu at cim's pins (sh/tofu.sh), by sha256
+ARG YQ_VERSION=4.52.4
+ARG YQ_SHA256_amd64=0c4d965ea944b64b8fddaf7f27779ee3034e5693263786506ccd1c120f184e8c
+ARG YQ_SHA256_arm64=4c2cc022a129be5cc1187959bb4b09bebc7fb543c5837b93001c68f97ce39a5d
+ARG TOFU_VERSION=1.13.9
+ARG TOFU_SHA256_amd64=b34b327cc1ef07178207b6f2cd1f5276537d3e5b7be316500f6dac50d4c0a857
+ARG TOFU_SHA256_arm64=5dc196dde75b667e4806d358310ec96742774cd0993c54c1237efee5644b69b8
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      bash bats ca-certificates coreutils curl findutils gawk git iproute2 jq \
+      openssh-client procps python3 bsdextrautils sed util-linux \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu; arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in amd64) yq_sum="$YQ_SHA256_amd64" tofu_sum="$TOFU_SHA256_amd64";; \
+                    arm64) yq_sum="$YQ_SHA256_arm64" tofu_sum="$TOFU_SHA256_arm64";; \
+                    *) echo "no pins for $arch" >&2; exit 1;; esac; \
+    curl -fsSL -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${arch}"; \
+    echo "$yq_sum  /usr/local/bin/yq" | sha256sum -c -; chmod 755 /usr/local/bin/yq; \
+    curl -fsSL -o /tmp/tofu.tgz "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_${arch}.tar.gz"; \
+    echo "$tofu_sum  /tmp/tofu.tgz" | sha256sum -c -; tar -xzf /tmp/tofu.tgz -C /usr/local/bin tofu; rm /tmp/tofu.tgz
+
+# Not root: a test about a file's permissions means what it says
+RUN useradd -m -u 1000 -s /bin/bash tester
+USER tester
+WORKDIR /src/stack

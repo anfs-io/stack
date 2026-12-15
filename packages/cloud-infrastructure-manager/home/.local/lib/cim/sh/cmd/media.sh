@@ -57,18 +57,21 @@ cim_media_edit() {
   for iso in "$@"; do
     [[ "$iso" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || cli_usage_err "'$iso' is not an ISO's id (iso catalog list)"
     if [[ "$op" == add ]]; then
-      if grep -qxF -- "$iso" <<< "$(cim_media_isos)"; then echo "$iso is on the media list already" >&2; continue; fi
+      if grep -qxF -- "$iso" <<< "$(cim_media_isos)"; then anfs_item "$iso" "on the list already"; continue; fi
       I="$iso" yq -i '.media_isos = ((.media_isos // []) + [strenv(I)])' "$file"
+      anfs_item "$iso" added
     else
       grep -qxF -- "$iso" <<< "$(cim_media_isos)" || anfs_die "$iso is not on $SITE_NAME's media list (cim media list)"
       I="$iso" yq -i '.media_isos = ((.media_isos // []) - [strenv(I)])' "$file"
+      anfs_item "$iso" removed
     fi
   done
-  anfs_json_on || echo "$(anfs_display "$file") changed: cim media apply puts it on the image; commit the file." >&2
+  anfs_info "$(anfs_display "$file") changed: commit the file"
+  anfs_next "cim media apply"
 }
 
-cmd_media_add() { cim_require_yq; cim_site; cim_media_edit add "$@"; }
-cmd_media_rm() { cim_require_yq; cim_site; cim_media_edit rm "$@"; }
+cmd_media_add() { cim_require_yq; cim_site; cim_site_lock; cim_media_edit add "$@"; }
+cmd_media_rm() { cim_require_yq; cim_site; cim_site_lock; cim_media_edit rm "$@"; }
 
 cmd_media_apply() {
   local what="this exports the boot media, mounts it on the PiKVMs and writes the image"
@@ -79,6 +82,7 @@ cmd_media_apply() {
   fi
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_site_has_backplane || anfs_die "$SITE_NAME defines no backplane (cim device define <ip> --role backplane)"
   cim_ansible_ready
   cim_discover_ensure
@@ -105,7 +109,7 @@ cmd_media_attach() {
   cim_site_kvm
   cim_key_resolve
   cim_agent_start
-  echo "The boot media, to $dev, through $KVM (read/write, or Ventoy's Linux side finds no CD)" >&2
+  anfs_note "the boot media, to $dev, through $KVM (read/write, or Ventoy's Linux side finds no CD)"
   cim_run pikvm msd connect --rw -H "root@$KVM_IP"
 }
 

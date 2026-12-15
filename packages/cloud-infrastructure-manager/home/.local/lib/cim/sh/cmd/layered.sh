@@ -19,24 +19,30 @@ cim_plan_begin() {
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0 APPROXIMATE=false PLAN_NOTES=()
 }
 
-# Print PLAN_LINES, aligned: "+ network router   1 to add, ..."
+# Say PLAN_LINES, aligned: "+ network router   1 to add, ..." (anfs_info: under an apply's
+# --json each is a line of its own)
 cim_plan_print() {
   local l sign layer entry what
   for l in ${PLAN_LINES[@]+"${PLAN_LINES[@]}"}; do
     read -r sign layer entry what <<< "$l"
-    printf '%s %-20s %s\n' "$sign" "$(cim_entry_label "$layer" "$entry")" "$what"
+    anfs_info "$(printf '%s %-20s %s' "$sign" "$(cim_entry_label "$layer" "$entry")" "$what")"
   done
 }
 
 # The plan, for a person (the lines, the counts, the notes) or --json
 cim_plan_end() {
-  local l sign layer entry what rows=""
+  local l sign layer entry what
+  # --json: JSON Lines from the output helpers, an item per line ({"item":"network router",
+  # "status":"create","detail":"1 to add, ..."}), the notes as warnings, the counts in the summary
   if anfs_json_on; then
     for l in ${PLAN_LINES[@]+"${PLAN_LINES[@]}"}; do
       read -r sign layer entry what <<< "$l"
-      rows+="$(anfs_row "$layer" "$entry" "$sign" "$what")"$'\n'
+      case "$sign" in +) sign=create ;; -) sign=destroy ;; *) sign=change ;; esac
+      anfs_item "$(cim_entry_label "$layer" "$entry")" "$sign" "$what"
     done
-    printf '%s' "$rows" | anfs_table "LAYER ENTRY ACTION WHAT" "layer entry action what"
+    for l in ${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}; do anfs_warn "$l"; done
+    anfs_summary "$(printf 'Plan: %d to create, %d to change, %d to destroy.%s' "$PLAN_ADD" "$PLAN_CHANGE" "$PLAN_DESTROY" \
+      "$($APPROXIMATE && echo " (approximate)")")"
     return 0
   fi
   cim_plan_print
@@ -159,6 +165,7 @@ cim_noun_plan() {
   shift
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_layer_names "$layer" "$@"
   cim_plan_begin
   cim_plan_layer "$layer" ${NAMES[@]+"${NAMES[@]}"}
@@ -170,6 +177,7 @@ cmd_plan() {
   local layer
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_plan_begin
   for layer in $CIM_LAYERS; do
     cim_layer_names "$layer"
@@ -219,11 +227,63 @@ cim_apply_cluster() {
   cim_record_verify cluster cluster passed
 }
 
-# Apply a network or service entry: its fresh plan, else a new one; one member at a time when
-# it has several (the backups first, the master last: a configuration that does not come up
-# shows on a member carrying no traffic, and stops the rest)
+# An entry of several members, one member at a time (the backups first, the master last: a
+# configuration that does not come up shows on a member carrying no traffic, and stops the rest),
+# applying nothing but the plan that was confirmed. The confirmed plan's changes (tfplan, `tofu
+# show -json`) are what may be done. Each member gets a plan of its own (-target, saved), which
+# may hold only changes the confirmed plan has; it is applied as saved, never -auto-approve, and
+# its address waited for on ssh. Then a last plan of whatever is left, held to the same rule.
+# A plan that holds a change the confirmed plan did not (the state moved since, a destroy no one
+# saw) stops there with nothing of it applied: its members before it stay applied, and the entry
+# is failed. Usage: cim_apply_members <layer> <name> <member>... (WD, the run directory)
+cim_apply_members() {
+  local layer="$1" name="$2" m ip out allowed mine extra
+  shift 2
+  allowed="$(cim_tofu_changes tfplan)" || { cim_apply_stop "$layer" "$name" "the confirmed plan does not read (tofu show -json tfplan)"; }
+  for m in "$@" ""; do
+    # a member's plan, then the rest's ("": what no member holds)
+    if [[ -n "$m" ]]; then
+      CIM_QUIET=true cim_tofu_run "$layer" "$name" "plan-$m" plan -input=false -out=tfplan.step \
+        -target="module.entry.module.member[\"$m\"]" \
+        || cim_apply_stop "$layer" "$name" "the plan of $m failed: $(anfs_display "$LAST_LOG")"
+    else
+      CIM_QUIET=true cim_tofu_run "$layer" "$name" plan-rest plan -input=false -out=tfplan.step \
+        || cim_apply_stop "$layer" "$name" "the plan of the rest failed: $(anfs_display "$LAST_LOG")"
+    fi
+    mine="$(cim_tofu_changes tfplan.step)" || cim_apply_stop "$layer" "$name" "the plan of ${m:-the rest} does not read"
+    extra="$(comm -23 <(sed '/^$/d' <<< "$mine" | LC_ALL=C sort) <(sed '/^$/d' <<< "$allowed" | LC_ALL=C sort))"
+    if [[ -n "$extra" ]]; then
+      cim_apply_stop "$layer" "$name" "the plan of ${m:-the rest} holds what the confirmed plan did not, so nothing of it was applied: $(paste -sd';' <<< "$extra" | sed 's/;/; /g') ($(cim_layer_cmd "$layer" plan "$name") shows the plan now)"
+    fi
+    if [[ -z "$mine" ]]; then
+      [[ -z "$m" ]] || anfs_item "$m" unchanged "nothing of it in the plan"
+      continue
+    fi
+    cim_tofu_run "$layer" "$name" "apply-${m:-rest}" apply -input=false tfplan.step \
+      || cim_apply_stop "$layer" "$name" "${m:-the rest} failed$([[ -z "$m" ]] || echo "; the members after it are untouched"): $(anfs_display "$LAST_LOG")"
+    allowed="$(comm -23 <(sed '/^$/d' <<< "$allowed" | LC_ALL=C sort) <(sed '/^$/d' <<< "$mine" | LC_ALL=C sort))"
+    [[ -n "$m" ]] || continue
+    out="$(cim_tofu_outputs)"
+    ip="$(M="$m" yq -p=json -r '.members[strenv(M)].address // ""' <<< "$out" 2>/dev/null || true)"
+    if [[ -n "$ip" ]] && ! cim_tofu_wait_ssh "$ip"; then
+      cim_apply_stop "$layer" "$name" "$m ($ip) does not answer on ssh after its rebuild; the members after it are untouched (its console: VM $(M="$m" yq -p=json -r '.members[strenv(M)].vm_id' <<< "$out") in the Proxmox UI)"
+    fi
+    anfs_item "$m" applied "${ip:+at $ip}"
+  done
+  rm -f "$WD/tfplan.step"
+}
+
+# Stop a member's apply: the entry failed, its plans gone, the reason said
+cim_apply_stop() {
+  cim_record_apply "$1" "$2" failed
+  rm -f "$WD/tfplan" "$WD/tfplan.fp" "$WD/tfplan.step"
+  anfs_die "$(cim_entry_label "$1" "$2"): $3"
+}
+
+# Apply a network or service entry: its fresh plan, else a new one, confirmed, then applied as
+# saved; an entry of several members one member at a time (cim_apply_members)
 cim_apply_entry() {
-  local layer="$1" name="$2" fresh=false m ip out rc=0 label
+  local layer="$1" name="$2" fresh=false rc=0 label
   local -a members=()
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
@@ -236,28 +296,17 @@ cim_apply_entry() {
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
   if cim_tofu_plan_fresh; then
     fresh=true
-    echo "$label: the plan $(cim_layer_cmd "$layer" plan "$name") saved, made from what it is made of now" >&2
+    anfs_note "$label: the plan $(cim_layer_cmd "$layer" plan "$name") saved, made from what it is made of now"
   else
     cim_tofu_plan "$layer" "$name" || { cim_record_apply "$layer" "$name" failed; cim_show_failure "$LAST_LOG"; anfs_die "the plan of $label failed"; }
   fi
   cim_tofu_plan_line "$layer" "$name"
   cim_plan_print
-  (( ${#PLAN_LINES[@]} > 0 )) || echo "$label: no changes"
+  (( ${#PLAN_LINES[@]} > 0 )) || anfs_info "$label: no changes"
   cim_plan_confirm "$label" "$fresh"
   mapfile -t members < <(cim_entry_get "$layer" "$name" '.members // {} | keys | sort | reverse | .[]')
   if (( ${#members[@]} > 1 )); then
-    for m in "${members[@]}"; do
-      cim_tofu_run "$layer" "$name" "apply-$m" apply -input=false -auto-approve -target="module.entry.module.member[\"$m\"]" || rc=$?
-      (( rc == 0 )) || { cim_record_apply "$layer" "$name" failed; rm -f "$WD/tfplan" "$WD/tfplan.fp"; anfs_die "$m failed; the members after it are untouched"; }
-      out="$(cim_tofu_outputs)"
-      ip="$(M="$m" yq -p=json -r '.members[strenv(M)].address // ""' <<< "$out" 2>/dev/null || true)"
-      if [[ -n "$ip" ]] && ! cim_tofu_wait_ssh "$ip"; then
-        cim_record_apply "$layer" "$name" failed
-        rm -f "$WD/tfplan" "$WD/tfplan.fp"
-        anfs_die "$m ($ip) does not answer on ssh after its rebuild; the members after it are untouched (its console: VM $(M="$m" yq -p=json -r '.members[strenv(M)].vm_id' <<< "$out") in the Proxmox UI)"
-      fi
-    done
-    cim_tofu_run "$layer" "$name" apply apply -input=false -auto-approve || rc=$?
+    cim_apply_members "$layer" "$name" "${members[@]}"
   else
     cim_tofu_run "$layer" "$name" apply apply -input=false tfplan || rc=$?
   fi
@@ -268,7 +317,8 @@ cim_apply_entry() {
   fi
   cim_record_apply "$layer" "$name" passed "$FP"
   cim_lan_hosts_record "$(cim_tofu_outputs)"
-  echo "$label: applied ($(cim_layer_cmd "$layer" show "$name") --json has what it publishes)" >&2
+  anfs_item "$label" applied "$FP"
+  anfs_next "$(cim_layer_cmd "$layer" show "$name") --json  # what it publishes"
 }
 
 # Apply <layer>'s <names>, behind the gate. Usage: cim_apply_layer <layer> <name>...
@@ -289,10 +339,11 @@ cim_noun_apply() {
   shift
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_layer_names "$layer" "$@"
   if (( ${#NAMES[@]} == 0 )); then
-    if [[ "$layer" == hosts ]]; then echo "no hosts yet, nothing to apply: enroll the devices first (cim device list)" >&2
-    else echo "$layer: nothing declared, nothing to apply ($(anfs_display "$(cim_layer_file "$layer")"))" >&2
+    if [[ "$layer" == hosts ]]; then anfs_info "no hosts yet, nothing to apply: enroll the devices first (cim device list)"
+    else anfs_info "$layer: nothing declared, nothing to apply ($(anfs_display "$(cim_layer_file "$layer")"))"
     fi
     return 0
   fi
@@ -304,6 +355,7 @@ cmd_apply() {
   local layer
   cim_require_yq
   cim_site
+  cim_site_lock
   for layer in $CIM_LAYERS; do
     cim_layer_names "$layer"
     (( ${#NAMES[@]} > 0 )) || continue
@@ -319,18 +371,20 @@ cim_verify_entry() {
   local layer="$1" name="$2" check rc=0 log label
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
-  [[ -z "$REPLY" ]] || { echo "$label: $REPLY" >&2; return 1; }
+  [[ -z "$REPLY" ]] || { anfs_item "$label" invalid "$REPLY"; return 1; }
   cim_tofu_render "$layer" "$name"
   check="$(cim_kind_dir "$KIND")/verify.sh"
   if [[ -x "$check" ]]; then
     log="$(cim_log_new "verify-$layer-$name")"
     printf '$ %s %s\n' "$(anfs_display "$check")" "$(anfs_display "$WD")" >&2
-    "$check" "$WD" 2>&1 | tee "$log" || rc=$?
-    if (( rc == 0 )); then cim_record_verify "$layer" "$name" passed; else cim_record_verify "$layer" "$name" failed; fi
+    "$check" "$WD" 2>&1 | tee "$log" >&"$(cim_out_fd)" || rc=$?
+    if (( rc == 0 )); then cim_record_verify "$layer" "$name" passed; anfs_item "$label" verified
+    else cim_record_verify "$layer" "$name" failed; anfs_item "$label" failed "$(anfs_display "$log")"
+    fi
     return "$rc"
   fi
   cim_record_stage "$layer" "$name" "$FP"
-  echo "$label: no checks of its own (a $KIND): $STATUS, $DETAIL" >&2
+  anfs_item "$label" "$STATUS" "no checks of its own (a $KIND): $DETAIL"
   [[ "$STATUS" == ok ]]
 }
 
@@ -367,6 +421,7 @@ cim_noun_verify() {
   shift
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_layer_names "$layer" "$@"
   cim_verify_layer "$layer" ${NAMES[@]+"${NAMES[@]}"}
 }
@@ -376,6 +431,7 @@ cmd_verify() {
   local layer rc=0
   cim_require_yq
   cim_site
+  cim_site_lock
   for layer in $CIM_LAYERS; do
     cim_layer_names "$layer"
     cim_verify_layer "$layer" ${NAMES[@]+"${NAMES[@]}"} || rc=1
@@ -410,21 +466,31 @@ cim_entries_list() {
     || anfs_warn "$layer: nothing declared ($(anfs_display "$(cim_layer_file "$layer")"))"
 }
 
-# The record's facts, for a person: enrolled, applied, verified, updated, failed (and when)
-cim_show_record() {
-  local fact
+# The record's facts (enrolled, applied, verified, updated, failed, members), into a detail
+# view's facts list: the text "applied 2 h ago: <fingerprint>", the JSON {fact, at (ISO 8601,
+# UTC), detail}. Usage: cim_detail_record <layer> <name>
+cim_detail_record() {
+  local fact at detail
+  anfs_field record "$(cim_record_file "$1" "$2")"
   for fact in enrolled applied verified updated failed members; do
     cim_record_get "$1" "$2" "$fact"
     [[ -n "$REPLY" ]] || continue
-    printf '  %-9s %s ago%s\n' "$fact" "$(cim_age_of "${REPLY%% *}")" "$( [[ "$REPLY" == *" "* && "${REPLY#* }" != - ]] && echo ": ${REPLY#* }" )"
+    at="${REPLY%% *}" detail=""
+    [[ "$REPLY" != *" "* || "${REPLY#* }" == - ]] || detail="${REPLY#* }"
+    anfs_entry --text "$fact $(cim_age_of "$at") ago${detail:+: $detail}" facts "$fact" "" \
+      at="$(date -u -d "@$at" +%Y-%m-%dT%H:%M:%SZ)" detail="$detail"
   done
 }
 
-# NEXT, for a person: the command, and why after it
-cim_next_said() {
-  printf '%s%s\n' "${NEXT:--}" "${NEXT_WHY:+ ($NEXT_WHY)}"
+# A detail view's Next: the command, and why after it; - and why when there is no command
+# (JSON: null). Usage: cim_detail_next <next> <why>
+cim_detail_next() {
+  if [[ -z "$1" && -n "$2" ]]; then anfs_field --text - next "" "$2"
+  else anfs_field next "$1" "$2"
+  fi
 }
 
+# The cluster in full: a detail view (lib/anfs/detail.sh)
 cmd_cluster_show() {
   local fp applied
   cim_require_yq
@@ -434,50 +500,69 @@ cmd_cluster_show() {
   fp="$(cim_cluster_fp)"
   cim_cluster_applied_members
   applied="$REPLY"
-  if anfs_json_on; then
-    anfs_result site "$SITE_NAME" status "$STATUS" next "$NEXT" reason "$NEXT_WHY" detail "$DETAIL" \
-      definition "$SITE_CLUSTER" members "$(cim_cluster_members | paste -sd' ')" applied_members "$applied" \
-      fingerprint "$fp" record "$(cim_record_file cluster cluster)" \
-      playbook "$(cim_playbook_line cluster) -e cluster_file=$(anfs_display "$SITE_CLUSTER")"
-    return 0
-  fi
-  printf '%-12s %s\n' status "$STATUS ($DETAIL)" next "$(cim_next_said)" \
-    definition "$(anfs_display "$SITE_CLUSTER")" members "$(cim_cluster_members | paste -sd' ')" \
-    applied "${applied:--}" fingerprint "$fp (cluster.yml, and each member's entry in hosts.yml)"
-  printf '\nRecord (%s):\n' "$(anfs_display "$(cim_record_file cluster cluster)")"
-  cim_show_record cluster cluster
-  printf '\nBy hand:\n  %s -e cluster_file=%s\n' "$(cim_playbook_line cluster)" "$(anfs_display "$SITE_CLUSTER")"
+  anfs_field cluster cluster
+  anfs_field site "$SITE_NAME"
+  anfs_field status "$STATUS" "$DETAIL"
+  anfs_field detail "$DETAIL"
+  cim_detail_next "$NEXT" "$NEXT_WHY"
+  anfs_field reason "$NEXT_WHY"
+  anfs_field definition "$SITE_CLUSTER"
+  anfs_field fingerprint "$fp" "cluster.yml, and each member's entry in hosts.yml"
+  # shellcheck disable=SC2046 # one member a word
+  anfs_items members $(cim_cluster_members)
+  # shellcheck disable=SC2086 # one member a word
+  anfs_items --label "Members its last apply made" applied_members $applied
+  cim_detail_record cluster cluster
+  anfs_field playbook "$(cim_playbook_line cluster) -e cluster_file=$(anfs_display "$SITE_CLUSTER")"
+  anfs_detail
 }
 
 # A network or service entry in full: its STATUS and NEXT, what its fingerprint is made from,
-# its record, its run directory, its last run's log and the command to run it by hand
+# its record, its run directory, its last run's log and the command to run it by hand; a detail
+# view (lib/anfs/detail.sh), its list's keys first
 cim_show_entry() {
-  local layer="$1" name="$2" log="" outputs=""
+  local layer="$1" name="$2" log="" outputs="" applied=""
   cim_require_yq
   cim_site
   cim_layer_names "$layer" "$name"
   cim_entry_stage "$layer" "$name"
   # shellcheck disable=SC2012 # the newest by time; cim's own log names
-  [[ "$STATUS" == invalid ]] || log="$(ls -1t "$SITE_LOGS"/runs/*-"$layer-$name"-{plan,apply,apply-*,destroy,plan-destroy}.log 2>/dev/null | head -1 || true)"
-  if anfs_json_on; then
-    [[ "$STATUS" == invalid ]] || cim_record_get "$layer" "$name" applied
-    [[ "$STATUS" == invalid || -z "$REPLY" ]] || outputs="$(cim_tofu_outputs)"
-    anfs_result entry "$name" layer "$layer" site "$SITE_NAME" kind "$(cim_entry_kind "$layer" "$name")" status "$STATUS" next "$NEXT" \
-      reason "$NEXT_WHY" detail "$DETAIL" definition "$(cim_layer_file "$layer")" \
-      dir "${WD:-}" fingerprint "${FP:-}" log "$log" outputs "${outputs:-}"
-    return 0
+  [[ "$STATUS" == invalid ]] || log="$(ls -1t "$SITE_LOGS"/runs/*-"$layer-$name"-{plan,apply,apply-*,destroy,plan-destroy}.log 2>/dev/null | sed -n 1p || true)"
+  if [[ "$STATUS" != invalid ]]; then
+    cim_record_get "$layer" "$name" applied
+    if [[ -n "$REPLY" ]]; then
+      applied="${REPLY%% *}"
+      if anfs_json_on; then
+        applied="$(date -u -d "@$applied" +%Y-%m-%dT%H:%M:%SZ)"
+        outputs="$(cim_tofu_outputs)"
+      else
+        applied="$(date -d "@$applied" '+%F %H:%M')"
+      fi
+    fi
   fi
-  printf '%-11s %s\n' entry "$name" kind "$(cim_entry_kind "$layer" "$name")" status "$STATUS ($DETAIL)" \
-    next "$(cim_next_said)" definition "$(anfs_display "$(cim_layer_file "$layer")") ($name)"
-  [[ "$STATUS" != invalid ]] || return 0
-  printf '%-11s %s\n' kind_dir "$(anfs_display "$(cim_kind_dir "$KIND")")" run "$(anfs_display "$WD")" \
-    backend "$BACKEND" fingerprint "$FP (its entry, the site's facts, its kind's files)" log "${log:+$(anfs_display "$log")}"
-  printf '\nRecord (%s):\n' "$(anfs_display "$(cim_record_file "$layer" "$name")")"
-  cim_show_record "$layer" "$name"
-  echo
-  echo "By hand (where fnox sets CIM_PROXMOX_API_TOKEN):"
-  cim_tofu_cmd
-  echo "  PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
+  anfs_field entry "$name"
+  anfs_field status "$STATUS" "$DETAIL"
+  cim_detail_next "$NEXT" "$NEXT_WHY"
+  anfs_field kind "$(cim_entry_kind "$layer" "$name")"
+  anfs_field applied "$applied"
+  anfs_field detail "$DETAIL"
+  anfs_field dir "${WD:-}"
+  anfs_field layer "$layer"
+  anfs_field site "$SITE_NAME"
+  anfs_field reason "$NEXT_WHY"
+  anfs_field --text "$(anfs_display "$(cim_layer_file "$layer")") ($name)" definition "$(cim_layer_file "$layer")"
+  if [[ "$STATUS" != invalid ]]; then
+    anfs_field kind_dir "$(cim_kind_dir "$KIND")"
+    anfs_field backend "$BACKEND"
+    anfs_field fingerprint "$FP" "its entry, the site's facts, its kind's files"
+    anfs_field log "$log"
+    cim_detail_record "$layer" "$name"
+    cim_tofu_cmd
+    anfs_block --label "By hand (where CIM_PROXMOX_API_TOKEN is set)" by_hand \
+      "PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
+    [[ -z "$outputs" ]] || anfs_block outputs "$outputs" --json
+  fi
+  anfs_detail
 }
 
 # Destroy a network or service entry, confirmed by typing its name
@@ -485,6 +570,7 @@ cim_destroy_entry() {
   local layer="$1" name="$2" answer label
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_layer_names "$layer" "$name"
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
@@ -500,11 +586,12 @@ cim_destroy_entry() {
     anfs_fail 77 "destroying $label is confirmed by typing its name, which needs a terminal"
   fi
   read -r -p "This removes everything $label made, above. Type $name to go on: " answer
-  [[ "$answer" == "$name" ]] || { echo "cim: nothing done" >&2; rm -f "$WD/tfplan"; exit 1; }
+  [[ "$answer" == "$name" ]] || { rm -f "$WD/tfplan"; anfs_die "not confirmed: nothing done"; }
   cim_tofu_run "$layer" "$name" destroy apply -input=false tfplan || { rm -f "$WD/tfplan"; cim_record_apply "$layer" "$name" failed; return 1; }
   rm -f "$WD/tfplan" "$WD/lan_hosts.yml"
   cim_record_forget "$layer" "$name"
-  echo "$label: destroyed; its entry stays ($(cim_layer_cmd "$layer" apply "$name") makes it again)" >&2
+  anfs_item "$label" destroyed "its entry stays"
+  anfs_next "$(cim_layer_cmd "$layer" apply "$name")  # makes it again"
 }
 
 # --- The nouns: cluster, network, service ------------------------------------------------------

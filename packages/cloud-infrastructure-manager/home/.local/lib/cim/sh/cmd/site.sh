@@ -153,15 +153,14 @@ cmd_site_new() {
   [[ -n "$S_DOMAIN" ]] || cli_usage_err "--domain is needed: the DNS domain of the site's names (e.g. $slug.example.internal)"
   { [[ "$S_INDEX" =~ ^[0-9]+$ ]] && (( S_INDEX < 256 )); } || cli_usage_err "--index $S_INDEX is not 0-255"
 
-  if ! anfs_json_on; then
-    printf 'New site %s in %s:\n' "$slug" "$(anfs_display "$dir")"
-    printf '  %-8s %s\n' name "$S_NAME" index "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
-      pool "${S_POOL:--}" storage "${S_STORAGE:--}" domain "$S_DOMAIN" block "${S_BLOCK:--}"
-  fi
+  anfs_info "New site $slug in $(anfs_display "$dir"):"
+  local k v
+  while read -r k v; do anfs_info "$(printf '  %-8s %s' "$k" "$v")"; done < <(printf '%s %s\n' name "$S_NAME" index "$S_INDEX" \
+    lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" pool "${S_POOL:--}" storage "${S_STORAGE:--}" domain "$S_DOMAIN" block "${S_BLOCK:--}")
   cim_site_set "$dir"
   if ${CLI_OPT[dry-run]:-false}; then
-    anfs_json_on || printf '  %-8s %s\n' key "$(anfs_display "$(cim_key_file)"), made with it"
-    anfs_result site "$slug" dir "$dir" name "$S_NAME" index "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
+    anfs_info "$(printf '  %-8s %s' key "$(anfs_display "$(cim_key_file)"), made with it")"
+    anfs_result site "$slug" dir "$dir" name "$S_NAME" index# "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
       pool "$S_POOL" storage "$S_STORAGE" domain "$S_DOMAIN" block "$S_BLOCK" action "would make"
     return 0
   fi
@@ -174,9 +173,10 @@ cmd_site_new() {
   cim_key_resolve
   [[ "$KEY_SOURCE" != none ]] || cim_key_generate
   cim_key_resolve
-  anfs_result site "$slug" dir "$dir" name "$S_NAME" index "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
+  anfs_result site "$slug" dir "$dir" name "$S_NAME" index# "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
     pool "$S_POOL" storage "$S_STORAGE" domain "$S_DOMAIN" block "$S_BLOCK" key "$KEY_FP" action made
-  anfs_json_on || echo "Made $(anfs_display "$dir"), and its key. Next: cim site use $slug, cim site agent, then the devices: cim device discover." >&2
+  anfs_item "$slug" made "$(anfs_display "$dir"), and its key"
+  anfs_next "cim site use $slug, cim site agent, then the devices: cim device discover"
 }
 
 # --- list, show, use ----------------------------------------------------------------------
@@ -203,19 +203,53 @@ cmd_site_list() {
   fi
 }
 
-# The site, and what its applied entries publish (the offer's makings)
+# The site, and what its applied entries publish (the offer's makings): a detail view
+# (lib/anfs/detail.sh), site list's keys first
 cmd_site_show() {
-  local name hosts discovered="" age="" agent layer e outputs="" out
+  local name hosts discovered="" age="" agent layer e out status=ok current=false n
   cim_require_yq
   cim_site
   name="$(cim_conf .name)"
   hosts="$(cim_yq '.all.hosts | length' "$SITE_INV/hosts.yml")"
   if [[ -f "$SITE_DISCOVERED" ]]; then discovered="$SITE_DISCOVERED" age="$(cim_age "$SITE_DISCOVERED")"; fi
+  if [[ ! -f "$SITE_INV/hosts.yml" ]]; then status="no inventory"
+  elif [[ -z "$name" ]]; then status="no name in site.yml"
+  fi
+  [[ "$SITE_DIR" != "$(cim_site_default 2>/dev/null || true)" ]] || current=true
   cim_key_resolve
   cim_agent_state
   agent="$REPLY"
-  local -a pub=()
+  anfs_field site "$SITE_NAME"
+  anfs_field status "$status"
+  anfs_field current "$current"
+  anfs_field name "$name"
+  anfs_field lan "$(cim_yq .lan_cidr "$SITE_INV/group_vars/all.yml")"
+  anfs_field dir "$SITE_DIR"
+  anfs_field from "$SITE_FROM"
+  anfs_field conf "$SITE_CONF"
+  anfs_field inventory "$SITE_INV"
+  anfs_field hosts "${hosts:-0}"
+  anfs_field --text "$(anfs_display "$SITE_CLUSTER")$([[ -f "$SITE_CLUSTER" ]] || echo " (none yet)")" cluster "$SITE_CLUSTER"
+  n="$(cim_entry_names network 2>/dev/null | grep -c . || true)"
+  anfs_field --text "$(anfs_display "$SITE_NETWORK") ($n entries)" network "$SITE_NETWORK"
+  n="$(cim_entry_names services 2>/dev/null | grep -c . || true)"
+  anfs_field --text "$(anfs_display "$SITE_SERVICES") ($n entries)" services "$SITE_SERVICES"
+  anfs_field state "$SITE_STATE"
+  anfs_field data "$SITE_DATA"
+  anfs_field --text "$([[ -n "$discovered" ]] && echo "$age old, $(anfs_display "$discovered")" || echo "none yet (cim device discover)")" \
+    discovered "$discovered"
+  anfs_field discovered_age "$age"
+  anfs_field key_source "$KEY_SOURCE"
+  anfs_field --text "$(cim_key_summary)" key "$KEY_FP"
+  anfs_field key_authorized "$KEY_AUTHORIZED"
+  anfs_field --text "$(cim_agent_summary)" agent "$agent"
+  anfs_field playbook "$(cim_playbook_line)"
+  # what the applied network and service entries publish: their outputs, one block per layer
+  # (a section only when there are any)
+  local outs
+  local -A pub=()
   for layer in network services; do
+    outs=""
     while IFS= read -r e; do
       [[ -n "$e" ]] || continue
       cim_record_get "$layer" "$e" applied
@@ -224,38 +258,18 @@ cmd_site_show() {
       WD="$SITE_STATE/tofu/$layer/$e"
       out="$(cim_tofu_outputs)"
       [[ -n "$out" ]] || out="{}"
-      pub+=("$(cim_layer_noun "$layer") $e"$'\t'"$out")
-      outputs+="${outputs:+,}$(cim_json_str "$e"):$(yq -p=json -o=json -I=0 '.' <<< "$out" 2>/dev/null || echo '{}')"
+      outs="$(E="$e" O="${outs:-"{}"}" V="$out" yq -n -o=yaml '(strenv(O) | from_yaml) * {strenv(E): (strenv(V) | from_yaml)} | ... style=""')"
     done < <(cim_entry_names "$layer" 2>/dev/null)
-    eval "local outputs_$layer=\"\$outputs\""
-    outputs=""
+    pub[$layer]="$outs"
   done
-  if anfs_json_on; then
-    # shellcheck disable=SC2154 # outputs_network, outputs_services: set by the eval above
-    printf '{"site":%s,"name":%s,"from":%s,"dir":%s,"conf":%s,"inventory":%s,"hosts":%s,"state":%s,"data":%s,"discovered":%s,"discovered_age":%s,"key_source":%s,"key":%s,"key_authorized":%s,"agent":%s,"playbook":%s,"outputs":{"network":{%s},"services":{%s}}}\n' \
-      "$(cim_json_str "$SITE_NAME")" "$(cim_json_str "$name")" "$(cim_json_str "$SITE_FROM")" "$(cim_json_str "$SITE_DIR")" "$(cim_json_str "$SITE_CONF")" \
-      "$(cim_json_str "$SITE_INV")" "$(cim_json_str "${hosts:-0}")" "$(cim_json_str "$SITE_STATE")" "$(cim_json_str "$SITE_DATA")" \
-      "$(cim_json_str "$discovered")" "$(cim_json_str "$age")" "$(cim_json_str "$KEY_SOURCE")" "$(cim_json_str "$KEY_FP")" \
-      "$(cim_json_str "$KEY_AUTHORIZED")" "$(cim_json_str "$agent")" "$(cim_json_str "$(cim_playbook_line)")" "$outputs_network" "$outputs_services"
-    return 0
+  if [[ -n "${pub[network]}${pub[services]}" ]]; then
+    anfs_group outputs
+    for layer in network services; do
+      [[ -z "${pub[$layer]}" ]] || anfs_block "$layer" "${pub[$layer]}" --yaml
+    done
+    anfs_group_end
   fi
-  printf '%-11s %s\n' \
-    Site: "$SITE_NAME${name:+ ($name)}" \
-    From: "$SITE_FROM" \
-    Directory: "$(anfs_display "$SITE_DIR")" \
-    Hosts: "$(anfs_display "$SITE_INV/hosts.yml") (${hosts:-0} hosts)" \
-    Cluster: "$(anfs_display "$SITE_CLUSTER")$([[ -f "$SITE_CLUSTER" ]] || echo " (none yet)")" \
-    Network: "$(anfs_display "$SITE_NETWORK") ($(cim_entry_names network 2>/dev/null | grep -c . || true) entries)" \
-    Services: "$(anfs_display "$SITE_SERVICES") ($(cim_entry_names services 2>/dev/null | grep -c . || true) entries)" \
-    State: "$(anfs_display "$SITE_STATE")" \
-    Data: "$(anfs_display "$SITE_DATA")" \
-    Discovery: "$([[ -n "$discovered" ]] && echo "$age old" || echo "none yet (cim device discover)")" \
-    Key: "$(cim_key_summary)" \
-    Agent: "$(cim_agent_summary)"
-  if (( ${#pub[@]} > 0 )); then
-    printf '\nOutputs:\n'
-    for e in "${pub[@]}"; do printf '  %-18s %s\n' "${e%%$'\t'*}" "$(yq -p=json -o=json -I=0 '.' <<< "${e#*$'\t'}" 2>/dev/null)"; done
-  fi
+  anfs_detail
 }
 
 # The site cim uses when none is named: CIM_SITE in cim's settings (cim config set). No name:
@@ -276,7 +290,7 @@ cmd_site_use() {
     || cli_usage_err "no site $name in $(anfs_display "$CIM_SITES_DIR"); the sites: $(complete_site | paste -sd' ' | sed 's/^$/none/')"
   declare -F cmd_config_set >/dev/null || anfs_fail 69 "core has no config.sh (cim config): install core/anfs again"
   cli_call "config set" "CIM_SITE=$name" >/dev/null
-  file="$(anfs_conf_files cim | head -n1)"
+  file="$(anfs_conf_files cim | sed -n 1p)"
   if anfs_json_on; then anfs_result site "$name" file "$file" action used; return 0; fi
   anfs_info "cim uses $name when no site is named ($(anfs_display "$file"): CIM_SITE=$name)"
   local here
@@ -294,14 +308,14 @@ cmd_site_key() {
   if [[ "$KEY_SOURCE" == none ]] && $generate; then
     if $dry; then
       anfs_json_on || anfs_info "Would make $(anfs_display "$(cim_key_file)") and add its public key to $(anfs_display "$(cim_key_authorized_file)")"
-      anfs_result site "$SITE_NAME" source none file "$(cim_key_file)" key "" authorized false keys "$(cim_key_count)" action "would generate"
+      anfs_result site "$SITE_NAME" source none file "$(cim_key_file)" key "" authorized? false keys# "$(cim_key_count)" action "would generate"
       return 0
     fi
     cim_key_generate
     cim_key_resolve
   fi
   if anfs_json_on; then
-    anfs_result site "$SITE_NAME" source "$KEY_SOURCE" file "$KEY_FILE" key "$KEY_FP" authorized "$KEY_AUTHORIZED" keys "$(cim_key_count)"
+    anfs_result site "$SITE_NAME" source "$KEY_SOURCE" file "$KEY_FILE" key "$KEY_FP" authorized? "$KEY_AUTHORIZED" keys# "$(cim_key_count)"
   else
     anfs_info "$SITE_NAME: $(cim_key_summary)"
   fi
@@ -326,7 +340,7 @@ cmd_site_agent() {
   state="$REPLY"
   [[ "$state" != running ]] || left="$(cim_agent_left)"
   if anfs_json_on; then
-    anfs_result site "$SITE_NAME" agent "$state" socket "$CIM_AGENT_SOCK" left "$left"
+    anfs_result site "$SITE_NAME" agent "$state" socket "$CIM_AGENT_SOCK" left# "$left"
   else
     anfs_info "$SITE_NAME: $(cim_agent_summary)"
     [[ "$state" != running ]] || anfs_info "  ssh <host>.$SITE_NAME works from anywhere until then (cim site agent --stop ends it)"

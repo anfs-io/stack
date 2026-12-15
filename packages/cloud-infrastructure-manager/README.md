@@ -68,14 +68,33 @@ What each layer runs:
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | the members against the last apply's, `cluster.yml --check --diff` | `cluster.yml` | `verify.yml` |
-| network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one | the kind's `verify.sh`, if any |
+| network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
+
+**Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
+member at a time, in `members:` order (the backup before the master), then the rest. Each step is
+its own saved plan (`-target` of that member), applied as saved, never `-auto-approve`; a step's
+plan that holds anything the confirmed plan did not (the state moved since) stops the apply
+there, nothing of it applied, the entry `failed`, and says what (`cim network plan <entry>` shows
+the plan now). After each member, its address is waited for on ssh before the next is touched.
 
 `cim host update H…` runs `update.yml` (PiKVMs: `pikvm-update`), recorded: a pass is the host's
 UPDATED, a failure its STATUS (NEXT `cim host update H`) until one passes.
 
 **The gate:** a layer is applied only while every entry of the layer below is `ok` by its
 record (applied, fingerprint unchanged, no failed run since); else 75, with the entries that
-block it and their NEXT. **Confirmation:** without a fresh plan, apply shows the plan and asks;
+block it and their NEXT. A host's fingerprint is its entry in hosts.yml, the group_vars of `all`,
+its role, its os (and `storage_network` for a node or nas), its host_vars, cim's version and its
+plays and roles: any of them changed, the host is `changed`.
+**One run at a time** changes a site (`~/.local/state/cim/sites/<site>/run.lock`, lib/anfs's
+record.sh): a second is 75, naming the first's pid; reads (status, list, show) take no lock.
+**Events** (lib/anfs's events.sh; `ANFS_EVENTS=off` for none): `io.anfs.site.applied` (an
+entry's apply passed: `fingerprint`), `io.anfs.site.failed` (`step: apply`) and
+`io.anfs.site.blocked` (the gate refused a layer: `below`, `blocked_by`), subject
+`<site>/<layer>[/<entry>]`, data `site`, `layer`, `entry`, `version`; into the space the site's
+directory is in, else the host's log.
+**--json:** a show is the object `--detail` declares (`cim site show --json`), `cim status --json`
+one object; an action is JSON Lines (an item per entry or host, its notes, `next`); a plan an
+item per entry (`create`, `change`, `destroy`) and the counts. **Confirmation:** without a fresh plan, apply shows the plan and asks;
 `-y` does not ask; with no terminal a plan with no `-` line goes ahead, one with any is 64.
 **The key** is made only by `cim site new` and `cim site key --generate`; anything else finding
 none is 77.
@@ -100,7 +119,7 @@ a failed host names the failed task and its run.
 | The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |
-| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment: `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` |
+| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment, which stack/fnox puts there (`meta.fnox.wrap`): `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` |
 
 A record is one line per fact, `<fact> <epoch> <detail>`: `enrolled <fp>` (a host), `applied
 <fp>`, `failed <run>…` (apply, verify, update: the runs whose last one failed), `verified -`,
@@ -114,15 +133,26 @@ CIM_LIB_DIR="${CIM_LIB_DIR:-$HOME/.local/lib/cim}"
 source "$CIM_LIB_DIR/sh/cim.sh"
 ```
 
-After anfs's `paths.sh log.sh cli.sh table.sh`. Functions only, prefixed `cim_`; `sh/cim.sh`'s
+After anfs's `paths.sh log.sh cli.sh table.sh` (and `events.sh`, `files.sh`, `record.sh` for
+the events and the lock: without them, no events and no lock). Functions only, prefixed `cim_`; `sh/cim.sh`'s
 header lists the files. cim's own commands are in `sh/cmd/`, which the library does not source.
 
 ## Tests
 
+On Linux, in a container: `tests/linux/` is a pcm project (`compose.yml`, its `Containerfile`:
+Debian with bats, yq, OpenTofu, pinned), the stack checkout and core's sources mounted read-only.
+
 ```
-bats packages/cloud-infrastructure-manager/tests </dev/null
-cd packages/cloud-infrastructure-manager/home/.local/lib/cim/kinds/<kind> && tofu init -backend=false && tofu test
+cd packages/cloud-infrastructure-manager/tests/linux
+pcm run cim                                   # the bats suite, then each kind's tofu test
+pcm run cim -- packages/cloud-infrastructure-manager/tests/linux/run bats -f 'site show'
+pcm run cim -- packages/cloud-infrastructure-manager/tests/linux/run check   # anfs tool check
+pcm rm cim-tests/cim                          # its containers; the image stays
 ```
+
+`podman compose run --rm cim` runs the same. On Linux without a container: `bats
+packages/cloud-infrastructure-manager/tests </dev/null`, and in a kind `tofu init -backend=false
+&& tofu test`.
 
 A temp HOME with a link to anfs's libraries (`ANFS_TEST_LIB`, else `~/.local/lib/anfs`), the
 agents in the test's `CIM_RUNTIME_DIR` (the live one is refused under bats), stand-ins for ssh,

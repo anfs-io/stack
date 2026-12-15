@@ -41,6 +41,12 @@ cim_cmdline() {
   printf '%s\n' "${out% }"
 }
 
+# Where a child's own output goes, as it runs (a playbook's, tofu's, a check's): stdout, or
+# stderr under --json, whose stdout is JSON Lines alone
+cim_out_fd() {
+  if declare -F anfs_json_on >/dev/null && anfs_json_on; then echo 2; else echo 1; fi
+}
+
 # Print a command as it is run, then run it: every action says what it does
 cim_run() {
   printf '$ %s\n' "$(cim_cmdline "$@")" >&2

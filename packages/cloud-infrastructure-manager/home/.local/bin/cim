@@ -33,6 +33,13 @@ source "$ANFS_LIB_DIR/log.sh"
 source "$ANFS_LIB_DIR/cli.sh"
 # shellcheck source=/dev/null
 source "$ANFS_LIB_DIR/table.sh"
+# Events (io.anfs.site.*: an apply, its failure, the gate's refusal) and the site's run lock
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/events.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/files.sh"
+# shellcheck source=/dev/null
+source "$ANFS_LIB_DIR/record.sh"
 # The config group (lib/anfs/config.sh), when core has it
 # shellcheck source=/dev/null
 if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
@@ -82,7 +89,7 @@ First the site's line, on stderr: the site, its discovery, its key and agent. Th
 takes it on. A layer whose layer below is not ok is blocked. Then the one next thing: the
 site's own steps first (the key, the agent, a stale discovery), then the lowest layer's NEXT,
 then the devices'. From the records and an ssh probe of the hosts: nothing is planned or run.
-Exits 0 whatever the site's state." "${_site[@]}" \
+Exits 0 whatever the site's state." "${_site[@]}" --detail text \
   --example "cim status" \
   --example "cim status --json  # the layers, their entries, next and reason"
 cli_cmd plan "What apply would change, for every layer in order
@@ -92,8 +99,8 @@ the cluster, the network, the services. For the network and the services the pla
 and kept: apply uses it while nothing it was made from has changed. For the hosts and the
 cluster it is a check run, a best guess, and says so. A layer above one that is not ok is
 said to be blocked. Changes nothing. One layer: cim host plan, cim network plan, ..." "${_site[@]}" \
-  --example "cim plan" \
-  --example "cim plan --json  # one row per line: layer, entry, action, what"
+--example "cim plan" \
+  --example "cim plan --json  # JSON Lines: an item per line (create, change, destroy), the counts"
 cli_cmd apply "Make the whole site so: every layer in order, behind the gate
 
 The hosts, then the cluster, the network, the services, stopping at the first that is blocked
@@ -164,6 +171,7 @@ cli_cmd "site show" "The site: its files, state, discovery, key, agent, outputs
 Where it is and why it is the one (From), its files and how many entries each declares, its
 state and data directories, its discovery's age, its key and agent; then what its applied
 network and service entries publish (--json: outputs.network, outputs.services)." "${_site[@]}" \
+  --detail "site:Name status current? name:Display_name lan:LAN dir:Directory from conf:Site_file inventory hosts:Hosts_declared cluster network services state data discovered:Discovery discovered_age:- key_source:- key key_authorized?:- agent playbook:By_hand outputs{} outputs.network outputs.services" \
   --example "cim site show" \
   --example "cim site show --site roc --json"
 cli_cmd "site use" "The site cim uses when none is named; none: which, and why
@@ -225,6 +233,7 @@ ROLE that entry, NEXT -. --json adds the vendor and the entry." --alias ls \
   --example "cim device list 'node*' --sort=target"
 cli_cmd "device show" "A device: its STATUS and NEXT in full, its definition, where it is" \
   "${_site[@]}" --arg "device: Its name, address or MAC" \
+  --detail "device:Name status next role os:OS mac:MAC ip:IP target vendor entry:Put_on_the_LAN_by reason:- definition" \
   --example "cim device show node3"
 cli_section Add --steps
 cli_cmd "device discover" "What is on the LAN
@@ -238,16 +247,14 @@ MAC a network or service entry put on the LAN is that entry's, not unknown." \
   --example "cim device discover --from scan.txt  # a scan saved with nmap -sn -PR"
 cli_cmd "device define" "A device into hosts.yml, its address from the IP plan
 
-The device is a discovered address or MAC (a MAC alone for a device that is off). --role is
-its kind: node (os debian, or --os proxmox), backplane, pikvm, jetkvm, truenas, unmanaged.
-The name defaults to the kind's next free one, the target to its role's block in the
-site's ip_blocks (group_vars/all.yml) + the name's index. Refused: a target outside the LAN,
-in the DHCP pool, or another device's. A defined device, by its name: its MAC and install
-disk are filled in. --install-disk is the disk a node's unattended install takes, all of it:
-its /dev/disk/by-id/ name (with -i, its disks are listed when cim can log in to it; a node
-being prepared: ls -l /dev/disk/by-id in its installer's shell, Ctrl+Alt+F2). Only the
-lines that change are written: the rest of hosts.yml stays as you wrote it. A line in the
-device's log says what was defined (cim host log <device>)." \
+The device is a discovered address or MAC (a MAC alone for one that is off). --role is its
+kind: node (os debian, or --os proxmox), backplane, pikvm, jetkvm, truenas, unmanaged. The
+name defaults to the kind's next free one, the target to its role's block in ip_blocks
+(group_vars/all.yml) + the name's index; refused outside the LAN, in the DHCP pool, or
+another device's. A defined device, by its name: its MAC and install disk are filled in.
+--install-disk is the disk a node's install takes, all of it, by /dev/disk/by-id/ (-i lists
+them when cim can log in; else ls -l /dev/disk/by-id in its installer's shell). Only the
+lines that change are written; the device's log says what (cim host log <device>)." \
   --opt "--role KIND: The kind of device (a new one needs it)" \
   --opt "--os OS: A node's os: debian (default) or proxmox" \
   --opt "--target-ip IP: Its address, instead of the IP plan's" \
@@ -321,6 +328,7 @@ cli_cmd "host show" "A host: its STATUS and NEXT in full, its definition and rec
 
 A failed one: the task that failed, in which run, and the command for its section of the
 log." "${_site[@]}" --arg "host: An enrolled host" \
+  --detail "host:Name status next role os:OS target updated mac:MAC current storage detail:- reason:- fqdn:FQDN atx:ATX fingerprint failed[]:Failed_runs failed_tasks[] failed_run definition record:Record_file facts[fact,at,detail]:Record log playbook:By_hand" \
   --example "cim host show node2" \
   --example "cim host show node2 --json"
 cli_cmd "host log" "A host's log: every run that touched it, and its steps
@@ -363,7 +371,7 @@ site.yml --check --diff for the hosts named, else every host: a ~ line for each 
 would change on, then the counts. Approximate: a check run cannot know all a task will
 change. Changes nothing (each host's log has the run, marked a plan)." \
   --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
-  --example "cim host plan" \
+--example "cim host plan" \
   --example "cim host plan node2 kvm1"
 cli_cmd "host apply" "Converge hosts: site.yml for them, recorded host by host
 
@@ -390,6 +398,7 @@ cli_cmd "cluster show" "The cluster: its STATUS and NEXT, members, record, playb
 
 What its fingerprint is made from (cluster.yml, each member's entry in hosts.yml), the members
 its last apply made, its record and the command to run its play by hand." "${_site[@]}" \
+  --detail "cluster:Name site status detail:- next reason:- definition fingerprint members[] applied_members[] record:Record_file facts[fact,at,detail]:Record playbook:By_hand" \
   --example "cim cluster show" \
   --example "cim cluster show --json"
 cli_cmd "cluster plan" "What cluster apply would change
@@ -397,7 +406,7 @@ cli_cmd "cluster plan" "What cluster apply would change
 The members against the ones the last apply made (a member taken out is a - line), then a
 check run of cluster.yml (approximate). Says so when the hosts below are not all ok. Changes
 nothing." "${_site[@]}" \
-  --example "cim cluster plan"
+--example "cim cluster plan"
 cli_cmd "cluster apply" "Make the cluster so: cluster.yml, behind the gate
 
 Only while every host is ok by its record, else 75 with the hosts that block it and their
@@ -430,6 +439,7 @@ cli_cmd "network show" "An entry in full: STATUS, NEXT, fingerprint, run, hand-r
 Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its
 last run's log and the command to run it by hand; --json adds what it publishes (outputs)." \
   --arg "entry: An entry of network.yml" "${_site[@]}" \
+  --detail "entry:Name status next kind applied detail:- dir:Run_directory layer site reason:- definition kind_dir backend fingerprint log record:Record_file facts[fact,at,detail]:Record by_hand outputs:-" \
   --example "cim network show router" \
   --example "cim network show router --json  # its outputs too"
 cli_cmd "network plan" "What network apply would change, exact and kept
@@ -438,7 +448,7 @@ Each entry named, else every one: its run directory's tofu plan -out, kept, whic
 while nothing it was made from has changed. Says so when the cluster below is not ok.
 Changes nothing." \
   --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
-  --example "cim network plan" \
+--example "cim network plan" \
   --example "cim network plan router"
 cli_cmd "network apply" "Make entries so, behind the gate
 
@@ -481,6 +491,7 @@ cli_cmd "service show" "A service in full: STATUS, NEXT, fingerprint, run, hand-
 Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its
 last run's log and the command to run it by hand; --json adds what it publishes (outputs)." \
   --arg "entry: An entry of services.yml" "${_site[@]}" \
+  --detail "entry:Name status next kind applied detail:- dir:Run_directory layer site reason:- definition kind_dir backend fingerprint log record:Record_file facts[fact,at,detail]:Record by_hand outputs:-" \
   --example "cim service show telemetry" \
   --example "cim service show telemetry --json  # its outputs too"
 cli_cmd "service plan" "What service apply would change, exact and kept
@@ -489,7 +500,7 @@ Each service named, else every one: its run directory's tofu plan -out, kept, wh
 while nothing it was made from has changed. Says so when the network below is not ok.
 Changes nothing." \
   --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
-  --example "cim service plan" \
+--example "cim service plan" \
   --example "cim service plan telemetry"
 cli_cmd "service apply" "Make services so, behind the gate
 

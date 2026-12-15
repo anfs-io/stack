@@ -87,6 +87,41 @@ cim_entry_label() {
   if [[ "$1" == cluster ]]; then echo cluster; else echo "$(cim_layer_noun "$1") $2"; fi
 }
 
+# --- One run at a time, and what it tells the bus ---------------------------------------------
+
+# One cim run at a time changes a site: its records, its run directories' plans (tfplan), its
+# discovery, hosts.yml. The lock is lib/anfs/record.sh's ($SITE_STATE/run.lock: a mkdir, broken
+# when its holder is gone; a child of the holder, a play's callback, passes), released when the
+# run ends; another run is 75. Reads (status, list, show) take none. A tool without record.sh
+# (a library user with an older core) runs unlocked.
+cim_site_lock() {
+  declare -F anfs_record_lock >/dev/null || return 0
+  [[ -z "${CIM_LOCKED:-}" ]] || return 0
+  mkdir -p "$SITE_STATE"
+  if ! anfs_record_lock "$SITE_STATE/run.lock"; then
+    anfs_fail 75 "another cim run is changing $SITE_NAME (pid $(cat "$SITE_STATE/run.lock/pid" 2>/dev/null || echo "?"), $(anfs_display "$SITE_STATE/run.lock")): run this again once it is done"
+  fi
+  CIM_LOCKED="$SITE_STATE/run.lock"
+  if declare -F anfs_on_exit >/dev/null; then anfs_on_exit 'anfs_record_unlock "$CIM_LOCKED"'
+  else trap 'anfs_record_unlock "$CIM_LOCKED"' EXIT
+  fi
+}
+
+# An event (lib/anfs/events.sh): io.anfs.site.<verb>, about <layer>'s <entry> (none: the layer),
+# subject <site>/<layer>[/<entry>], data site, layer, entry, cim's version and <key=value>s; into
+# the space the site's directory is in, else the host's. Never fails the run.
+#   site.applied   an entry's apply passed (fingerprint)
+#   site.failed    an entry's apply failed (step: apply)
+#   site.blocked   the gate refused a layer (below: the layer below; blocked_by: its entries)
+# Usage: cim_event <verb> <layer> <entry|""> [key=value...]
+cim_event() {
+  local verb="$1" layer="$2" entry="$3"
+  shift 3
+  declare -F anfs_publish >/dev/null || return 0
+  anfs_publish --at "$SITE_DIR" "site.$verb" "$SITE_NAME/$layer${entry:+/$entry}" \
+    site="$SITE_NAME" layer="$layer" ${entry:+entry="$entry"} version="${CIM_VERSION:-}" "$@" >/dev/null || true
+}
+
 # --- Records -------------------------------------------------------------------------------
 
 cim_record_file() {
@@ -145,8 +180,10 @@ cim_record_apply() {
   if [[ "$3" == passed ]]; then
     cim_record_failed_set "$1" "$2" drop apply verify
     cim_record_put "$1" "$2" applied "$4"
+    cim_event applied "$1" "$2" fingerprint="${4:-}"
   else
     cim_record_failed_set "$1" "$2" add apply
+    cim_event failed "$1" "$2" step=apply
   fi
 }
 
@@ -306,6 +343,8 @@ cim_gate() {
   below="$REPLY"
   [[ -n "$below" ]] || return 0
   cim_layer_ok "$below" && return 0
+  cim_event blocked "$1" "" below="$below" \
+    blocked_by="$(sed '/^$/d; s/:.*//' <<< "$GATE_BLOCKERS" | paste -sd, - | sed 's/,/, /g')"
   {
     echo "$1 is not applied: $below, below it, is not all ok (by the records; cim $(cim_layer_noun "$below") verify checks):"
     while IFS= read -r line; do

@@ -17,7 +17,7 @@ cim_cluster_fp() {
   { yq -o=json -I=0 '.' "$SITE_CLUSTER" 2>/dev/null || cat "$SITE_CLUSTER"
     while IFS= read -r m; do
       [[ -n "$m" ]] || continue
-      printf '%s %s\n' "$m" "$(cim_host_fp "$m" 2>/dev/null)"
+      printf '%s %s\n' "$m" "$(cim_host_entry_fp "$m" 2>/dev/null)"
     done < <(cim_cluster_members)
   } | sha256sum | cut -c1-16
 }

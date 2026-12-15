@@ -52,8 +52,9 @@ cmd_host_list() {
   fi
 }
 
+# A host in full: a detail view (lib/anfs/detail.sh), host list's keys first
 cmd_host_show() {
-  local host="$1" role os mac target atx updated t
+  local host="$1" role os mac target atx updated
   cim_require_yq
   cim_site
   cim_site_vars
@@ -67,31 +68,33 @@ cmd_host_show() {
   cim_host_updated "$host"; updated="$REPLY"
   FAILED_TASKS="" FAILED_RUN=""
   [[ -z "$FAILED_RUNS" ]] || cim_host_log_failure "$host"
-  if anfs_json_on; then
-    anfs_result host "$host" status "$STATUS" next "$NEXT" reason "$NEXT_WHY" role "$role" os "$os" mac "$mac" current "${CURRENT[$host]:-}" \
-      target "$target" storage "$(cim_storage_ip "$role" "$target")" fqdn "${SITE_DOMAIN:+$host.$SITE_DOMAIN}" \
-      atx "$atx" updated "$updated" failed_tasks "$(paste -sd';' <<< "$FAILED_TASKS")" failed_run "$FAILED_RUN" \
-      fingerprint "$(cim_host_fp "$host")" record "$(cim_record_file hosts "$host")" log "$(cim_host_log_file "$host")" \
-      playbook "$(cim_playbook_line) -l $host"
-    return 0
-  fi
-  printf '%-9s %s\n' Host: "$host${SITE_DOMAIN:+ ($host.$SITE_DOMAIN)}" Status: "$STATUS${DETAIL:+ ($DETAIL)}" Next: "$(cim_next_said)" \
-    Role: "$role" OS: "${os:--}" MAC: "${mac:--}" Current: "${CURRENT[$host]:--}" Target: "${target:--}" Updated: "${updated:--}"
-  [[ -z "$(cim_storage_ip "$role" "$target")" ]] || printf '%-9s %s\n' Storage: "$(cim_storage_ip "$role" "$target")"
-  if [[ -n "$FAILED_RUNS" ]]; then
-    printf '\nFailed: its last %s\n' "${FAILED_RUNS// / and }"
-    if [[ -n "$FAILED_TASKS" ]]; then
-      while IFS= read -r t; do printf '  at %s\n' "$t"; done <<< "$FAILED_TASKS"
-      printf '  run %s\n' "$FAILED_RUN"
-    fi
-    printf '  cim host log %s --failed\n' "$host"
-  fi
-  printf '\nDefined (%s), fingerprint %s:\n' "$(anfs_display "$SITE_INV/hosts.yml")" "$(cim_host_fp "$host")"
-  HOST="$host" yq '.all.hosts[strenv(HOST)]' "$SITE_INV/hosts.yml" | sed 's/^/  /'
-  printf '\nRecord (%s):\n' "$(anfs_display "$(cim_record_file hosts "$host")")"
-  cim_show_record hosts "$host"
-  printf '\nLog: %s (cim host log %s)\n' "$(anfs_display "$(cim_host_log_file "$host")")" "$host"
-  printf '\nBy hand:\n  %s -l %s\n' "$(cim_playbook_line)" "$host"
+  anfs_field host "$host"
+  anfs_field status "$STATUS" "$DETAIL"
+  cim_detail_next "$NEXT" "$NEXT_WHY"
+  anfs_field role "$role"
+  anfs_field os "$os"
+  anfs_field target "$target"
+  anfs_field updated "$updated"
+  anfs_field mac "$mac"
+  anfs_field current "${CURRENT[$host]:-}"
+  anfs_field storage "$(cim_storage_ip "$role" "$target")"
+  anfs_field detail "$DETAIL"
+  anfs_field reason "$NEXT_WHY"
+  anfs_field fqdn "${SITE_DOMAIN:+$host.$SITE_DOMAIN}"
+  anfs_field atx "$atx"
+  anfs_field fingerprint "$(cim_host_fp "$host")" "its entry, its groups' group_vars, cim's version and plays"
+  # shellcheck disable=SC2086 # one run a word
+  anfs_items failed $FAILED_RUNS
+  local -a tasks=()
+  [[ -z "$FAILED_TASKS" ]] || mapfile -t tasks <<< "$FAILED_TASKS"
+  anfs_items failed_tasks ${tasks[@]+"${tasks[@]}"}
+  anfs_field failed_run "$FAILED_RUN" "${FAILED_RUNS:+cim host log $host --failed}"
+  anfs_block --label "Defined ($(anfs_display "$SITE_INV/hosts.yml"))" definition \
+    "$(HOST="$host" yq '.all.hosts[strenv(HOST)]' "$SITE_INV/hosts.yml")" --yaml
+  cim_detail_record hosts "$host"
+  anfs_field log "$(cim_host_log_file "$host")" "cim host log $host"
+  anfs_field playbook "$(cim_playbook_line) -l $host"
+  anfs_detail
   cim_discover_note
 }
 
@@ -150,6 +153,7 @@ cmd_host_update() {
   local reboot="${CLI_OPT[reboot]:-false}"
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_hosts_enrolled "$@"
   CIM_RUN_WHAT="update" cim_hosts_check "pikvm" "$@"
   cim_ansible_ready

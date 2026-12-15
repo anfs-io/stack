@@ -23,7 +23,8 @@ setup() {
   unset CIM_SITE CIM_SITES_DIR CIM_SSH_PRIVATE_KEY CIM_AGENT_LIFETIME CIM_PROXMOX_API_TOKEN CIM_PYTHON CIM_UV_VERSION
   unset CIM_CONFIG_HOME CIM_DATA_HOME CIM_STATE_HOME CIM_CACHE_HOME CIM_STATE CIM_LIB_DIR ANFS_DEBUG ANFS_JSON SSH_AUTH_SOCK SSH_AGENT_PID
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
-  export ANFS_LOG=off ANFS_TABLE=tsv CIM_WAIT=0
+  export ANFS_LOG=off ANFS_TABLE=tsv CIM_WAIT=0 ANFS_EVENTS=off
+  unset ANFS_EVENTS_SPOOL ANFS_SPACE ANFS_AS ANFS_RECORD_HELD
   # the sites' agents: the test's own runtime dir, never the operator's
   export CIM_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
   STUBS="$BATS_TEST_TMPDIR/stubs"
@@ -47,9 +48,12 @@ shift
 exec "$@"
 SH
   # tofu: logs its arguments; STUB_TOFU_FAIL fails a verb; a plan says STUB_PLAN's counts
-  # ("<add> <change> <destroy>", default 1 0 0; a destroy plan destroys 2); output -json gives a
-  # router (its run directory ends /router) its pair's addresses and lan_hosts, any other entry
-  # an object without lan_hosts (telemetry's)
+  # ("<add> <change> <destroy>", default 1 0 0; a destroy plan destroys 2) and saves (-out=FILE)
+  # its changes, which show -json FILE gives back: a router's (its run directory ends /router)
+  # a VM per member and a shared file, any other entry's one resource; with -target, only those
+  # under it, and STUB_TARGET_EXTRA's lines ("<actions> <address>") too (a change the whole plan
+  # did not have). output -json gives a router its pair's addresses and lan_hosts, any other
+  # entry an object without lan_hosts (telemetry's)
   cat > "$STUBS/tofu" <<'SH'
 #!/usr/bin/env bash
 args=("$@"); wd=""; [[ "${args[0]}" == -chdir=* ]] && { wd="${args[0]#-chdir=}"; args=("${args[@]:1}"); }
@@ -60,7 +64,29 @@ case "${args[0]}" in
     if [[ " ${args[*]} " == *" -destroy "* ]]; then echo "Plan: 0 to add, 0 to change, 2 to destroy."
     else read -r a c d <<< "${STUB_PLAN:-1 0 0}"; echo "Plan: $a to add, $c to change, $d to destroy."
     fi
-    [[ " ${args[*]} " != *" -out=tfplan "* ]] || echo plan > "$wd/tfplan" ;;
+    out="" target=""
+    for x in "${args[@]}"; do
+      case "$x" in -out=*) out="${x#-out=}" ;; -target=*) target="${x#-target=}" ;; esac
+    done
+    [[ -n "$out" ]] || exit 0
+    if [[ "$wd" == */router ]]; then
+      changes=$'create module.entry.module.member["vyos1"].proxmox_virtual_environment_vm.this\ncreate module.entry.module.member["vyos2"].proxmox_virtual_environment_vm.this\ncreate module.entry.proxmox_virtual_environment_file.user_data'
+    else
+      changes='create module.entry.proxmox_virtual_environment_vm.this'
+    fi
+    if [[ -n "$target" ]]; then
+      changes="$(grep -F "$target" <<< "$changes" || true)"
+      [[ -z "${STUB_TARGET_EXTRA:-}" ]] || changes+=$'\n'"$STUB_TARGET_EXTRA"
+    fi
+    # the rest, once every member is applied: what is in no member
+    [[ -z "$target" && -f "$wd/applied" ]] && changes="$(grep -vxF -f "$wd/applied" <<< "$changes" || true)"
+    C="$changes" yq -n -o=json -I=0 '{"resource_changes": (strenv(C) | split("\n") | map(select(. != "") | split(" ") | {"address": .[1], "change": {"actions": (.[0] | split(","))}}))}' > "$wd/$out" ;;
+  show)
+    cat "$wd/${args[-1]}" ;;
+  apply)
+    # what a saved plan applied, so the rest's plan leaves it out
+    f="${args[-1]}"
+    [[ "$f" == -* || ! -f "$wd/$f" ]] || yq -p=json -o=yaml -r '.resource_changes[] | (.change.actions | join(",")) + " " + .address' "$wd/$f" >> "$wd/applied" ;;
   output)
     if [[ "$wd" == */router ]]; then
       echo '{"members":{"vyos1":{"address":"127.0.0.1","vm_id":1041},"vyos2":{"address":"127.0.0.1","vm_id":1042}},"lan_hosts":{"vyos1":{"address":"172.31.1.41","mac":"02:AA:BB:CC:DD:01"},"vyos2":{"address":"172.31.1.42","mac":"02:AA:BB:CC:DD:02"}}}'
@@ -116,6 +142,7 @@ lib() {
     source "$ANFS_LIB_DIR/log.sh"; source "$ANFS_LIB_DIR/cli.sh"; source "$ANFS_LIB_DIR/table.sh"
     CLI_TOOL=xm
     CIM_LIB_DIR="'"$CIM_LIB"'"
+    CIM_VERSION="'"$(sed -n 's/^version: *//p' "$BATS_TEST_DIRNAME/../package.yml")"'"
     source "$CIM_LIB_DIR/sh/cim.sh"
     '"$1"
 }
@@ -658,17 +685,23 @@ kvm_stubs() {
   site sg "RJ - SG"
   run "$CIM" site show
   [ "$status" -eq 0 ]
-  [[ "$output" == *"sg (RJ - SG)"* && "$output" == *"(1 hosts)"* && "$output" == *"none yet (cim device discover)"* ]]
-  [[ "$output" == *"From:       the only site in ~/sites"* ]]
-  [[ "$output" == *"Services:   ~/sites/sg/services.yml (0 entries)"* && "$output" == *"Cluster:    ~/sites/sg/cluster.yml (none yet)"* ]]
-  [[ "$output" == *"State:      ~/.local/state/cim/sites/sg"* && "$output" == *"Data:       ~/.local/share/cim/sites/sg"* ]]
-  [[ "$output" == *"Agent:      not running"* ]]
+  [ "${lines[0]}" = "Name: sg" ]
+  [[ "$output" == *"Display name: RJ - SG"* && "$output" == *"Hosts declared: 1"* && "$output" == *"Discovery: none yet (cim device discover)"* ]]
+  [[ "$output" == *"From: the only site in ~/sites"* ]]
+  [[ "$output" == *"Services: ~/sites/sg/services.yml (0 entries)"* && "$output" == *"Cluster: ~/sites/sg/cluster.yml (none yet)"* ]]
+  [[ "$output" == *"State: ~/.local/state/cim/sites/sg"* && "$output" == *"Data: ~/.local/share/cim/sites/sg"* ]]
+  [[ "$output" == *"Agent: not running"* ]]
+  [[ "$output" != *"Outputs:"* ]]                                  # nothing published: no section
   mkdir -p "$XDG_STATE_HOME/cim/sites/sg"
   echo "all: {}" > "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
   run "$CIM" site show --json
   [ "$(echo "$output" | yq -p json .discovered_age)" = "0 min" ]
   [ "$(echo "$output" | yq -p json .key_source)" = none ]
-  [ "$(echo "$output" | yq -p json -o json -I0 .outputs)" = '{"network":{},"services":{}}' ]
+  [ "$(echo "$output" | yq -p json -o json -I0 .outputs)" = '{"network":null,"services":null}' ]
+  # a detail view: site list's keys first, then its own; typed
+  [ "$(echo "$output" | yq -p json -o json -I0 '[keys[0], keys[1], keys[2], keys[3], keys[4], keys[5]]')" = '["site","status","current","name","lan","dir"]' ]
+  [ "$(echo "$output" | yq -p json '.current | tag')" = '!!bool' ]
+  [ "$(echo "$output" | yq -p json '.key_authorized | tag')" = '!!bool' ]
 }
 
 @test "site new: the whole site from the skeleton and the options, and its key; refused when it exists; -n makes nothing" {
@@ -680,7 +713,7 @@ kvm_stubs() {
   [ ! -e "$XDG_DATA_HOME/cim/sites/roc" ]
   run "$CIM" site new roc --name "RJ - US - ROC" --lan 172.31.9.0/24 --gateway 172.31.9.1 --storage 172.31.10.0/24
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Next: cim site use roc, cim site agent, then the devices: cim device discover."* ]]
+  [[ "$output" == *"next: cim site use roc, cim site agent, then the devices: cim device discover"* ]]
   gv="$SITES/roc/inventory/group_vars/all.yml"
   [ "$(yq .tenant_supernet "$gv")" = 10.1.0.0/16 ]
   [ "$(yq .storage_cidr "$gv")" = 172.31.10.0/24 ]
@@ -806,8 +839,9 @@ kvm_stubs() {
   { echo "# operators"; echo "from=\"10.0.0.0/8\" $(cat "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub")"; } >> "$SITES/sg/ssh/authorized_keys"
   run "$CIM" site key --json
   [ "$status" -eq 0 ]
-  [ "$(echo "$output" | yq -p json .authorized)" = true ]
-  [ "$(echo "$output" | yq -p json .keys)" = 2 ]
+  [ "$(echo "$output" | yq -p json .result.authorized)" = true ]
+  [ "$(echo "$output" | yq -p json '.result.keys | tag')" = '!!int' ]
+  [ "$(echo "$output" | yq -p json .result.keys)" = 2 ]
   run env -u ANFS_TABLE "$CIM" status --json
   [ "$(echo "$output" | yq -p json .next)" = "cim device discover" ]
 }
@@ -819,7 +853,7 @@ kvm_stubs() {
   cat "$HOME/envkey.pub" > "$SITES/sg/ssh/authorized_keys"
   CIM_SSH_PRIVATE_KEY="$(cat "$HOME/envkey")" run "$CIM" site key --json
   [ "$status" -eq 0 ]
-  [ "$(echo "$output" | yq -p json .source)" = env ]
+  [ "$(echo "$output" | yq -p json .result.source)" = env ]
   [[ "$output" != *"PRIVATE KEY"* ]]
   CIM_SSH_PRIVATE_KEY="$(cat "$HOME/envkey")" run "$CIM" status
   [ "$status" -eq 0 ]
@@ -881,7 +915,8 @@ kvm_stubs() {
   grep -q " cim@sg$" "$XDG_STATE_HOME/cim/sites/sg/ssh/site.pub"
   run "$CIM" site agent --status --json
   [ "$status" -eq 0 ]
-  [ "$(echo "$output" | yq -p json .agent)" = running ]
+  [ "$(echo "$output" | yq -p json .result.agent)" = running ]
+  [ "$(echo "$output" | yq -p json '.result.left | tag')" = '!!int' ]
   run "$CIM" site agent
   [ "$(SSH_AUTH_SOCK="$sock" ssh-add -l | grep -c .)" -eq 1 ]   # loaded once
   run "$CIM" site agent --stop
@@ -1051,7 +1086,7 @@ kvm_stubs() {
 @test "device discover --from: the site's discovered.yml in its state directory, known MACs by name" {
   sg_site
   discover
-  [[ "$output" == *"Reading saved nmap output"* && "$output" == *"Found 5 known and 1 unknown device(s)"* ]]
+  [[ "$output" == *"reading saved nmap output"* && "$output" == *"Found 5 known and 1 unknown device(s)"* ]]
   f="$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
   [ "$(yq '.all.hosts.node2.ansible_host' "$f")" = 172.31.1.41 ]
   [ "$(yq '.all.children.unknown.hosts.host_172_31_1_47.discovered_mac' "$f")" = "6A:00:11:22:33:44" ]
@@ -1104,9 +1139,12 @@ kvm_stubs() {
   [ "${lines[1]}" = $'node1\t172.31.1.101' ]
   [ "${lines[2]}" = $'node3\t172.31.1.14' ]
   [[ "$output" != *kvm1* && "$output" != *nas1* ]]
-  # discover --json is the device list, every device
+  # discover --json is JSON Lines (what it did, then next: the device list), the list is device ls --json
   run --separate-stderr env -u ANFS_TABLE "$CIM" device discover --from "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt" --site sg --json
   [ "$status" -eq 0 ]
+  [[ "$(echo "$output" | yq -p json -r 'select(has("info")) | .info' | sed -n 1p)" == "Found 5 known and 1 unknown device(s)"* ]]
+  [ "$(echo "$output" | yq -p json -r 'select(has("next")) | .next')" = "cim device list" ]
+  run --separate-stderr env -u ANFS_TABLE "$CIM" device ls --site sg --json
   [ "$(echo "$output" | yq -p json '.[] | select(.device == "kvm1") | .status')" = enrolled ]
   # the flags they were are gone
   run "$CIM" device ls --pending
@@ -1120,16 +1158,16 @@ kvm_stubs() {
   discover
   run "$CIM" device show node2
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Status:   present"* && "$output" == *"Next:     cim device define node2 -i (its install disk)"* ]]
+  [[ "$output" == *"Status: present"* && "$output" == *"Next: cim device define node2 -i (its install disk)"* ]]
   [[ "$output" == *'mac_address: "70:70:FC:05:2D:69"'* ]]
   run "$CIM" device show 172.31.1.47
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Status:   discovered"* && "$output" == *"cim device define 172.31.1.47 --role <kind>"* ]]
+  [[ "$output" == *"Status: discovered"* && "$output" == *"cim device define 172.31.1.47 --role <kind>"* ]]
   run env -u ANFS_TABLE "$CIM" device show kvm1 --json
   [ "$(echo "$output" | yq -p json .next)" = "cim device enroll kvm1" ]
   enrolled kvm1
   run "$CIM" device show kvm1
-  [[ "$output" == *"Next:     - (a host now: cim host show kvm1)"* ]]
+  [[ "$output" == *"Next: - (a host now: cim host show kvm1)"* ]]
   run "$CIM" device show nope
   [ "$status" -eq 1 ]
 }
@@ -1381,7 +1419,7 @@ kvm_stubs() {
   STUB_SSH_OK=172.31.1.41 run "$CIM" device enroll node2 -y
   [ "$status" -eq 0 ]
   grep -q 'playbooks/enroll.yml' "$HOME/ansible-run"
-  [[ "$output" == *"Next: cim host apply node2"* ]]
+  [[ "$output" == *"host node2"*"enrolled"* && "$output" == *"next: cim host apply node2"* ]]
   STUB_SSH_OK=172.31.1.41 run "$CIM" host ls
   [[ "$output" == *$'node2\tenrolled\tcim host apply node2'* ]]
   run "$CIM" device ls
@@ -1482,7 +1520,7 @@ YAML
   [ "$(echo "$output" | yq -p json '.[] | select(.device == "node2") | .entry // ""')" = "" ]
   run "$CIM" device show vyos1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Put on the LAN by network router (cim network show router)"* ]]
+  [[ "$output" == *"Put on the LAN by: network router (cim network show router: not a device for hosts.yml)"* ]]
   # not a device for hosts.yml, and not one on its way
   run "$CIM" device define 172.31.1.47 --role node -y
   [ "$status" -eq 73 ]
@@ -1556,7 +1594,7 @@ YAML
   # applied, but not at its target
   [[ "$output" == *$'node2\tfailed\tcim host apply node2\t'* ]]
   run "$CIM" host show node2
-  [[ "$output" == *"Next:     cim host apply node2 (it is at 172.31.1.41, not 172.31.1.102)"* ]]
+  [[ "$output" == *"Next: cim host apply node2 (it is at 172.31.1.41, not 172.31.1.102)"* ]]
   # a verify that fails makes it failed; one that passes, ok again
   stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=1"
   STUB_RC=2 run "$CIM" host verify kvm1
@@ -1660,7 +1698,7 @@ YAML
   run "$CIM" host ls
   [[ "$output" == *$'node2\tfailed\tssh-keygen -f ~/.local/state/cim/sites/sg/ssh/known_hosts -R 172.31.1.41\t'* ]]
   run "$CIM" host show node2
-  [[ "$output" == *"Next:     ssh-keygen -f"*"-R 172.31.1.41 (its host key changed: reinstalled? then cim device enroll node2)"* ]]
+  [[ "$output" == *"Next: ssh-keygen -f"*"-R 172.31.1.41 (its host key changed: reinstalled? then cim device enroll node2)"* ]]
   run "$CIM" host show kvm1
   [ "$status" -eq 1 ]
   [[ "$output" == *"kvm1 is not a host yet: cim device show kvm1"* ]]
@@ -1676,10 +1714,10 @@ YAML
   mkdir -p "$XDG_STATE_HOME/cim/sites/sg"
   run "$CIM" host show node2
   [ "$status" -eq 0 ]
-  [[ "$output" == *"node2 (node2.sg.rws.internal)"* && "$output" == *"Current:  172.31.1.41"* && "$output" == *"-l node2"* ]]
-  [[ "$output" == *"Status:   enrolled (enrolled; no apply has passed since)"* && "$output" == *"Next:     cim host apply node2"* ]]
-  [[ "$output" == *"Updated:  -"* ]]
-  [[ "$output" == *"Record (~/.local/state/cim/sites/sg/entries/hosts/node2.state)"* && "$output" == *"enrolled"* ]]
+  [[ "${lines[0]}" == "Name: node2" && "$output" == *"FQDN: node2.sg.rws.internal"* && "$output" == *"Current: 172.31.1.41"* && "$output" == *"-l node2"* ]]
+  [[ "$output" == *"Status: enrolled (enrolled; no apply has passed since)"* && "$output" == *"Next: cim host apply node2"* ]]
+  [[ "$output" != *"Updated:"* ]]                                   # never updated: left out
+  [[ "$output" == *"Record file: ~/.local/state/cim/sites/sg/entries/hosts/node2.state"* && "$output" == *"  - enrolled "*" ago: test"* ]]
   [[ "$output" == *"Log: ~/.local/state/cim/sites/sg/logs/hosts/node2.log (cim host log node2)"* ]]
   [[ "$output" == *"CIM_STATE=~/.local/state/cim/sites/sg ANSIBLE_CONFIG="*"/lib/cim/ansible/ansible.cfg"* ]]
   [[ "$output" == *"ANSIBLE_COLLECTIONS_PATH=~/.local/share/cim/collections ~/.local/share/cim/venv/bin/ansible-playbook"* ]]
@@ -1687,6 +1725,9 @@ YAML
   run env -u ANFS_TABLE "$CIM" host show node2 --json
   [ "$(echo "$output" | yq -p json .storage)" = 172.31.2.102 ]
   [ "$(echo "$output" | yq -p json .host)" = node2 ]
+  [ "$(echo "$output" | yq -p json .facts[0].fact)" = enrolled ]
+  [ "$(echo "$output" | yq -p json .definition.role)" = node ]             # the entry, as data
+  [ "$(echo "$output" | yq -p json -o json -I0 .failed_tasks)" = '[]' ]
   [ "$(echo "$output" | yq -p json 'has("address")')" = false ]
   run "$CIM" host show nope
   [ "$status" -eq 1 ]
@@ -1761,7 +1802,7 @@ YAML
   run --separate-stderr "$CIM" host ls
   [[ "${lines[0]}" == $'kvm1\tfailed\tcim host update kvm1\t'* ]]
   run "$CIM" host show kvm1
-  [[ "$output" == *"Status:   failed (its last update failed"* && "$output" == *"Next:     cim host update kvm1 (its last update failed"* ]]
+  [[ "$output" == *"Status: failed (its last update failed"* && "$output" == *"Next: cim host update kvm1 (its last update failed"* ]]
   # a failed apply too: apply wins NEXT; a passing update leaves the apply's failure
   lib 'cim_site sg; cim_record_apply hosts kvm1 failed'
   grep -q '^failed [0-9]* apply update$' "$(STATE_SG)/entries/hosts/kvm1.state"
@@ -1864,10 +1905,13 @@ EOF
   run "$CIM" host verify kvm1
   run "$CIM" host show kvm1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Failed: its last apply"*"  at TASK [Assert on kvm1]"*"  run ~/.local/state/cim/sites/sg/logs/runs/"*"-apply-hosts-kvm1-node2.log"*"  cim host log kvm1 --failed"* ]]
+  grep -A1 -x 'Failed runs:' <<< "$output" | grep -qx '  - apply'
+  grep -A1 -x 'Failed tasks:' <<< "$output" | grep -qxF '  - TASK [Assert on kvm1]'
+  grep -qE '^Failed run: ~/.local/state/cim/sites/sg/logs/runs/.*-apply-hosts-kvm1-node2\.log \(cim host log kvm1 --failed\)$' <<< "$output"
   [[ "$output" != *"TASK [Ignored failure]"* ]]
   run env -u ANFS_TABLE "$CIM" host show kvm1 --json
-  [ "$(echo "$output" | yq -p json .failed_tasks)" = "TASK [Assert on kvm1]" ]
+  [ "$(echo "$output" | yq -p json -o json -I0 .failed_tasks)" = '["TASK [Assert on kvm1]"]' ]
+  [ "$(echo "$output" | yq -p json -o json -I0 .failed)" = '["apply"]' ]
   # --failed: that run's section alone, whatever came after it
   run "$CIM" host log kvm1 --failed
   [ "$status" -eq 0 ]
@@ -2186,16 +2230,40 @@ EOF
   # a host never applied is enrolled
   lib 'cim_site sg; cim_record_stage hosts kvm1 abc; echo "$STATUS"'
   [ "$output" = enrolled ]
-  # a host's record: enrolled, then its apply with its entry's fingerprint (what hosts.yml says of it)
+  # a host's record: enrolled, then its apply with its fingerprint (its entry, its groups'
+  # group_vars, cim's version and plays)
   discover
   stub_venv
   enrolled kvm1
   stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=0"
   STUB_SSH_OK=172.31.1.21 run "$CIM" host apply kvm1 -y
   [ "$status" -eq 0 ]
-  fp="$(cd "$SITES/sg" && H=kvm1 yq -o=json -I=0 '.all.hosts[strenv(H)]' inventory/hosts.yml | sha256sum | cut -c1-16)"
+  lib 'cim_site sg; cim_host_fp kvm1'
+  fp="$output"
+  export STUB_SSH_OK=172.31.1.21
+  [[ "$fp" =~ ^[0-9a-f]{16}$ ]]
   grep -q "^applied [0-9]* $fp$" "$(STATE_SG)/entries/hosts/kvm1.state"
   grep -q '^enrolled 1 test$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tok\t'* ]]
+  # its role's group_vars changed: changed, its NEXT a plan; back as it was, ok again
+  cp "$SITES/sg/inventory/group_vars/all.yml" "$HOME/all.yml.was"
+  mkdir -p "$SITES/sg/inventory/group_vars/kvm"
+  echo 'kvm_extra: 1' > "$SITES/sg/inventory/group_vars/kvm/main.yml"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tchanged\tcim host plan kvm1\t'* ]]
+  rm -r "$SITES/sg/inventory/group_vars/kvm"
+  echo 'site_extra: 1' >> "$SITES/sg/inventory/group_vars/all.yml"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tchanged\t'* ]]
+  cp "$HOME/all.yml.was" "$SITES/sg/inventory/group_vars/all.yml"
+  # another group's do not count
+  echo 'x: 1' > "$SITES/sg/inventory/group_vars/nas.yml"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tok\t'* ]]
+  # another cim version: changed
+  lib 'cim_site sg; CIM_VERSION=0.0.1; cim_host_fp kvm1'
+  [ "$output" != "$fp" ]
 }
 
 @test "the gate: a layer is applied only while every entry below is ok by its record; else 75 with them" {
@@ -2302,7 +2370,7 @@ EOF
   [[ "$output" == *"+ network router"* ]]
   run "$CIM" network apply router -y
   [ "$status" -eq 0 ]
-  [[ "$output" == *"network router: applied (cim network show router --json has what it publishes)"* ]]
+  [[ "$output" == *"network router  applied"* && "$output" == *"next: cim network show router --json  # what it publishes"* ]]
   run "$CIM" network verify
   [ "$status" -eq 0 ]
   # service, on the network
@@ -2392,10 +2460,13 @@ EOF
   [[ "${PL[0]}" == "- network router"* ]]
   STUB_PLAN="0 0 0" run "$CIM" service plan
   [[ "$output" == *"No changes."* ]]
+  # --json: JSON Lines, an item per entry (create, change, destroy), then the counts
   run --separate-stderr env -u ANFS_TABLE "$CIM" network plan --json
-  [ "$(echo "$output" | yq -p json '.[0].layer')" = network ]
-  [ "$(echo "$output" | yq -p json '.[0].entry')" = router ]
-  [ "$(echo "$output" | yq -p json '.[0].action')" = + ]
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | yq -p json -r 'select(has("item")) | .item')" = "network router" ]
+  [ "$(echo "$output" | yq -p json -r 'select(has("item")) | .status')" = create ]
+  [ "$(echo "$output" | yq -p json -r 'select(has("summary")) | .counts.create')" = 1 ]
+  while IFS= read -r l; do yq -p json -e . <<< "$l" >/dev/null; done <<< "$output"     # each line JSON
   # the cluster's plan: what is above a layer that is not ok says so
   rm "$(STATE_SG)/entries/cluster/cluster.state"
   run "$CIM" cluster plan
@@ -2478,7 +2549,7 @@ EOF
   [ ! -e "$HOME/ansible-run" ]
   # the cluster's own STATUS: changed
   run "$CIM" cluster show
-  [[ "$output" == *"status       changed"* && "$output" == *"next         cim cluster plan ("* ]]
+  [[ "$output" == *"Status: changed"* && "$output" == *"Next: cim cluster plan ("* ]]
 }
 
 @test "apply of hosts with no terminal and no -y: a hosts plan has no - line, so it goes ahead" {
@@ -2534,7 +2605,7 @@ EOF
   [ "$(yq -r '.entry.name' "$wd/entry.auto.tfvars.json")" = router ]
   [ "$(yq -r '.entry.kind' "$wd/entry.auto.tfvars.json")" = vyos ]
   [ "$(yq -r '.proxmox.ssh_user' "$wd/proxmox.auto.tfvars.json")" = ansible ]
-  [[ "$output" == *"definition  ~/sites/sg/network.yml (router)"* ]]
+  [[ "$output" == *"Definition: ~/sites/sg/network.yml (router)"* ]]
   [[ "$output" == *"PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN mise x opentofu@"*"-chdir=~/.local/state/cim/sites/sg/tofu/network/router plan"* ]]
   run env -u ANFS_TABLE "$CIM" service show telemetry --json
   [ "$(yq -p=json -r .entry <<< "$output")" = telemetry ]
@@ -2596,10 +2667,33 @@ EOF
   ok_record cluster cluster
   CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" network apply router -y
   [ "$status" -eq 0 ]
-  run grep "^apply" "$STUB_LOG"
-  [ "${lines[0]}" = 'apply -input=false -auto-approve -target=module.entry.module.member["vyos2"]' ]
-  [ "${lines[1]}" = 'apply -input=false -auto-approve -target=module.entry.module.member["vyos1"]' ]
-  [ "${lines[2]}" = 'apply -input=false -auto-approve' ]
+  # each member's own plan, applied as saved (never -auto-approve), the backup first; then the rest
+  run grep -E "^(plan|apply)" "$STUB_LOG"
+  [ "${lines[0]}" = 'plan -input=false -out=tfplan' ]
+  [ "${lines[1]}" = 'plan -input=false -out=tfplan.step -target=module.entry.module.member["vyos2"]' ]
+  [ "${lines[2]}" = 'apply -input=false tfplan.step' ]
+  [ "${lines[3]}" = 'plan -input=false -out=tfplan.step -target=module.entry.module.member["vyos1"]' ]
+  [ "${lines[4]}" = 'apply -input=false tfplan.step' ]
+  [ "${lines[5]}" = 'plan -input=false -out=tfplan.step' ]
+  [ "${lines[6]}" = 'apply -input=false tfplan.step' ]
+  [ "${#lines[@]}" -eq 7 ]
+  ! grep -q -- '-auto-approve' "$STUB_LOG"
+  [ ! -e "$(STATE_SG)/tofu/network/router/tfplan.step" ]
+}
+
+@test "a member's plan holding what the confirmed plan did not: nothing of it applied, the entry failed" {
+  layered_site
+  ok_record cluster cluster
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  # by the time vyos2 is applied, its plan would destroy something no one confirmed
+  STUB_TARGET_EXTRA='delete module.entry.module.member["vyos2"].proxmox_virtual_environment_vm.old' \
+    run "$CIM" network apply router -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the plan of vyos2 holds what the confirmed plan did not, so nothing of it was applied: delete module.entry"*"(cim network plan router shows the plan now)"* ]]
+  ! grep -q '^apply' "$STUB_LOG"
+  [ ! -e "$(STATE_SG)/tofu/network/router/tfplan" ]
+  run "$CIM" network list
+  [[ "$output" == *$'router\tfailed\t'* ]]
 }
 
 @test "network.yml and services.yml: their entries, in the file's order; none, or no file, is none" {
@@ -2684,7 +2778,7 @@ EOF
   [ "$(yq -p=json -r '.outputs.network.router.lan_hosts.vyos1.address' <<< "$output")" = 172.31.1.41 ]
   [ "$(yq -p=json -r '.outputs.services.telemetry.otlp_http' <<< "$output")" = "http://172.31.1.11:4318" ]
   run "$CIM" site show
-  [[ "$output" == *"network router"*"172.31.1.41"* ]]
+  [[ "$output" == *"Outputs:"*"  Network:"*"    router:"*"address: 172.31.1.41"* ]]
   # a destroy, confirmed by typing the entry's name, on a terminal
   command -v script >/dev/null || skip "no script(1) for a terminal"
   run script -qec "'$CIM' network destroy router" /dev/null <<< "router"
@@ -2714,7 +2808,7 @@ EOF
   export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
   run "$CIM" service verify telemetry
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no checks of its own (a telemetry): pending, never applied"* ]]
+  [[ "$output" == *"service telemetry  pending    no checks of its own (a telemetry): never applied"* ]]
   ok_record cluster cluster
   ok_record network router
   run "$CIM" service apply telemetry -y
@@ -2962,4 +3056,59 @@ test_venv() {
   local left
   left="$(cim_test_agent_pids "$BATS_RUN_TMPDIR")"
   [ -z "$left" ] || { ps -o pid=,args= -p "${left//$'\n'/,}"; false; }
+}
+
+# --- One run at a time, and what it tells the bus ------------------------------------------------
+
+@test "one run at a time changes a site: another holding its lock is 75; reads take none; a dead holder's is taken" {
+  ready_site
+  stub_venv
+  enrolled kvm1
+  export STUB_SSH_OK=172.31.1.21
+  sleep 60 &
+  holder=$!
+  mkdir -p "$(STATE_SG)/run.lock"
+  echo "$holder" > "$(STATE_SG)/run.lock/pid"
+  run "$CIM" host apply kvm1 -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"another cim run is changing sg (pid $holder"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  run --separate-stderr "$CIM" host ls                    # a read: no lock
+  [ "$status" -eq 0 ]
+  run "$CIM" status
+  [ "$status" -eq 0 ]
+  kill "$holder"; wait "$holder" 2>/dev/null || true
+  # its holder gone: taken, and let go at the end
+  stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=0"
+  run "$CIM" host apply kvm1 -y
+  [ "$status" -eq 0 ]
+  [ ! -e "$(STATE_SG)/run.lock" ]
+}
+
+@test "events: an apply that passes is site.applied, one that fails site.failed, the gate's refusal site.blocked" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
+  unset ANFS_EVENTS
+  log() { cat "$XDG_STATE_HOME"/anfs/events/host/*.jsonl 2>/dev/null; }
+  # the gate: the cluster is not there
+  run "$CIM" network apply router -y
+  [ "$status" -eq 75 ]
+  [ "$(log | yq -p json -r 'select(.type == "io.anfs.site.blocked") | .subject')" = sg/network ]
+  [ "$(log | yq -p json -r 'select(.type == "io.anfs.site.blocked") | .data.below')" = cluster ]
+  ok_record cluster cluster
+  ok_record network router
+  run "$CIM" service apply telemetry -y
+  [ "$status" -eq 0 ]
+  e="$(log | yq -p json -o json -I0 'select(.type == "io.anfs.site.applied" and .subject == "sg/services/telemetry")')"
+  [ "$(yq -p json -r .data.layer <<< "$e")" = services ]
+  [ "$(yq -p json -r .data.entry <<< "$e")" = telemetry ]
+  [ "$(yq -p json -r .data.version <<< "$e")" = "$(sed -n 's/^version: *//p' "$BATS_TEST_DIRNAME/../package.yml")" ]
+  [[ "$(yq -p json -r .data.fingerprint <<< "$e")" =~ ^[0-9a-f]{16}$ ]]
+  STUB_TOFU_FAIL=apply run "$CIM" network apply router -y
+  [ "$status" -ne 0 ]
+  [ "$(log | yq -p json -r 'select(.type == "io.anfs.site.failed") | .subject')" = sg/network/router ]
+  # and off, nothing
+  n="$(log | wc -l)"
+  ANFS_EVENTS=off run "$CIM" service apply telemetry -y
+  [ "$(log | wc -l)" -eq "$n" ]
 }

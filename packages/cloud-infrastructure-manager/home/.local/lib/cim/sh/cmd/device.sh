@@ -9,9 +9,9 @@ complete_os() { local o; for o in $CIM_NODE_OSES; do echo "$o"; done; }
 
 cmd_device_discover() {
   cim_site
+  cim_site_lock
   cim_discover "${CLI_OPT[from]:-}"
-  anfs_json_on || [[ ! -t 1 ]] || echo "cim device list shows what was found and what to do next; cim host list, the hosts" >&2
-  if anfs_json_on; then cli_call "device list" ${CLI_OPT[site]:+--site "${CLI_OPT[site]}"}; fi
+  anfs_next "cim device list"
 }
 
 cmd_device_list() {
@@ -24,29 +24,32 @@ cmd_device_list() {
 }
 
 # A device by its name (defined) or its address (discovered): its STATUS and NEXT, and what
-# hosts.yml and the discovery say
+# hosts.yml and the discovery say; a detail view (lib/anfs/detail.sh), device list's keys first
 cmd_device_show() {
   local ref="$1" role os target row
   cim_require_yq
   cim_site
   cim_current_load
-  row="$(cim_device_rows | awk -F "$ANFS_US" -v r="$ref" '$2 == r' | head -n1)"
+  row="$(cim_device_rows | awk -F "$ANFS_US" -v r="$ref" '!found && $2 == r { print; found = 1 }')"
   [[ -n "$row" ]] || anfs_die "$SITE_NAME has no device $ref (cim device list)"
   local _k dev status next dmac ip vendor why entry
   IFS="$ANFS_US" read -r _k dev status next role os dmac ip target vendor entry why <<< "$row"
-  if anfs_json_on; then
-    anfs_result device "$dev" status "$status" next "$next" reason "$why" role "$role" os "$os" \
-      mac "$dmac" ip "$ip" target "$target" vendor "$vendor" entry "$entry"
-    return 0
+  anfs_field device "$dev"
+  anfs_field status "$status"
+  cim_detail_next "$next" "$why"
+  anfs_field role "$role"
+  anfs_field os "$os"
+  anfs_field mac "$dmac"
+  anfs_field ip "$ip"
+  anfs_field target "$target"
+  anfs_field vendor "$vendor"
+  anfs_field entry "$entry" "${entry:+cim ${entry% *} show ${entry#* }: not a device for hosts.yml}"
+  anfs_field reason "$why"
+  if [[ -z "$entry" && "$status" != discovered ]]; then
+    anfs_block --label "Defined ($(anfs_display "$SITE_INV/hosts.yml"))" definition \
+      "$(HOST="$dev" yq '.all.hosts[strenv(HOST)]' "$SITE_INV/hosts.yml")" --yaml
   fi
-  printf '%-9s %s\n' Device: "$dev" Status: "$status" Next: "${next:--}${why:+ ($why)}" Role: "${role:--}" OS: "${os:--}" \
-    MAC: "${dmac:--}" IP: "${ip:--}" Target: "${target:--}" Vendor: "${vendor:--}"
-  if [[ -n "$entry" ]]; then
-    printf '\nPut on the LAN by %s (cim %s show %s): not a device for hosts.yml\n' "$entry" "${entry% *}" "${entry#* }"
-  elif [[ "$status" != discovered ]]; then
-    printf '\nDefined (%s):\n' "$(anfs_display "$SITE_INV/hosts.yml")"
-    HOST="$dev" yq '.all.hosts[strenv(HOST)]' "$SITE_INV/hosts.yml" | sed 's/^/  /'
-  fi
+  anfs_detail
   cim_discover_note
 }
 
@@ -91,7 +94,7 @@ cmd_device_define() {
   if [[ -n "$ref" ]]; then
     local is_mac=false
     [[ ! "$ref" =~ ^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$ ]] || is_mac=true
-    drow="$(cim_network_rows | awk -F "$ANFS_US" -v r="$ref" -v m="${ref^^}" '$4 == r || toupper($3) == m { print; exit }')"
+    drow="$(cim_network_rows | awk -F "$ANFS_US" -v r="$ref" -v m="${ref^^}" '!found && ($4 == r || toupper($3) == m) { print; found = 1 }')"
     if [[ -n "$drow" ]]; then
       IFS="$ANFS_US" read -r device dstatus mac current _ <<< "$drow"
       [[ "$dstatus" != published ]] \
@@ -151,23 +154,22 @@ cmd_device_define() {
   fi
 
   # The plan
-  if ! anfs_json_on; then
-    if $declared; then
-      echo "Fill in $name's definition in $(anfs_display "$SITE_INV/hosts.yml")${current:+ (now at $current)}:"
-    else
-      echo "Define in $(anfs_display "$SITE_INV/hosts.yml")${current:+ (the device now at $current)}:"
-      printf '  %s:\n' "$name"
-    fi
-    local i
-    for (( i = 0; i < ${#changes[@]}; i += 2 )); do
-      [[ -z "${changes[i+1]}" ]] || printf '    %s: %s\n' "${changes[i]}" "$(cim_hosts_scalar "${changes[i+1]}")"
-    done
-    for w in ${ADD_WARNINGS[@]+"${ADD_WARNINGS[@]}"}; do anfs_warn "$w"; done
+  if $declared; then
+    anfs_info "Fill in $name's definition in $(anfs_display "$SITE_INV/hosts.yml")${current:+ (now at $current)}:"
+  else
+    anfs_info "Define in $(anfs_display "$SITE_INV/hosts.yml")${current:+ (the device now at $current)}:"
+    anfs_info "  $name:"
   fi
+  local i
+  for (( i = 0; i < ${#changes[@]}; i += 2 )); do
+    [[ -z "${changes[i+1]}" ]] || anfs_info "    ${changes[i]}: $(cim_hosts_scalar "${changes[i+1]}")"
+  done
+  for w in ${ADD_WARNINGS[@]+"${ADD_WARNINGS[@]}"}; do anfs_warn "$w"; done
   if $dry; then
     anfs_result device "$name" mac "${mac:-$dmac}" target "$target" role "${role:-}" os "${os:-}" install_disk "${disk:-${ddisk:-}}" current "$current" action "would define"
     return 0
   fi
+  cim_site_lock
   anfs_confirm "this changes the site's hosts.yml" "$($declared && echo "Fill in $name?" || echo "Define $name?")"
 
   if $declared; then
@@ -187,7 +189,8 @@ cmd_device_define() {
   done
   cim_host_log_event "$name" "$($declared && echo "filled in" || echo defined): $said"
   anfs_result device "$name" mac "${mac:-$dmac}" target "$target" role "${role:-}" os "${os:-}" install_disk "${disk:-${ddisk:-}}" current "$current" action "$($declared && echo filled || echo defined)"
-  anfs_json_on || echo "$($declared && echo Filled in || echo Defined) $name. cim device list shows it and its next step; commit $(anfs_display "$SITE_INV/hosts.yml")." >&2
+  anfs_item "$name" "$($declared && echo "filled in" || echo defined)" "commit $(anfs_display "$SITE_INV/hosts.yml")"
+  anfs_next "cim device list"
 }
 
 # A node's OS, from the boot media: its preseed made (media.yml), then the operator boots it from
@@ -231,6 +234,7 @@ cmd_device_prepare() {
   local host="$1" erase="${CLI_OPT[erase]:-false}" role
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_hosts_check "" "$host"
   role="$(HOST="$host" cim_yq '.all.hosts[strenv(HOST)].role' "$SITE_INV/hosts.yml")"
   [[ "$role" == node ]] || cli_usage_err "prepare is a node's (an unattended Debian, from the boot media): $host is a $role"
@@ -249,6 +253,7 @@ cmd_device_enroll() {
   local host role os ip user become=false
   cim_require_yq
   cim_site
+  cim_site_lock
   CIM_RUN_WHAT="enroll" cim_hosts_check "node pikvm truenas backplane" "$@"
   cim_ansible_ready
   cim_discover_ensure
@@ -291,7 +296,7 @@ cmd_device_enroll() {
       || anfs_die "pikvm copy-id could not put the site's key on $host"
   done
   CIM_RECORD=enroll CIM_BECOME="$become" cim_playbook enroll "enroll-$(cim_limit "$@" | tr , -)" -l "$(cim_limit "$@")"
-  anfs_json_on || echo "Enrolled $*: hosts now (cim host list). Next: cim host apply $*" >&2
+  anfs_next "cim host apply $*"
 }
 
 # Out of hosts.yml: its block, its record, its host key (its log stays, its history). Only once
@@ -301,6 +306,7 @@ cmd_device_remove() {
   local dev="$1" target addr
   cim_require_yq
   cim_site
+  cim_site_lock
   cim_hosts_check "" "$dev"
   if grep -qxF -- "$dev" <<< "$(cim_cluster_members)"; then
     anfs_die "$dev is a member of the cluster (cluster.yml): take it out there, cim cluster plan, cim cluster apply, then remove it"
@@ -320,6 +326,6 @@ cmd_device_remove() {
   done
   cim_ssh_config_write
   cim_host_log_event "$dev" "removed: out of hosts.yml, its record and its host key forgotten (this log is kept)"
+  anfs_item "$dev" removed "commit $(anfs_display "$SITE_INV/hosts.yml")"
   anfs_result device "$dev" action removed
-  anfs_json_on || echo "Removed $dev: commit $(anfs_display "$SITE_INV/hosts.yml")." >&2
 }

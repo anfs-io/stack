@@ -52,9 +52,9 @@ cim_discover() {
 cim_discover_ensure() {
   cim_discover_fresh && return 0
   if [[ -f "$SITE_DISCOVERED" ]]; then
-    echo "The discovery is $(cim_age "$SITE_DISCOVERED") old: discovering again first" >&2
+    anfs_note "the discovery is $(cim_age "$SITE_DISCOVERED") old: discovering again first"
   else
-    echo "$SITE_NAME has not been discovered yet: discovering first" >&2
+    anfs_note "$SITE_NAME has not been discovered yet: discovering first"
   fi
   cim_discover ""
 }

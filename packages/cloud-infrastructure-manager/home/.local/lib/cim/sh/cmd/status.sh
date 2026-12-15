@@ -6,25 +6,26 @@
 # of the hosts: no play, no plan. Sourced by bin/cim only (not cim.sh); functions only.
 
 # One layer's row from its entries' STATUS: L_STATUS (the worst of them; none when it declares
-# nothing), L_COUNTS (JSON), L_NEXT and L_WHY (the first entry's NEXT that is one), L_ENTRIES
-# (JSON), L_NAMES (the entries, for the summary). Reads "<entry>\x1f<status>\x1f<next>\x1f<why>" lines.
+# nothing), L_COUNTS ("<status>\t<count>" lines, worst first), L_ENTRIES (TSV with a header:
+# entry, status, next), L_NEXT and L_WHY (the first entry's NEXT that is one), L_NAMES (the
+# entries, for the summary). Reads "<entry>\x1f<status>\x1f<next>\x1f<why>" lines.
 cim_status_fold() {
   local e st cmd why s order="failed invalid missing changed enrolled pending ok"
   local -A count=() names=()
-  L_STATUS=none L_COUNTS="" L_NEXT="" L_WHY="" L_ENTRIES="" L_NAMES=""
+  L_STATUS=none L_COUNTS="" L_NEXT="" L_WHY="" L_ENTRIES=$'entry\tstatus\tnext' L_NAMES=""
   while IFS=$'\x1f' read -r e st cmd why; do
     [[ -n "$e" ]] || continue
     count[$st]=$(( ${count[$st]:-0} + 1 ))
     names[$st]+="${names[$st]:+ }$e"
     L_NAMES+="${L_NAMES:+ · }$e"
     [[ -n "$L_NEXT" || -z "$cmd" || "$cmd" == - ]] || { L_NEXT="$cmd" L_WHY="$why"; }
-    L_ENTRIES+="${L_ENTRIES:+,}{\"entry\":$(cim_json_str "$e"),\"status\":$(cim_json_str "$st"),\"next\":$(cim_json_str "$cmd")}"
+    L_ENTRIES+=$'\n'"${e//$'\t'/ }"$'\t'"$st"$'\t'"${cmd//$'\t'/ }"
   done
   L_SUMMARY=""
   for s in $order; do
     [[ -n "${count[$s]:-}" ]] || continue
     [[ "$L_STATUS" != none ]] || L_STATUS="$s"
-    L_COUNTS+="${L_COUNTS:+,}$(cim_json_str "$s"):${count[$s]}"
+    L_COUNTS+="${L_COUNTS:+$'\n'}$s"$'\t'"${count[$s]}"
   done
   # the summary: each STATUS's count, the entries named when they need something
   for s in ok enrolled pending changed failed invalid missing; do
@@ -32,6 +33,17 @@ cim_status_fold() {
     L_SUMMARY+="${L_SUMMARY:+ · }${count[$s]} $s"
     [[ "$s" == ok ]] || L_SUMMARY+=" (${names[$s]// /, })"
   done
+}
+
+# A layer of status --json, one JSON object, built by yq: <layer> <status> <summary> <next>
+# <why>, with <counts> ("<status>\t<n>" lines) and <entries> (TSV with a header); "" is null
+cim_status_layer_json() {
+  LAYER="$1" ST="$2" SUM="$3" NX="$4" WHY="$5" COUNTS="$6" ENTRIES="$7" yq -n -o=json -I=0 '{
+    "layer": strenv(LAYER), "status": strenv(ST), "summary": strenv(SUM),
+    "counts": (strenv(COUNTS) | split("\n") | map(select(. != "") | split("\t") | {(.[0]): (.[1] | to_number)})
+               | .[] as $c ireduce({}; . * $c)),
+    "next": (strenv(NX) | select(. != "") // null), "reason": (strenv(WHY) | select(. != "") // null),
+    "entries": (strenv(ENTRIES) | from_tsv | map(.next |= (select(. != "") // null)))}'
 }
 
 cmd_status() {
@@ -68,9 +80,11 @@ cmd_status() {
   local dstatus=ok
   [[ -z "$first_device" ]] || dstatus=pending
   rows+=("devices"$'\x1f'"$dstatus"$'\x1f'"$dsum"$'\x1f'"${first_device:--}")
-  layers_json+="{\"layer\":\"devices\",\"status\":$(cim_json_str "$dstatus"),\"summary\":$(cim_json_str "$dsum")"
-  layers_json+=",\"counts\":{\"enrolled\":${dc[enrolled]:-0},\"unmanaged\":${dc[unmanaged]:-0},\"pending\":${dc[pending]:-0},\"unknown\":${dc[unknown]:-0}}"
-  layers_json+=",\"next\":$(cim_json_str "$first_device"),\"reason\":$(cim_json_str "$first_why"),\"entries\":[]}"
+  if anfs_json_on; then
+    layers_json+="$(cim_status_layer_json devices "$dstatus" "$dsum" "$first_device" "$first_why" \
+      "$(printf '%s\t%s\n' enrolled "${dc[enrolled]:-0}" unmanaged "${dc[unmanaged]:-0}" pending "${dc[pending]:-0}" unknown "${dc[unknown]:-0}")" \
+      $'entry\tstatus\tnext')"$'\n'
+  fi
 
   # the layers, in order; one whose layer below is not ok is blocked, unless it is ok itself
   local -a lines=()
@@ -118,8 +132,7 @@ cmd_status() {
     [[ "$L_STATUS" == ok ]] || below_ok=false
     [[ -n "$next" || -z "$lnext" ]] || { next="$lnext" why="$lwhy"; }
     rows+=("$layer"$'\x1f'"$L_STATUS"$'\x1f'"$summary"$'\x1f'"${lnext:--}")
-    layers_json+=",{\"layer\":$(cim_json_str "$layer"),\"status\":$(cim_json_str "$L_STATUS"),\"summary\":$(cim_json_str "$summary")"
-    layers_json+=",\"counts\":{$L_COUNTS},\"next\":$(cim_json_str "$lnext"),\"reason\":$(cim_json_str "$lwhy"),\"entries\":[$L_ENTRIES]}"
+    ! anfs_json_on || layers_json+="$(cim_status_layer_json "$layer" "$L_STATUS" "$summary" "$lnext" "$lwhy" "$L_COUNTS" "$L_ENTRIES")"$'\n'
   done
 
   # the one next thing: the site's own steps first, then the lowest layer's, then the devices'
@@ -136,10 +149,15 @@ cmd_status() {
   fi
 
   if anfs_json_on; then
-    printf '{"site":%s,"name":%s,"from":%s,"discovered":%s,"discovered_age":%s,"key_source":%s,"key":%s,"key_authorized":%s,"agent":%s,"agent_left":%s,"layers":[%s],"next":%s,"reason":%s}\n' \
-      "$(cim_json_str "$SITE_NAME")" "$(cim_json_str "$name")" "$(cim_json_str "$SITE_FROM")" "$([[ -n "$age" ]] && echo true || echo false)" "$(cim_json_str "$age")" \
-      "$(cim_json_str "$KEY_SOURCE")" "$(cim_json_str "$KEY_FP")" "$KEY_AUTHORIZED" "$(cim_json_str "$agent")" "$left" \
-      "$layers_json" "$(cim_json_str "$next")" "$(cim_json_str "$why")"
+    # one object, built by yq from the values: the site's own state, the layers, the one next
+    S="$SITE_NAME" N="$name" F="$SITE_FROM" AGE="$age" KS="$KEY_SOURCE" KF="$KEY_FP" KA="$KEY_AUTHORIZED" \
+      AG="$agent" LEFT="$left" LAYERS="$layers_json" NX="$next" WHY="$why" yq -n -o=json -I=0 '{
+        "site": strenv(S), "name": (strenv(N) | select(. != "") // null), "from": strenv(F),
+        "discovered": (strenv(AGE) != ""), "discovered_age": (strenv(AGE) | select(. != "") // null),
+        "key_source": strenv(KS), "key": (strenv(KF) | select(. != "") // null), "key_authorized": (strenv(KA) == "true"),
+        "agent": strenv(AG), "agent_left": (strenv(LEFT) | to_number),
+        "layers": (strenv(LAYERS) | split("\n") | map(select(. != "") | from_yaml)),
+        "next": (strenv(NX) | select(. != "") // null), "reason": (strenv(WHY) | select(. != "") // null)}'
     return 0
   fi
   local keysay agentsay

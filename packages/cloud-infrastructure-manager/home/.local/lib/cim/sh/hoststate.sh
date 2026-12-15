@@ -20,10 +20,55 @@
 #               now), or it is not at its target                          ssh-keygen -R (forget its key)
 # Sourced by cim.sh; functions only.
 
-# A fingerprint of a host's entry in hosts.yml
+# A host's fingerprint: everything its apply converges it from, so a change to any of it marks
+# the host changed. Its entry in hosts.yml; the group_vars its groups read (all, its role's, its
+# os's, storage_network for a node or a nas: zz-groups.yml's) and its host_vars; cim's version;
+# and cim's plays and roles (lib/cim/ansible: which of them reach a host is the plays' to say,
+# so all of them count). Upgrading cim marks every host changed: its next apply is the new
+# version's.
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_host_fp() {
+  local host="$1" role os g f
+  role="$(H="$host" cim_yq '.all.hosts[strenv(H)].role' "$SITE_INV/hosts.yml")"
+  os="$(H="$host" cim_yq '.all.hosts[strenv(H)].os' "$SITE_INV/hosts.yml")"
+  [[ -n "${CIM_PLAYS_FP:-}" ]] || CIM_PLAYS_FP="$(cim_plays_fp)"
+  {
+    printf 'entry '; H="$host" yq -o=json -I=0 '.all.hosts[strenv(H)]' "$SITE_INV/hosts.yml"
+    for g in all ${role:+"$role"} ${os:+"$os"} $([[ "$role" != node && "$role" != nas ]] || echo storage_network); do
+      cim_vars_files "$SITE_INV/group_vars/$g"
+    done
+    cim_vars_files "$SITE_INV/host_vars/$host"
+    printf 'cim %s\nplays %s\n' "${CIM_VERSION:-}" "$CIM_PLAYS_FP"
+  } | sha256sum | cut -c1-16
+}
+
+# A host's entry in hosts.yml alone, fingerprinted (the cluster's fingerprint is made of these)
+cim_host_entry_fp() {
   H="$1" yq -o=json -I=0 '.all.hosts[strenv(H)]' "$SITE_INV/hosts.yml" | sha256sum | cut -c1-16
+}
+
+# The files of an Ansible vars name (<dir>/<name>: <name>.yml, <name>.yaml, or a directory of
+# them), each as "file <name>" then its contents; nothing when there is none
+cim_vars_files() {
+  local f
+  for f in "$1.yml" "$1.yaml"; do
+    [[ -f "$f" ]] || continue
+    printf 'file %s\n' "${f##*/}"
+    cat "$f"
+  done
+  [[ -d "$1" ]] || return 0
+  while IFS= read -r f; do
+    printf 'file %s\n' "${f#"$1"/}"
+    cat "$f"
+  done < <(find "$1" -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+}
+
+# cim's plays and roles, hashed (lib/cim/ansible: every playbook, role, template and filter)
+cim_plays_fp() {
+  local d="$CIM_LIB_DIR/ansible"
+  [[ -d "$d" ]] || { echo none; return 0; }
+  ( cd "$d" && find . -type f ! -path '*/__pycache__/*' ! -name '*.pyc' ! -name '.gitignore' | LC_ALL=C sort |
+      while IFS= read -r f; do printf 'file %s\n' "$f"; cat "$f"; done ) | sha256sum | cut -c1-16
 }
 
 # True when the host has been enrolled (a host, not a device)
@@ -63,14 +108,16 @@ cim_hosts_record() {
       enroll:ok)
         cim_record_forget hosts "$host"
         cim_record_put hosts "$host" enrolled "$(cim_host_fp "$host")"
-        cim_host_log_event "$host" "enrolled: its record starts afresh (a host now)" ;;
-      enroll:*) ;;
-      apply:ok) cim_record_apply hosts "$host" passed "$(cim_host_fp "$host")"; cim_record_verify hosts "$host" passed ;;
-      apply:*) cim_record_apply hosts "$host" failed ;;
-      verify:ok) cim_record_verify hosts "$host" passed ;;
-      verify:*) cim_record_verify hosts "$host" failed ;;
-      update:ok) cim_record_update "$host" passed ;;
-      update:*) cim_record_update "$host" failed ;;
+        cim_host_log_event "$host" "enrolled: its record starts afresh (a host now)"
+        anfs_item "host $host" enrolled ;;
+      enroll:*) anfs_item "host $host" failed "cim host log $host --failed" ;;
+      apply:ok) cim_record_apply hosts "$host" passed "$(cim_host_fp "$host")"; cim_record_verify hosts "$host" passed
+                anfs_item "host $host" applied ;;
+      apply:*) cim_record_apply hosts "$host" failed; anfs_item "host $host" failed "cim host log $host --failed" ;;
+      verify:ok) cim_record_verify hosts "$host" passed; anfs_item "host $host" verified ;;
+      verify:*) cim_record_verify hosts "$host" failed; anfs_item "host $host" failed "cim host log $host --failed" ;;
+      update:ok) cim_record_update "$host" passed; anfs_item "host $host" updated ;;
+      update:*) cim_record_update "$host" failed; anfs_item "host $host" failed "cim host log $host --failed" ;;
     esac
   done < <(cim_recap "$log")
 }

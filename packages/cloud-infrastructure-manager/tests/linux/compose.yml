@@ -1,0 +1,20 @@
+# cim's test bench (Linux): a pcm project. cim's suite is Linux-only (ip, GNU date and stat), so
+# on a Mac it runs here, against the sources this file sits in (mounted read-only) and core's
+# libraries from the installed core source. pcm help projects; podman compose runs it as is.
+#
+#   cd packages/cloud-infrastructure-manager/tests/linux
+#   pcm run cim                                    # the whole suite (bats, then the kinds' tofu test)
+#   pcm run cim -- bats -f 'site show' packages/cloud-infrastructure-manager/tests
+#   pcm rm cim-tests/cim                           # the containers; the image stays
+name: cim-tests
+services:
+  cim:
+    image: localhost/cim-tests:latest
+    build: {context: ., dockerfile: Containerfile}
+    volumes:
+      - ../../../..:/src/stack:ro
+      - ${HOME}/.local/share/anfs/sources/core:/src/core:ro
+    environment:
+      ANFS_TEST_LIB: /src/core/packages/anfs/home/.local/lib/anfs
+    working_dir: /src/stack
+    command: ["packages/cloud-infrastructure-manager/tests/linux/run"]

@@ -74,7 +74,7 @@ cim_discover_hosts() (
   }
 
   if [[ -n "$from" ]]; then
-    echo "Reading saved nmap output $(anfs_display "$from")" >&2
+    anfs_note "reading saved nmap output $(anfs_display "$from")"
     exec 3< "$from"
   else
     local -a sudo=()
@@ -82,7 +82,7 @@ cim_discover_hosts() (
       sudo=(sudo)
       sudo -v || anfs_die "nmap's ARP scan needs root: sudo was refused"
     fi
-    echo "Scanning $network on $iface" >&2
+    anfs_note "scanning $network on $iface"
     printf '$ %s\n' "${sudo[*]:+${sudo[*]} }nmap -sn -PR $network" >&2
     exec 3< <("${sudo[@]}" nmap -sn -PR "$network")
   fi
@@ -106,5 +106,5 @@ cim_discover_hosts() (
   chmod 644 "$tmp"   # mktemp makes it 0600
   mv "$tmp" "$output"
   trap - EXIT
-  echo "Found $found known and $unknown unknown device(s); wrote $(anfs_display "$output")" >&2
+  anfs_info "Found $found known and $unknown unknown device(s); wrote $(anfs_display "$output")"
 )

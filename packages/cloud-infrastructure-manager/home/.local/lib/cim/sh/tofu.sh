@@ -138,7 +138,7 @@ cim_tofu_run() {
     rc=${PIPESTATUS[0]}
   else
     TF_IN_AUTOMATION=1 TF_PLUGIN_CACHE_DIR="$CIM_PLUGINS" \
-      "${TOFU[@]}" -chdir="$WD" "$@" 2>&1 | tee >(sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log")
+      "${TOFU[@]}" -chdir="$WD" "$@" 2>&1 | tee >(sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log") >&"$(cim_out_fd)"
     rc=${PIPESTATUS[0]}
     wait "$!" 2>/dev/null || true
   fi
@@ -188,6 +188,17 @@ cim_tofu_plan() {
     PLAN_ADD="${BASH_REMATCH[1]}" PLAN_CHANGE="${BASH_REMATCH[2]}" PLAN_DESTROY="${BASH_REMATCH[3]}"
   fi
   printf '%s %s %s %s\n' "$FP" "$PLAN_ADD" "$PLAN_CHANGE" "$PLAN_DESTROY" > "$WD/tfplan.fp"
+}
+
+# The changes a saved plan (<file> in the run directory) holds, one per line, "<actions>
+# <address>" (create, update, delete, delete,create ...; no-op and read left out), sorted;
+# non-zero when it does not read
+cim_tofu_changes() {
+  local json
+  cim_tofu_cmd
+  json="$(TF_IN_AUTOMATION=1 "${TOFU[@]}" -chdir="$WD" show -json "$1" 2>/dev/null)" || return 1
+  yq -p=json -r '(.resource_changes // [])[] | select((.change.actions | join(",")) as $a | $a != "no-op" and $a != "read")
+    | (.change.actions | join(",")) + " " + .address' <<< "$json" | LC_ALL=C sort
 }
 
 # True when the entry has a saved plan made from what it is made of now (cim_tofu_render
