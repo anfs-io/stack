@@ -1,8 +1,13 @@
-version: 0.1.9
+version: 0.1.10
 author: rjayroach
 description: Neovim, with ripgrep, the tree-sitter CLI (builds parsers) and its plugin config
 categories: [pde]
 brew: [neovim, ripgrep, tree-sitter-cli]
+# avante's native libraries are built with cargo and make (lazy spec build = "make")
+depends: [rust]
+system:
+  debian: [build-essential]
+  fedora: [gcc, make]
 # avante's key (its scoped name, read before ANTHROPIC_API_KEY); stack/fnox wraps nvim with it
 meta:
   fnox:

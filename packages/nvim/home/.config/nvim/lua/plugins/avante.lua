@@ -2,7 +2,7 @@ return {
   "yetone/avante.nvim",
   event = "VeryLazy",
   lazy = false,
-  -- A release, so the prebuilt native libraries (see build) match the Lua code.
+  -- A release, so the native libraries (see build) match the Lua code.
   tag = "v0.5.0",
   opts = {
   ---@alias Provider "claude" | "openai" | "azure" | "gemini" | "cohere" | "copilot" | string
@@ -118,10 +118,9 @@ return {
   },
     -- add any opts here
   },
-  -- Download avante's prebuilt native libraries for this version (no Rust toolchain needed).
-  build = function()
-    require("avante.api").build({ source = false })
-  end,
+  -- Build avante's native libraries with cargo (the rust package): the prebuilt macOS ones link
+  -- libiconv from /nix/store and do not load.
+  build = "make",
   dependencies = {
     "stevearc/dressing.nvim",
     "nvim-lua/plenary.nvim",

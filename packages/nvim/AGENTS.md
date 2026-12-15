@@ -6,7 +6,7 @@ here needs the package installed again (`ppm install -f nvim`) before nvim sees 
 ## Layout
 
 ```
-package.yml                      brew deps (neovim, ripgrep, tree-sitter-cli), meta.fnox.wrap (avante's key); bump version: on change
+package.yml                      brew deps (neovim, ripgrep, tree-sitter-cli), depends: rust (avante's build), meta.fnox.wrap (avante's key); bump version: on change
 install.sh                       post_install: Lazy! sync, then TSInstallWait (parsers built)
 README.md                        for the person using the editor (see "The README")
 home/.config/nvim/
