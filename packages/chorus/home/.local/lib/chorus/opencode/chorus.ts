@@ -30,9 +30,9 @@
  * The session's directory: the session's own location (ctx.session.get; OpenCode 2 has a cd tool,
  * so it can move), else ctx.location.directory (where this plugin instance was loaded).
  *
- * Cheap where it does nothing: no chorus process unless chorus's projects directory
- * (CHORUS_CONFIG_HOME, else XDG_CONFIG_HOME/chorus, else ~/.config/chorus) holds a project file,
- * and, for an edit, the path is in a git work tree (a walk up for .git). chorus runs with
+ * Cheap where it does nothing: no chorus process unless chorus's cache of its projects
+ * (CHORUS_CACHE_HOME, else XDG_CACHE_HOME/chorus, else ~/.cache/chorus: projects.tsv) lists one, or
+ * there is none yet, and, for an edit, the path is in a git work tree (a walk up for .git). chorus runs with
  * spawnSync (Bun has node:child_process), an argument array (no shell) and a 5 s timeout. No
  * dependency beyond Node's (the types' import is erased). Bash commands are not inspected: a shell
  * `git commit` on main is not checked.
@@ -62,15 +62,18 @@ function home(): string {
 	return process.env.HOME || os.homedir();
 }
 
-// chorus's projects directory holds a project file
+// chorus may have a project here: its cache of the projects it found lists one, or there is no
+// cache yet (chorus finds them, and writes it)
 function hasProjects(): boolean {
 	const env = process.env;
-	const base = env.CHORUS_CONFIG_HOME || path.join(env.XDG_CONFIG_HOME || path.join(home(), ".config"), "chorus");
+	const base = env.CHORUS_CACHE_HOME || path.join(env.XDG_CACHE_HOME || path.join(home(), ".cache"), "chorus");
+	let text: string;
 	try {
-		return fs.readdirSync(path.join(base, "projects")).some((n) => n.endsWith(".yml"));
+		text = fs.readFileSync(path.join(base, "projects.tsv"), "utf8");
 	} catch {
-		return false;
+		return true;
 	}
+	return text.split("\n").some((l) => l !== "" && !l.startsWith("#"));
 }
 
 // <p>, or the nearest directory above it that exists, is in a git work tree (a .git there or above)
@@ -214,7 +217,7 @@ function couldNot(abs: string, e: any): string {
 
 // `chorus brief` of <dir>; null outside every project, or when chorus cannot say
 function brief(dir: string): string | null {
-	if (!dir || !hasProjects()) return null;
+	if (!dir) return null;
 	try {
 		const out = chorus(["brief", "--", dir]).trim();
 		return out || null;
@@ -263,7 +266,7 @@ async function setup(ctx: any) {
 			if (!sid || !Array.isArray(event.system)) return;
 			let b = briefs.get(sid);
 			if (b === undefined) {
-				b = hasProjects() ? brief(await dirOf(sid)) : null;
+				b = brief(await dirOf(sid));
 				briefs.set(sid, b);
 			}
 			if (b) event.system.push({ type: "text", text: b });

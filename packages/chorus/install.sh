@@ -1,7 +1,7 @@
 # stack/chorus
 #
 # Installs chorus (~/.local/bin/chorus), an agent-first project manager (units/chorus.md): the
-# projects it manages (~/.config/chorus/projects/, the person's), whether a path in one may be
+# projects it finds (each defined in its docs repo by chorus.yml), whether a path in one may be
 # changed now (chorus check), what an agent should know on starting there (chorus brief), and the
 # person's way past the guard (chorus skip). It still lists chorus documents (chorus ls, show), as
 # it did in stack/obsidian.
@@ -14,8 +14,8 @@
 # runs after the unstow. Install a harness later (ppm install stack/claude, stack/opencode,
 # stack/pi) and run `chorus hooks install` again.
 #
-# ~/.config/chorus/chorus.env (the report's settings) is linked; nothing else is written into
-# ~/.config/chorus: a project is the person's to declare (chorus project add). `chorus timer install`
+# ~/.config/chorus/chorus.env (the settings) is linked; nothing else is written into
+# ~/.config/chorus: a project is declared in its docs repo (chorus.yml). `chorus timer install`
 # (the daily reports) is the person's to run: an install loads no timer.
 #
 # chorus-notify (chorus notify: the bus's events from every host as OS notifications) is a user
@@ -30,12 +30,13 @@ post_install() {
   if [[ -f "${NATS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/nats}/port" ]]; then
     _chorus notify install || ppm_fail "stack/chorus could not write chorus-notify (above): fix that, then chorus notify install" || true
   fi
-  user_message "chorus manages no project until you declare one:\n" \
-               "  chorus project add <name> --source <docs dir> --repo <clone>... [--level warn]"
+  user_message "chorus finds a project in its docs repo (chorus.yml; chorus project list). To declare one:\n" \
+               "  chorus project add <name> --source <repo id> --repo <id>... [--level warn]\n" \
+               "A ~/.config/chorus/projects/<name>.yml of chorus 0.10 is no longer read: chorus project import <name>"
 }
 
 post_remove() {
   _chorus hooks remove || true
   _chorus notify remove || true
-  user_message "Left in place: ~/.config/chorus/projects (your projects) and \$XDG_STATE_HOME/chorus (the skips' record)."
+  user_message "Left in place: each docs repo's chorus.yml (your projects) and \$XDG_STATE_HOME/chorus (the skips' record)."
 }

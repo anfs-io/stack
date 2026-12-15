@@ -147,7 +147,7 @@ setup() { chorus_setup; }
   [ "$status" -eq 1 ]
 }
 
-@test "the cache: built once, read after; rebuilt when a project file or the directory changes" {
+@test "the cache: built once, read after; found again when a chorus.yml changes or goes" {
   governed
   chorus check repo/f >/dev/null || true
   [ -f .cache/chorus/projects.tsv ]
@@ -164,12 +164,53 @@ setup() { chorus_setup; }
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\nlevel: warn\n"
   run chorus check repo/f
   [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning:"* ]]
-  # the project removed: not governed
+  # the project removed (its chorus.yml deleted): not governed
   touch -t 200001010000 .cache/chorus/projects.tsv
-  rm .config/chorus/projects/anfs.yml
-  touch -t 203001010000 .config/chorus/projects
+  rm docs/chorus.yml
   run chorus check repo/f
   [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "the cache: found again when what it was found from changes (stats only, no wsm or anfs while fresh)" {
+  governed
+  chorus check repo/f >/dev/null || true
+  # fresh: neither list is asked for (a wsm and an anfs that only say they ran)
+  mv "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/bin.stubs"
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  for c in wsm anfs; do
+    printf '#!/bin/sh\necho %s >> "%s/lists.log"; exit 1\n' "$c" "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/$c"
+    chmod +x "$BATS_TEST_TMPDIR/bin/$c"
+  done
+  run chorus check repo/f
+  [ "$status" -eq 1 ]
+  [ ! -f "$BATS_TEST_TMPDIR/lists.log" ]
+  rm -r "$BATS_TEST_TMPDIR/bin"
+  mv "$BATS_TEST_TMPDIR/bin.stubs" "$BATS_TEST_TMPDIR/bin"
+  # a source added (anfs src add writes its list): found again
+  touch -t 200001010000 .cache/chorus/projects.tsv
+  mkdir -p .config/anfs && printf 'x\n' > .config/anfs/user.list
+  run chorus check repo/f
+  [ "$status" -eq 1 ]
+  grep -q '^#w .*/.config/anfs/user.list$' .cache/chorus/projects.tsv
+  # a space's repository cloned: its space's directory changes, found again; a new clone with a
+  # chorus.yml is a project
+  mkdir -p spaces/acme
+  repo spaces/acme/docs
+  printf 'name: acme\nrepos: [acme/code]\n' > spaces/acme/docs/chorus.yml
+  repo spaces/acme/code
+  jq --arg h "$HOME" '. + [{repository: "acme/docs", space: "acme", path: "docs", dir: ($h + "/spaces/acme/docs")},
+    {repository: "acme/code", space: "acme", path: "code", dir: ($h + "/spaces/acme/code")}]' "$STUB/wsm.json" > "$STUB/w" && mv "$STUB/w" "$STUB/wsm.json"
+  touch -t 200001010000 .cache/chorus/projects.tsv
+  touch spaces
+  run chorus check spaces/acme/code/f --json
+  [ "$(jf "$output" .project)" = acme ]
+  [ "$(jf "$output" .verdict)" = block ]
+  grep -q "^#w $HOME/spaces/acme/docs/chorus.yml$" .cache/chorus/projects.tsv
+  # its chorus.yml changed (a git pull): found again
+  touch -t 200001010000 .cache/chorus/projects.tsv
+  printf 'name: acme\nlevel: warn\nrepos: [acme/code]\n' > spaces/acme/docs/chorus.yml
+  run chorus check spaces/acme/code/f --json
+  [ "$(jf "$output" .verdict)" = warn ]
 }
 
 @test "usage: a path is required" {

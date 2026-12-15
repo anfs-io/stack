@@ -15,7 +15,7 @@
 # Needs chorus's own functions (_read_docs, _val, _projects_load, _locate, ...). The bash floor.
 
 FMT_VERSION=2
-# Ids as beads makes them (FORMAT.md 2.4): <prefix>-<hash>, the prefix the project's (its file's
+# Ids as beads makes them (FORMAT.md 2.4): <prefix>-<hash>, the prefix the project's (its chorus.yml's
 # prefix:, else its name), the hash lowercase base36, 4 characters, 5 past 500 items, 6 past 1500
 FMT_ALPHABET=0123456789abcdefghijklmnopqrstuvwxyz
 FMT_PREFIX_RE='^[a-z][a-z0-9]{0,11}$'
@@ -256,18 +256,15 @@ _fmt_progress_of() {
 
 # --- New ids ----------------------------------------------------------------------------------
 
-# The source's id prefix into FMT_PREFIX: the project file's prefix:, else the prefix every item
+# The source's id prefix into FMT_PREFIX: its chorus.yml's prefix:, else the prefix every item
 # has (when they agree), else the project's name, else the source directory's, made a prefix
 # (lowercase letters and digits, a letter first, at most 12)
 _fmt_prefix() {
   local p="" id
   local -A seen=()
   [[ -z "${FMT_PREFIX:-}" ]] || return 0
-  if [[ -n "$FMT_PI" ]]; then
-    p=$(yq -r '.prefix // ""' "${P_FILE[$FMT_PI]}" 2>/dev/null) || p=""
-    [[ -z "$p" || "$p" =~ $FMT_PREFIX_RE ]] ||
-      anfs_fail 1 "$(anfs_display "${P_FILE[$FMT_PI]}"): prefix: $p is not an id prefix (lowercase letters and digits, a letter first, at most 12)"
-  fi
+  # the project's chorus.yml's (checked when it was found: a bad one skips the project)
+  [[ -z "$FMT_PI" ]] || p="${P_PREFIX[$FMT_PI]}"
   if [[ -z "$p" ]]; then
     for id in "${ITEMS[@]}"; do seen[${id%-*}]=1; done
     [[ ${#seen[@]} -ne 1 ]] || p="${!seen[*]}"
@@ -372,6 +369,39 @@ _lint() { LINT+=("$1$US$2$US$3$US$4$US$5"); }
 # " <word> " in " <list> "
 _fmt_in() { [[ " $2 " == *" $1 "* ]]; }
 
+# The project's definition (FORMAT.md 2.6), [lint: project]: chorus.yml unreadable or wrong (the
+# project is skipped); each id it names that resolves to no repo here, an error naming it (a
+# source's alias anfs does not know, a wsm repository wsm does not, a path); one not cloned here, a
+# warning. A chorus.yml in a source anfs does not list: a warning (no project is found from it)
+_fmt_lint_project() {
+  local i pi="" u sev id why ln
+  local -a us
+  [[ -f "$FMT_SRC/chorus.yml" ]] || return 0
+  for i in "${!P_NAME[@]}"; do
+    if [[ "${P_SCANON[$i]}" == "$FMT_SRC" ]] ||
+       { _common_of "$FMT_SRC" && [[ -n "${P_SCOMMON[$i]}" && "$REPLY" == "${P_SCOMMON[$i]}" ]]; }; then
+      pi="$i"; break
+    fi
+  done
+  if [[ -z "$pi" ]]; then
+    _lint chorus.yml 0 project warning "this repo is not one anfs knows here (anfs src ls, wsm repo list): no project is found from it"
+    return 0
+  fi
+  [[ "${P_STATUS[$pi]}" == ok ]] || _lint chorus.yml 0 project error "${P_STATUS[$pi]}: the project is skipped"
+  [[ -n "${P_UNRES[$pi]}" ]] || return 0
+  IFS="$RS" read -ra us <<< "${P_UNRES[$pi]}"
+  for u in "${us[@]}"; do
+    sev="${u%% *}" u="${u#* }" id="${u%% *}" why="${u#* }"
+    ln=0
+    if [[ "$id" != - ]]; then
+      ln=$(grep -n -m1 -F -- "$id" "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0
+      _lint chorus.yml "$ln" project "$sev" "$id: $why"
+    else
+      _lint chorus.yml 0 project "$sev" "$why"
+    fi
+  done
+}
+
 # Every rule of FORMAT.md 10 over the source, into LINT (rows: file line rule severity message)
 _fmt_lint() {
   local f rel base stem id u key keys v i n st
@@ -379,6 +409,7 @@ _fmt_lint() {
   _fmt_load
   FMT_PREFIX=""
   _fmt_prefix
+  _fmt_lint_project
 
   # files and directories in units/ and items/
   shopt -s nullglob dotglob

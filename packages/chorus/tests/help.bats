@@ -23,11 +23,11 @@ setup() { chorus_setup; }
   run chorus hooks status --help
   [[ "$output" == *"STATUS is the adapter's state"* ]]
   run chorus project list --help
-  [[ "$output" == *"A project file that cannot be read is a warning"* ]]
+  [[ "$output" == *"A file that cannot be read is a warning"* ]]
   run chorus project add --help
-  [[ "$output" == *"Paths are made absolute"* ]]
+  [[ "$output" == *"never a path"* ]]
   run chorus project show --help
-  [[ "$output" == *"by which its worktrees are matched"* ]]
+  [[ "$output" == *"its worktrees are matched"* ]]
   run chorus skip list --help
   [[ "$output" == *"STATUS is live, ended"* ]]
 }

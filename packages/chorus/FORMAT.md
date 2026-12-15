@@ -26,6 +26,7 @@ Four rules carry the format:
 ```
 <source>/
   README.md                       what the project is; names "chorus-format: 2" on a line of its own
+  chorus.yml                      the project: its name, prefix, level and repos, by id (2.6)
   units/<unit>.md                 a unit (2.2)
   units/<unit>.<part>.<ext>       a unit's attachment (a README, an old log): MAY
   items/<id>-<slug>.md            an item: every piece of work (2.3)
@@ -133,9 +134,9 @@ not the plan's state.
 An id is `<prefix>-<hash>`, the shape beads gives its issues, so an item keeps one id if it is
 ever fed to beads (or carried into Linear as an external id):
 
-- **The prefix** is the project's: `prefix:` in chorus's project file
-  (`~/.config/chorus/projects/<name>.yml`), else the project's name; lowercase letters and digits,
-  a letter first, at most 12, no `-`. anfs's items are `anfs-7k3q`.
+- **The prefix** is the project's: `prefix:` in the source's `chorus.yml` (2.6), else the
+  project's name; lowercase letters and digits, a letter first, at most 12, no `-`. anfs's items
+  are `anfs-7k3q`.
 - **The hash** is lowercase base36 (`0-9a-z`), random, 4 characters while the source holds up to
   500 items, 5 up to 1500, then 6 (beads' adaptive lengths, at most 8). `chorus new item`
   allocates one and retries on a clash; nothing ever reuses one.
@@ -149,6 +150,39 @@ What happened, apart from the spec: `## Log` at the end of the item, or a siblin
 `## YYYY-MM-DD` (in the log file), newest first: what was done, deviations, decisions, commits
 named `repo@sha`. A new log file has no front matter (OKF's `log.md`); a log migrated from format
 1 keeps its own.
+
+### 2.6 The project: `chorus.yml`
+
+A source defines its project in `chorus.yml` at its root, versioned with the work: every host
+gets the same definition from `git pull`, and chorus *finds* the project, never registers it. It
+looks through the repositories anfs knows on the host, the sources (`anfs src ls`) and the
+installed spaces' repositories (`wsm repo list`); each with a `chorus.yml` is a project's source.
+
+```yaml
+name: anfs                      # required: the project's name (letters, digits, . _ -)
+prefix: anfs                    # optional: its items' id prefix (2.4); default the name
+level: block                    # optional: the guard's default, block | warn | off; default block
+repos:                          # what the project governs: ids, never paths
+  - core                        #   a source's alias (anfs src ls)
+  - anfs-dev/runtime            #   a wsm repository id, <space>/<path> (wsm repo list)
+report:
+  repos: [cnfs, anfs-dev/events]   # optional: read by its reports, never governed
+```
+
+- **Ids, never paths.** An id with a `/` is a wsm repository's, else a source's alias; each is
+  resolved through anfs (`anfs src ls`, `wsm repo list`), never by guessing a path. A repo is
+  governed with every worktree of its clone (its git common directory). The source itself is
+  governed only when `repos:` names it.
+- **[lint: project]** the file is YAML, a map; `name` a plain name; `prefix` an id prefix (2.4);
+  `level` block, warn or off; `repos` and `report.repos` lists of ids. A file that is not right is
+  an error and the project is skipped (elsewhere: a warning naming it). An id that names no repo
+  anfs knows here (no such source, no such wsm repository, a path) is an error naming it, and a
+  warning elsewhere; one known but not cloned on this host is a warning (it is not governed here
+  until it is).
+- **What is the machine's** is only the level: `CHORUS_LEVEL` (chorus's setting: `chorus config
+  set CHORUS_LEVEL='anfs=warn'`; a bare level is every project's) wins over the file's.
+- chorus 0.10's hand-written `~/.config/chorus/projects/<name>.yml` is not read:
+  `chorus project import <name>` writes its `chorus.yml`.
 
 ## 3. Decisions
 
@@ -295,11 +329,13 @@ id is the stable part, so a title change that renames the slug is a rename the l
 RULE SEVERITY MESSAGE`; `--json` an array of `{file, line, rule, severity, message}`. Exit 0
 clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter`, `type`, `id`,
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
-`marker`, `retired`, `link`, `decisions`, `items-list`, `unmerged` (the last only when the source
-belongs to a project chorus manages: it reads the project's repos).
+`marker`, `retired`, `link`, `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `unmerged`
+(the last only when the source belongs to a project chorus manages: it reads the project's repos).
 
 ## 11. Changes
 
+- **2**, 2026-12-16: the project is defined by the source's `chorus.yml` (2.6), its repos by id;
+  `[lint: project]`.
 - **2** (2026-12-15): items replace plans' directories and BACKLOG.md; `state` replaces status
   sentences; progress from git; random ids; three markers; `chorus lint`; GitHub issue forms
   (6.1).

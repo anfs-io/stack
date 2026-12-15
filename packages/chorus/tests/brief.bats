@@ -38,8 +38,8 @@ setup() { chorus_setup; }
   # a space's directory: ~/space holds the source (docs) directly
   mkdir space
   git init -q -b main space/docs
+  rm docs/chorus.yml
   project anfs "source: {path: ~/space/docs}\nrepos: [~/repo]\n"
-  touch -t 200001010000 .cache/chorus/projects.tsv
   run chorus brief space
   [[ "$output" == *"- Here: the directory that holds its source or a repo it governs."* ]]
 }

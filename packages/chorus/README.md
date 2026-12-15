@@ -4,15 +4,15 @@
 issues are for people, but it meets the agent where it works. It knows the projects it manages,
 tells an agent which project it is in when its session starts, and stops (or warns) a change to a
 governed repo's default branch at the agent's first edit, from whatever directory the session
-started in. Projects do not know chorus: there is no chorus file in a code repo; what chorus
-knows of a project is its own config.
+started in. Code repos do not know chorus: there is no chorus file in a code repo; a project is
+defined in its docs repo (its source), by `chorus.yml`, and chorus finds it.
 
 ```bash
-chorus project add anfs --source ~/spaces/anfs-dev/docs \
-  --repo ~/.local/share/anfs/sources/core --repo ~/.local/share/anfs/sources/stack
-chorus project list [--json]     # PROJECT LEVEL SOURCE REPOS
-chorus project show <name>|--repo <wsm repo id>   # its file, source, level, repos (with their git common directory)
-chorus project remove <name>     # deletes the file, nothing else
+chorus project list [--json]     # PROJECT LEVEL SOURCE REPOS: the projects found here
+chorus project show <name>|--repo <wsm repo id>   # its file, level, source, repos by id (each clone and its git common directory)
+chorus project add anfs --source anfs-dev/docs --repo core --repo anfs-dev/runtime   # writes the source's chorus.yml
+chorus project remove <name>     # deletes its chorus.yml, nothing else
+chorus project import <name> [-y|--keep]   # chorus 0.10's ~/.config/chorus/projects/<name>.yml → chorus.yml
 
 chorus check <path> [--json]     # may <path> be changed now: exit 1 for block
 chorus brief [dir]               # what an agent should know on starting in <dir>
@@ -30,34 +30,57 @@ chorus timer install|remove|status          # the daily reports' user timer (lau
 
 ## Projects
 
-One file per project, `~/.config/chorus/projects/<name>.yml` (CONFIG: written by the person, by
-hand or with `chorus project add`; nothing else writes there but ppm, which links `chorus.env`, the settings):
+A project is defined in its docs repo, by `chorus.yml` at its root (FORMAT.md 2.6), versioned
+with the work: every host gets it from `git pull`. Nothing is registered per machine.
 
 ```yaml
-source: {type: chorus, path: ~/spaces/anfs-dev/docs}   # where the work is written down
-repos:                                                  # what the project governs
-  - ~/.local/share/anfs/sources/core
-  - ~/.local/share/anfs/sources/stack
-level: block                                            # block (the default) | warn
-report:                                                 # optional: what its reports also read
-  repos: [~/.local/share/anfs/sources/cnfs]             # read-only, never governed (default none)
+name: anfs
+prefix: anfs                         # its items' ids (default: the name)
+level: block                         # block (the default) | warn | off: the guard's default
+repos: [core, stack, anfs-dev, anfs-dev/runtime]   # what it governs: ids, never paths
+report: {repos: [cnfs, anfs-dev/events]}           # read by its reports, never governed
 ```
 
-- `source.type` is `chorus` (the default format, and the only source chorus knows yet); chorus
-  reads nothing from it but its path, which the brief names.
-- A repo is named by a clone's path and matched by its **git common directory**, so every
-  worktree of a governed clone, wherever it is (`~/work/<job>/core`), is governed too. The source
-  is not governed unless it is also listed under `repos:`.
-- A file that cannot be read (not YAML, not a map, no source path, a level that is not `block` or
-  `warn`, a repo that is not a path) is a warning naming it, and that project is skipped; it never
+- **Found, not registered.** chorus looks through the repositories anfs knows on this host: the
+  sources (`anfs src ls --json`) and the installed spaces' repositories (`wsm repo list --json`).
+  Each with a `chorus.yml` at its root is a project's source; `--repo <wsm id>` and `--space`
+  address one from anywhere. Two of one name: the second is skipped, naming the first.
+- **Ids, never paths.** A repo is a source's alias (`core`) or a wsm repository id
+  (`anfs-dev/runtime`; one with a `/`), resolved through those two lists, never by guessing a
+  path. An id that names no repo (no such source or wsm repository, or a path) is a `chorus lint`
+  error naming it (rule `project`), and a warning from the other commands (not check's: the brief
+  names them); one known but not cloned on this host is a lint warning, and not governed here
+  until it is. A file that cannot be read (not YAML, not a map, no name, a level that is not
+  block, warn or off, a bad prefix) is a warning naming it, and that project is skipped; it never
   blocks anything.
+- A repo is matched by its **git common directory**, so every worktree of a governed clone,
+  wherever it is (`~/work/<job>/core`), is governed too. The source is not governed unless
+  `repos:` names it.
 - `report.repos` (optional, default none): repos the project's reports read too (their commits
   and version bumps, as a governed repo's), without governing them: `check` never blocks there.
-  A sibling product, or a spec's own repo. Read only by `report` and `project show` (one yq), so
-  never by `check` or `brief`; a value that is not a list of paths is a warning, and none is read.
-- The files are read by yq once into `$XDG_CACHE_HOME/chorus/projects.tsv`, rebuilt when the
-  directory or a file is newer, or a listed repo that was not a git repository has become one.
-  `check` and `brief` read only that.
+- **Per machine, only the level.** `CHORUS_LEVEL`, chorus's setting (`chorus config set
+  CHORUS_LEVEL='anfs=warn'`, in `chorus.local.env`): `<project>=<level>` for one project, a bare
+  `<level>` for every one (spaces or commas between). It wins over the file's; `project show`
+  says which is in effect (`level_from`). `off`: check allows (and says why), the brief says the
+  change is not checked.
+- **The cost.** Finding them runs `anfs src ls` and `wsm repo list` (about a second together on
+  the Mac it was written on) and a yq per `chorus.yml`, so it is done once into
+  `$XDG_CACHE_HOME/chorus/projects.tsv` (CACHE) with the paths it was found from: the source lists
+  (`~/.config/anfs/{user,system}.list`), the sources' directory, the spaces' directory and each
+  installed space's, each clone, each `chorus.yml`. A later run stats those (no process) and finds
+  them again only when one changed (a source added, a space installed or a repo cloned, a `git
+  pull` that changed a `chorus.yml`), or a governed repo that was not a git repository has become
+  one. `check` and `brief` read only the cache: their budget is unchanged.
+- **The writers.** `project add` writes the source's `chorus.yml` (`--source`: the repo's id or
+  directory, default the current directory's; each `--repo` an id: an unknown one is refused, one
+  not cloned here a warning) and `project remove` deletes it (it asks; `-y`); commit the file in
+  that repo (`git commit --only -- chorus.yml`).
+- **From chorus 0.10.** Its hand-written `~/.config/chorus/projects/<name>.yml` is not read (the
+  other commands warn, naming the command): `chorus project import <name>` writes the source's
+  `chorus.yml` from it, each path the id of the repo cloned there (refused, naming each path that
+  has none: clone it through anfs, or take it out), and says the commit to make; a `chorus.yml`
+  already there must say the same (`--force` replaces it). It then removes the old file once you
+  confirm (`-y`; the empty `projects/` too), or keeps it (`--keep`).
 
 ## check
 
@@ -138,8 +161,10 @@ Every adapter does the same three things, and no rule of its own: the brief at t
 brief` of the session's directory); every edit checked (`chorus --json check -- <absolute path>`,
 a relative path joined to the session's directory): block stops it with the reason and the brief,
 warn and a skip's let-through tell the agent, not governed says nothing; and `CHORUS_AGENT` in the
-agent's shell, so a skip it runs is refused (77). Each is cheap where it does nothing (no chorus
-process unless chorus has a project file and the path is in a git work tree) and fails open,
+agent's shell, so a skip it runs is refused (77). Each is cheap where it does nothing (an edit runs no chorus
+process unless chorus's cache of the projects it found lists one, or there is none yet, and the
+path is in a git work tree; the brief at a session's start always asks chorus, which finds the
+projects when its cache is stale) and fails open,
 loudly: chorus missing, failing or past its 5 s lets the edit through and tells the agent chorus
 could not check. Bash commands that change files are not checked in any harness (plan 03).
 
@@ -159,8 +184,9 @@ object, or a link, is refused. Remove deletes the file when nothing else is left
 
 - The output fields are Claude Code's hooks documentation's of 2026-12-11. A warn sends no
   `allow`: `allow` would skip the person's permission prompt.
-- Cheap where it does nothing: no library; `pre-edit` exits before running chorus unless chorus
-  has a projects directory and the path is in a git work tree (a walk up for `.git`, no fork).
+- Cheap where it does nothing: no library; `pre-edit` exits before running chorus unless
+  chorus's cache (`projects.tsv`) lists a project, or there is none yet, and the path is in a git
+  work tree (a walk up for `.git`, no fork).
   The JSON is read with bash patterns, no jq; it runs under macOS's bash 3.2 too.
 - Bash commands are not inspected: a shell `git commit` on a default branch is not checked (the
   pre-commit backstop is plan 03's).
@@ -207,7 +233,7 @@ A project's source is in chorus format 2: [FORMAT.md](FORMAT.md) is the one sour
 (versioned; `chorus lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
 `### D<n>.`, a generated list of its items), and `items/<id>-<slug>.md`, one file per piece of
 work, `kind` plan, bug, idea or task, `state` draft, ready, done or dropped. Ids are beads-style,
-`<prefix>-<base36>` (`anfs-7k3q`; the prefix the project file's `prefix:`, else its name). Whether
+`<prefix>-<base36>` (`anfs-7k3q`; the prefix its `chorus.yml`'s `prefix:`, else its name). Whether
 an item is active or merged comes from git: the trailer `Chorus-Item: <id>` on its commits, and a
 branch named for it.
 
@@ -230,8 +256,8 @@ ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `units`,
 (`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
 when exactly one of its repositories here is a chorus format 2 source (`items/`, or `chorus-format:
 2` in its README; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
-by guessing paths; chorus then finds the project by that source (a project's `source.path`, or a
-worktree of it).
+by guessing paths; chorus then finds the project by that source (the repo whose `chorus.yml`
+defines it, or a worktree of it).
 
 **Progress** is read from the project's code repos only: the item's `repos:` (a governed clone's
 directory name), else every governed repo but the source (FORMAT.md 7), so the docs commit that
@@ -309,7 +335,7 @@ from this machine's checkouts, read-only:
   trailers, files), each grouped by plan (`unit/NN` in the message, else a `units/<unit>/NN-*/`
   path, else `units/<unit>.md`, else "<unit> decision"); version bumps (`version:` in a
   `package.yml` or `stack.yml`); local branches not merged with commits in the period;
-- each repo of the project file's `report.repos` the same way, marked `governed: false`;
+- each repo of its `chorus.yml`'s `report.repos` the same way, marked `governed: false`;
 - the source (a git repo; its diff from the last commit before the start to the last before the
   end, `reports/` left out): plans and units whose frontmatter `status:` changed, ROADMAP lines
   ticked (`[x]`, `~~`), BACKLOG entries added and done (`**Done**`, struck through), decisions
@@ -371,8 +397,8 @@ its output goes to `$XDG_STATE_HOME/chorus/timer.log`. `-n` prints the files. `c
 status` says whether it is loaded and when; `chorus timer remove` unloads and deletes it.
 `direction` is not on the timer: it is weekly or per milestone, by hand.
 
-**Settings** (`chorus config list`; `~/.config/chorus/chorus.env` documents them):
-`CHORUS_REPORT_NARRATIVE`, `CHORUS_REPORT_TIMEOUT`, `CHORUS_REPORT_RETRIES`, `CHORUS_REPORT_DIR`,
+**Settings** (`chorus config list`; `~/.config/chorus/chorus.env` documents them): `CHORUS_LEVEL`
+(the guard's level on this machine: Projects), `CHORUS_REPORT_NARRATIVE`, `CHORUS_REPORT_TIMEOUT`, `CHORUS_REPORT_RETRIES`, `CHORUS_REPORT_DIR`,
 `CHORUS_REPORT_PLAIN_WORDS`.
 
 **The hot path.** `chorus check` and `chorus brief` run at every edit and session start, so on
@@ -419,15 +445,20 @@ job (Activity) running `chorus state <id> <state> --repo <repo>` or `chorus set 
 in an editor, never here.
 
 The project is chorus's `--repo <wsm repository id>`: a setting per browser (the Project select, a
-cookie; `?repo=anfs-dev/docs` too), by default the first project whose source `wsm repo list`
-knows; the page says which. Its specs, with the ui's bundle and recorded `chorus`/`wsm` JSON
+cookie; `?repo=anfs-dev/docs` too), by default the first project chorus found (`project list`)
+whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
+page says which. Its specs, with the ui's bundle and recorded `chorus`/`wsm` JSON
 (`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`.
 
 ## Tests
 
-`bats packages/chorus/tests </dev/null`, against the installed core libraries (or
+`bats packages/chorus/tests/<file>.bats </dev/null`, against the installed core libraries (or
 `ANFS_TEST_LIB`'s). Each test runs the package's scripts linked into a temp `HOME`, as ppm links
-them, with git repositories made in the test. `project.bats`, `check.bats` (its timing test is
+them, with git repositories made in the test, and stub `anfs` and `wsm` that list the sources and
+repositories the test registers (helper.bash: `src`, `wsm_repo`; `project` writes a source's
+`chorus.yml`, each path made an id); no test has a `~/.config/chorus/projects`. `project.bats`
+(found, not registered; the acceptance: brief, check, report facts, list and show from a space's
+docs repo; unresolved ids; files that cannot be read; `CHORUS_LEVEL`; add, remove, import), `check.bats` (its timing test is
 tagged `slow`: `bats --filter-tags '!slow'` skips it), `brief.bats`, `skip.bats`, `claude.bats`
 (the hook with fixture inputs; the writer's merge, ownership, refusals and states), `opencode.bats`
 and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or later, its types

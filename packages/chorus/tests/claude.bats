@@ -65,9 +65,11 @@ edit_input() {
   [ "$status" -eq 0 ] && [ -z "$output" ]
   run hook bogus < <(edit_input Edit file_path "$HOME/repo/f")
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  # no projects directory: the hook does not start chorus at all
+  # no project (its chorus.yml gone; the cache, found again, lists none): the hook does not
+  # start chorus at all
   git -C repo checkout -q main
-  rm -rf .config/chorus
+  rm docs/chorus.yml
+  chorus project list >/dev/null
   mv "$HOME/.local/bin/chorus" "$HOME/.local/bin/chorus.off"
   printf '#!/bin/sh\necho ran >> "%s/chorus.log"\n' "$BATS_TEST_TMPDIR" > "$HOME/.local/bin/chorus"
   chmod +x "$HOME/.local/bin/chorus"
@@ -83,7 +85,6 @@ edit_input() {
   [ "$(jf "$output" '.hookSpecificOutput | has("permissionDecision")')" = false ]
   [[ "$(jf "$output" .hookSpecificOutput.additionalContext)" == "chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."* ]]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
-  touch -t 200001010000 .cache/chorus/projects.tsv
   chorus skip --project anfs "the person's reason" >/dev/null
   run hook pre-edit < <(edit_input Edit file_path "$HOME/repo/f")
   [ "$(jf "$output" '.hookSpecificOutput | has("permissionDecision")')" = false ]
@@ -236,7 +237,7 @@ installed_claude() {
     source "$1/install.sh"; post_install' _ "$PKG"
   [ "$status" -eq 0 ]
   [[ "$output" == *"chorus claude settings: written"* && "$output" != *FAIL* ]]
-  [[ "$output" == *"MSG: chorus manages no project until you declare one"* ]]
+  [[ "$output" == *"MSG: chorus finds a project in its docs repo (chorus.yml"* ]]
   [ -f "$S" ]
   [ ! -e .config/chorus ]
   run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }

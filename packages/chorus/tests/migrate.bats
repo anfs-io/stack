@@ -19,9 +19,9 @@ setup() {
   file docs/units/beta.md "---\nobjective: Later\nstatus: deferred\n---\n\n# Beta\n"
   file docs/BACKLOG.md "# Backlog\n\n## alpha\n\n- **Fix the crash** in one: it fails on empty input. A bug.\n- **An idea**: maybe later.\n- ~~**Done thing**~~ done 2026-12-02.\n\n## Other\n\n- **Push the repos**. **Needs the person:** their key.\n"
   file docs/notes/n.md "Read \`units/alpha/01-one/log.md\` and [the plan](../units/alpha/01-one/plan.md).\n"
+  project acme "source: {type: chorus, path: ~/docs}\nrepos: []\nprefix: acme\n"
   git -C "$HOME/docs" add -A
   git -C "$HOME/docs" commit -qm init
-  project acme "source: {type: chorus, path: ~/docs}\nrepos: []\nprefix: acme\n"
   cd "$HOME/docs"
 }
 

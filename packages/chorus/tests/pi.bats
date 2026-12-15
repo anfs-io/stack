@@ -89,14 +89,13 @@ recording_chorus() {
   [[ "$(jf "$output" '.result.content[1].text')" == "chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is project anfs"* ]]
   [ "$(jf "$output" '.notified[0][0]')" = warning ]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
-  touch -t 200001010000 .cache/chorus/projects.tsv
   chorus skip --project anfs "the person's reason" >/dev/null
   run adapter pi "$PI" edit write "$HOME/repo/f" "$HOME"
   [ "$(jf "$output" .call)" = null ]
   [[ "$(jf "$output" '.result.content[1].text')" == *"let through by the person's skip until"*"the person's exception"* ]]
 }
 
-@test "outside git, or no project file: no chorus process; in a governed repo chorus runs with CHORUS_AGENT=pi" {
+@test "outside git, or no project: no chorus process for an edit; in a governed repo chorus runs with CHORUS_AGENT=pi" {
   governed
   lone
   recording_chorus
@@ -109,13 +108,17 @@ recording_chorus() {
   run adapter pi "$PI" edit write "$HOME/repo/f" "$HOME"
   [ "$(jf "$output" .call.block)" = true ]
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "pi --json check -- $HOME/repo/f" ]
-  # no project file (the directory there, empty): not run, nothing said
-  rm -f "$BATS_TEST_TMPDIR/calls" .config/chorus/projects/*.yml
+  # no project (its chorus.yml gone; the cache, found again, lists none): an edit runs no chorus
+  rm docs/chorus.yml
+  "$CHORUS" project list >/dev/null
+  rm -f "$BATS_TEST_TMPDIR/calls"
   run adapter pi "$PI" edit write "$HOME/repo/f" "$HOME"
   [ "$(jf "$output" .call)" = null ] && [ "$(jf "$output" .result)" = null ]
+  [ ! -f "$BATS_TEST_TMPDIR/calls" ]
+  # the brief always asks (chorus finds projects when its cache is stale): nothing to say
   run adapter pi "$PI" brief "$HOME/repo"
   [ "$(jf "$output" .chorus)" = null ]
-  [ ! -f "$BATS_TEST_TMPDIR/calls" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "pi brief -- $HOME/repo" ]
 }
 
 @test "chorus missing or failing: the edit goes through, and the agent is told chorus could not check" {

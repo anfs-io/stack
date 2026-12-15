@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# A project's extra repos for its reports (its file's report: {repos: [...]}): read, never
+# A project's extra repos for its reports (its chorus.yml's report: {repos: [...]}): read, never
 # governed; none by default. Run: bats packages/chorus/tests/report-repos.bats </dev/null
 
 load helper
@@ -48,5 +48,5 @@ with_repos() {
   project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/core\nreport:\n  repos: ~/cnfs\n"
   run chorus report facts --json --since "2026-12-15 00:00 +08"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"report.repos is not a list of paths"* ]]
+  [[ "$output" == *"report.repos: not a list of ids; none is read"* ]]
 }

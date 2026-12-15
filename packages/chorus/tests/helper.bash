@@ -65,6 +65,7 @@ chorus_setup() {
   HOOK="$HOME/.local/lib/chorus/claude/hook"
   SET="$PKG/home/.local/lib/chorus/claude/settings"
   export HOOK
+  stubs
   PATH="$BATS_TEST_TMPDIR/bin:$(dirname "$(command -v bash)"):$(dirname "$(command -v git)"):$(dirname "$(command -v yq)"):$(dirname "$(command -v jq)"):/usr/bin:/bin:/usr/sbin:/sbin"
   export PATH
   cd "$HOME" || return 1
@@ -84,13 +85,108 @@ repo() {
   git -C "$HOME/$1" commit -q --allow-empty -m init
 }
 
-# A project file: <name> <yaml, \n-escaped>
+# --- The repositories anfs knows (chorus finds projects among them: anfs-daqw) ----------------
+# Stub anfs and wsm, reading what the test registered: `anfs src ls --json` prints
+# $STUB/src.json ({source, path}), `wsm repo list --json` $STUB/wsm.json (wsm's keys; filters
+# ignored: chorus filters), `anfs events ...` $STUB/events.jsonl (the report's event log)
+stubs() {
+  STUB="$BATS_TEST_TMPDIR/stub"
+  mkdir -p "$STUB" "$BATS_TEST_TMPDIR/bin"
+  printf '[]\n' > "$STUB/src.json"
+  printf '[]\n' > "$STUB/wsm.json"
+  cat > "$BATS_TEST_TMPDIR/bin/anfs" <<STUBEOF
+#!/usr/bin/env bash
+case "\$1 \${2:-}" in
+  "src ls"|"src list") cat "$STUB/src.json" ;;
+  events*) [[ ! -f "$STUB/events.jsonl" ]] || cat "$STUB/events.jsonl" ;;
+  *) exit 64 ;;
+esac
+STUBEOF
+  cat > "$BATS_TEST_TMPDIR/bin/wsm" <<STUBEOF
+#!/usr/bin/env bash
+[[ "\$1 \${2:-}" == "repo list" ]] || exit 64
+cat "$STUB/wsm.json"
+STUBEOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/anfs" "$BATS_TEST_TMPDIR/bin/wsm"
+  export STUB
+}
+
+# A source anfs knows: <alias> <dir, ~-relative or absolute>
+src() {
+  local d="$2"
+  [[ "$d" == /* ]] || d="$HOME/${d#\~/}"
+  jq --arg s "$1" --arg p "$d" '. + [{source: $s, status: "clean", path: $p}]' "$STUB/src.json" > "$STUB/src.tmp" &&
+    mv "$STUB/src.tmp" "$STUB/src.json"
+  rm -f "$HOME/.cache/chorus/projects.tsv"
+}
+
+# A wsm repository: <id> (<space>/<path>) <dir, ~-relative or absolute; - not cloned>
+wsm_repo() {
+  local d="$2" id="$1"
+  [[ "$d" == - || "$d" == /* ]] || d="$HOME/${d#\~/}"
+  jq --arg r "$id" --arg d "$d" '. + [{repository: $r, status: (if $d == "-" then "not installed" else "clean" end),
+      space: ($r | split("/")[0]), path: ($r | split("/")[1:] | join("/")), dir: (if $d == "-" then null else $d end)}]' \
+    "$STUB/wsm.json" > "$STUB/wsm.tmp" && mv "$STUB/wsm.tmp" "$STUB/wsm.json"
+  rm -f "$HOME/.cache/chorus/projects.tsv"
+}
+
+# The id of the repo at <dir> (absolute) the stubs know, else it is made a source: its path under
+# ~, / made - (~/space/docs: space-docs)
+repo_id() {
+  local d="$1" id
+  id=$(jq -r --arg d "$d" 'map(select(.dir == $d)) | .[0].repository // empty' "$STUB/wsm.json")
+  [[ -n "$id" ]] || id=$(jq -r --arg d "$d" 'map(select(.path == $d)) | .[0].source // empty' "$STUB/src.json")
+  if [[ -z "$id" ]]; then
+    id="${d#"$HOME"/}" id="${id//\//-}"
+    src "$id" "$d"
+  fi
+  printf '%s\n' "$id"
+}
+
+# A project, as chorus 0.10's file said it: <name> <yaml, \n-escaped: source.path, repos (paths),
+# level, prefix, report.repos>. Written as its source's chorus.yml (FORMAT.md 2.6), each path the
+# id of a repo the stubs know (made a source when none), so the tests say what they did
 project() {
-  file ".config/chorus/projects/$1.yml" "$2"
+  local name="$1" y sp p tag out
+  y=$(printf '%b' "$2")
+  sp=$(yq -r '.source.path // ""' <<< "$y")
+  sp="${sp/#\~/$HOME}"
+  mkdir -p "$sp"
+  repo_id "$sp" >/dev/null
+  out="name: $name"$'\n'
+  p=$(yq -r '.prefix // ""' <<< "$y"); [[ -z "$p" ]] || out+="prefix: $p"$'\n'
+  tag=$(yq -r '.level | tag' <<< "$y")
+  [[ "$tag" == '!!null' ]] || out+="level: $(yq -r '.level' <<< "$y")"$'\n'
+  p=$(_ids_yaml repos "$(yq -o=json -I=0 '.repos' <<< "$y")" "")
+  [[ -z "$p" ]] || out+="$p"$'\n'
+  if [[ "$(yq -r '.report | tag' <<< "$y")" != '!!null' ]]; then
+    out+="report:"$'\n'"$(_ids_yaml repos "$(yq -o=json -I=0 '.report.repos' <<< "$y")" "  ")"$'\n'
+  fi
+  printf '%s' "$out" > "$sp/chorus.yml"
+  rm -f "$HOME/.cache/chorus/projects.tsv"
+}
+
+# <key> <JSON value> <indent>: the key with each path made an id (a list), or the value as it is
+_ids_yaml() {
+  local key="$1" v="$2" ind="$3" p
+  case "$v" in
+    null) ;;
+    \[*)
+      printf '%s%s:\n' "$ind" "$key"
+      if [[ "$v" == "[]" ]]; then printf '%s  []\n' "$ind"; return 0; fi
+      while IFS= read -r p; do
+        if [[ "$p" == "~"* || "$p" == /* ]]; then p="${p/#\~/$HOME}"; p=$(repo_id "$p"); fi
+        printf '%s  - %s\n' "$ind" "$p"
+      done < <(jq -r '.[] | tostring' <<< "$v") ;;
+    *)
+      p=$(jq -r 'tostring' <<< "$v")
+      if [[ "$p" == "~"* || "$p" == /* ]]; then p="${p/#\~/$HOME}"; p=$(repo_id "$p"); fi
+      printf '%s%s: %s\n' "$ind" "$key" "$p" ;;
+  esac
 }
 
 # The usual fixture: ~/repo governed by project anfs (level <level>, default block), its source
-# ~/docs (a git repository, not governed)
+# ~/docs (a git repository, not governed; its chorus.yml defines the project)
 governed() {
   repo repo
   repo docs
@@ -160,13 +256,11 @@ report_fixture() {
     notes/idea.md '# An idea\n' \
     DELIVERABLE.md '# The deliverable\n\n| # | Milestone | Done when | Status |\n|---|---|---|---|\n| M1 | **One toolkit** | every tool passes; cli | **Nearly done.** cli/09 done |\n| M2 | **Machines** | machines from repos | **Not started.** |\n'
   project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/core\nlevel: block\n"
-  # the event log: anfs events ls's JSON lines (a stub anfs)
-  cat > "$BATS_TEST_TMPDIR/bin/anfs" <<STUB
-#!/usr/bin/env bash
-[[ "\$1" == events ]] || exit 1
-printf '%s\n' '{"type":"io.anfs.package.installed","subject":"core/ppm","time":"2026-12-14T15:00:00.123Z","actor":"shell:tester","data":{"package":"ppm","version":"0.11.2","from":"0.11.1"}}'
-printf '%s\n' '{"type":"io.anfs.site.applied","subject":"home","time":"2026-12-14T21:00:00Z","actor":"shell:tester","data":{}}'
-STUB
+  # the event log: anfs events ls's JSON lines (the stub anfs prints them)
+  cat > "$STUB/events.jsonl" <<'EVENTS'
+{"type":"io.anfs.package.installed","subject":"core/ppm","time":"2026-12-14T15:00:00.123Z","actor":"shell:tester","data":{"package":"ppm","version":"0.11.2","from":"0.11.1"}}
+{"type":"io.anfs.site.applied","subject":"home","time":"2026-12-14T21:00:00Z","actor":"shell:tester","data":{}}
+EVENTS
   # the narrative: keeps each prompt (prompt-1, prompt-2, ...), prints NARRATIVE's file (or a
   # body naming only facts)
   cat > "$BATS_TEST_TMPDIR/bin/narrate" <<'STUB'
@@ -176,7 +270,7 @@ cat > "$BATS_TEST_TMPDIR/prompt-$n"
 pwd > "$BATS_TEST_TMPDIR/narrate-pwd"
 if [[ -n "${NARRATIVE:-}" ]]; then cat "$NARRATIVE"; else printf '## Done\n\n- Actions speak JSON.\n'; fi
 STUB
-  chmod +x "$BATS_TEST_TMPDIR/bin/anfs" "$BATS_TEST_TMPDIR/bin/narrate"
+  chmod +x "$BATS_TEST_TMPDIR/bin/narrate"
   export BATS_TEST_TMPDIR
   cd "$HOME/docs" || return 1
 }

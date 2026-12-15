@@ -2,22 +2,23 @@
 # chorus — an agent-first project manager: the projects it manages, whether a path in one may be
 # changed now, and what an agent should know on starting there (units/chorus.md, plan 01)
 #
-# Chorus manages projects; projects do not know it. What chorus knows of a project is its own
-# config, one file per project, ~/.config/chorus/projects/<name>.yml (CONFIG: the person writes it,
-# by hand or with `chorus project add`):
+# Chorus manages projects. A project is defined in its docs repo (its source), by chorus.yml at
+# its root (FORMAT.md 2.6), versioned with the work, and found here among the repositories anfs
+# knows (anfs src ls, wsm repo list; ~/.local/lib/chorus/project/project.sh):
 #
-#   source: {type: chorus, path: ~/spaces/anfs-dev/docs}   where the work is written down
-#   repos: [~/.local/share/anfs/sources/core, ...]         what the project governs (clones' paths)
-#   level: block                                           block | warn
-#   report: {repos: [~/.local/share/anfs/sources/cnfs]}    reports also read these (not governed)
+#   name: anfs                                     its name; prefix: its items' ids (default the name)
+#   repos: [core, stack, anfs-dev/runtime]         what it governs: ids (a source's alias, a wsm
+#                                                  repository id), never paths
+#   level: block                                   block | warn | off (CHORUS_LEVEL: this machine's)
+#   report: {repos: [cnfs]}                        reports also read these (not governed)
 #
 # A repo is matched by its git common directory, so every worktree of a governed clone is governed
 # too. The rule (`chorus check <path>`): a governed repo's default branch (origin/HEAD, else main,
 # else master) is not changed in place; on any other branch, or a detached HEAD, a change is
 # allowed. A live `chorus skip` (the person's, recorded in $XDG_STATE_HOME/chorus/skips.jsonl) lets
-# changes on a project's default branches through for a while. The project files are read by yq
-# once into $XDG_CACHE_HOME/chorus/projects.tsv, rebuilt when one is newer; check and brief read
-# only that (one git rev-parse per path).
+# changes on a project's default branches through for a while. What is found is cached in
+# $XDG_CACHE_HOME/chorus/projects.tsv, found again when what it was found from changed (stats
+# only); check and brief read only that (one git rev-parse per path).
 #
 # The adapters (~/.local/lib/chorus/<harness>/) translate a harness's events into `chorus brief`
 # and `chorus check`; `chorus hooks` writes and checks them: Claude Code's (hooks merged into its
@@ -215,32 +216,50 @@ idempotent: what MIGRATION.md maps keeps its id. -n says what it would do." \
   --arg "[dir]"
 fi
 
-cli_group project "The projects chorus manages (~/.config/chorus/projects/<name>.yml)"
+cli_group project "The projects chorus finds: a repo's chorus.yml (FORMAT.md 2.6)"
 cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
 
-A project file that cannot be read is a warning naming it, and is left out." \
+Found among the repositories anfs knows here (anfs src ls, wsm repo list): each
+with a chorus.yml at its root is a project's source. LEVEL is the one in effect
+here (CHORUS_LEVEL, else the file's). A file that cannot be read is a warning
+naming it, and is left out; so is an id that names no repo (chorus lint)." \
   --opt "--repo id: Only the project whose source is this wsm repository (anfs-dev/docs)" \
   --opt "--space id: Only the project of the one chorus source of this wsm space" \
-  --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file"
-cli_cmd "project show" "One project: its file, source, level and repos
+  --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file :source_id :prefix :ids[]"
+cli_cmd "project show" "One project: its file, level, source and repos
 
-Each repo with its git common directory, by which its worktrees are matched;
-Reported: the repos its reports also read, not governed (report.repos).
+Each repo by its id, with its clone here and its git common directory, by
+which its worktrees are matched; Reported: the repos its reports also read,
+not governed (report.repos); Unresolved: the ids that name no repo here.
 --repo or --space in place of PROJECT: the project whose source that is." --arg "[project]" \
   --opt "--repo id: The wsm repository of its source (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The wsm space whose one chorus source it is" \
-  --detail "project:Name file level source{} source.type:Source_type source.path:Source repos[path,common] report_repos[path]:Reported"
-cli_cmd "project add" "Write a project's file: its source, the repos it governs, its level
+  --detail "project:Name file level level_from:- prefix source{} source.id:Source_id source.type:Source_type source.path:Source repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity]"
+cli_cmd "project add" "Write a project's chorus.yml in its source: its repos by id
 
-Paths are made absolute; one under your home is written with ~. A repo that is not a git
-repository yet, or a source that does not exist, is a warning: the file is written anyway." \
-  --opt "--source dir: Where the project's work is written down (a chorus-format docs repo)" \
-  --opt "--repo dir: A repo the project governs (a clone's path); give it once per repo" \
-  --opt "--level level: block (the default) or warn" \
+The source is a repository anfs knows here (--source: its id, or its
+directory; default the current directory's); each --repo an id: a source's
+alias (core) or a wsm repository id (anfs-dev/runtime), never a path. An id
+that names no repo is refused; one not cloned here is a warning. Commit the
+file in that repo: every host finds the project from it." \
+  --opt "--source id: The project's source: a repository's id, or its directory (default .)" \
+  --opt "--repo id: A repo the project governs, by id; give it once per repo" \
+  --opt "--level level: block (the default), warn or off" \
   --opt "--prefix prefix: Its items' id prefix (default: its name; FORMAT.md 2.4)" \
   --arg "name"
-cli_cmd "project remove" "Delete a project's file (nothing else)" --alias rm \
+cli_cmd "project remove" "Delete a project's chorus.yml from its source (nothing else)" --alias rm \
   --opt "-y --yes: Do not ask" --arg "project"
+cli_cmd "project import" "Write a project's chorus.yml from ~/.config/chorus/projects/<name>.yml
+
+The hand-written file of chorus 0.10 and before, no longer read: its source,
+level, prefix, repos and report.repos written to the source's chorus.yml, each
+path the id of the repo cloned there (refused, naming each path that has
+none). A chorus.yml there already must say the same (--force replaces it).
+Then the old file is removed once you confirm (-y), or kept (--keep)." \
+  --opt "-y --yes: Remove the old file without asking" \
+  --opt "--keep: Keep the old file" \
+  --opt "--force: Replace a chorus.yml that says otherwise" \
+  --arg "name" --example "chorus project import anfs -y"
 
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
 
@@ -377,15 +396,30 @@ cli_topic reports "The three reports, their period, the facts, the narrative, th
 
 topic_projects() {
   cat <<'TOPIC'
-Projects: ~/.config/chorus/projects/<name>.yml, `source: {type: chorus, path:
-<dir>}`, `repos:` (clones' paths; every worktree of one is governed too) and
-`level: block|warn`. On a governed repo's default branch (origin/HEAD, else
-main, else master) check says block (exit 1) or warn, unless the person's
-`chorus skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
+Projects are found, not registered: a repo anfs knows here (a source: anfs src
+ls; a space's repository: wsm repo list) with chorus.yml at its root is a
+project's source (FORMAT.md 2.6):
 
-`report: {repos: [<dir>, ...]}` (optional, default none): repos the project's
-reports also read, read-only, which it does not govern (a sibling product, a
-spec's repo). check and brief never read them.
+  name: anfs
+  prefix: anfs                      its items' ids (default: the name)
+  level: block                      block | warn | off: the guard's default
+  repos: [core, stack, anfs-dev/runtime]   ids, never paths
+  report: {repos: [cnfs]}           read by its reports, never governed
+
+An id is a source's alias (core) or a wsm repository id (anfs-dev/runtime),
+resolved through anfs src ls and wsm repo list; one that names no repo is a
+chorus lint error and a warning elsewhere. Every worktree of a governed clone
+is governed too. On a governed repo's default branch (origin/HEAD, else main,
+else master) check says block (exit 1) or warn, unless the person's `chorus
+skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
+
+Per machine, only the level: CHORUS_LEVEL (chorus config set
+CHORUS_LEVEL='anfs=warn'; a bare level is every project's). What is found is
+cached ($XDG_CACHE_HOME/chorus/projects.tsv), found again when the source
+lists, a space, a clone or a chorus.yml changes.
+
+The hand-written ~/.config/chorus/projects/<name>.yml of chorus 0.10 is no
+longer read: chorus project import <name> writes its chorus.yml.
 TOPIC
 }
 
@@ -684,11 +718,13 @@ _project_of_source() {
 # --- Projects -----------------------------------------------------------------------------
 
 EX_EXISTS=73
+# chorus 0.10 and before: a hand-written file per project per machine. No longer read (anfs-daqw):
+# chorus project import <name> writes its repo's chorus.yml from it, then removes it
 PROJECTS_DIR="$CHORUS_CONFIG_HOME/projects"
 PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
 SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
 # The cache's first line: a cache written by another version of this is rebuilt
-CACHE_HEAD="#chorus projects v1"
+CACHE_HEAD="#chorus projects v2"
 SKIP_DEFAULT=3600 SKIP_MAX=86400
 
 # A project's name: a file name, no dot first
@@ -721,102 +757,94 @@ _common_of() {
   _canon "$out"
 }
 
-# Read one project file into the cache's line (printed): name US file US status US level US
-# source type US source path US source canonical US source common US repos (RS; ~ expanded) US
-# their canonical paths (RS) US their common directories (RS). status is ok or why it is skipped.
-_project_line() {
-  local file="$1" name out why="" level="" stype="" spath="" scanon="" scommon="" tag rest
-  local -a lines=() written=() canon=() common=()
-  name="${file##*/}" name="${name%.yml}"
-  # shellcheck disable=SC2016
-  local expr='tag, (.source | tag), ((.source.type | select(tag == "!!str")) // ""), ((.source.path | select(tag == "!!str")) // ""), (.level | tag), ((.level | select(tag == "!!str")) // ""), (.repos | tag), ((.repos | select(tag == "!!seq") | .[]) | tag + " " + (select(tag == "!!str") // ""))'
-  if ! _name_ok "$name"; then why="the name is not a plain file name"
-  elif ! out=$(yq -r "$expr" "$file" 2>/dev/null); then why="not YAML, or not a map"
-  else
-    mapfile -t lines <<< "$out"
-    if [[ "${lines[0]:-}" != '!!map' ]]; then why="not a map"
-    elif [[ "${lines[1]:-}" != '!!map' ]]; then why="source: not a map ({type: chorus, path: <dir>})"
-    else
-      stype="${lines[2]:-}"; [[ -n "$stype" ]] || stype=chorus
-      if [[ "$stype" != chorus ]]; then why="source: type $stype is not one chorus knows (chorus)"
-      elif [[ -z "${lines[3]:-}" ]]; then why="source: no path"
-      elif ! _expand "${lines[3]}"; then why="source: ${lines[3]} is not an absolute path"
-      else
-        spath="$REPLY"
-        _canon "$spath"; scanon="$REPLY"
-        _common_of "$spath" && scommon="$REPLY"
-        case "${lines[4]:-}" in
-          '!!null') level=block ;;
-          '!!str') level="${lines[5]:-}" ;;
-          *) level="" ;;
-        esac
-        if [[ "$level" != block && "$level" != warn ]]; then why="level: ${lines[5]:-it} is not block or warn"
-        else
-          case "${lines[6]:-}" in
-            '!!null') ;;
-            '!!seq')
-              for rest in "${lines[@]:7}"; do
-                tag="${rest%% *}" rest="${rest#* }"
-                if [[ "$tag" != '!!str' || -z "$rest" ]]; then why="repos: an item is not a path"; break; fi
-                if ! _expand "$rest"; then why="repos: $rest is not an absolute path"; break; fi
-                written+=("$REPLY")
-                _canon "$REPLY"; canon+=("$REPLY")
-                if _common_of "$REPLY"; then common+=("$REPLY"); else common+=(""); fi
-              done ;;
-            *) why="repos: not a list" ;;
-          esac
-        fi
-      fi
-    fi
-  fi
-  local IFS="$RS"
-  printf '%s\n' "$name$US$file$US${why:-ok}$US$level$US$stype$US$spath$US$scanon$US$scommon$US${written[*]}$US${canon[*]}$US${common[*]}"
+# The project library (~/.local/lib/chorus/project/project.sh: discovery and the writers), once
+_project_lib() {
+  [[ -z "${_PJ_LOADED:-}" ]] || return 0
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/project/project.sh"
+  _PJ_LOADED=1
 }
 
-# True when the cache is there and nothing it was made from changed since: the directory (a file
-# added or removed), a project file, or a repo that was no git repo then and is one now
-_cache_fresh() {
-  local f line
-  [[ -f "$PROJECTS_CACHE" ]] || return 1
-  [[ ! "$PROJECTS_DIR" -nt "$PROJECTS_CACHE" ]] || return 1
-  for f in "$PROJECTS_DIR"/*.yml; do
-    [[ ! -e "$f" || ! "$f" -nt "$PROJECTS_CACHE" ]] || return 1
+# The level of project <name> into REPLY: CHORUS_LEVEL's (this machine's: `<name>=<level>` for
+# one project, a bare `<level>` for every one, words separated by spaces or commas), else <the
+# file's>; LEVEL_FROM says which. A word that is not one is a warning (outside check and brief)
+_level_of() {
+  local name="$1" w all="" one=""
+  REPLY="$2" LEVEL_FROM=file
+  [[ -n "${CHORUS_LEVEL:-}" ]] || return 0
+  for w in ${CHORUS_LEVEL//,/ }; do
+    case "$w" in
+      block|warn|off) all="$w" ;;
+      "$name="block|"$name="warn|"$name="off) one="${w#*=}" ;;
+      *=block|*=warn|*=off) ;;
+      *) $_CHORUS_HOT || anfs_warn "CHORUS_LEVEL: $w is not <level> or <project>=<level> (block, warn, off): ignored" ;;
+    esac
   done
-  { IFS= read -r line < "$PROJECTS_CACHE"; } 2>/dev/null || return 1
-  [[ "$line" == "$CACHE_HEAD" ]]
+  if [[ -n "$one" ]]; then REPLY="$one" LEVEL_FROM=CHORUS_LEVEL
+  elif [[ -n "$all" ]]; then REPLY="$all" LEVEL_FROM=CHORUS_LEVEL
+  fi
 }
 
-# Every project, into P_NAME, P_FILE, P_STATUS, P_LEVEL, P_STYPE, P_SPATH, P_SCANON, P_SCOMMON,
-# P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined); P_BAD the indexes of the projects
-# whose file is not right. From the cache, rebuilt first when it is stale (one yq per file)
-declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_STYPE=() P_SPATH=() P_SCANON=() P_SCOMMON=()
-declare -a P_REPOS=() P_RCANON=() P_RCOMMON=()
+# True when the cache is there, of this version, and nothing it was found from changed since:
+# each path it watched (the source lists, the sources' directory, the spaces' directory, each
+# installed space's, each clone, each chorus.yml) is still there and not newer, and each it found
+# missing is missing still. Stats only: no process
+_cache_fresh() {
+  local line
+  local -a cl=()
+  [[ -f "$PROJECTS_CACHE" ]] || return 1
+  mapfile -t cl < "$PROJECTS_CACHE" 2>/dev/null || return 1
+  [[ "${cl[0]:-}" == "$CACHE_HEAD" ]] || return 1
+  for line in "${cl[@]:1}"; do
+    case "$line" in
+      "#w "*) [[ -e "${line#\#w }" && ! "${line#\#w }" -nt "$PROJECTS_CACHE" ]] || return 1 ;;
+      "#a "*) [[ ! -e "${line#\#a }" ]] || return 1 ;;
+      "#"*) ;;
+      *) break ;;
+    esac
+  done
+  return 0
+}
+
+# Every project chorus finds, into P_NAME, P_FILE (its chorus.yml), P_STATUS, P_LEVEL (in effect
+# here), P_FLEVEL (the file's), P_LFROM (file, CHORUS_LEVEL), P_STYPE, P_SPATH, P_SCANON,
+# P_SCOMMON, P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined: the ids that resolved),
+# P_PREFIX, P_SID (its source's id), P_IDS (the ids as written, RS), P_UNRES (RS: "<severity> <id>
+# <why>" for each that did not resolve), P_REPORT (report.repos' clones, RS), P_RIDS (their ids).
+# From the cache, found again first when it is stale (wsm repo list, anfs src ls, a yq per file)
+declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=()
+declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=()
+declare -a P_UNRES=() P_REPORT=() P_RIDS=()
 _PROJECTS_LOADED=false
 _projects_load() {
-  local name file status level stype spath scanon scommon repos rcanon rcommon i=0 f lines c
+  local name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres
+  local report rids i=0 lines c u
   $_PROJECTS_LOADED && return 0
   _PROJECTS_LOADED=true
-  [[ -d "$PROJECTS_DIR" ]] || return 0
+  local src="$PROJECTS_CACHE"
   if ! _cache_fresh; then
-    lines="$CACHE_HEAD"$'\n'
-    for f in "$PROJECTS_DIR"/*.yml; do
-      [[ -f "$f" ]] || continue
-      lines+="$(_project_line "$f")"$'\n'
-    done
-    mkdir -p -- "$CHORUS_CACHE_HOME" 2>/dev/null &&
-      anfs_write_atomic "$PROJECTS_CACHE" "$lines" 600 2>/dev/null ||
+    _project_lib
+    lines=$(_pj_discover)
+    if mkdir -p -- "$CHORUS_CACHE_HOME" 2>/dev/null &&
+       anfs_write_atomic "$PROJECTS_CACHE" "$lines"$'\n' 600 2>/dev/null; then :
+    else
       anfs_debug "cannot write $PROJECTS_CACHE"
-  else
-    lines=$(< "$PROJECTS_CACHE")
+      src=""
+    fi
   fi
-  while IFS="$US" read -r name file status level stype spath scanon scommon repos rcanon rcommon; do
+  local fd
+  if [[ -n "$src" ]]; then exec {fd}< "$src"; else exec {fd}<<< "$lines"; fi
+  while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids; do
     [[ -n "$name" && "$name" != "#"* ]] || continue
-    P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_LEVEL[i]="$level" P_STYPE[i]="$stype"
+    P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_FLEVEL[i]="$level" P_STYPE[i]="$stype"
     P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
     P_REPOS[i]="$repos" P_RCANON[i]="$rcanon" P_RCOMMON[i]="$rcommon"
+    P_PREFIX[i]="$prefix" P_SID[i]="$sid" P_IDS[i]="$ids" P_UNRES[i]="$unres" P_REPORT[i]="$report" P_RIDS[i]="$rids"
+    _level_of "$name" "$level"; P_LEVEL[i]="$REPLY" P_LFROM[i]="$LEVEL_FROM"
     i=$(( i + 1 ))
-  done <<< "$lines"
-  # a repo that was no git repo when the cache was made and is one now: read again
+  done
+  exec {fd}<&-
+  # a repo that was no git repo when the cache was made and is one now: found again
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok && -n "${P_REPOS[$i]}" ]] || continue
     local -a ws cs
@@ -826,16 +854,37 @@ _projects_load() {
       if [[ -z "${cs[$c]:-}" && -e "${ws[$c]}/.git" ]]; then
         rm -f -- "$PROJECTS_CACHE"
         _PROJECTS_LOADED=false
-        P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_STYPE=() P_SPATH=() P_SCANON=() P_SCOMMON=()
-        P_REPOS=() P_RCANON=() P_RCOMMON=()
+        P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=() P_SCANON=()
+        P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_UNRES=() P_REPORT=() P_RIDS=()
         _projects_load
         return 0
       fi
     done
   done
+  # check and brief say nothing of it (brief names the ids that did not resolve); the others warn
+  $_CHORUS_HOT && return 0
+  local -a us
   for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok ]] || anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_STATUS[$i]}; the project is skipped"
+    if [[ "${P_STATUS[$i]}" != ok ]]; then
+      anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_STATUS[$i]}; the project is skipped"
+      continue
+    fi
+    [[ -n "${P_UNRES[$i]}" ]] || continue
+    IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
+    for u in "${us[@]}"; do
+      # a repo this host has not cloned is the host's, not the project's: project show and lint say it
+      [[ "$u" == error* ]] || continue
+      u="${u#error }"
+      anfs_warn "project ${P_NAME[$i]}: ${u%% *}: ${u#* } (chorus lint)"
+    done
   done
+  if [[ -z "${_PJ_NO_LEGACY:-}" && -d "$PROJECTS_DIR" ]]; then
+    for c in "$PROJECTS_DIR"/*.yml; do
+      [[ -f "$c" ]] || continue
+      c="${c##*/}"
+      anfs_warn "$(anfs_display "$PROJECTS_DIR/$c") is no longer read (a project is defined in its docs repo: chorus.yml): chorus project import ${c%.yml}"
+    done
+  fi
   return 0
 }
 
@@ -846,6 +895,17 @@ _project_index() {
   _projects_load
   for i in "${!P_NAME[@]}"; do
     if [[ "${P_NAME[$i]}" == "$1" && "${P_STATUS[$i]}" == ok ]]; then REPLY="$i"; return 0; fi
+  done
+  return 1
+}
+
+# The same, a project whose file is not right too (project remove)
+_project_index_any() {
+  local i
+  REPLY=""
+  _projects_load
+  for i in "${!P_NAME[@]}"; do
+    if [[ "${P_NAME[$i]}" == "$1" ]]; then REPLY="$i"; return 0; fi
   done
   return 1
 }
@@ -1065,6 +1125,10 @@ _judge() {
     V_VERDICT=allowed V_REASON="on branch $L_BRANCH, not the default branch ($L_DEFAULT)"
     return 0
   fi
+  if [[ "${P_LEVEL[$i]}" == off ]]; then
+    V_VERDICT=allowed V_REASON="on the default branch ($L_DEFAULT), but project ${P_NAME[$i]}'s guard is off here (level off)"
+    return 0
+  fi
   if _skip_live "${P_NAME[$i]}"; then
     V_SKIP="$REPLY" V_VERDICT=allowed
     V_REASON="on the default branch ($L_DEFAULT), let through by the person's skip until ${S_UNTIL[$V_SKIP]} (\"${S_REASON[$V_SKIP]}\", by ${S_BY[$V_SKIP]})"
@@ -1124,7 +1188,18 @@ _brief() {
   esac
   _repos_shown "$i"
   printf -- '- It governs these repos, and every worktree of them: %s.\n' "$REPLY"
-  if [[ "${P_LEVEL[$i]}" == block ]]; then what="is blocked"; else what="is warned about"; fi
+  if [[ -n "${P_UNRES[$i]}" ]]; then
+    local u out=""
+    local -a us
+    IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
+    for u in "${us[@]}"; do u="${u#* }"; [[ "$u" == "- "* ]] || out+="${out:+; }${u%% *} (${u#* })"; done
+    [[ -z "$out" ]] || printf -- '- Named in its chorus.yml, not governed here: %s.\n' "$out"
+  fi
+  case "${P_LEVEL[$i]}" in
+    block) what="is blocked" ;;
+    warn) what="is warned about" ;;
+    *) what="is not checked here (level off), but is against how the project works" ;;
+  esac
   printf -- '- Work off the default branch: on a branch. A change on a governed repo'\''s default branch %s.\n' "$what"
   printf -- '- Findings go to the source (the project'\''s backlog), not only into the conversation.\n'
   printf -- '- Load the chorus skill for how this project works.\n'
@@ -1162,7 +1237,7 @@ cmd_project_list() {
   local i repos only=""
   _projects_load
   if _wsm_source; then
-    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project (no chorus.yml there)"
     only="$REPLY"
   fi
   {
@@ -1178,17 +1253,20 @@ cmd_project_list() {
         for r in "${rs[@]}"; do _disp "$r"; out+="${out:+ }$REPLY"; done
         repos="$out"
       fi
-      anfs_row "${P_NAME[$i]}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STYPE[$i]}" "${P_FILE[$i]}"
+      local unres="${P_UNRES[$i]//$RS/ }"
+      [[ -z "${P_UNRES[$i]}" ]] || { local -a us; IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"; unres="${us[*]}"; }
+      anfs_row "${P_NAME[$i]}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STYPE[$i]}" "${P_FILE[$i]}" \
+        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_IDS[$i]//$RS/ }"
     done
   } | anfs_table
 }
 
 cmd_project_show() {
-  local i r n
-  local -a rs cs
+  local i n u
+  local -a rs cs ids us rp rids
   if _wsm_source; then
     [[ -z "${1:-}" ]] || cli_usage_err "give a project, or --repo or --space, not both"
-    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project (no chorus.yml there)"
   else
     [[ -n "${1:-}" ]] || cli_usage_err "give a project (chorus project list), or --repo or --space"
     _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$1: no such project"
@@ -1196,95 +1274,73 @@ cmd_project_show() {
   i="$REPLY"
   IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
   IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
+  IFS="$RS" read -ra ids <<< "${P_IDS[$i]}"
+  IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
+  IFS="$RS" read -ra rp <<< "${P_REPORT[$i]}"
+  IFS="$RS" read -ra rids <<< "${P_RIDS[$i]}"
   anfs_field project "${P_NAME[$i]}"
   anfs_field file "${P_FILE[$i]}"
-  anfs_field level "${P_LEVEL[$i]}"
+  if [[ "${P_LFROM[$i]}" == file ]]; then anfs_field level "${P_LEVEL[$i]}"
+  else anfs_field level "${P_LEVEL[$i]}" "this machine's CHORUS_LEVEL; the file's: ${P_FLEVEL[$i]}"; fi
+  anfs_field level_from "${P_LFROM[$i]}"
+  anfs_field prefix "${P_PREFIX[$i]:-${P_NAME[$i]}}"
+  anfs_field source.id "${P_SID[$i]}"
   anfs_field source.path "${P_SPATH[$i]}"
   anfs_field source.type "${P_STYPE[$i]}"
-  # each repo with its git common directory (how its worktrees are matched); none: not a repo
-  for n in "${!rs[@]}"; do
-    if [[ -n "${cs[$n]:-}" ]]; then
-      anfs_entry repos "${rs[$n]}" "$(anfs_display "${cs[$n]}")" "common=${cs[$n]}"
-    else
-      anfs_entry repos "${rs[$n]}" "not a git repository"
+  # each id that resolved, its clone and its git common directory (how its worktrees are matched)
+  local k=0 id rest
+  for id in ${ids[@]+"${ids[@]}"}; do
+    rest=""
+    for u in ${us[@]+"${us[@]}"}; do
+      u="${u#* }"
+      [[ "${u%% *}" != "$id" || "${u#* }" == report.repos:* ]] || { rest="${u#* }"; break; }
+    done
+    if [[ -n "$rest" ]]; then
+      anfs_entry repos "$id" "$rest" "path=" "common="
+      continue
     fi
+    if [[ -n "${cs[$k]:-}" ]]; then
+      anfs_entry repos "$id" "$(anfs_display "${rs[$k]}")" "path=${rs[$k]}" "common=${cs[$k]}"
+    else
+      anfs_entry repos "$id" "$(anfs_display "${rs[$k]}"), not a git repository" "path=${rs[$k]}" "common="
+    fi
+    k=$(( k + 1 ))
   done
-  # the repos its reports read and it does not govern (report.repos): read only here and by report
-  local r
-  while IFS= read -r r; do
-    [[ -n "$r" ]] || continue
-    _expand "$r" || true
-    anfs_entry report_repos "$REPLY"
-  done < <(yq -r '(.report.repos // []) | .[] | select(tag == "!!str")' "${P_FILE[$i]}" 2>/dev/null)
+  # the repos its reports read and it does not govern (report.repos)
+  k=0
+  for id in ${rids[@]+"${rids[@]}"}; do
+    rest=""
+    for u in ${us[@]+"${us[@]}"}; do
+      u="${u#* }"
+      [[ "${u%% *}" != "$id" || "${u#* }" != report.repos:* ]] || { rest="${u#* report.repos: }"; break; }
+    done
+    if [[ -n "$rest" ]]; then anfs_entry report_repos "$id" "$rest" "path="
+    else anfs_entry report_repos "$id" "$(anfs_display "${rp[$k]}")" "path=${rp[$k]}"; k=$(( k + 1 )); fi
+  done
+  local sev
+  for u in ${us[@]+"${us[@]}"}; do
+    sev="${u%% *}" u="${u#* }"
+    anfs_entry unresolved "${u%% *}" "${u#* }" "severity=$sev"
+  done
   anfs_detail
 }
 
-# A path as the file writes it: absolute (logical), ~ for home, a JSON string (YAML reads it)
-_yaml_path() {
-  local p="$1"
-  [[ "$p" == /* ]] || p="$PWD/$p"
-  while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
-  p=$(anfs_display "$p")
-  _anfs_json_str "$p"
-}
-
-cmd_project_add() {
-  local name="$1" source="${CLI_OPT[source]:-}" level="${CLI_OPT[level]:-block}" file body r
-  local -a repos=()
-  _name_ok "$name" || cli_usage_err "$name: a project's name is a plain file name (letters, digits, . _ -)"
-  [[ -n "$source" ]] || cli_usage_err "--source is required: where the project's work is written down"
-  [[ "$level" == block || "$level" == warn ]] || cli_usage_err "--level: block or warn, not $level"
-  [[ -z "${CLI_OPT[repo]:-}" ]] || mapfile -t repos <<< "${CLI_OPT[repo]}"
-  file="$PROJECTS_DIR/$name.yml"
-  [[ ! -e "$file" ]] || fail "$EX_EXISTS" "$name: the project exists ($(anfs_display "$file")): edit it, or chorus project remove it first"
-  _expand "$source" || REPLY="$PWD/$source"
-  local sp="$REPLY"
-  _disp "$sp"
-  [[ -d "$sp" ]] || anfs_warn "$REPLY: no such directory (written anyway)"
-  body="# chorus project $name (chorus project add); edit it as you like"$'\n'
-  body+="source: {type: chorus, path: $(_yaml_path "$sp")}"$'\n'
-  if [[ ${#repos[@]} -eq 0 ]]; then
-    body+="repos: []"$'\n'
-  else
-    body+="repos:"$'\n'
-    for r in "${repos[@]}"; do
-      [[ -n "$r" ]] || continue
-      _expand "$r" || REPLY="$PWD/$r"
-      local rp="$REPLY"
-      _disp "$rp"
-      [[ -e "$rp/.git" ]] || anfs_warn "$REPLY: not a git repository (yet): written anyway"
-      body+="  - $(_yaml_path "$rp")"$'\n'
-    done
-  fi
-  body+="level: $level"$'\n'
-  if [[ -n "${CLI_OPT[prefix]:-}" ]]; then
-    [[ "${CLI_OPT[prefix]}" =~ ^[a-z][a-z0-9]{0,11}$ ]] ||
-      cli_usage_err "--prefix: lowercase letters and digits, a letter first, at most 12"
-    body+="prefix: ${CLI_OPT[prefix]}   # its items' ids: ${CLI_OPT[prefix]}-7k3q (chorus FORMAT.md 2.4)"$'\n'
-  fi
-  mkdir -p -- "$PROJECTS_DIR" || fail 1 "cannot make $(anfs_display "$PROJECTS_DIR")"
-  anfs_write_atomic "$file" "$body" 644 || fail 1 "cannot write $(anfs_display "$file")"
-  if anfs_json_on; then anfs_result project "$name" file "$file"; return 0; fi
-  echo "chorus: project $name written ($(anfs_display "$file"))"
-}
-
-cmd_project_remove() {
-  local name="$1" file="$PROJECTS_DIR/$1.yml"
-  _name_ok "$name" && [[ -f "$file" ]] || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$name: no such project"
-  anfs_confirm "This deletes $(anfs_display "$file") (chorus no longer manages $name; nothing else is touched)" "Remove project $name?"
-  rm -f -- "$file" || fail 1 "cannot remove $(anfs_display "$file")"
-  if anfs_json_on; then anfs_result project "$name" status removed; return 0; fi
-  echo "chorus: project $name removed"
+cmd_project_add() { _project_lib; _pj_cmd_add "$@"; }
+cmd_project_remove() { _PJ_NO_LEGACY=1; _project_lib; _pj_cmd_remove "$@"; }
+cmd_project_import() {
+  _PJ_NO_LEGACY=1
+  anfs_require yq "ppm install core/anfs"
+  anfs_require jq "ppm install core/anfs"
+  _project_lib
+  _pj_cmd_import "$@"
 }
 
 complete_project() {
-  local f
-  for f in "$PROJECTS_DIR"/*.yml; do
-    [[ -f "$f" ]] || continue
-    f="${f##*/}"; printf '%s\n' "${f%.yml}"
-  done
+  local i
+  _projects_load 2>/dev/null
+  for i in "${!P_NAME[@]}"; do printf '%s\n' "${P_NAME[$i]}"; done
 }
-complete_level() { printf '%s\n' block warn; }
+complete_level() { printf '%s\n' block warn off; }
 
 # --- Commands: check, brief ---------------------------------------------------------------
 

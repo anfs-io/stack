@@ -25,7 +25,8 @@
 # "allow" would skip the permission prompt, so it is never sent.
 #
 # Cheap where it does nothing: no library is sourced; pre-edit exits 0 before running chorus
-# unless chorus has a projects directory and the path is in a git work tree (a walk up its
+# unless chorus's cache of the projects it found lists one (or there is none yet) and the path is
+# in a git work tree (a walk up its
 # directories for .git, no fork). The input is read with bash patterns (no jq). It runs under the
 # bash that `env bash` finds, macOS's 3.2 too: nothing here needs bash 5 (chorus, which it runs,
 # re-execs itself). Bash commands are not inspected: a shell `git commit` on main is not checked.
@@ -42,7 +43,18 @@ HOOK_CHORUS="${BASH_SOURCE[0]%/lib/chorus/claude/hook}/bin/chorus"
 if [ "$HOOK_CHORUS" = "${BASH_SOURCE[0]}/bin/chorus" ] || [ ! -x "$HOOK_CHORUS" ]; then
   HOOK_CHORUS=$(command -v chorus 2>/dev/null) || exit 0
 fi
-HOOK_PROJECTS="${CHORUS_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/chorus}/projects"
+HOOK_CACHE="${CHORUS_CACHE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/chorus}/projects.tsv"
+
+# Whether chorus may have a project here: its cache of the projects it found lists one, or there
+# is no cache yet (chorus finds them, and writes it). Read, no fork
+_hook_projects() {
+  local line
+  [ -f "$HOOK_CACHE" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in "#"*) ;; "") ;; *) return 0 ;; esac
+  done < "$HOOK_CACHE"
+  return 1
+}
 
 HOOK_IN=""
 IFS= read -r -d '' HOOK_IN || true
@@ -105,7 +117,6 @@ _hook_session_start() {
     grep -qx 'export CHORUS_AGENT=claude-code' "$CLAUDE_ENV_FILE" 2>/dev/null ||
       printf '%s\n' 'export CHORUS_AGENT=claude-code' >> "$CLAUDE_ENV_FILE" 2>/dev/null || true
   fi
-  [ -d "$HOOK_PROJECTS" ] || return 0
   _hook_str cwd || REPLY="$PWD"
   cwd="$REPLY"
   [ -d "$cwd" ] || return 0
@@ -121,7 +132,7 @@ _hook_pre_edit() {
     /*) ;;
     *) _hook_str cwd || REPLY="$PWD"; path="${REPLY%/}/$path" ;;
   esac
-  [ -d "$HOOK_PROJECTS" ] || return 0
+  _hook_projects || return 0
   _hook_in_git "$path" || return 0
   out=$(CHORUS_AGENT=claude-code "$HOOK_CHORUS" --json check -- "$path" < /dev/null 2>/dev/null) || true
   _hook_field verdict "$out" || return 0

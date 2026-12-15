@@ -135,6 +135,14 @@ RSpec.describe "the Items plugin" do
       expect(last_response.headers["location"]).to eq("/items")
     end
 
+    it "addresses a project by its source's wsm id (chorus 0.11: found from its chorus.yml), the directory aside" do
+      fixtures[%w[chorus project list]] = fixture("project-list.json").map { it.merge("source" => "/elsewhere/docs") }
+
+      get "/items"
+
+      expect(body).to include('<option value="anfs-dev/docs" selected>anfs (anfs-dev/docs)</option>')
+    end
+
     it "says so when no project can be addressed" do
       fixtures[%w[wsm repo list]] = []
 

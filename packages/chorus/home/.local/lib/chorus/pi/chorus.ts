@@ -27,9 +27,9 @@
  * A tool_call handler that throws blocks the tool. This adapter never throws: chorus missing or
  * failing lets the edit through and tells the agent chorus could not check (fail open, loudly).
  *
- * Cheap where it does nothing: no chorus process unless chorus's projects directory
- * (CHORUS_CONFIG_HOME, else XDG_CONFIG_HOME/chorus, else ~/.config/chorus) holds a project file,
- * and, for an edit, the path is in a git work tree (a walk up for .git). chorus runs with
+ * Cheap where it does nothing: no chorus process unless chorus's cache of its projects
+ * (CHORUS_CACHE_HOME, else XDG_CACHE_HOME/chorus, else ~/.cache/chorus: projects.tsv) lists one, or
+ * there is none yet, and, for an edit, the path is in a git work tree (a walk up for .git). chorus runs with
  * spawnSync, an argument array (no shell) and a 5 s timeout. No dependency beyond Node's.
  * Bash commands are not inspected: a shell `git commit` on main is not checked.
  */
@@ -54,15 +54,18 @@ function home(): string {
 	return process.env.HOME || os.homedir();
 }
 
-// chorus's projects directory holds a project file
+// chorus may have a project here: its cache of the projects it found lists one, or there is no
+// cache yet (chorus finds them, and writes it)
 function hasProjects(): boolean {
 	const env = process.env;
-	const base = env.CHORUS_CONFIG_HOME || path.join(env.XDG_CONFIG_HOME || path.join(home(), ".config"), "chorus");
+	const base = env.CHORUS_CACHE_HOME || path.join(env.XDG_CACHE_HOME || path.join(home(), ".cache"), "chorus");
+	let text: string;
 	try {
-		return fs.readdirSync(path.join(base, "projects")).some((n) => n.endsWith(".yml"));
+		text = fs.readFileSync(path.join(base, "projects.tsv"), "utf8");
 	} catch {
-		return false;
+		return true;
 	}
+	return text.split("\n").some((l) => l !== "" && !l.startsWith("#"));
 }
 
 // <p>, or the nearest directory above it that exists, is in a git work tree (a .git there or above)
@@ -185,7 +188,7 @@ function couldNot(abs: string, e: any): string {
 
 // `chorus brief` of <dir>; null outside every project, or when chorus cannot say
 function brief(dir: string): string | null {
-	if (!dir || !hasProjects()) return null;
+	if (!dir) return null;
 	try {
 		const out = chorus(["brief", "--", dir]).trim();
 		return out || null;

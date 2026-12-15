@@ -18,8 +18,10 @@ module ChorusUi
 
   module_function
 
-  # The chorus projects the ui can address: each project's source found among wsm's repositories
-  # (chorus --repo takes the repository's id). Nil when a read failed: the error is the result's.
+  # The chorus projects the ui can address: each project chorus found (its docs repo's chorus.yml),
+  # whose source is one of wsm's repositories (chorus --repo takes the repository's id): its
+  # source_id when that is one, else matched by directory. Nil when a read failed: the error is the
+  # result's.
   def projects(plugin)
     projects = plugin.read("chorus", "project", "list")
     repos = plugin.read("wsm", "repo", "list")
@@ -30,9 +32,11 @@ module ChorusUi
   end
 
   def addressable(projects, repos)
+    ids = repos.to_set { it["repository"] }
     by_dir = repos.to_h { [it["dir"], it["repository"]] }
     projects.filter_map do |project|
-      (repo = by_dir[project["source"]]) && Project.new(name: project["project"], repo:, source: project["source"])
+      repo = ids.include?(project["source_id"]) ? project["source_id"] : by_dir[project["source"]]
+      repo && Project.new(name: project["project"], repo:, source: project["source"])
     end
   end
 

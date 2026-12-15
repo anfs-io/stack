@@ -10,6 +10,14 @@
    "/home/me/spaces/anfs-dev/runtime"
   ],
   "source_type": "chorus",
-  "file": "/home/me/.config/chorus/projects/anfs.yml"
+  "file": "/home/me/spaces/anfs-dev/docs/chorus.yml",
+  "source_id": "anfs-dev/docs",
+  "prefix": "anfs",
+  "ids": [
+   "core",
+   "stack",
+   "anfs-dev",
+   "anfs-dev/runtime"
+  ]
  }
 ]

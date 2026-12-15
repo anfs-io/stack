@@ -146,7 +146,7 @@ _rp_project() {
       n=$(( n + 1 )) only="$i"
     done
     [[ $n -eq 1 ]] || {
-      [[ $n -eq 0 ]] && anfs_fail_next 69 "chorus project add" "chorus manages no project: a report is of a project"
+      [[ $n -eq 0 ]] && anfs_fail_next 69 "chorus project list" "chorus finds no project here (a repo's chorus.yml): a report is of a project"
       cli_usage_err "which project? --project NAME (chorus project list)"
     }
     RP_I="$only"
@@ -476,24 +476,31 @@ _rp_events() {
     jq -n '{status:"anfs events ls failed", counts:{}, items:[]}'
 }
 
-# The project's extra repos, reported on and never governed (its file's `report: {repos: [...]}`,
-# ~ expanded), into RP_EXTRA. Read here only, so check and brief never read it
+# The project's extra repos, reported on and never governed (its chorus.yml's `report: {repos:
+# [...]}`, the ids resolved when the project was found), into RP_EXTRA. Read here only, so check
+# and brief never read it
 _rp_extra() {
-  local out r
+  local u id k=0 why
+  local -a us=() rids=() paths=()
   RP_EXTRA=()
-  out=$(yq -r '.report.repos | tag' "${P_FILE[$RP_I]}" 2>/dev/null) || out=""
-  case "$out" in
-    '!!seq') ;;
-    '!!null') return 0 ;;
-    *) anfs_warn "$(anfs_display "${P_FILE[$RP_I]}"): report.repos is not a list of paths; no extra repos"
-       return 0 ;;
-  esac
-  out=$(yq -r '.report.repos[] | select(tag == "!!str")' "${P_FILE[$RP_I]}" 2>/dev/null) || out=""
-  while IFS= read -r r; do
-    [[ -n "$r" ]] || continue
-    if _expand "$r"; then RP_EXTRA+=("$REPLY")
-    else anfs_warn "$(anfs_display "${P_FILE[$RP_I]}"): report.repos: $r is not an absolute path; left out"; fi
-  done <<< "$out"
+  [[ -z "${P_REPORT[$RP_I]}" ]] || IFS="$RS" read -ra paths <<< "${P_REPORT[$RP_I]}"
+  [[ -z "${P_RIDS[$RP_I]}" ]] || IFS="$RS" read -ra rids <<< "${P_RIDS[$RP_I]}"
+  [[ -z "${P_UNRES[$RP_I]}" ]] || IFS="$RS" read -ra us <<< "${P_UNRES[$RP_I]}"
+  # in the file's order; an id that did not resolve here is a repo missing (missing:<id>), and a
+  # warning when it names nothing (not when it is only not cloned here)
+  for id in ${rids[@]+"${rids[@]}"}; do
+    why=""
+    for u in ${us[@]+"${us[@]}"}; do
+      [[ "${u#* }" == "$id report.repos: "* ]] || continue
+      why="${u#* "$id" report.repos: }"
+      [[ "$u" != error* ]] || anfs_warn "$(anfs_display "${P_FILE[$RP_I]}"): report.repos: $id: $why"
+      break
+    done
+    if [[ -n "$why" ]]; then RP_EXTRA+=("missing:$id"); else RP_EXTRA+=("${paths[$k]}"); k=$(( k + 1 )); fi
+  done
+  for u in ${us[@]+"${us[@]}"}; do
+    [[ "$u" != "warning - "* ]] || anfs_warn "$(anfs_display "${P_FILE[$RP_I]}"): ${u#warning - }"
+  done
 }
 
 # Every fact of the period, as one JSON object on stdout: <kind or ""> <start> <end>
@@ -503,13 +510,34 @@ _rp_facts() {
   units=$(_rp_units "$RP_DOCS")
   [[ -n "$units" ]] || units='{"names":[],"plans":[],"items":[],"aka":{}}'
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/chorus-facts.XXXXXX")
-  IFS="$RS" read -ra rs <<< "${P_RCANON[$RP_I]}"
+  # the governed repos in their chorus.yml's order, an id that did not resolve here a repo missing
+  # (its id the label: "missing:<id>")
+  local -a canon=() ids=() us=()
+  local k=0 id u miss
+  IFS="$RS" read -ra canon <<< "${P_RCANON[$RP_I]}"
+  IFS="$RS" read -ra ids <<< "${P_IDS[$RP_I]}"
+  IFS="$RS" read -ra us <<< "${P_UNRES[$RP_I]}"
+  for id in ${ids[@]+"${ids[@]}"}; do
+    miss=false
+    for u in ${us[@]+"${us[@]}"}; do
+      u="${u#* }"
+      [[ "${u%% *}" != "$id" || "${u#* }" == report.repos:* ]] || { miss=true; break; }
+    done
+    if $miss; then rs+=("missing:$id"); else rs+=("${canon[$k]}"); k=$(( k + 1 )); fi
+  done
   # the governed repos, the docs and the extra repos reported on (by their git common directory:
   # a repo listed twice, once; an extra repo is read, never governed)
   local seen=" " governed=true
   _rp_extra
-  for r in "${rs[@]}" "$RP_DOCS" "" ${RP_EXTRA[@]+"${RP_EXTRA[@]}"}; do
+  for r in ${rs[@]+"${rs[@]}"} "$RP_DOCS" "" ${RP_EXTRA[@]+"${RP_EXTRA[@]}"}; do
     if [[ -z "$r" ]]; then governed=false; continue; fi
+    if [[ "$r" == missing:* ]]; then
+      n=$(( n + 1 ))
+      label="${r#missing:}" label="${label##*/}"
+      jq -n --arg r "$label" --argjson g "$governed" '{repo:$r, path:"", status:"missing", commits:[], versions:[], branches:[], governed:$g}' \
+        > "$tmp/repo-$(printf %03d "$n").json"
+      continue
+    fi
     if _common_of "$r"; then [[ "$seen" != *" $REPLY "* ]] || continue; seen+="$REPLY "; fi
     label="${r##*/}"
     [[ "$r" != "$RP_DOCS" ]] || label=docs

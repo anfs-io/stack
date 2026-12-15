@@ -104,14 +104,13 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$(jf "$output" .blocked)" = null ]
   [[ "$(jf "$output" .after)" == "done"$'\n\n'"chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is project anfs"* ]]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
-  touch -t 200001010000 .cache/chorus/projects.tsv
   chorus skip --project anfs "the person's reason" >/dev/null
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [ "$(jf "$output" .blocked)" = null ]
   [[ "$(jf "$output" .after)" == *"let through by the person's skip until"*"the person's exception"* ]]
 }
 
-@test "outside git, or no project file: no chorus process; in a governed repo chorus runs with CHORUS_AGENT=opencode" {
+@test "outside git, or no project: no chorus process for an edit; in a governed repo chorus runs with CHORUS_AGENT=opencode" {
   governed
   lone
   recording_chorus
@@ -124,12 +123,21 @@ oc() { adapter opencode "$OC" "$@"; }
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [[ "$(jf "$output" .blocked)" == "chorus: this change is blocked"* ]]
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode --json check -- $HOME/repo/f" ]
-  rm -f "$BATS_TEST_TMPDIR/calls" .config/chorus/projects/*.yml
+  # no project (its chorus.yml gone; the cache, found again, lists none): an edit runs no chorus
+  rm docs/chorus.yml
+  "$CHORUS" project list >/dev/null
+  rm -f "$BATS_TEST_TMPDIR/calls"
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [ "$(jf "$output" .blocked)" = null ] && [ "$(jf "$output" .after)" = done ]
+  [ ! -f "$BATS_TEST_TMPDIR/calls" ]
+  # the brief always asks (chorus finds projects when its cache is stale): nothing to say
   run oc "$HOME/repo" brief s1
   [ "$(jf "$output" '.first | length')" -eq 1 ]
-  [ ! -f "$BATS_TEST_TMPDIR/calls" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode brief -- $HOME/repo" ]
+  # no cache at all: an edit asks chorus (which finds the projects)
+  rm -f "$BATS_TEST_TMPDIR/calls" .cache/chorus/projects.tsv
+  run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode --json check -- $HOME/repo/f" ]
 }
 
 @test "chorus missing or failing: the edit goes through, and the agent is told chorus could not check" {
