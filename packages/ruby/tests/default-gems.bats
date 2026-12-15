@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# mise's default gems for ruby are DATA (core AGENTS.md, "Where files go"): a list packages add
-# to with install_gem, at ~/.local/share/ruby/default-gems; nothing writes ~/.config/ruby for it.
+# The default gems for ruby are DATA (core AGENTS.md, "Where files go"): a list packages add to with
+# install_gem, at ~/.local/share/ruby/default-gems; nothing writes ~/.config/ruby for it. ruby's
+# postinstall installs them (mise's own default gems file is deprecated: not used).
 #
 #   bats packages/ruby/tests/default-gems.bats
 
@@ -21,20 +22,33 @@ setup() {
   chmod +x "$BATS_TEST_TMPDIR/bin/gem"
 }
 
-@test "ruby.toml points MISE_RUBY_DEFAULT_PACKAGES_FILE under ~/.local/share" {
-  run grep -x 'MISE_RUBY_DEFAULT_PACKAGES_FILE = "{{ env.HOME }}/.local/share/ruby/default-gems"' "$PKG/home/.config/mise/conf.d/ruby.toml"
-  [ "$status" -eq 0 ]
+@test "ruby.toml uses ruby's postinstall, not mise's deprecated default gems file" {
+  not grep -n 'MISE_RUBY_DEFAULT_PACKAGES_FILE\|default_packages_file' "$PKG/home/.config/mise/conf.d/ruby.toml"
+  grep -q 'postinstall = "{{ env.HOME }}/.local/share/mise/scripts/ruby-postinstall.sh"' "$PKG/home/.config/mise/conf.d/ruby.toml"
+  [ -x "$PKG/home/.local/share/mise/scripts/ruby-postinstall.sh" ]
   not grep -rn '\.config/ruby/default-gems' "$PKG"/install.sh "$PKG"/home
 }
 
+@test "ruby-postinstall installs the list with the new ruby's gem, then ruby-lsp.sh" {
+  mkdir -p "$HOME/.local/share/ruby" "$BATS_TEST_TMPDIR/ruby/bin" "$BATS_TEST_TMPDIR/scripts"
+  printf 'rails\n# a comment\n\npg\n' > "$HOME/.local/share/ruby/default-gems"
+  printf '#!/bin/sh\necho "gem $*"\n' > "$BATS_TEST_TMPDIR/ruby/bin/gem"
+  printf '#!/bin/sh\necho lsp\n' > "$BATS_TEST_TMPDIR/scripts/ruby-lsp.sh"
+  cp "$PKG/home/.local/share/mise/scripts/ruby-postinstall.sh" "$BATS_TEST_TMPDIR/scripts/"
+  chmod +x "$BATS_TEST_TMPDIR"/ruby/bin/gem "$BATS_TEST_TMPDIR"/scripts/*.sh
+  run env MISE_TOOL_INSTALL_PATH="$BATS_TEST_TMPDIR/ruby" /bin/bash "$BATS_TEST_TMPDIR/scripts/ruby-postinstall.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == *"gem install --conservative --no-document rails pg"* ]]
+  [[ "$output" == *lsp ]]
+}
+
 @test "install_gem appends to the file in DATA, sorted, once each; nothing under ~/.config" {
-  export MISE_RUBY_DEFAULT_PACKAGES_FILE="$HOME/.local/share/ruby/default-gems"
   run env PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin" "$BASH" -c '
     add_to_file() { local f="$1"; shift; mkdir -p "${f%/*}"; touch "$f"
       for s in "$@"; do grep -qxF "$s" "$f" || echo "$s" >> "$f"; done; }
     source "$1"; install_gem rspec pry; install_gem pry amazing_print' _ "$PKG/home/.local/lib/ppm.d/ruby/ruby.sh"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  [ "$(cat "$MISE_RUBY_DEFAULT_PACKAGES_FILE")" = "amazing_print
+  [ "$(cat "$HOME/.local/share/ruby/default-gems")" = "amazing_print
 pry
 rspec" ]
   [ ! -e "$HOME/.config" ]

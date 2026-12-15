@@ -1,11 +1,12 @@
 # ruby
 
-# The default gems file must exist before mise installs ruby, which ppm does after the hooks. It
-# is ~/.local/share/ruby/default-gems (ruby.toml): what packages contribute is DATA, and nothing
-# here writes into ~/.config
+# The default gems (ruby_default_gems_file, ~/.local/share/ruby/default-gems: DATA, nothing here
+# writes into ~/.config): ruby's postinstall installs them into each ruby mise installs, which ppm
+# does after the hooks, so the list must hold ruby's own before then
 post_install() {
-  source <(mise activate bash)
-  add_to_file "$MISE_RUBY_DEFAULT_PACKAGES_FILE" bundler rbs ruby-lsp
+  local file; file=$(ruby_default_gems_file)
+  mkdir -p "${file%/*}"
+  add_to_file "$file" bundler rbs ruby-lsp
 }
 
 # ported from ruby-tools
