@@ -12,6 +12,7 @@ containers/<name>/   pcm
 machines/sizes.yml   pmm: the standard machine sizes (small, medium, large, xlarge)
 skills/<name>/       psm
 isos/isos.yml        the ISO catalog (anfs iso, ventoy cp, pmm media)
+stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and stack/chorus)
 docs/<category>.md   what each category holds
 ```
 
@@ -24,6 +25,16 @@ A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<packa
 Every package says what it is for in one line, `description:` in its package.yml (under ~80 characters; core AGENTS.md, package.yml): `ppm show` prints it and the ui shows it on hovering the package's name. A new package gets one.
 
 A package whose command reads secrets (API keys, tokens) declares the variables in its package.yml, `meta.fnox.wrap: {<command>: [<VAR>...]}`, every one the command can read; stack/fnox wraps the command from that (its AGENTS.md, "Declared wraps"). No package ships a `*-secrets.sh` or calls `fnox_wrap` itself.
+
+## Stacks
+
+`stacks/chorus` is **scaling up** (anfs-io/docs `units/chorus.md` decision 20): `stacks:
+[core/system]`, `core/nats` and `core/anfsd` (the bus, user services), `core/ui` (`status:
+running`) and `stack/chorus`. It lives here because core's base stack (`core/system`, no background
+process) can name nothing of this source (the layering rule); its `description:` is written for a
+person deciding to scale up. core's `packages/anfs/tests/system.bats` checks it from the checkout
+beside core. The chorus *package* (`stack/chorus`, the tool, its guard and adapters) installs on
+its own and needs no bus; the chorus *stack* is the bus.
 
 ## Tools shipped by packages
 

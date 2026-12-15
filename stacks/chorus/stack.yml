@@ -1,0 +1,13 @@
+version: 0.1.0
+description: "Scale up to several machines and agents: the bus, anfsd, the dashboard, chorus"
+# The chorus stack (units/chorus.md decision 20, 2026-12-15). The base, core/system, is the toolkit
+# with no background process; install this when you want more than one machine, or agents run for
+# you: NATS with JetStream (core/nats) and anfsd (core/anfsd) run as user services and put every
+# event of every space on the bus, the dashboard (core/ui) runs and follows it live, and chorus
+# (stack/chorus) manages your agent harnesses. Every tool records its events in the per-space log
+# files whether this is installed or not; installed later, anfsd ships the history already on disk.
+# `anfs remove chorus` stops and removes them again; the toolkit stays.
+stacks: [core/system]
+packages: [core/nats, core/anfsd, stack/chorus]
+containers:
+  - core/ui: { status: running }
