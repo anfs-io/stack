@@ -63,3 +63,35 @@ setup() {
   [ "$output" = 2 ]
   [ -z "$stderr" ]
 }
+
+# bash -l -c <script> (a login shell, not interactive: su -l -c, pmm exec, ssh host cmd, cron's
+# bash -l), in the temp HOME, as brun runs bash -i
+lrun() {
+  status=0
+  output=$(env -i HOME="$HOME" USER="${USER:-test}" LOGNAME="${USER:-test}" TERM=dumb LANG=C.UTF-8 \
+    PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" \
+    timeout 30 "$BASH_BIN" -l -c "$1" </dev/null 2>"$BATS_TEST_TMPDIR/stderr") || status=$?
+  stderr=$(cat "$BATS_TEST_TMPDIR/stderr")
+  mapfile -t lines <<< "$output"
+}
+
+@test "a non-interactive login shell gets the environment: ~/.local/bin, brew, XDG, the 00-env band (anfs-l64j)" {
+  mkdir -p "$HOME/.local/bin" "$T/brew/bin"
+  printf '#!/bin/sh\necho anfs\n' > "$HOME/.local/bin/anfs"
+  printf '#!/bin/sh\necho yq\n' > "$T/brew/bin/yq"
+  # brew shellenv, as Homebrew prints it, for a prefix found at the rc's places: stubbed by name
+  printf '#!/bin/sh\necho "export HOMEBREW_PREFIX=%s; export PATH=%s/bin:\\$PATH"\n' "$T/brew" "$T/brew" > "$T/brew/bin/brew"
+  chmod +x "$HOME/.local/bin/anfs" "$T/brew/bin/yq" "$T/brew/bin/brew"
+  sed "s|/opt/homebrew /home/linuxbrew/.linuxbrew|$T/brew|" "$STACK/packages/bash/home/.bashrc" > "$T/bashrc"
+  rm "$HOME/.bashrc" && cp "$T/bashrc" "$HOME/.bashrc"
+  tier_snippet sh 00-env e.sh <<<'export T_ENV=env'
+  tier_snippet sh 20-tools t.sh <<<'export T_TOOLS=tools'
+  lrun 'command -v anfs; command -v yq; echo "$XDG_STATE_HOME"; echo "${T_ENV:-none} ${T_TOOLS:-none}"'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "${lines[0]}" = "$HOME/.local/bin/anfs" ]
+  [ "${lines[1]}" = "$T/brew/bin/yq" ]
+  [ "${lines[2]}" = "$HOME/.local/state" ]
+  # the interactive rest (tools, completion, the prompt) is not loaded
+  [ "${lines[3]}" = "env none" ]
+}

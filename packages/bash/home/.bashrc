@@ -8,7 +8,10 @@
 # order stack/zsh's .zshrc loads in. Nothing else in a tier is loaded. Within a band, order must not
 # matter: a file never calls, as it loads, a function another file of its band defines.
 
-case $- in *i*) ;; *) return ;; esac   # interactive shells only
+# The environment first, for every shell that reads this file: a login shell, interactive or not
+# (.bash_profile sources this file; `su -l u -c cmd`, `bash -l -c`, pmm exec and cron's need the
+# tools on PATH: anfs-l64j), and ssh's remote command. Then, for an interactive shell only, the
+# rest. Nothing in the environment half prints on stdout (scp and rsync read it).
 
 # XDG and ppm directories, matching stack/zsh's .zshrc
 export XDG_CACHE_HOME=$HOME/.cache
@@ -76,9 +79,21 @@ ensure_path "$BIN_DIR"
 # and loads no snippets.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ] ||
    { [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -lt 2 ]; }; then
-  echo "~/.bashrc: bash $BASH_VERSION is older than 5.2, so no snippets are loaded" >&2
+  case $- in *i*) echo "~/.bashrc: bash $BASH_VERSION is older than 5.2, so no snippets are loaded" >&2 ;; esac
   return 0
 fi
+
+# The 00-env band (sh/ then bash/: mise's activation, the tools' exports) is the environment too,
+# for every shell; the bands after it are the interactive half's
+_ppm_nullglob=$(shopt -p nullglob)
+shopt -s nullglob
+for _ppm_file in "$HOME/.config/sh/00-env"/*.sh "$HOME/.config/bash/00-env"/*.bash; do
+  . "$_ppm_file"
+done
+eval "$_ppm_nullglob"
+unset _ppm_nullglob _ppm_file
+
+case $- in *i*) ;; *) return ;; esac   # the rest: interactive shells only
 
 # bash-completion, before the snippet loop: generated completion scripts (cobra-style, e.g.
 # varlock's) call its _get_comp_words_by_ref, so a snippet that registers one checks for it.
@@ -103,12 +118,12 @@ if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
   unset _bc
 fi
 
-# Band by band, sh/ then bash/ in each (see the top of this file). Listed first and sourced here at
+# Band by band after 00-env, sh/ then bash/ in each (see the top of this file). Listed first and sourced here at
 # top level, not inside a function, so a snippet's declare is global.
 _ppm_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
 _ppm_files=()
-for _ppm_band in 00-env 10-lib 20-tools 30-ui 80-user 90-local; do
+for _ppm_band in 10-lib 20-tools 30-ui 80-user 90-local; do
   for _ppm_tier in sh bash; do
     _ppm_files+=("$HOME/.config/$_ppm_tier/$_ppm_band"/*."$_ppm_tier")
   done
