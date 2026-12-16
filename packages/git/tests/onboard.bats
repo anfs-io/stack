@@ -49,7 +49,9 @@ setup() {
   printf 'sources:\n  stack: {url: %s}\n' "$SOURCES/stack" > "$HOME/.config/anfs/system.yml"
   for t in bash zsh fish sh dash; do touch "$INSTALLED/stack/$t.yml"; done
 
-  USER_REPO="$SOURCES/user"
+  # a repo onboard starts is named for this machine's user: never user (core anfs-xyil)
+  MEALIAS=$(id -un)
+  USER_REPO="$SOURCES/$MEALIAS"
   ME=(-y --name "Ada L" --email ada@example.com)
   PPMLOG="$ST/ppm.log" GHLOG="$ST/gh.log"
   : > "$PPMLOG"; : > "$GHLOG"
@@ -163,7 +165,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   grep -qF "$(awk '{print $2}' "$HOME/.ssh/id_ed25519.pub")" "$ST/gh-keys"
 
   grep -q "^repo create octo/anfs --private --source $USER_REPO --remote origin --push" "$GHLOG"
-  [ "$(first_source)" = "user git@github.com:octo/anfs.git" ]
+  [ "$(first_source)" = "$MEALIAS git@github.com:octo/anfs.git" ]
   [ -z "$(git -C "$USER_REPO" status --porcelain)" ]
   [ "$(git -C "$ST/remote.git" rev-list --count HEAD)" = "$(git -C "$USER_REPO" rev-list --count HEAD)" ]
 
@@ -197,7 +199,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
   onboard -y --repo new publish
   [ "$status" -eq 0 ]
-  [ "$(first_source)" = "user git@github.com:octo/anfs.git" ]
+  [ "$(first_source)" = "$MEALIAS git@github.com:octo/anfs.git" ]
 }
 
 @test "publish: a source list anfs cannot write stops it before GitHub has a repo, and says so" {
@@ -205,7 +207,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   onboard "${ME[@]}" --key local --repo local
   [ "$status" -eq 0 ]
   # the repo's list (your user.yml links to it) back in the old format: anfs reads it, never writes it
-  printf '%s  user\n' "$USER_REPO" > "$USER_REPO/packages/anfs/home/.config/anfs/user.yml"
+  printf '%s  %s\n' "$USER_REPO" "$MEALIAS" > "$USER_REPO/packages/anfs/home/.config/anfs/user.yml"
 
   onboard -y --repo new publish
   [ "$status" -ne 0 ]

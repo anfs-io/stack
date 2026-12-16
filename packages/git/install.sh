@@ -179,9 +179,9 @@ onboard_publish() {
   local dir url login name=anfs config="$XDG_CONFIG_HOME/git/config" alias
   ! onboard_publish_detect || return 0
   dir=$(onboard_user_repo)
-  # Your repo's alias: the one its own user.yml gives it (ppm_user_repo, ppm 0.2.16), else user
-  alias="$PPM_USER_REPO_ALIAS"
-  ! declare -F ppm_user_repo >/dev/null || alias=$(ppm_user_repo)
+  # Your repo's alias: its name (ppm_user_repo: the source whose user.yml is linked); there is no
+  # `user` alias (core anfs-xyil)
+  alias=$(ppm_user_repo) || anfs_die "no repo of your own to publish (anfs onboard repo)"
 
   if _git_config_loose "$dir" && _git_yes publish "Keep your git config in your repo (${dir/#$HOME/~}/packages/git)"; then
     mkdir -p "$dir/packages/git"
@@ -209,7 +209,7 @@ onboard_publish() {
     # its URL is set by anfs src set-url's writer (core/anfs 0.38.0)
     declare -F gitsrc_set_url >/dev/null ||
       anfs_die "this anfs has no anfs src set-url to list your repo by its GitHub URL (ppm install core/anfs); your repo stays local"
-    onboard_commit "$dir" "anfs onboard: the user source"
+    onboard_commit "$dir" "anfs onboard: $alias, your own source"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
       anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
     # Listed by its URL from here on, in the place anfs onboard's repo step gave it: anfs's own
