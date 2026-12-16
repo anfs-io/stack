@@ -114,6 +114,32 @@ pi ANTHROPIC_API_KEY" ]
   [ "$status" -eq 0 ] && [ ! -e "$WRAPS" ]
 }
 
+@test "post_remove takes what this package wrote in \$XDG_STATE_HOME/fnox, stops its daemon, keeps others' files" {
+  local st="$T/state/fnox"
+  mkdir -p "$st/daemon" "$st/imports.d"
+  echo x > "$WRAPS"; echo x > "$st/wraps.123"; echo x > "$st/config.toml"; echo x > "$st/config.toml.9"
+  : > "$st/daemon/abc-fnoxd.sock"
+  echo '[providers.a]' > "$st/imports.d/vsm.toml"
+  echo audit > "$st/audit.log"
+  printf '#!/bin/sh\necho "fnox $* dir=$FNOX_DAEMON_SOCKET_DIR" >> "%s"\n' "$T/fnox.calls" > "$STUB/fnox"
+  chmod +x "$STUB/fnox"
+  PATH="$STUB:$PATH" run in_install post_remove
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  [ "$(cat "$T/fnox.calls")" = "fnox daemon stop dir=$st/daemon" ]
+  [ "$(cd "$st" && find . | LC_ALL=C sort)" = ".
+./audit.log
+./imports.d
+./imports.d/vsm.toml" ]
+  # Nothing but its own: the directory goes too
+  rm -r "$st/audit.log" "$st/imports.d/vsm.toml"
+  echo x > "$st/config.toml"; mkdir "$st/daemon"
+  PATH="$STUB:$PATH" run in_install post_remove
+  [ "$status" -eq 0 ] && [ ! -e "$st" ] && [ -d "$T/state" ]
+  # None at all: nothing to do
+  run in_install post_remove
+  [ "$status" -eq 0 ]
+}
+
 # shell <bash|zsh> <code>: fnox.sh sourced in that shell (no rc), the temp HOME, stubs first on PATH
 shell() {
   local events="$HOME/.config/sh/10-lib/anfs-events.sh" sh

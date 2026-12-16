@@ -36,9 +36,11 @@ each one to the command that needs it, when it runs. Your shell's environment ne
 
 A package's declaration takes effect when ppm installs it: stack/fnox rebuilds
 `~/.local/state/fnox/wraps` after every `ppm install` and `ppm remove`, and each new shell wraps the
-commands listed there (`cat` it to see them). A tool lists every variable it can read; one you
-have no value for costs nothing. Two packages that wrap the same command add up. To wrap a command
-no package declares, in your own `~/.config/sh/90-local/` snippet:
+commands listed there (`cat` it to see them). A tool lists every variable it can read; one you have
+no value for costs nothing. Two packages that wrap the same command add up. Removing stack/fnox
+deletes what it wrote in `~/.local/state/fnox` (wraps, the generated `config.toml`, the daemon's
+sockets) and keeps what tools wrote in `imports.d/`. To wrap a command no package declares, in your
+own `~/.config/sh/90-local/` snippet:
 
 ```sh
 _my_secrets() { fnox_wrap terraform TF_TOKEN; }

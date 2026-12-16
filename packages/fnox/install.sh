@@ -20,9 +20,25 @@ post_install() {
   fnox_wraps_build || ppm_fail "stack/fnox could not write its wraps file (above)" || true
 }
 
-# ppm drops this package's registration itself; the file goes with it
+# ppm drops this package's registration itself. What this package wrote in $XDG_STATE_HOME/fnox
+# goes with it: the wraps file, the generated config.toml (fnox.sh), the daemon's socket directory
+# (fnox.sh points FNOX_DAEMON_SOCKET_DIR there; a daemon listening there is stopped first). What
+# others write stays: imports.d/'s files are tools' (vsm's vsm.toml), anything else is fnox's own
+# (its audit log); imports.d/ and the directory go only when empty.
 post_remove() {
-  rm -f "$(_fnox_wraps_file)"
+  local dir
+  dir=$(_fnox_wraps_file) dir="${dir%/*}"
+  [[ -d "$dir" ]] || return 0
+  if [[ -d "$dir/daemon" ]]; then
+    if command -v fnox >/dev/null 2>&1; then
+      FNOX_CONFIG_DIR="$dir" FNOX_DAEMON_SOCKET_DIR="$dir/daemon" fnox daemon stop </dev/null >/dev/null 2>&1 || true
+    fi
+    rm -f "$dir"/daemon/*fnoxd.sock
+    rmdir "$dir/daemon" 2>/dev/null || true
+  fi
+  rm -f "$dir/wraps" "$dir"/wraps.* "$dir/config.toml" "$dir"/config.toml.*
+  rmdir "$dir/imports.d" 2>/dev/null || true
+  rmdir "$dir" 2>/dev/null || true
 }
 
 # ppm calls this after every install/remove run: a full rebuild, which is always right
