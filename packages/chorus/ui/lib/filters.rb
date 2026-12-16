@@ -79,8 +79,17 @@ module ChorusUi
     def negated?(key) = @negated.include?(key)
     def selected?(key, value) = Array(@selected[key]).include?(value)
 
-    # The items this view shows
+    # The items the filters match
     def apply = items.select { matches?(it) }
+
+    # Done and dropped are history: the list leaves them out unless a state filter is set
+    def hides_closed? = !@selected.key?("state")
+
+    # The items the list shows: what the filters match, history left out unless asked for
+    def shown = hides_closed? ? apply.reject { CLOSED.include?(it["state"]) } : apply
+
+    # What the list left out: the closed items the filters match
+    def closed = hides_closed? ? apply.select { CLOSED.include?(it["state"]) } : []
 
     # How many items each choice of a filter would show, the other filters (and q) held: {value => n}
     def counts(filter)

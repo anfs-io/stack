@@ -3,6 +3,8 @@
 # The Items plugin's reading of chorus's JSON (chorus list|show|project list --json, wsm repo list
 # --json): which project, how items group, sort and sit on the board, an item's body as sections.
 # No I/O here but through the plugin's read (the toolkit API).
+require "date"
+
 module ChorusUi
   STATES = %w[draft ready done dropped].freeze
   PRIORITIES = (0..4).map(&:to_s).freeze
@@ -12,9 +14,17 @@ module ChorusUi
   ROUTE_UNIT = /([A-Za-z0-9_][A-Za-z0-9_.-]*)/
   # A wsm repository id: <space>/<path>, as chorus --repo takes it
   REPO = %r{\A[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+\z}
-  # The board's columns: active is derived (a branch, or commits not merged), never set
-  COLUMNS = { "draft" => "Draft", "ready" => "Ready", "active" => "Active", "done" => "Done" }.freeze
-  GROUP_ORDER = %w[ready draft done dropped].freeze
+  # The board's columns, what is moving first: active is derived (a branch, or commits not merged),
+  # never set
+  COLUMNS = { "active" => "Active", "ready" => "Ready", "draft" => "Draft", "done" => "Done" }.freeze
+  # The list's groups by state: what is moving, what is next, what is thought of; then history
+  GROUP_ORDER = %w[active ready draft done dropped].freeze
+  GROUP_LABELS = { "active" => "Active", "ready" => "Ready", "draft" => "Draft", "done" => "Done",
+                   "dropped" => "Dropped" }.freeze
+  # Done and dropped are history: hidden unless a state filter asks for them
+  CLOSED = %w[done dropped].freeze
+  NEEDS = /\A\*\*Needs the person:\*\*\s*/
+  DAY = 86_400
 
   Project = Data.define(:name, :repo, :source)
 
@@ -42,6 +52,18 @@ module ChorusUi
     end
   end
 
+  # Every project's list read: [[project, result]]
+  def lists(plugin, projects) = projects.map { [it, plugin.read("chorus", "list", "--repo", it.repo)] }
+
+  # What waits on the person in every project: [[project, item]], the longest waiting first
+  def waiting_everywhere(plugin)
+    projects, = self.projects(plugin)
+    pairs = lists(plugin, projects).flat_map do |project, result|
+      result.ok? ? waiting(Array(result.rows)).map { [project, it] } : []
+    end
+    pairs.sort_by { |_, item| [date(item["created"]), item["priority"].nil? ? 9 : item["priority"].to_i] }
+  end
+
   # The one asked for (a repo id), else the first
   def choose(projects, repo) = projects.find { it.repo == repo } || projects.first
 
@@ -52,8 +74,9 @@ module ChorusUi
 
   def date(value) = value.to_s.delete("-").to_i
 
-  # What an item is grouped by: its state (the default), its unit, its area
-  GROUP_KEYS = { "state" => ->(item) { item["state"] }, "unit" => ->(item) { item["unit"] },
+  # What an item is grouped by: its state (the default; active as the board derives it), its unit,
+  # its area
+  GROUP_KEYS = { "state" => ->(item) { column(item) }, "unit" => ->(item) { item["unit"] },
                  "area" => ->(item) { area(item) } }.freeze
 
   def group_key(item, by) = GROUP_KEYS.fetch(by, GROUP_KEYS["state"]).call(item).to_s
@@ -85,8 +108,15 @@ module ChorusUi
 
   def board(items) = COLUMNS.keys.to_h { |col| [col, sort(items.select { column(it) == col })] }
 
-  # Waiting on the person: needs person, not done or dropped
-  def waiting(items) = sort(items.select { it["needs"] == "person" && !%w[done dropped].include?(it["state"]) })
+  # Waiting on the person: needs person, not done or dropped; the longest waiting first (the oldest
+  # created: the item says no more of when its needs was set), then by priority
+  def waiting(items)
+    items.select { it["needs"] == "person" && !CLOSED.include?(it["state"]) }
+         .sort_by { [date(it["created"]), it["priority"].nil? ? 9 : it["priority"].to_i] }
+  end
+
+  # Whether any item has a priority (the list shows it then)
+  def priorities?(items) = items.any? { !it["priority"].nil? }
 
   # The branch name chorus derives progress from: the item's file name (<id>-<slug>)
   def branch(item) = File.basename(item["path"].to_s, ".md").then { it.empty? ? item["id"].to_s : it }
@@ -121,3 +151,4 @@ module ChorusUi
 end
 
 require_relative "filters"
+require_relative "texts"

@@ -207,6 +207,17 @@ setup() {
   [ "$(jf "$output" '.[] | select(.id == "acme-x9z2") | .needs_line')" = "**Needs the person:** a key." ]
 }
 
+@test "needs_line is the whole needs paragraph, its hard-wrapped lines joined, to a blank line, a heading or a list item (anfs-xhlj)" {
+  item acme-w7p2-wrapped "id: acme-w7p2\ntitle: Wrapped\nkind: task\nstate: draft\nunit: alpha\nneeds: person\n" "# Wrapped\n\n**Needs the person:** answer the questions\n  (or say which host has the docs),\nand choose: (c) or (d).\n\n## Spec\n\nNot this.\n- [ ] nor this\n"
+  item acme-l1st-listed "id: acme-l1st\ntitle: Listed\nkind: task\nstate: draft\nunit: alpha\nneeds: person\n" "# Listed\n\n- **Needs the person:** pick one\n  of these\n- not this item\n"
+  run chorus ls --json
+  [ "$status" -eq 0 ]
+  [ "$(jf "$output" '.[] | select(.id == "acme-w7p2") | .needs_line')" = "**Needs the person:** answer the questions (or say which host has the docs), and choose: (c) or (d)." ]
+  [ "$(jf "$output" '.[] | select(.id == "acme-l1st") | .needs_line')" = "**Needs the person:** pick one of these" ]
+  run chorus show acme-w7p2 --json
+  [[ "$(jf "$output" '.needs_line')" == *"and choose: (c) or (d)." ]]
+}
+
 @test "progress: an item's own docs commit is not progress; code repos only, the item's repos: when it names them (anfs-ay5g)" {
   repo code
   repo other

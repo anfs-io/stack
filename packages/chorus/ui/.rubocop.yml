@@ -34,6 +34,19 @@ Metrics/ClassLength:
   Exclude:
     - "views/**/*"
 
+# A view's branches are what it shows when (a property there or not): HTML, read whole.
+Metrics/CyclomaticComplexity:
+  Exclude:
+    - "views/**/*"
+
+Metrics/PerceivedComplexity:
+  Exclude:
+    - "views/**/*"
+
+# A page's frame takes what it shows as keywords
+Metrics/ParameterLists:
+  CountKeywordArgs: false
+
 # Phlex components take their own arguments; Phlex::HTML#initialize takes none.
 Lint/MissingSuper:
   Exclude:

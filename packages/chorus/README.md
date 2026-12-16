@@ -275,7 +275,7 @@ writes an item is not its progress.
 ready,draft`, `--needs person`, `--assignee 'claude*'`, `--tags ui`, `--priority 0`; a leading `^`
 negates), `--sort`, `--columns`. Its `--json` keys: `id`, `kind`, `state`, `progress` (`active`,
 `merged`; null: nothing), `unit`, `title`, `path`, `needs`, `needs_line` (the `**Needs the
-person:**` line), `after`, `blocks` (the items whose `after` names it), `aka`, `created`,
+person:**` paragraph, its lines joined), `after`, `blocks` (the items whose `after` names it), `aka`, `created`,
 `closed`, `priority` (a number), `assignee`, `tags`, `repos`, `merged`, `unmerged` (numbers: its
 trailered commits on a default branch, on a branch not merged), `branches` (`repo:branch`, named
 for it), `commits` (`repo@sha`), `tasks_done`, `tasks_total` (the `## Tasks` checkboxes; null: no
@@ -459,10 +459,10 @@ verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "pro
 
 | Page | Path | What |
 |---|---|---|
-| List | `/items` | the filtered items grouped by state (`?group=unit`: by unit), the highest priority first; kind, progress, tasks, needs-you badges |
-| Board | `/items/board` | the filtered items: draft, ready, active (derived from git: read only), done (the latest 30) |
-| Item | `/items/<id>` | the fields, what waits on the person, tasks, blocked by and blocks, branches, its sections as Markdown, a timeline of its commits (`show --json`'s `commit_log`) and its Log |
-| Waiting on you | `/items/waiting` | `needs: person` items not done or dropped, with their line, and `anfs inbox ls`; its count is in the nav |
+| List | `/items` | one line per item (state icon, id, title, waits-on-you, P0/P1, unit, age), grouped Active, Ready, Draft (`?group=unit`: by unit), the highest priority first; done and dropped left out unless a state filter asks (this week's folded at the bottom, all of them a link away); two lines on a phone |
+| Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
+| Item | `/items/<id>` | its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its commits folded to a line ("11 commits, all merged"), then its Log |
+| Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
 **The filter bar** (List and Board, the same filters; core/ui's Tailwind and ruby_ui): a chip per
 filter in use (its × removes it, its word toggles is / is not, its values open the menu at it),
@@ -478,6 +478,10 @@ views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit` (repeat
 Turbo frame with `data-turbo-action="advance"` (the address bar and Back follow); a change sends it,
 the search after a pause, and the focus (and the open menu) come back after; without JS its Apply
 button sends it.
+
+Writes are offered only to a viewer who may act (the ui's `may_act?`: the machine running it,
+unless `ANFS_UI_REMOTE_ACTIONS=1`); elsewhere the pages say "Read-only here". The bar of verbs shows
+once a row is selected, never on a touch screen.
 
 Keys (`?` lists them): J/K move, Enter opens, `/` searches, F adds a filter, S sets the state (draft, ready, done,
 dropped), P the priority (0-4), ⌘K every verb for the selection, ⌘. copies the id, ⌘⇧. the

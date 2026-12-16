@@ -948,7 +948,7 @@ function out(k, t) { gsub(/\t/, " ", t); printf "%s\t%s\t%s\t%s\n", k, FILENAME,
 function outl(t, b) { gsub(/\t/, " ", t); printf "L\t%s\t%s%s\t%s\n", FILENAME, FNR, b, t }
 FNR == 1 { fm = ($0 ~ /^---[ \t]*$/); fence = 0; dnum = ""; if (fm) next }
 fm { if ($0 ~ /^(---|\.\.\.)[ \t]*$/) fm = 0; next }
-/^[ \t]*(```|~~~)/ { fence = !fence; next }
+/^[ \t]*(```|~~~)/ { fence = !fence; inneeds = 0; next }
 fence { next }
 {
   line = $0
@@ -1013,8 +1013,9 @@ _fmt_lint_git() {
 
 # --- Commands ---------------------------------------------------------------------------------
 
-# What each item's body says, from one awk over the items' files: B_NEEDS[id] (the line of its
-# **Needs the person:** marker, its list bullet taken off; "" none), B_DONE[id] and B_TOTAL[id]
+# What each item's body says, from one awk over the items' files: B_NEEDS[id] (the paragraph of its
+# **Needs the person:** marker, to a blank line, a heading or the next list item, its lines joined by
+# a space and its list bullet taken off; "" none), B_DONE[id] and B_TOTAL[id]
 # (the ticked and all checkboxes of its ## Tasks section; "" when it has none). Fenced code is not
 # read
 _fmt_bodies() {
@@ -1034,16 +1035,19 @@ _fmt_bodies() {
 # shellcheck disable=SC2016
 _FMT_AWK_ITEMBODY='
 function flush() { if (f != "") printf "%s%s%s%s%s%s%s\n", f, US, needs, US, (tasks ? done : ""), US, (tasks ? total : "") }
-FNR == 1 { flush(); f = FILENAME; needs = ""; tasks = 0; done = 0; total = 0; sec = ""; fence = 0
+FNR == 1 { flush(); f = FILENAME; needs = ""; inneeds = 0; tasks = 0; done = 0; total = 0; sec = ""; fence = 0
            fm = ($0 ~ /^---[ \t]*$/); if (fm) next }
 fm { if ($0 ~ /^(---|\.\.\.)[ \t]*$/) fm = 0; next }
 { sub(/\r$/, "") }
-/^[ \t]*(```|~~~)/ { fence = !fence; next }
+/^[ \t]*(```|~~~)/ { fence = !fence; inneeds = 0; next }
 fence { next }
-/^## / { sec = $0; sub(/^##[ \t]+/, "", sec); sub(/[ \t]+$/, "", sec); if (sec == "Tasks") tasks = 1; next }
+/^## / { sec = $0; sub(/^##[ \t]+/, "", sec); sub(/[ \t]+$/, "", sec); if (sec == "Tasks") tasks = 1; inneeds = 0; next }
+# the needs paragraph goes on to a blank line, a heading or the next list item (lines joined by a space)
+inneeds && ($0 ~ /^[ \t]*$/ || $0 ~ /^#/ || $0 ~ /^[ \t]*([-*+] |[0-9]+\. )/) { inneeds = 0 }
+inneeds { s = $0; sub(/^[ \t]+/, "", s); gsub(/[\t\037]/, " ", s); needs = needs " " s; next }
 {
   s = $0; sub(/^[ \t]*([-*+] |[0-9]+\. )?[ \t]*/, "", s)
-  if (needs == "" && s ~ /^\*\*Needs the person:\*\*/) { needs = s; gsub(/[\t\037]/, " ", needs) }
+  if (needs == "" && s ~ /^\*\*Needs the person:\*\*/) { needs = s; gsub(/[\t\037]/, " ", needs); inneeds = 1 }
   if (sec == "Tasks" && $0 ~ /^[ \t]*[-*+] \[[ xX]\]/) { total++; if ($0 ~ /^[ \t]*[-*+] \[[xX]\]/) done++ }
 }
 END { flush() }

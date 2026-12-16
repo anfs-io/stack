@@ -3,9 +3,10 @@ import { Controller } from "/vendor/stimulus.js"
 // The selection on an Items page (the ui's keys controller moves it, J/K; a click picks a row): the
 // menus' forms write to it (S, P, ⌘K: their subject is its id, their buttons enabled once there is
 // one), ⌘. copies its id, ⌘⇧. its branch name (<id>-<slug>: a branch chorus derives progress from).
-// On an item's page the item is the selection.
+// The selection bar shows once a row is selected (Linear's; never on a touch screen: CSS). On an item's
+// page the item is the selection (data-item-page), without being drawn as a selected row.
 export default class extends Controller {
-  static targets = ["subject", "write", "label"]
+  static targets = ["subject", "write", "label", "bar"]
   static values = { repo: String }
 
   connect() {
@@ -14,7 +15,7 @@ export default class extends Controller {
     this.onSubmitEnd = () => document.querySelectorAll(".items-menu:popover-open, .items-palette:popover-open")
       .forEach((pop) => pop.hidePopover())
     document.addEventListener("turbo:submit-end", this.onSubmitEnd)
-    const selected = this.element.querySelector('[data-keys-row][aria-selected="true"]')
+    const selected = this.element.querySelector('[data-keys-row][aria-selected="true"], [data-item-page]')
     if (selected) this.adopt(selected)
   }
 
@@ -39,6 +40,7 @@ export default class extends Controller {
     for (const input of this.subjectTargets) input.value = row.dataset.id
     for (const button of this.writeTargets) button.disabled = false
     if (this.hasLabelTarget) this.labelTarget.textContent = row.dataset.id
+    if (this.hasBarTarget && !("itemPage" in row.dataset)) this.barTarget.classList.remove("hidden")
   }
 
   open() {

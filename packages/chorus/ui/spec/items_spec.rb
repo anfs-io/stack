@@ -35,50 +35,66 @@ RSpec.describe "the Items plugin" do
 
   def body = last_response.body
 
+  def ids = body.scan(/data-keys-row="" data-href="[^"]+" data-id="([^"]+)"/).flatten
+
   describe "the list" do
-    it "groups by state (ready, draft, done), the highest priority first" do
+    it "is one line per item, grouped Active, Ready, Draft, the highest priority first; done left out" do
       get "/items"
 
       expect(last_response).to be_ok
-      expect(body).to include('<option value="anfs-dev/docs" selected>anfs (anfs-dev/docs)</option>')
-      groups = body.scan(%r{<th colspan="7" scope="rowgroup"><strong>(\w+)</strong>}).flatten
-      expect(groups).to eq(%w[ready draft done])
-      ready = body[%r{rowgroup"><strong>ready.*?</tbody>}m]
-      expect(ready.scan(/data-id="([^"]+)"/).flatten.first).to eq("anfs-skck") # P0 first
+      groups = body.scan(/<section class="items-group" aria-label="(\w+)">/).flatten
+      expect(groups).to eq(%w[Active Ready Draft])
+      expect(body[%r{aria-label="Active".*?</section>}m]).to include('data-id="anfs-skck"')
+      expect(ids).not_to include("anfs-6p3i", "anfs-08jy", "anfs-08pp")
       expect(body).to include('data-href="/items/anfs-skck"',
-                              'data-branch="anfs-skck-a-linear-style-ui-over-chorus-items-for"')
+                              'data-branch="anfs-skck-a-linear-style-ui-over-chorus-items-for"',
+                              "All done and dropped (3) ›", "9 of 12 items")
       expect(reads).to include(["chorus", "list", "--repo", repo])
+    end
+
+    it "shows the done and dropped when a state filter asks for them" do
+      get "/items?state=done"
+
+      expect(ids).to contain_exactly("anfs-6p3i", "anfs-08jy", "anfs-08pp")
+      expect(body).to include('aria-label="Done"')
     end
 
     it "groups by unit with ?group=unit" do
       get "/items", group: "unit"
 
-      groups = body.scan(%r{scope="rowgroup"><strong>([\w-]+)</strong>}).flatten
+      groups = body.scan(/<section class="items-group" aria-label="([\w-]+)">/).flatten
       expect(groups).to eq(groups.sort)
       expect(groups).to include("toolkit-api", "chorus", "remote-agents")
     end
 
-    it "badges what waits on the person, progress, kind, and tasks" do
+    it "marks what waits on you (the ask its tooltip), P0 and P1, the state as an icon, and the age" do
       get "/items"
 
-      expect(body).to match(/class="[^"]*badge tone-warn[^"]*" title="\*\*Needs the person:\*\*/)
-      expect(body).to match(%r{class="[^"]*badge tone-warn[^"]*">active</span>}).and include("needs you", "3 of 6")
-      expect(body).to include('<span class="items-kind text-muted-foreground">plan</span>')
+      expect(body).to match(/<span class="needs-you [^"]*" title="review this design before T005/)
+      expect(body).to include('title="Priority 0">P0</span>', '<span class="sr-only">active</span>')
+      expect(body).to match(%r{<span class="age [^"]*">(today|\d+ (days?|weeks|months))</span>})
     end
 
-    it "offers the keys: S, P, ⌘K, ⌘., ⌘⇧., and the menus that write" do
+    it "offers the keys: S, P, ⌘K, ⌘., ⌘⇧., in a bar shown with a selection, and the menus that write" do
       get "/items"
 
       %w[s p mod+k mod+. mod+shift+.].each { expect(body).to include(%(data-key="#{it}")) }
+      expect(body).to match(/class="items-toolbar [^"]*hidden[^"]*" data-items--items-target="bar"/)
       expect(body).to include('id="items-state-form" method="post" action="/items/action"',
                               '<input type="hidden" name="repo" value="anfs-dev/docs">',
                               'name="state" value="dropped" disabled', 'name="priority" value="0" disabled')
     end
+
+    it "offers no writes to a viewer who may not act (another machine), and says it only reads" do
+      ui.opts[:local_only] = false
+      get "/items", {}, { "REMOTE_ADDR" => "192.168.1.20" }
+
+      expect(body).to include("Read-only here", 'data-key="mod+."')
+      expect(body).not_to include('data-key="s"', "items-state-form", "items-palette")
+    end
   end
 
   describe "the filter bar" do
-    def ids = body.scan(/<tr data-keys-row="" data-href="[^"]+" data-id="([^"]+)"/).flatten
-
     def checked(key) = body.scan(/name="#{key}" value="([^"]+)" checked>/).flatten
 
     it "is a GET form that reloads the page's frame and advances the URL, F, /, Apply for no JS" do
@@ -90,7 +106,7 @@ RSpec.describe "the Items plugin" do
                               'data-controller="items--filters"',
                               'data-key="f" data-key-label="Add a filter"', 'data-controller="ruby-ui--combobox"',
                               'data-action="ruby-ui--combobox#togglePopover"', "data-keys-filter",
-                              'data-items--filters-target="apply">Apply</button>', "12 items")
+                              'data-items--filters-target="apply">Apply</button>', "9 of 12 items")
       expect(body).to match(/<input type="search" [^<]*data-keys-filter=""[^<]*name="q" value=""/)
       expect(body).not_to include("items-chip-key", ">Clear<")
     end
@@ -159,18 +175,16 @@ RSpec.describe "the Items plugin" do
     it "keeps the filters across List and Board, and the grouping" do
       get "/items?unit=chorus&group=unit"
 
-      expect(body).to match(%r{<a href="/items/board\?unit=chorus&group=unit" class="[^"]*">Board</a>})
+      expect(body).to match(%r{<a href="/items/board\?unit=chorus&group=unit" [^>]*class="[^"]*">Board</a>})
       expect(body).to include('<input type="hidden" name="group" value="unit">',
-                              'href="/items?unit=chorus" data-turbo-frame="items-page" ' \
-                              'data-turbo-action="advance" class="aria-[current=true]:font-semibold">state')
-      expect(body.scan(%r{scope="rowgroup"><strong>([\w-]+)</strong>}).flatten).to eq(["chorus"])
+                              'href="/items?unit=chorus" data-turbo-frame="items-page" data-turbo-action="advance" ')
+      expect(body.scan(/<section class="items-group" aria-label="([\w-]+)">/).flatten).to eq(["chorus"])
     end
 
     it "filters the board's columns" do
       get "/items/board?kind=bug"
 
-      columns = body.scan(/<section class="items-column items-column-(\w+)"><h2>[^<]+<span class="muted"> (\d+)/).to_h
-      expect(columns).to eq("draft" => "0", "ready" => "2", "active" => "0", "done" => "1")
+      expect(columns).to eq("active" => "0", "ready" => "2", "draft" => "0", "done" => "1")
       expect(body).to include('action="/items/board" class="items-filters', "3 of 12 items")
       expect(body).not_to include("items-group-by")
     end
@@ -191,26 +205,38 @@ RSpec.describe "the Items plugin" do
     end
   end
 
-  it "shows the board: draft, ready, active (derived, read only), done" do
+  def columns
+    body.scan(%r{<section class="items-column items-column-(\w+) .*?</span>\w+<span class="[^"]*">(\d+)</span>}m).to_h
+  end
+
+  it "shows the board: active (derived, read only), ready, draft, done; on a phone one column at a time" do
     get "/items/board"
 
-    columns = body.scan(/<section class="items-column items-column-(\w+)"><h2>[^<]+<span class="muted"> (\d+)/).to_h
-    expect(columns).to eq("draft" => "5", "ready" => "3", "active" => "1", "done" => "3")
+    expect(columns).to eq("active" => "1", "ready" => "3", "draft" => "5", "done" => "3")
     expect(body[%r{items-column-active.*?</section>}m]).to include("read only", "anfs-skck")
+    expect(body).to include('<nav aria-label="Columns"', 'href="/items/board?column=draft"')
+    expect(body).to match(/items-column-draft [^"]*max-sm:hidden/)
+    expect(body).not_to match(/items-column-ready [^"]*max-sm:hidden/)
+    get "/items/board?column=draft"
+    expect(body).to match(/items-column-ready [^"]*max-sm:hidden/)
   end
 
   describe "an item" do
-    it "shows its fields, sections as markdown, tasks, branches, commits and its Log" do
+    it "shows its title, the ask once, the body left and its properties right, the commits folded, its Log" do
       get "/items/anfs-skck"
 
       expect(last_response).to be_ok
       expect(body).to include("<title>anfs-skck · anfs</title>", "A Linear-style ui over chorus items",
-                              '<progress value="3" max="6"></progress> 3 of 6', "core:anfs-skck-ui",
-                              "<h3>Design: the plugin seam (T004)</h3>", "<h3>Tasks</h3>",
+                              '<progress value="3" max="6" class="mr-1 w-16 align-middle"></progress>3 of 6',
+                              "core:anfs-skck-ui", "Design: the plugin seam (T004)</h2>", "Tasks</h2>",
                               "☑ T001 chorus: JSON arrays", "☐ T005", "stack@03da2d3",
-                              "written by claude-code", 'data-keys-back="/items"', 'aria-selected="true"')
-      expect(body[%r{<h3>Timeline.*?</section>}m]).to include("T001-T003 done in stack@ab1548d")
-      expect(body).not_to include("<h3>Log</h3>")
+                              '<dt class="text-muted-foreground">Written by</dt>', 'data-keys-back="/items"',
+                              "data-item-page", 'aria-label="Properties"', ">Properties</summary>")
+      expect(body).not_to include('aria-selected="true"')
+      expect(body.scan("review this design before T005").size).to eq(1) # the box, not the body's paragraph again
+      expect(body).to match(%r{<summary [^>]*>\d+ commits?, (all merged|\d+ not merged)</summary>})
+      expect(body[%r{Timeline</h2>.*?</section>}m]).to include("T001-T003 done in stack@ab1548d")
+      expect(body).not_to include("Log</h2>")
     end
 
     it "says what chorus said when it fails" do
@@ -254,7 +280,7 @@ RSpec.describe "the Items plugin" do
       get "/items/anfs-skck"
       expect(body).to include('<a href="/items/units/toolkit-api">toolkit-api</a>')
       get "/items", group: "unit"
-      expect(body).to include('<a href="/items/units/chorus" class="items-catalog-link text-xs">features</a>')
+      expect(body).to match(%r{<a href="/items/units/chorus" class="items-catalog-link [^"]*">features</a>})
     end
 
     it "groups the list by area (area/ tags) when an item has one" do
@@ -273,19 +299,40 @@ RSpec.describe "the Items plugin" do
          "status" => "waiting" }]
     end
 
-    it "lists the items that need the person with their line, then the inbox" do
+    it "lists the items that need the person with the whole ask, the longest waiting first, then the inbox" do
       get "/items/waiting"
 
-      expect(body).to include("Items (3)", "anfs-skck", "anfs-dj40", "anfs-j0ud", "<strong>Needs the person:</strong>",
-                              "The inbox", "1a2b3c4d", "anfs inbox")
-      expect(body).not_to include("anfs-ox8c")
+      expect(ids).to eq(%w[anfs-dj40 anfs-j0ud anfs-skck])
+      expect(body).to include("review this design before T005", "(d) adding a markdown gem", "The inbox", "1a2b3c4d",
+                              "anfs inbox", "1 of 3")
+      expect(body).not_to include("anfs-ox8c", "<strong>Needs the person:</strong>")
     end
 
-    it "counts them in the nav" do
-      get "/items"
+    it "shows one at a time on a phone (?at=), with Previous and Next" do
+      get "/items/waiting?at=1"
 
-      nav = %r{<a href="/items/waiting" class="plugin-nav [^"]*">Waiting on you<span class="count [^"]*">3</span>}
-      expect(body).to match(nav)
+      expect(body).to include("2 of 3", 'href="/items/waiting?at=0"', 'href="/items/waiting?at=2"')
+      cards = body.scan(/<div class="([^"]*items-waiting [^"]*)" data-keys-row/).flatten
+      expect(cards.map { it.include?("max-sm:hidden") }).to eq([true, false, true])
+    end
+
+    it "says so when nothing waits, in one line each" do
+      fixtures[["chorus", "list", "--repo", repo]] = []
+      fixtures[%w[anfs inbox ls]] = []
+
+      get "/items/waiting"
+
+      expect(body).to include("Nothing waits on you.", "Nothing waits in the inbox.")
+      expect(body).not_to include("The inbox</h2>")
+    end
+
+    it "counts them in Work, and puts them on Home" do
+      get "/items"
+      expect(body).to match(%r{>Work<span class="count [^"]*" aria-label="3 waiting on you">3</span>})
+
+      get "/"
+      expect(body).to include(">Waiting on you<", 'href="/items/anfs-dj40?repo=anfs-dev/docs"',
+                              "anfs-skck A Linear-style ui")
     end
   end
 
@@ -306,7 +353,14 @@ RSpec.describe "the Items plugin" do
 
       get "/items"
 
-      expect(body).to include('<option value="anfs-dev/docs" selected>anfs (anfs-dev/docs)</option>')
+      expect(body).to include('<span class="items-project">anfs</span>') # one project: its name, no choice
+      fixtures[%w[chorus project list]] += [fixture("project-list.json").first.merge("project" => "cnfs",
+                                                                                     "source_id" => "cnfs/docs")]
+      fixtures[%w[wsm repo list]] += [{ "repository" => "cnfs/docs", "dir" => "/x" }]
+      ui.opts[:plugins]["items"].changed!
+      get "/items"
+      expect(body).to include('<option value="anfs-dev/docs" selected>anfs (anfs-dev/docs)</option>',
+                              '<option value="cnfs/docs">cnfs (cnfs/docs)</option>')
     end
 
     it "says so when no project can be addressed" do
