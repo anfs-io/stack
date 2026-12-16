@@ -1,0 +1,71 @@
+# Penpot — the open-source design and prototyping canvas (https://penpot.app).
+#
+# pcm service: `pcm up penpot`. Based on Penpot's own docker/images/docker-compose.yaml (2.20.0):
+# frontend (nginx, the only port), backend (JVM), exporter (headless Chromium), mcp (the agents'
+# MCP server, reached through the frontend at /mcp/). Its database and Valkey are pcm's shared
+# postgres and valkey (x-pcm.depends_on): bind makes the `penpot` database and a Valkey db.
+# Not taken from upstream: their postgres, valkey, mailpit (no SMTP) and admin-console.
+# Every variable, with its default, lives in .env.schema; README.md has the first account, the
+# tailnet and the backup.
+
+x-pcm:
+  depends_on:
+    postgres:
+      database: penpot
+    valkey: {}
+
+services:
+  penpot-frontend:
+    image: ${PENPOT_FRONTEND_IMAGE}:${PENPOT_TAG}
+    restart: unless-stopped
+    ports:
+      - "${PENPOT_BIND}:${PENPOT_PORT}:8080"
+    volumes:
+      # nginx serves the uploaded assets the backend stores (uid 1001 in both images)
+      - ${PCM_VOLUMES_HOME}/penpot/assets:/opt/data/assets:U
+    depends_on:
+      - penpot-backend
+      - penpot-exporter
+      - penpot-mcp
+    environment:
+      PENPOT_FLAGS: ${PENPOT_FLAGS}
+      PENPOT_PUBLIC_URI: ${PENPOT_PUBLIC_URI}
+      PENPOT_HTTP_SERVER_MAX_BODY_SIZE: ${PENPOT_MAX_BODY_SIZE}
+
+  penpot-backend:
+    image: ${PENPOT_BACKEND_IMAGE}:${PENPOT_TAG}
+    restart: unless-stopped
+    volumes:
+      - ${PCM_VOLUMES_HOME}/penpot/assets:/opt/data/assets:U
+    environment:
+      PENPOT_FLAGS: ${PENPOT_FLAGS}
+      PENPOT_PUBLIC_URI: ${PENPOT_PUBLIC_URI}
+      PENPOT_SECRET_KEY: ${PENPOT_SECRET_KEY}
+      PENPOT_HTTP_SERVER_MAX_BODY_SIZE: ${PENPOT_MAX_BODY_SIZE}
+      PENPOT_DATABASE_URI: postgresql://${PCM_POSTGRES_HOST}:${PCM_POSTGRES_PORT}/${PCM_POSTGRES_DATABASE}
+      PENPOT_DATABASE_USERNAME: ${PCM_POSTGRES_USER}
+      PENPOT_DATABASE_PASSWORD: ${PCM_POSTGRES_PASSWORD}
+      # Not PCM_VALKEY_URL: its host is the container name (valkey_valkey_1), and an underscore is
+      # not a valid host name, so the JVM's URI parser drops it and Lettuce cannot resolve it.
+      # `valkey` is the same container's compose alias on the shared network.
+      PENPOT_REDIS_URI: redis://valkey:${PCM_VALKEY_PORT}/${PCM_VALKEY_DATABASE}
+      PENPOT_OBJECTS_STORAGE_BACKEND: fs
+      PENPOT_OBJECTS_STORAGE_FS_DIRECTORY: /opt/data/assets
+      PENPOT_TELEMETRY_ENABLED: "false"
+      JVM_OPTS: ${PENPOT_BACKEND_JVM_OPTS}
+
+  penpot-exporter:
+    image: ${PENPOT_EXPORTER_IMAGE}:${PENPOT_TAG}
+    restart: unless-stopped
+    depends_on:
+      - penpot-backend
+    environment:
+      PENPOT_FLAGS: ${PENPOT_FLAGS}
+      PENPOT_PUBLIC_URI: ${PENPOT_PUBLIC_URI}
+      PENPOT_SECRET_KEY: ${PENPOT_SECRET_KEY}
+      PENPOT_INTERNAL_URI: http://penpot-frontend:8080
+      PENPOT_REDIS_URI: redis://valkey:${PCM_VALKEY_PORT}/${PCM_VALKEY_DATABASE}
+
+  penpot-mcp:
+    image: ${PENPOT_MCP_IMAGE}:${PENPOT_TAG}
+    restart: unless-stopped
