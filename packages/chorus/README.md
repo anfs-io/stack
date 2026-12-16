@@ -12,7 +12,6 @@ chorus project list [--json]     # PROJECT LEVEL SOURCE REPOS: the projects foun
 chorus project show <name>|--repo <wsm repo id>   # its file, level, source, repos by id (each clone and its git common directory)
 chorus project add anfs --source anfs-dev/docs --repo core --repo anfs-dev/runtime   # writes the source's chorus.yml
 chorus project remove <name>     # deletes its chorus.yml, nothing else
-chorus project import <name> [-y|--keep]   # chorus 0.10's ~/.config/chorus/projects/<name>.yml → chorus.yml
 
 chorus check <path> [--json]     # may <path> be changed now: exit 1 for block
 chorus brief [dir]               # what an agent should know on starting in <dir>
@@ -75,12 +74,6 @@ report: {repos: [cnfs, anfs-dev/events]}           # read by its reports, never 
   directory, default the current directory's; each `--repo` an id: an unknown one is refused, one
   not cloned here a warning) and `project remove` deletes it (it asks; `-y`); commit the file in
   that repo (`git commit --only -- chorus.yml`).
-- **From chorus 0.10.** Its hand-written `~/.config/chorus/projects/<name>.yml` is not read (the
-  other commands warn, naming the command): `chorus project import <name>` writes the source's
-  `chorus.yml` from it, each path the id of the repo cloned there (refused, naming each path that
-  has none: clone it through anfs, or take it out), and says the commit to make; a `chorus.yml`
-  already there must say the same (`--force` replaces it). It then removes the old file once you
-  confirm (`-y`; the empty `projects/` too), or keeps it (`--keep`).
 
 ## check
 

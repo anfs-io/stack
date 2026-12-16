@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # chorus project: the projects chorus finds (anfs-daqw), each defined by its docs repo's
 # chorus.yml, among the repositories anfs knows (stub anfs src ls, stub wsm repo list); the cache
-# check and brief read; the level per machine; add, remove and import, the writers of the file.
+# check and brief read; the level per machine; add and remove, the writers of the file.
 # Run: bats packages/chorus/tests/project.bats </dev/null
 
 load helper
@@ -213,52 +213,6 @@ Reported:
   [ ! -e spaces/acme/docs/chorus.yml ] && [ -d spaces/acme/docs/.git ]
   run chorus project show acme
   [ "$status" -eq 1 ]
-}
-
-@test "import: the old file written as its source's chorus.yml, each path an id; a path with none refused, named; the old file removed on -y" {
-  repo core && src core core
-  repo stack && src stack stack
-  repo spaces/acme/docs && wsm_repo acme/docs spaces/acme/docs
-  repo spaces/acme/runtime && wsm_repo acme/runtime spaces/acme/runtime
-  mkdir -p .config/chorus/projects
-  printf 'source: {type: chorus, path: "~/spaces/acme/docs"}\nrepos:\n  - "~/core"\n  - %s/spaces/acme/runtime\n  - ~/nowhere\n  - ~/plain\nlevel: warn\nprefix: ac\nreport:\n  repos: ["~/stack"]\n' "$HOME" > .config/chorus/projects/acme.yml
-  mkdir plain
-  # the old file is no longer read: a warning says what to run
-  run chorus project list
-  [[ "$output" == *"~/.config/chorus/projects/acme.yml is no longer read"*"chorus project import acme"* ]]
-  run chorus project import acme -y
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"no id for ~/nowhere, ~/plain"* ]]
-  [ ! -e spaces/acme/docs/chorus.yml ] && [ -f .config/chorus/projects/acme.yml ]
-  printf 'source: {type: chorus, path: "~/spaces/acme/docs"}\nrepos:\n  - "~/core"\n  - %s/spaces/acme/runtime\nlevel: warn\nprefix: ac\nreport:\n  repos: ["~/stack"]\n' "$HOME" > .config/chorus/projects/acme.yml
-  # --keep: written, kept
-  run chorus project import acme --keep
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"~/spaces/acme/docs/chorus.yml"*"written"* ]]
-  [[ "$output" == *"git -C ~/spaces/acme/docs add chorus.yml"* ]]
-  [[ "$output" == *"acme.yml kept (no longer read): chorus project import acme -y removes it"* ]]
-  [ -f .config/chorus/projects/acme.yml ]
-  run cat spaces/acme/docs/chorus.yml
-  [[ "$output" == *$'name: acme\nprefix: ac\nlevel: warn\nrepos:\n  - core\n  - acme/runtime\nreport:\n  repos:\n    - stack'* ]]
-  run chorus project show acme --json
-  [ "$(jf "$output" '.repos | length')" = 2 ] && [ "$(jf "$output" .report_repos[0].id)" = stack ]
-  # no terminal, no -y: refused, kept
-  run chorus project import acme
-  [ "$status" -eq 77 ] && [ -f .config/chorus/projects/acme.yml ]
-  # -y: unchanged, the old file and its empty directory removed
-  run chorus project import acme -y
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"unchanged"* && "$output" == *"acme.yml removed"* ]]
-  [ ! -e .config/chorus/projects ]
-  run chorus project import acme -y
-  [ "$status" -eq 1 ]
-  # a chorus.yml that says otherwise: 73, --force replaces it
-  mkdir -p .config/chorus/projects
-  printf 'source: {path: ~/spaces/acme/docs}\nrepos: [~/core]\n' > .config/chorus/projects/acme.yml
-  run chorus project import acme --keep
-  [ "$status" -eq 73 ] && [[ "$output" == *"says otherwise"* ]]
-  run chorus project import acme --keep --force
-  [ "$status" -eq 0 ] && grep -qx 'level: block' spaces/acme/docs/chorus.yml
 }
 
 @test "no projects: the lists are empty, check and brief say nothing" {

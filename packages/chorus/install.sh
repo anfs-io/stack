@@ -31,8 +31,7 @@ post_install() {
     _chorus notify install || ppm_fail "stack/chorus could not write chorus-notify (above): fix that, then chorus notify install" || true
   fi
   user_message "chorus finds a project in its docs repo (chorus.yml; chorus project list). To declare one:\n" \
-               "  chorus project add <name> --source <repo id> --repo <id>... [--level warn]\n" \
-               "A ~/.config/chorus/projects/<name>.yml of chorus 0.10 is no longer read: chorus project import <name>"
+               "  chorus project add <name> --source <repo id> --repo <id>... [--level warn]"
 }
 
 post_remove() {

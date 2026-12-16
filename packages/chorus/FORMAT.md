@@ -201,8 +201,6 @@ adr: {dir: adrs, pattern: "[0-9][0-9][0-9][0-9]-*.md"}   # optional: where its A
   `.md` in it that does not match the pattern is a warning (a README or index.md aside).
 - **What is the machine's** is only the level: `CHORUS_LEVEL` (chorus's setting: `chorus config
   set CHORUS_LEVEL='anfs=warn'`; a bare level is every project's) wins over the file's.
-- chorus 0.10's hand-written `~/.config/chorus/projects/<name>.yml` is not read:
-  `chorus project import <name>` writes its `chorus.yml`.
 
 ### 2.7 Feature catalogs
 

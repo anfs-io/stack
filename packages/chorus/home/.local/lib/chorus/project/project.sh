@@ -10,7 +10,7 @@
 #                           (the source aliases), PJ_WSM (the wsm ids), PJ_ID_OF[canonical dir]
 #   _pj_discover            the projects cache's content (bin/chorus's _projects_load: CACHE_HEAD,
 #                           the watched paths, a line per project), on stdout
-#   _pj_cmd_add, _pj_cmd_remove, _pj_cmd_import   the writers of a repo's chorus.yml
+#   _pj_cmd_add, _pj_cmd_remove   the writers of a repo's chorus.yml
 #
 # Sourced by bin/chorus only when the cache is stale, and by the project commands that write: never
 # on check's and brief's path while the cache is fresh. Needs chorus's own functions (_canon,
@@ -289,68 +289,4 @@ _pj_cmd_remove() {
   rm -f -- "$PROJECTS_CACHE" 2>/dev/null || true
   if anfs_json_on; then anfs_result project "$name" status removed file "$file"; return 0; fi
   echo "chorus: project $name removed ($(anfs_display "$file")); commit it in that repo: git commit --only -- $PJ_FILE"
-}
-
-# chorus project import <name> [-y] [--keep] [--force]: ~/.config/chorus/projects/<name>.yml (the
-# hand-written file of chorus 0.10 and before) written as its source's chorus.yml, each path an
-# id; then the old file removed once the person confirms (-y), or kept (--keep)
-_pj_cmd_import() {
-  local name="$1" old="$PROJECTS_DIR/$1.yml" out kind rest spath level="" prefix="" p file
-  local ids="" rids="" missing=""
-  local -a repos=() reps=()
-  _name_ok "$name" || cli_usage_err "$name: a project's name is a plain name (letters, digits, . _ -)"
-  [[ -f "$old" ]] || anfs_fail_next "$EX_NOTFOUND" "ls $(anfs_display "$PROJECTS_DIR")" "$(anfs_display "$old"): no such file"
-  # shellcheck disable=SC2016
-  out=$(yq -r '"S\t" + ((.source.path | select(tag == "!!str")) // ""),
-    "L\t" + ((.level | select(tag == "!!str")) // "block"),
-    "P\t" + ((.prefix | select(tag == "!!str")) // ""),
-    ((.repos // []) | .[] | select(tag == "!!str") | "R\t" + .),
-    ((.report.repos // []) | select(tag == "!!seq") | .[] | select(tag == "!!str") | "O\t" + .)' "$old" 2>/dev/null) ||
-    anfs_fail 1 "$(anfs_display "$old"): not YAML, or not a project's file"
-  while IFS=$'\t' read -r kind rest; do
-    case "$kind" in
-      S) spath="$rest" ;; L) level="$rest" ;; P) prefix="$rest" ;;
-      R) repos+=("$rest") ;; O) reps+=("$rest") ;;
-    esac
-  done <<< "$out"
-  [[ -n "${spath:-}" ]] || anfs_fail 1 "$(anfs_display "$old"): source: no path"
-  [[ "$level" == block || "$level" == warn ]] || anfs_fail 1 "$(anfs_display "$old"): level: $level is not block or warn"
-  _pj_lists
-  # every path an id, or refused naming each that has none
-  _expand "$spath" || anfs_fail 1 "$(anfs_display "$old"): source: $spath is not an absolute path"
-  spath="$REPLY"
-  if [[ -d "$spath" ]] && _pj_id_of_dir "$spath"; then PJ_SID="$REPLY" PJ_SDIR="${PJ_DIR[$REPLY]}"
-  else missing+="${missing:+, }source $(anfs_display "$spath")"; fi
-  for p in ${repos[@]+"${repos[@]}"}; do
-    if _expand "$p" && [[ -d "$REPLY" ]] && _pj_id_of_dir "$REPLY"; then ids+="${ids:+$RS}$REPLY"
-    else missing+="${missing:+, }$p"; fi
-  done
-  for p in ${reps[@]+"${reps[@]}"}; do
-    if _expand "$p" && [[ -d "$REPLY" ]] && _pj_id_of_dir "$REPLY"; then rids+="${rids:+$RS}$REPLY"
-    else missing+="${missing:+, }report.repos $p"; fi
-  done
-  [[ -z "$missing" ]] || anfs_fail_next 1 "wsm repo list; anfs src ls" \
-    "$(anfs_display "$old"): no id for $missing: a repo is named by a source's alias or a wsm repository id; clone it through anfs (anfs src add, wsm repo install), or take it out of the file"
-  file="$PJ_SDIR/$PJ_FILE"
-  _pj_text "$name" "$level" "$prefix" "$ids" "$rids"
-  local text="$REPLY" said
-  if [[ -f "$file" ]]; then
-    if [[ "$(< "$file")"$'\n' == "$text" ]]; then said="unchanged"
-    elif ${CLI_OPT[force]:-false}; then _pj_write "$file" "$text"; said="written (replaced)"
-    else anfs_fail "$EX_EXISTS" "$(anfs_display "$file") is there and says otherwise: compare, or --force to replace it"
-    fi
-  else
-    _pj_write "$file" "$text"; said="written"
-  fi
-  anfs_item "$(anfs_display "$file")" "$said" "project $name, from $(anfs_display "$old")"
-  [[ "$said" == unchanged ]] || echo "chorus: commit it in that repo: git -C $(anfs_display "$PJ_SDIR") add $PJ_FILE && git -C $(anfs_display "$PJ_SDIR") commit --only -m 'chorus: project $name defined here' -- $PJ_FILE"
-  if ${CLI_OPT[keep]:-false}; then
-    echo "chorus: $(anfs_display "$old") kept (no longer read): chorus project import $name -y removes it"
-    return 0
-  fi
-  anfs_confirm "This deletes $(anfs_display "$old"), no longer read: project $name is found in $(anfs_display "$file")" "Remove $(anfs_display "$old")?"
-  rm -f -- "$old" || anfs_fail 1 "cannot remove $(anfs_display "$old")"
-  rmdir -- "$PROJECTS_DIR" 2>/dev/null || true
-  rm -f -- "$PROJECTS_CACHE" 2>/dev/null || true
-  echo "chorus: $(anfs_display "$old") removed"
 }
