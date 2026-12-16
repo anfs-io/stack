@@ -1,11 +1,22 @@
-version: 0.1.6
+version: 0.2.0
 author: rjayroach
-description: Solana development tools, latest stable - Agave CLI, Anchor (avm) and txtx
+description: Solana development tools, pinned - Agave CLI, cargo-build-sbf and Anchor (avm)
 categories: [pdt]
 depends:
   - rust
   - node
 # Building Agave from source (linux-arm64 has no release; install.sh) needs these (jq: its
-# scripts/agave-build-lists.sh reads Cargo.toml metadata with it)
+# scripts/agave-build-lists.sh reads Cargo.toml metadata with it from 4.x)
 system:
   debian: [build-essential, pkg-config, libssl-dev, libudev-dev, zlib1g-dev, llvm, clang, cmake, libprotobuf-dev, protobuf-compiler, libclang-dev, jq]
+# The versions install.sh installs (anfs-l80q): pinned, so a build (two hours from source on
+# linux-arm64) is the same every time. The environment of the install overrides each
+# (SOLANA_AGAVE_VERSION, SOLANA_SBF_VERSION, SOLANA_ANCHOR_VERSION; `latest` is the newest).
+# agave is Anchor's recommended Solana for this Anchor (avm's anchor-solana-map: 1.2.x -> 4.1.2),
+# so avm's `anchor` runs with no [toolchain] solana_version in a project; sbf is the
+# anza-xyz/cargo-build-sbf release for that Agave line. Changing one is a new version of this package.
+meta:
+  solana:
+    agave: 4.1.2
+    sbf: 4.1.0
+    anchor: 1.2.2
