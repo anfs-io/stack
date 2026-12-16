@@ -1,0 +1,8 @@
+# debian-13 with stack/solana: the Solana toolchain built once (about two hours on arm64, where
+# Agave has no release and is built from source), for the machines an organization's source ships
+# (lgat/machines/solana: image: solana-dev). anfs-xvox, anfs-j9p7.
+version: 0.1.0
+description: debian-13 with stack/solana (Agave, cargo-build-sbf, Anchor), pinned by the package
+from: debian-13
+build: {cpus: 8, memory: 12288, disk: 80G}
+machine: {size: large}

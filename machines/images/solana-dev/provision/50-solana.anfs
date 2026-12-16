@@ -1,0 +1,5 @@
+# The toolkit and stack/solana, from the pushed sources (core and stack; no user source): the
+# step file alone is the build's key, so a source's commit does not make the image stale. A new
+# pin of stack/solana is `pmm image build -f solana-dev` (anfs-pib0)
+sources: pushed
+packages: [stack/solana]
