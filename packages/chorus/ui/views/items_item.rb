@@ -5,20 +5,25 @@ module Views
     # One item (anfs-xhlj S3 B): its id, state and unit, the title, what it needs from you (the whole
     # ask, once), then the body on the left and its properties on the right; on a phone the
     # properties are folded under the title. The commits are folded to a line ("11 commits, all
-    # merged"), the Log after them.
+    # merged"), the Log after them. Above it the breadcrumb, Work › Items › its id (anfs-6vcb), Items
+    # going back to the page it was opened from as it was (back: ChorusUi.back's, else the list);
+    # its links to other items carry the same way back.
     class Item < Phlex::HTML
       include Parts
 
-      def initialize(result:)
+      def initialize(result:, id: nil, back: "/items")
         @result = result
+        @id = id
+        @back = back
       end
 
       def view_template
+        render Views::Crumbs.new(trail: ChorusUi.trail(@back, @id || @result&.rows&.dig("id")))
         return failure(@result) unless @result&.ok?
 
         @item = @result.rows
         # The item is the selection (S, P, ⌘. act on it); not drawn as a selected row
-        article(class: "items-item", data: { **row_data(@item), item_page: "", keys_back: "/items" }) do
+        article(class: "items-item", data: { **row_data(@item), item_page: "", keys_back: @back }) do
           heading
           needs
           div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]") do
@@ -167,13 +172,17 @@ module Views
 
       FEATURE_TONES = { "ready" => "good", "deferred" => "warn" }.freeze
 
-      def initialize(unit:, result:, project_detail: nil)
+      # back: the page it was opened from (ChorusUi.back's), its breadcrumb's Items
+      def initialize(unit:, result:, project_detail: nil, back: "/items")
         @unit = unit
         @result = result
         @detail = project_detail
+        @crumb = back
+        @back = "/items/units/#{unit}" # an item's way back: this catalog
       end
 
       def view_template
+        render Views::Crumbs.new(trail: ChorusUi.trail(@crumb, "#{@unit}: features"))
         return failure(@result) unless @result&.ok?
 
         rows = Array(@result.rows)
@@ -234,7 +243,7 @@ module Views
       def row_keys(feature)
         return {} unless feature["item"]
 
-        { keys_row: "", href: "/items/#{feature["item"]}", id: feature["item"], action: "click->items--items#pick" }
+        { keys_row: "", href: item_href(feature["item"]), id: feature["item"], action: "click->items--items#pick" }
       end
 
       def priority(feature)
@@ -258,7 +267,7 @@ module Views
 
       def feature_cell(feature)
         if feature["item"]
-          a(href: "/items/#{feature["item"]}") { feature["feature"] }
+          a(href: item_href(feature["item"])) { feature["feature"] }
         else
           span { feature["feature"] }
         end

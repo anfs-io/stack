@@ -37,14 +37,18 @@ RSpec.describe "the Items plugin" do
 
   def ids = body.scan(/data-keys-row="" data-href="[^"]+" data-id="([^"]+)"/).flatten
 
+  def groups = body.scan(/<tbody class="[^"]*items-group[^"]*" data-group="([^"]*)"/).flatten
+
   describe "the list" do
-    it "is one line per item, grouped Active, Ready, Draft, the highest priority first; done left out" do
+    it "is a table, one row per item, not grouped: the most urgent first, then the latest changed; done left out" do
       get "/items"
 
       expect(last_response).to be_ok
-      groups = body.scan(/<section class="items-group" aria-label="(\w+)">/).flatten
-      expect(groups).to eq(%w[Active Ready Draft])
-      expect(body[%r{aria-label="Active".*?</section>}m]).to include('data-id="anfs-skck"')
+      expect(groups).to be_empty
+      expect(ids.first(2)).to eq(%w[anfs-skck anfs-2erw]) # P0, then the latest changed
+      rest = ids.drop(2).map { |id| fixture("list.json").find { it["id"] == id } }
+      updated = rest.map { [it["closed"], it["created"]].compact.max }
+      expect(updated).to eq(updated.sort.reverse)
       expect(ids).not_to include("anfs-6p3i", "anfs-08jy", "anfs-08pp")
       expect(body).to include('data-href="/items/anfs-skck"',
                               'data-branch="anfs-skck-a-linear-style-ui-over-chorus-items-for"',
@@ -56,15 +60,32 @@ RSpec.describe "the Items plugin" do
       get "/items?state=done"
 
       expect(ids).to contain_exactly("anfs-6p3i", "anfs-08jy", "anfs-08pp")
-      expect(body).to include('aria-label="Done"')
     end
 
-    it "groups by unit with ?group=unit" do
+    it "groups when asked, ?group=state: Active, Ready, Draft, each sorted, kept in the bar's form" do
+      get "/items?group=state"
+
+      expect(groups).to eq(%w[active ready draft])
+      expect(body[%r{data-group="active".*?</tbody>}m]).to include('data-id="anfs-skck"')
+      expect(body).to include('<input type="hidden" name="group" value="state">',
+                              '<th colspan="8" scope="rowgroup"')
+    end
+
+    it "groups by unit with ?group=unit, the units by name" do
       get "/items", group: "unit"
 
-      groups = body.scan(/<section class="items-group" aria-label="([\w-]+)">/).flatten
       expect(groups).to eq(groups.sort)
       expect(groups).to include("toolkit-api", "chorus", "remote-agents")
+    end
+
+    it "offers Group as a choice in the bar: none (the default, current), state, unit; area when an item has one" do
+      get "/items?unit=chorus"
+
+      bar = body[%r{<span class="items-group-by.*?</span></span>}m]
+      expect(bar.scan(/aria-label="Group: (\w+)"/).flatten).to eq(%w[none state unit])
+      expect(bar).to match(%r{<a href="/items\?unit=chorus" [^>]*aria-current="true" aria-label="Group: none"})
+      expect(bar).to include('href="/items?unit=chorus&group=state"')
+      expect(body).not_to include('name="group"')
     end
 
     it "marks what waits on you (the ask its tooltip), P0 and P1, the state as an icon, and the age" do
@@ -72,7 +93,8 @@ RSpec.describe "the Items plugin" do
 
       expect(body).to match(/<span class="needs-you [^"]*" title="review this design before T005/)
       expect(body).to include('title="Priority 0">P0</span>', '<span class="sr-only">active</span>')
-      expect(body).to match(%r{<span class="age [^"]*">(today|\d+ (days?|weeks|months))</span>})
+      age = /(today|\d+ (days?|weeks|months))/
+      expect(body).to match(/<td class="[^"]* age [^"]*"><time datetime="[\d-]+" title="Updated [\d-]+">#{age}</)
     end
 
     it "offers the keys: S, P, ⌘K, ⌘., ⌘⇧., in a bar shown with a selection, and the menus that write" do
@@ -95,21 +117,18 @@ RSpec.describe "the Items plugin" do
   end
 
   describe "a page at a time (anfs-i1rk)" do
-    def groups = body.scan(/<section class="items-group" aria-label="(\w+)">/).flatten
-
-    it "pages the filtered list in its grouped order, the groups within the page, their whole size in the header" do
+    it "pages the sorted list, and when grouped in its grouped order, the groups within the page" do
       get "/items?per=3"
       first = ids
       expect(first.size).to eq(3)
-      expect(groups).to eq(%w[Active Ready])
+      expect(groups).to be_empty
       expect(body).to include("1–3 of 9 items", "Page 1 of 3")
       expect(body).to match(%r{href="/items\?page=2&per=3" [^>]*rel="next"[^>]*data-turbo-frame="items-page"})
       expect(body).not_to include("All done and dropped") # after the last page
 
-      get "/items?per=3&page=2"
+      get "/items?group=state&per=3&page=2"
       expect(ids.size).to eq(3)
-      expect(ids & first).to be_empty
-      expect(groups).to eq(%w[Ready Draft])
+      expect(groups).to eq(%w[ready draft])
       expect(body).to include("4–6 of 9 items", '<span class="font-normal text-muted-foreground tabular-nums">5</span>',
                               "continued")
 
@@ -121,7 +140,6 @@ RSpec.describe "the Items plugin" do
     it "keeps the filters in the page links, and per in the filter bar's form and links; a filter starts at page 1" do
       get "/items?state=draft&per=2&page=2"
 
-      expect(groups).to eq(["Draft"])
       expect(body).to include("3–4 of 5 items", '<input type="hidden" name="per" value="2">')
       expect(body).to match(%r{href="/items\?state=draft&page=3&per=2" [^>]*rel="next"})
       expect(body).to match(%r{<a href="/items\?per=2" class="items-chip-x}) # the chip's ×: no page
@@ -140,6 +158,157 @@ RSpec.describe "the Items plugin" do
 
       expect(ids.size).to eq(9)
       expect(body).not_to include('role="navigation"')
+    end
+  end
+
+  describe "sorting by a column's header, on the server (anfs-6vcb)" do
+    let(:items) { fixture("list.json").reject { ChorusUi::CLOSED.include?(it["state"]) } }
+
+    # The values a column sorts by, in the order the page shows its rows
+    def values(key)
+      column = ChorusUi::SORT_COLUMNS.find { it.key == key }
+      ids.map { |id| column.value.call(items.find { it["id"] == id }) }
+    end
+
+    def in_order?(key, dir)
+      column = ChorusUi::SORT_COLUMNS.find { it.key == key }
+      present = values(key).reject { Anfs::Sort.blank?(it) }
+      keys = present.map { Anfs::Sort.key(it, column.type || Anfs::Sort.detect(present)) }
+      blanks_last = values(key).drop(present.size).all? { Anfs::Sort.blank?(it) }
+      blanks_last && keys.each_cons(2).all? { |a, b| dir == "asc" ? (a <=> b) <= 0 : (a <=> b) >= 0 }
+    end
+
+    it "sorts the whole list by each column, either way, blanks last" do
+      ChorusUi::SORT_COLUMNS.map(&:key).product(%w[asc desc]).each do |key, dir|
+        get "/items?sort=#{key}&dir=#{dir}"
+
+        expect(ids.size).to eq(9), "#{key} #{dir}"
+        expect(in_order?(key, dir)).to be(true), "#{key} #{dir}: #{values(key).inspect}"
+        expect(body).to include(%(aria-sort="#{dir == "asc" ? "ascending" : "descending"}" data-sort-key="#{key}"))
+        expect(body.scan("aria-sort=").size).to eq(1)
+      end
+    end
+
+    it "orders state as the board does, priority as a number, who it waits on you first, updated by date" do
+      get "/items?sort=state"
+      expect(ids.first).to eq("anfs-skck") # active
+      expect(ids.last(5)).to all(satisfy { |id| items.find { it["id"] == id }["state"] == "draft" })
+
+      get "/items?sort=waiting"
+      expect(ids.first(3)).to contain_exactly("anfs-skck", "anfs-dj40", "anfs-j0ud")
+
+      get "/items?sort=updated&dir=asc"
+      expect(ids.first).to eq("anfs-0a2f") # 2026-10-14
+      get "/items?sort=updated"
+      expect(ids.first(2)).to contain_exactly("anfs-skck", "anfs-2erw") # a time's first click: the newest
+      expect(body).to include('aria-sort="descending" data-sort-key="updated"')
+
+      get "/items?sort=title"
+      expect(values("title")).to eq(values("title").sort_by(&:downcase))
+    end
+
+    it "marks the default (priority, the most urgent first), and links each header to its next direction from page 1" do
+      get "/items?unit=remote-agents&per=2&page=2"
+
+      expect(body).to include('aria-sort="ascending" data-sort-key="priority"')
+      head = ->(key) { body[/data-sort-key="#{key}"><a href="([^"]+)"/, 1] }
+      expect(head.call("priority")).to eq("/items?unit=remote-agents&sort=priority&dir=desc&per=2")
+      expect(head.call("title")).to eq("/items?unit=remote-agents&sort=title&dir=asc&per=2")
+      expect(head.call("updated")).to eq("/items?unit=remote-agents&sort=updated&dir=desc&per=2")
+      expect(body).to include('data-turbo-frame="items-page" data-turbo-action="advance" title="Sort by Title"')
+    end
+
+    it "sorts the filtered list before paging it, and keeps the order in the pages', filters' and bar's links" do
+      get "/items?unit=remote-agents&sort=updated&dir=asc&per=2"
+      first = ids
+      get "/items?unit=remote-agents&sort=updated&dir=asc&per=2&page=2"
+      expect(first + ids).to eq(%w[anfs-dj40 anfs-ox8c anfs-2erw]) # 12-15, 12-15 (by id), 12-16
+
+      expect(body).to include("3–3 of 3 items", '<input type="hidden" name="sort" value="updated">',
+                              '<input type="hidden" name="dir" value="asc">')
+      expect(body).to match(%r{href="/items\?unit=remote-agents&sort=updated&dir=asc&per=2" [^>]*rel="prev"})
+      expect(body).to match(%r{<a href="/items\?sort=updated&dir=asc&per=2" class="items-chip-x})
+      expect(body).to match(%r{<a href="/items/board\?unit=remote-agents&sort=updated&dir=asc&per=2" })
+    end
+
+    it "sorts within the groups when grouped" do
+      get "/items?group=state&sort=updated&dir=asc"
+
+      expect(groups).to eq(%w[active ready draft])
+      draft = body[%r{data-group="draft".*?</tbody>}m].scan(/data-id="([^"]+)"/).flatten
+      expect(draft.first).to eq("anfs-0a2f")
+    end
+
+    it "reads only a declared column and direction" do
+      get "/items?sort=%3Cscript%3E&dir=up"
+
+      expect(body).to include('aria-sort="ascending" data-sort-key="priority"')
+      expect(body).not_to include("<script>")
+    end
+
+    it "offers a Sort select on a phone: the column and the order, the view's other params kept" do
+      get "/items?unit=chorus&group=unit&sort=title&dir=desc&page=1"
+
+      form = body[%r{<div class="sort-select items-sort.*?</form>}m]
+      expect(form).to include('action="/items"', 'data-turbo-frame="items-page"', 'data-controller="sort-form"',
+                              '<input type="hidden" name="unit" value="chorus">',
+                              '<input type="hidden" name="group" value="unit">',
+                              '<option value="title" selected>Title</option>', '<option value="desc" selected>')
+      expect(form).not_to include("Default order", 'name="page"')
+      expect(body).to include("sm:hidden") # the phone's; the headers are hidden there (max-sm:hidden)
+    end
+  end
+
+  describe "breadcrumbs and the way back (anfs-6vcb)" do
+    def crumbs = body[%r{<nav aria-label="breadcrumb".*?</nav>}m]
+    def crumb_links = crumbs.scan(%r{<a href="([^"]*)"[^>]*>([^<]+)</a>})
+
+    it "carries the list as it is (filters, sort, group, page) in every item link" do
+      get "/items?state=ready&sort=title&group=state&per=2&page=2"
+
+      back = "%2Fitems%3Fstate%3Dready%26group%3Dstate%26sort%3Dtitle%26dir%3Dasc%26per%3D2%26page%3D2"
+      hrefs = body.scan(/data-href="([^"]+)"/).flatten
+      expect(hrefs.size).to eq(2)
+      expect(hrefs).to all(match(%r{\A/items/anfs-\w{4}\?back=#{back}\z}))
+    end
+
+    it "puts Work › Items › the id on an item, Items going back to the list as it was" do
+      get "/items/anfs-skck", back: "/items?state=ready&sort=title&page=2"
+
+      expect(crumbs).to include(">Work</span>", 'aria-current="page"', ">anfs-skck</span>")
+      expect(crumb_links).to eq([["/items?state=ready&sort=title&page=2", "Items"]])
+      expect(body).to include('data-keys-back="/items?state=ready&sort=title&page=2"')
+    end
+
+    it "goes back to the plain list for a back that is not an Items page of this site" do
+      ["https://evil.example/items", "//evil.example/items", "/system", "/items/../jobs", "javascript:alert(1)"]
+        .each do |back|
+        get "/items/anfs-skck", back: back
+        expect(crumb_links).to eq([["/items", "Items"]]), back
+      end
+    end
+
+    it "names the board, Waiting on you and a unit's catalog when it was opened from them" do
+      get "/items/anfs-skck", back: "/items/board?column=draft"
+      expect(crumb_links).to eq([["/items", "Items"], ["/items/board?column=draft", "Board"]])
+
+      get "/items/waiting"
+      expect(body).to include('data-href="/items/anfs-dj40?back=%2Fitems%2Fwaiting"')
+      get "/items/anfs-skck", back: "/items/waiting"
+      expect(crumb_links).to eq([["/items", "Items"], ["/items/waiting", "Waiting on you"]])
+
+      get "/items/units/crm", back: "/items?group=unit"
+      expect(crumb_links).to eq([["/items?group=unit", "Items"]])
+      expect(crumbs).to include(">crm: features</span>")
+      expect(body).to include('data-href="/items/anfs-skck?back=%2Fitems%2Funits%2Fcrm"')
+      get "/items/anfs-skck", back: "/items/units/crm"
+      expect(crumb_links).to eq([["/items", "Items"], ["/items/units/crm", "crm: features"]])
+    end
+
+    it "carries the board as it is in its cards' links" do
+      get "/items/board?kind=bug&column=done"
+
+      expect(body).to include('data-href="/items/anfs-1whd?back=%2Fitems%2Fboard%3Fkind%3Dbug%26column%3Ddone"')
     end
   end
 
@@ -227,7 +396,7 @@ RSpec.describe "the Items plugin" do
       expect(body).to match(%r{<a href="/items/board\?unit=chorus&group=unit" [^>]*class="[^"]*">Board</a>})
       expect(body).to include('<input type="hidden" name="group" value="unit">',
                               'href="/items?unit=chorus" data-turbo-frame="items-page" data-turbo-action="advance" ')
-      expect(body.scan(/<section class="items-group" aria-label="([\w-]+)">/).flatten).to eq(["chorus"])
+      expect(groups).to eq(["chorus"])
     end
 
     it "filters the board's columns" do
@@ -304,9 +473,10 @@ RSpec.describe "the Items plugin" do
       expect(body).to include("crm: features", "4 features, in build order: 1 done, 1 scheduled as items, 1 deferred.")
       features = body.scan(/<td class="title">(?:<a [^>]*>|<span>)([^<]+)</).flatten
       expect(features).to eq(["Contacts", "Filters, sort | search", "Duplicate merge", "Deal outcome"])
-      expect(body).to include('data-href="/items/anfs-skck"', "Every list filtered, sorted and searched alike",
+      expect(body).to include('data-href="/items/anfs-skck?back=%2Fitems%2Funits%2Fcrm"',
+                              "Every list filtered, sorted and searched alike",
                               '<code title="Chorus-Item: crm#deal-outcome">crm#deal-outcome</code>')
-      first = %r{<tr class="quiet" data-keys-row="" data-href="/items/anfs-skck".*?<td class="num muted">1</td>}
+      first = %r{<tr class="quiet" data-keys-row="" data-href="/items/anfs-skck[^"]*".*?<td class="num muted">1</td>}
       expect(body).to match(first)
       expect(body).to match(%r{badge tone-warn[^"]*">deferred</span>})
       expect(body).to match(%r{badge tone-warn[^"]*">active</span>})
@@ -329,7 +499,7 @@ RSpec.describe "the Items plugin" do
       get "/items/anfs-skck"
       expect(body).to include('<a href="/items/units/toolkit-api">toolkit-api</a>')
       get "/items", group: "unit"
-      expect(body).to match(%r{<a href="/items/units/chorus" class="items-catalog-link [^"]*">features</a>})
+      expect(body).to include('<a href="/items/units/chorus?back=%2Fitems%3Fgroup%3Dunit" class="items-catalog-link')
     end
 
     it "groups the list by area (area/ tags) when an item has one" do
@@ -338,7 +508,7 @@ RSpec.describe "the Items plugin" do
       items = [{ "id" => "a", "tags" => ["area/records"] }, { "id" => "b", "tags" => [] }]
       expect(ChorusUi.group(items, "area").map(&:first)).to eq(["records", ""])
       expect(ChorusUi::Filters.parse("group=area", []).group).to eq("area")
-      expect(ChorusUi::Filters.parse("group=nope", []).group).to eq("state")
+      expect(ChorusUi::Filters.parse("group=nope", []).group).to eq("none")
     end
   end
 

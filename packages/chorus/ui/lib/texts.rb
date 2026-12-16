@@ -30,6 +30,26 @@ module ChorusUi
     false
   end
 
+  # Where an item's (or a catalog's) breadcrumb goes back to: the page it was opened from, as it was
+  # (?back=: a list, the board, Waiting on you, a unit's catalog, with their query), only an Items
+  # page of this site (Anfs::Back); else the list
+  BACK_PATHS = ["/items", "/items/board", "/items/waiting", %r{\A/items/units/[A-Za-z0-9_][A-Za-z0-9_.-]*\z}].freeze
+
+  def back(value) = Anfs::Back.path(value, allowed: BACK_PATHS, fallback: "/items")
+
+  # The breadcrumb to here: Work (the place: no page of its own), Items (the page back goes to when
+  # it is the list, else the list and then that page, named), then this page: [[label, href]]
+  def trail(back, here)
+    path = back.split("?").first
+    middle = case path
+             when "/items" then [["Items", back]]
+             when "/items/board" then [["Items", "/items"], ["Board", back]]
+             when "/items/waiting" then [["Items", "/items"], ["Waiting on you", back]]
+             else [["Items", "/items"], ["#{path.delete_prefix("/items/units/")}: features", back]]
+             end
+    [["Work", nil], *middle, [here.to_s, nil]]
+  end
+
   # An item's body without its needs paragraph (the page shows it in its own box, above)
   def without_needs(body)
     body.to_s.gsub(/^[ \t]*(?:[-*+] )?\*\*Needs the person:\*\*.*?(?:\n[ \t]*\n|\z)/m, "")

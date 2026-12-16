@@ -66,7 +66,11 @@ module Views
 
       def item_link(id, repo: nil) = a(href: item_href(id, repo)) { id }
 
-      def item_href(id, repo = nil) = "/items/#{id}#{"?repo=#{repo}" if repo}"
+      # An item's page, carrying the page it was opened from (@back: a list as it is, for the item's
+      # breadcrumb; Anfs::Back), none when that is the plain list
+      def item_href(id, repo = nil)
+        Anfs::Back.link("/items/#{id}#{"?repo=#{repo}" if repo}", @back, plain: "/items")
+      end
 
       # What the keys need of a row or card: where Enter goes, its id and branch (⌘. and ⌘⇧.)
       def row_data(item, repo: nil)

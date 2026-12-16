@@ -444,7 +444,7 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 
 ## Items in the ui (anfs-skck)
 
-`ui/` is a core/ui plugin: the Items pages, a Linear-like front end on a project's items for
+`ui/` is a core/ui plugin (chorus 0.18 needs core/ui 0.12: its `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
 verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "project list"
@@ -452,30 +452,32 @@ verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "pro
 
 | Page | Path | What |
 |---|---|---|
-| List | `/items` | one line per item (state icon, id, title, waits-on-you, P0/P1, unit, age), grouped Active, Ready, Draft (`?group=unit`: by unit), the highest priority first; done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); two lines on a phone; 50 a page (`?page=`, `?per=` 1-200: below) |
+| List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the bar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below) |
 | Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
-| Item | `/items/<id>` | its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its commits folded to a line ("11 commits, all merged"), then its Log |
+| Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or catalog it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its commits folded to a line ("11 commits, all merged"), then its Log |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
 **The filter bar** (List and Board, the same filters; core/ui's Tailwind and ruby_ui): a chip per
 filter in use (its × removes it, its word toggles is / is not, its values open the menu at it),
 Add filter (F: a combobox of every filter's choices, grouped, searched as typed, ↑↓ Enter, each with
 how many items it would show given the other filters), a search over id and title (`/`), the count,
-Clear. Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`), not by passing chorus
+Clear, and on the List **Group** (none, the default, state, unit, area when an item has an `area/` tag: Linear's). Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`), not by passing chorus
 its flags: the choices and counts need every item anyway, and one cached read serves every change.
 The filters are declared once (state, kind, unit, priority, needs, assignee, tags), only declared
 params are read and a value must be one of its filter's choices (from the items; `none`: no value),
 so nothing else reaches a match or a link. **The URL is the view** (share it, bookmark it: saved
-views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit` (repeated or comma lists;
+views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit&sort=updated&dir=desc` (repeated or comma lists;
 `not=<key>` or chorus's leading `^` negates; filters AND). The bar is a GET form reloading the page's
 Turbo frame with `data-turbo-action="advance"` (the address bar and Back follow); a change sends it,
 the search after a pause, and the focus (and the open menu) come back after; without JS its Apply
 button sends it.
 
+**Order** (anfs-6vcb): a header of the List is a link (the ui's `Views::SortHead`: `aria-sort` and an arrow on the sorted one) to `?sort=<column>&dir=asc|desc`, its first click A to Z (Updated's the newest first), the sorted one's the other way, from page 1; the whole filtered list is sorted (the ui's `Anfs::Sort` over `ui/lib/sorting.rb`'s columns) before it is paged, and grouped, within each group. State sorts as the board reads (active, ready, draft, done, dropped), Priority as a number (none last either way), Waiting on with you first, Updated by date; ties the latest changed first, then by id. The default is Priority, the most urgent first, and is left out of links. On a phone the headers are hidden and a Sort select (the column and the order) makes the same choice. Every item link carries the page it is on as `?back=` (the ui's `Anfs::Back`; `ChorusUi.back` takes only an Items page), so the item's breadcrumb goes back to it as it was.
+
 **Pages** (anfs-i1rk): the List shows 50 items a page with the ui's pager (`Anfs::Pager`, pagy's
 maths; `Views::Pager`, ruby_ui's Pagination: core/containers/ui's README), `?page=2`, `?per=` 1 to
 200, kept with the filters in every link and the bar's form (a changed filter starts at page 1).
-What is paged is the filtered list in its grouped order: the groups are within the page, a group's
+What is paged is the filtered list in its order, and when grouped in its grouped order: the groups are within the page, a group's
 header counts all of it, and one that began on the page before says "continued". The Board is not
 paged (its columns; Done the latest 30). chorus is read whole and paged here: `chorus list` has no
 limit or offset, and one would save nothing, the cost being the read of every item and git's log,

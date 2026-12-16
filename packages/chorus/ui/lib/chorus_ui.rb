@@ -74,8 +74,8 @@ module ChorusUi
 
   def date(value) = value.to_s.delete("-").to_i
 
-  # What an item is grouped by: its state (the default; active as the board derives it), its unit,
-  # its area
+  # What an item is grouped by (when the list is: none by default): its state (active as the board
+  # derives it), its unit, its area
   GROUP_KEYS = { "state" => ->(item) { column(item) }, "unit" => ->(item) { item["unit"] },
                  "area" => ->(item) { area(item) } }.freeze
 
@@ -87,10 +87,10 @@ module ChorusUi
   # Whether any item has an area (the list offers to group by it then)
   def areas?(items) = items.any? { area(it) }
 
-  # Items by state (ready, draft, done, dropped), by unit or by area (by name, none last), each group
-  # sorted
+  # Items in groups by state (active, ready, draft, done, dropped), by unit or by area (by name, none
+  # last), each group keeping the items' order (the list's sort): [[group, items]]
   def group(items, by)
-    groups = sort(items).group_by { group_key(it, by) }
+    groups = items.group_by { group_key(it, by) }
     order = if %w[unit area].include?(by)
               groups.keys.sort_by { [it.empty? ? 1 : 0, it] }
             else
@@ -114,9 +114,6 @@ module ChorusUi
     items.select { it["needs"] == "person" && !CLOSED.include?(it["state"]) }
          .sort_by { [date(it["created"]), it["priority"].nil? ? 9 : it["priority"].to_i] }
   end
-
-  # Whether any item has a priority (the list shows it then)
-  def priorities?(items) = items.any? { !it["priority"].nil? }
 
   # The branch name chorus derives progress from: the item's file name (<id>-<slug>)
   def branch(item) = File.basename(item["path"].to_s, ".md").then { it.empty? ? item["id"].to_s : it }
@@ -150,5 +147,6 @@ module ChorusUi
   def agent(item) = item.dig("fields", "generated").to_s[/by:\s*([\w.-]+)/, 1]
 end
 
+require_relative "sorting"
 require_relative "filters"
 require_relative "texts"

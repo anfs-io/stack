@@ -72,11 +72,12 @@ Anfs::Plugin.define("items", label: "Items") do
     r.get "units", ChorusUi::ROUTE_UNIT do |unit|
       rows = project && plugin.read("chorus", "features", unit, "--repo", project.repo)
       detail = project && plugin.read("chorus", "project", "show", "--repo", project.repo)
-      page.call("#{unit}: features", Views::Items::Catalog.new(unit:, result: rows, project_detail: detail))
+      page.call("#{unit}: features", Views::Items::Catalog.new(unit:, result: rows, project_detail: detail,
+                                                               back: ChorusUi.back(r.params["back"])))
     end
     r.get ChorusUi::ROUTE_ID do |id|
       item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
-      page.call(id, Views::Items::Item.new(result: item))
+      page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"])))
     end
   end
 

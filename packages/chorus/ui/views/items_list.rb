@@ -6,8 +6,10 @@ module Views
     # use, each removed by its ×, is / is not toggled by its word, its values found in the menu by a
     # click; Add filter (F), a Combobox of every declared filter's choices (from the items, with how
     # many each would show), searched as typed, ↑↓ and Enter; the search over id and title (/); the
-    # count, Clear, and on the list Group by. A GET form: without JS the Apply button sends it; with
-    # JS (filters_controller.js) a change sends it, the search after a pause, and Apply goes.
+    # count, Clear, and on the list Group (none, the default, state, unit, area: anfs-6vcb, a choice
+    # in the URL as the filters are). A GET form: without JS the Apply button sends it; with JS
+    # (filters_controller.js) a change sends it, the search after a pause, and Apply goes. The list's
+    # order (its headers', the phone's Sort) and the grouping ride along as hidden fields.
     class FilterBar < Phlex::HTML
       include Parts
       include RubyUI
@@ -27,7 +29,8 @@ module Views
       def view_template
         form(method: "get", action: @path, class: "items-filters mb-3", **form_data) do
           (@filters.negated & @filters.selected.keys).each { input(type: "hidden", name: "not", value: it) }
-          input(type: "hidden", name: "group", value: @filters.group) if @filters.group != "state"
+          input(type: "hidden", name: "group", value: @filters.group) if @filters.grouped?
+          @filters.sort.pairs.each { |name, value| input(type: "hidden", name:, value:) }
           if @filters.per && @filters.per != Anfs::Pager::PER.to_s
             input(type: "hidden", name: Anfs::Pager::PER_KEY, value: @filters.per)
           end
@@ -135,43 +138,54 @@ module Views
         shown == total ? "#{total} items" : "#{shown} of #{total} items"
       end
 
-      # A segmented control (the tabs' look): state, unit, area
+      # A segmented control (the tabs' look), Linear's Group: none, state, unit, area (when an item has one)
       def group_by
-        span(class: "items-group-by ml-auto inline-flex items-center gap-2 text-sm") do
-          span(class: "text-muted-foreground") { "Group by" }
-          bys = ChorusUi.areas?(@filters.items) ? ChorusUi::Filters::GROUPS : %w[state unit]
-          span(class: "inline-flex h-8 items-center rounded-md bg-muted p-0.5") do
+        span(class: "items-group-by ml-auto inline-flex items-center gap-2 text-sm", role: "group",
+             aria_label: "Group") do
+          span(class: "text-muted-foreground", aria_hidden: "true") { "Group" }
+          bys = ChorusUi.areas?(@filters.items) ? ChorusUi::Filters::GROUPS : ChorusUi::Filters::GROUPS - ["area"]
+          span(class: "inline-flex h-8 items-center rounded-md bg-muted p-0.5 pointer-coarse:h-11") do
             bys.each do |by|
               current = @filters.group == by ? "true" : nil
               a(href: @filters.href(@path, group: by), data: LINK, aria_current: current,
+                aria_label: "Group: #{by}",
                 class: "inline-flex h-7 items-center rounded px-2.5 text-muted-foreground hover:text-foreground " \
                        "hover:no-underline aria-[current=true]:bg-background aria-[current=true]:text-foreground " \
-                       "aria-[current=true]:shadow-sm") { by }
+                       "aria-[current=true]:shadow-sm pointer-coarse:h-10") { by }
             end
           end
         end
       end
     end
 
-    # The filtered items, one line each (Linear's list: anfs-xhlj S3 B), grouped by state (Active,
-    # Ready, Draft; or ?group=unit|area), sorted by priority. Done and dropped are history: left out
-    # (not rendered) unless a state filter asks; what was closed this week is a folded group at the
-    # bottom, and all of it a link away. On a phone a row is two lines: its facts, then its title.
+    # The filtered items as a table (anfs-6vcb): one line each, a header per column that sorts the
+    # whole filtered list on the server (Anfs::Sort over ChorusUi::SORT_COLUMNS: ?sort=, ?dir=; the
+    # most urgent first by default, then the latest changed), then a page of it (Anfs::Pager). Not
+    # grouped unless the bar's Group asks (?group=state|unit|area): then the groups in their order,
+    # the sort within each, a group's header row counting all of it, "continued" when it began on the
+    # page before. Done and dropped are history: left out (not rendered) unless a state filter asks;
+    # what was closed this week is a folded table at the bottom, and all of it a link away.
     #
-    # A page at a time (anfs-i1rk: the ui's Anfs::Pager and Views::Pager, 50 a page, ?page= and ?per=
-    # beside the filters): what is paged is the filtered list in its grouped order, and the groups are
-    # within the page. A group's header counts all of it; one that began on the page before says
-    # "continued". The history (done this week, the link to all of it) is after the last page.
+    # On a phone the headers are hidden and a row is two lines (its facts, then its title); a Sort
+    # select (Views::SortSelect) makes the headers' choice. A row's title is its link (the whole row
+    # opens it); every item link carries the list as it is (?back=), for the item's breadcrumb.
     class List < Phlex::HTML
       include Parts
 
-      ROW = "items-row relative flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border px-3 py-2 " \
-            "text-sm last:border-b-0 hover:bg-accent sm:h-9 sm:flex-nowrap sm:py-0"
+      CELL = "px-3 py-0 align-middle max-sm:border-0 max-sm:p-0"
+      ROW = "items-row relative border-b border-border text-sm hover:bg-accent sm:h-9 max-sm:flex max-sm:flex-wrap " \
+            "max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-0.5 max-sm:px-3 max-sm:py-2"
+      # Each column's header and cell width, and where it hides (a narrow desk: kind and who; a phone:
+      # the headers, and the row's own rules)
+      WIDTHS = { "id" => "w-28", "title" => nil, "state" => "w-24", "kind" => "w-16 max-lg:hidden",
+                 "priority" => "w-24", "unit" => "w-36 max-md:hidden", "waiting" => "w-28 max-lg:hidden",
+                 "updated" => "w-28" }.freeze
 
-      # params: the page's query (its page and per: Anfs::Pager; the filters are filters')
+      # params: the page's query (its page and per: Anfs::Pager; the filters, group and order are filters')
       def initialize(result:, filters:, path: "/items", column: nil, params: {})
         @result = result
         @filters = filters
+        @sort = filters.sort
         @group = filters.group
         @path = path
         @column = column
@@ -182,22 +196,15 @@ module Views
         return failure(@result) unless @result&.ok?
 
         items = @filters.shown
-        @priorities = ChorusUi.priorities?(items)
         if items.empty?
           nothing_matches
           return history
         end
 
         pager = page(items)
-        unless pager.rows.empty?
-          div(class: "items-list overflow-hidden rounded-lg border border-border bg-background shadow-xs") do
-            pager.rows.chunk_while { |a, b| a.first == b.first }.each_with_index do |rows, index|
-              name = rows.first.first
-              continued = index.zero? && pager.from > 1 && @ordered[pager.from - 2].first == name
-              group(name, rows.map(&:last), size: @sizes[name], continued:)
-            end
-          end
-        end
+        @back = back(pager)
+        phone_sort
+        table_of(pager) unless pager.rows.empty?
         render Views::Pager.new(pager:, noun: "items", label: "Items pages", link: FilterBar::LINK)
         history if pager.page >= pager.pages
       end
@@ -211,29 +218,75 @@ module Views
         end
       end
 
-      # The items in their groups' order, [[group, item]], and this page of them
+      # The items in the order asked, in their groups' order when grouped: [[group, item]], and this
+      # page of them
       def page(items)
-        groups = ChorusUi.group(items, @group)
+        sorted = ChorusUi.ordered(items, @sort)
+        groups = @filters.grouped? ? ChorusUi.group(sorted, @group) : [["", sorted]]
         @sizes = groups.to_h { |name, members| [name, members.size] }
         @ordered = groups.flat_map { |name, members| members.map { [name, it] } }
         Anfs::Pager.new(@ordered, path: @path, params: @params)
       end
 
+      # This list as it is (its filters, group, order and page), for an item's way back
+      def back(pager)
+        href = @filters.href(@path)
+        return href if pager.page == 1
+
+        "#{href}#{href.include?("?") ? "&" : "?"}page=#{pager.page}"
+      end
+
+      # The headers' choice where they are hidden
+      def phone_sort
+        params = @filters.pairs.group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
+        render Views::SortSelect.new(sort: @sort, path: @path, params:, link: FilterBar::LINK,
+                                     class: "items-sort mb-2 block sm:hidden [&>form]:border-0 [&>form]:p-0")
+      end
+
+      def table_of(pager)
+        div(class: "items-list overflow-hidden rounded-lg border border-border bg-background shadow-xs") do
+          render RubyUI::Table.new(class: "items-table table-fixed max-sm:block") do
+            render RubyUI::TableHeader.new(class: "bg-muted/40 max-sm:hidden") do
+              render RubyUI::TableRow.new(class: "hover:bg-transparent") { headers }
+            end
+            if @filters.grouped?
+              pager.rows.chunk_while { |a, b| a.first == b.first }.each_with_index do |rows, index|
+                name = rows.first.first
+                continued = index.zero? && pager.from > 1 && @ordered[pager.from - 2].first == name
+                group(name, rows.map(&:last), size: @sizes[name], continued:)
+              end
+            else
+              render(RubyUI::TableBody.new(class: "max-sm:block")) { pager.rows.each { row(it.last) } }
+            end
+          end
+        end
+      end
+
+      def headers
+        ChorusUi::SORT_COLUMNS.each do |column|
+          render Views::SortHead.new(sort: @sort, key: column.key, href: @filters.sorted(@path, column.key),
+                                     link: FilterBar::LINK, class: "px-3 text-xs #{WIDTHS[column.key]}")
+        end
+      end
+
       # size: the whole group's (the page may show part of it); continued: it began on the page before
       def group(name, items, size: items.size, continued: false)
-        section(class: "items-group", aria_label: label(name)) do
-          h2(class: "m-0 flex items-baseline gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs " \
-                    "font-semibold") do
-            plain label(name)
-            span(class: "font-normal text-muted-foreground tabular-nums") { size.to_s }
-            span(class: "items-continued font-normal text-muted-foreground") { "continued" } if continued
-            if @group == "unit" && !name.empty?
-              a(href: "/items/units/#{name}", class: "items-catalog-link ml-auto font-normal text-primary") do
-                "features"
+        render RubyUI::TableBody.new(class: "items-group max-sm:block", data: { group: name }) do
+          tr(class: "border-b border-border bg-muted max-sm:block") do
+            th(colspan: ChorusUi::SORT_COLUMNS.size, scope: "rowgroup",
+               class: "h-8 px-3 text-left text-xs font-semibold max-sm:block max-sm:py-1.5") do
+              span(class: "inline-flex items-baseline gap-2") do
+                plain label(name)
+                span(class: "font-normal text-muted-foreground tabular-nums") { size.to_s }
+                span(class: "items-continued font-normal text-muted-foreground") { "continued" } if continued
+              end
+              if @group == "unit" && !name.empty?
+                a(href: Anfs::Back.link("/items/units/#{name}", @back, plain: "/items"),
+                  class: "items-catalog-link float-right font-normal text-primary") { "features" }
               end
             end
           end
-          div(role: "list") { items.each { row(it) } }
+          items.each { row(it) }
         end
       end
 
@@ -242,25 +295,63 @@ module Views
 
         @group == "state" ? ChorusUi::GROUP_LABELS.fetch(name, name) : name
       end
+    end
 
-      # One line: the state, the id, the title (the whole row opens it), waits on you, the priority
-      # mark, the unit, the age
+    # A row of the list: the cells, in SORT_COLUMNS' order; on a phone line one is the state, the id,
+    # what waits on you, the priority, the unit and the age, line two the title
+    class List
+      private
+
       def row(item)
-        div(role: "listitem", class: ROW, data: row_data(item)) do
-          state_icon(item)
-          span(class: "id w-20 shrink-0 font-mono text-xs text-muted-foreground") { item["id"] }
-          a(href: item_href(item["id"]), class: "title min-w-0 basis-full truncate font-medium hover:no-underline " \
-                                                "after:absolute after:inset-0 max-sm:order-last sm:flex-1 " \
-                                                "sm:basis-auto") { item["title"] }
-          needs_mark(item)
-          priority_mark(item) if @priorities
-          span(class: "unit ml-auto shrink-0 truncate text-xs text-muted-foreground sm:ml-0 sm:w-32 sm:text-right") do
-            @group == "unit" ? ChorusUi::GROUP_LABELS.fetch(ChorusUi.column(item), "") : item["unit"].to_s
+        tr(class: ROW, data: row_data(item)) do
+          td(class: "#{CELL} id font-mono text-xs text-muted-foreground") { item["id"] }
+          td(class: "#{CELL} max-sm:order-last max-sm:block max-sm:w-full max-sm:min-w-0") do
+            a(href: item_href(item["id"]), title: item["title"],
+              class: "title block truncate font-medium hover:no-underline after:absolute after:inset-0") do
+              item["title"]
+            end
           end
-          span(class: "age w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums") do
-            ChorusUi.age(item["created"]).to_s
+          td(class: "#{CELL} max-sm:-order-1") { state(item) }
+          td(class: "#{CELL} text-xs text-muted-foreground max-lg:hidden") { item["kind"].to_s }
+          td(class: "#{CELL} #{"max-sm:hidden" if item["priority"].nil?}") { priority(item) }
+          td(class: "#{CELL} unit truncate text-xs text-muted-foreground max-md:hidden max-sm:ml-auto max-sm:block") do
+            item["unit"].to_s
+          end
+          td(class: "#{CELL} max-lg:hidden #{ChorusUi.waiting_on(item) ? "max-sm:block" : "max-sm:hidden"}") do
+            waiting(item)
+          end
+          td(class: "#{CELL} age text-xs text-muted-foreground tabular-nums") do
+            time(datetime: ChorusUi.updated(item), title: "Updated #{ChorusUi.updated(item)}") do
+              ChorusUi.age(ChorusUi.updated(item)).to_s
+            end
           end
         end
+      end
+
+      # Its icon, and its word (on a phone for a screen reader only)
+      def state(item)
+        span(class: "flex items-center gap-1.5") do
+          state_icon(item)
+          span(class: "text-xs text-muted-foreground max-sm:sr-only", aria_hidden: "true") do
+            ChorusUi::GROUP_LABELS.fetch(ChorusUi.column(item), item["state"].to_s)
+          end
+        end
+      end
+
+      # P0 and P1 marked (anfs-xhlj 12), the others as a word, none a dash
+      def priority(item)
+        value = item["priority"]
+        return priority_mark(item) if [0, 1].include?(value)
+        return span(class: "text-xs text-muted-foreground", aria_label: "No priority") { "–" } if value.nil?
+
+        span(class: "text-xs text-muted-foreground", title: "Priority #{value}") { "P#{value}" }
+      end
+
+      # You (its ask in a tooltip), else the assignee
+      def waiting(item)
+        return needs_mark(item) if item["needs"] == "person"
+
+        span(class: "truncate text-xs text-muted-foreground") { item["assignee"].to_s }
       end
 
       # Done this week, folded; then a link to all of the history
@@ -275,7 +366,12 @@ module Views
               plain "Done this week"
               span(class: "font-normal text-muted-foreground tabular-nums") { recent.size.to_s }
             end
-            div(role: "list", class: "border-t border-border") { ChorusUi.sort(recent).each { row(it) } }
+            render RubyUI::Table.new(class: "items-table table-fixed border-t border-border max-sm:block") do
+              render RubyUI::TableHeader.new(class: "sr-only") { render(RubyUI::TableRow.new) { headers } }
+              render(RubyUI::TableBody.new(class: "max-sm:block")) do
+                ChorusUi.ordered(recent, @sort).each { row(it) }
+              end
+            end
           end
         end
         p(class: "mt-3 text-sm") do
@@ -305,6 +401,7 @@ module Views
         return failure(@result) unless @result&.ok?
 
         board = ChorusUi.board(@filters.apply)
+        @back = column_href(@column) # an item's way back: this board as it is
         phone_columns(board)
         div(class: "items-board grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4") do
           board.each { |column, items| column(column, items) }
@@ -317,8 +414,7 @@ module Views
       def phone_columns(board)
         nav(aria_label: "Columns", class: "mb-3 flex rounded-lg bg-muted p-1 sm:hidden") do
           board.each do |column, items|
-            href = @filters.href(@path).then { "#{it}#{it.include?("?") ? "&" : "?"}column=#{column}" }
-            a(href:, aria_current: ("page" if column == @column),
+            a(href: column_href(column), aria_current: ("page" if column == @column),
               class: "flex min-h-11 flex-1 items-center justify-center gap-1 rounded-md text-sm font-medium " \
                      "text-muted-foreground hover:no-underline aria-[current=page]:bg-background " \
                      "aria-[current=page]:text-foreground aria-[current=page]:shadow-sm") do
@@ -328,6 +424,8 @@ module Views
           end
         end
       end
+
+      def column_href(column) = @filters.href(@path).then { "#{it}#{it.include?("?") ? "&" : "?"}column=#{column}" }
 
       def column(column, items)
         section(class: "items-column items-column-#{column} rounded-lg bg-muted p-2 " \

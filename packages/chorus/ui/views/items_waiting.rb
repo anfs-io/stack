@@ -25,6 +25,7 @@ module Views
         end
         @waiting = waiting.sort_by { |_, item| ChorusUi.date(item["created"]) }
         @at = @at.clamp(0, [@waiting.size - 1, 0].max)
+        @back = @at.zero? ? "/items/waiting" : "/items/waiting?at=#{@at}" # an item's way back here
         section(class: "items-waiting-list max-w-3xl", aria_label: "Items waiting on you") do
           next p(class: "text-sm text-muted-foreground") { "Nothing waits on you." } if @waiting.empty?
 
