@@ -74,6 +74,7 @@ pass `--yes`. Join without them first, then turn them on from a second path.
 | `tsm status` | `tailscale status` for this node. |
 | `tsm prereqs` | The manual tailnet setup, plus three checks that run locally. |
 | `tsm info` | Paths, binary, daemon state, credential kind, key-handoff mode. |
+| `tsm serve list` | Each URL this host serves on the tailnet (`tailscale serve`) and the local target it reaches. |
 
 `join` and `set` take `-n/--dry-run` (print, touch nothing) and `-y/--yes` (skip confirmations),
 after the command. Like every anfs tool, `tsm` takes `-d/--debug` and `--trace` before the command,
@@ -103,6 +104,24 @@ TSM_AUTOJOIN=true
 
 `post_install` then runs `tsm join --yes` whenever a `config.yml` exists. It is idempotent:
 a second `ppm install` reconciles settings rather than re-authenticating.
+
+## What this host serves
+
+`tsm serve list` (`ls`) reads `tailscale serve status --json` (and `tailscale status --json` for
+this node's name and whether it is online): one row per URL, its target, and whether it is on
+funnel (the public internet). `--json` adds `port` (the target's local port, when it is on this
+host), `host`, `path`, `kind` (proxy, path, text, tcp) and `online`. It never fails: no tailscale,
+a daemon that does not answer, or nothing served is an empty list.
+
+```console
+$ tsm serve ls
+URL                                                  TARGET                  FUNNEL
+https://roberts-macbook-pro.beardie-kardashev.ts.net/  http://127.0.0.1:9292   false
+```
+
+It is a read in the toolkit API (`meta.rpc` in package.yml): anfs-ui finds its own address there,
+the row whose `port` is the one it listens on, and shows it with a QR code to open it on a phone.
+To serve the ui (tailnet only; never `funnel`): `tailscale serve --bg 9292`.
 
 ## Configuration
 
@@ -152,5 +171,5 @@ a shell function so `tailscale` and its completions work interactively.
 bats packages/tailscale/tests/tsm.bats
 ```
 
-24 tests, offline and sub-second: `tailscale` and `fnox` are stubs and every run is
+35 tests, offline and sub-second: `tailscale` and `fnox` are stubs and every run is
 sandboxed to a temp HOME. Nothing touches a tailnet, 1Password or the network.

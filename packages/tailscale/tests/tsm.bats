@@ -380,3 +380,69 @@ hook() {
   run "$TSM" config get TSM_AUTHKEY_MODE
   [ "$output" = "argv" ]
 }
+
+# --- serve list: what this host serves on the tailnet ------------------------
+
+# A tailscale whose `serve status --json` and `status --json` are the named files
+stub_serve() {
+  cat > "$TMP/bin/tailscale" <<EOF2
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/argv.log"
+case "\$1 \$2" in
+  "serve status") [ -f "$TMP/serve.json" ] || exit 1; cat "$TMP/serve.json" ;;
+  "status --json") [ -f "$TMP/status.json" ] || exit 1; cat "$TMP/status.json" ;;
+  *) exit 1 ;;
+esac
+EOF2
+  chmod +x "$TMP/bin/tailscale"
+  printf '{"BackendState":"Running","Self":{"DNSName":"box.tail.ts.net."}}\n' > "$TMP/status.json"
+}
+
+@test "serve list: each served URL, its target and local port; 443 and / as a URL writes them" {
+  stub_serve
+  cat > "$TMP/serve.json" <<'JSON'
+{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true},"80":{"HTTP":true},"5432":{"TCPForward":"127.0.0.1:5432"}},
+ "Web":{"box.tail.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9292"}}},
+        "box.tail.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:19292"}}},
+        "box.tail.ts.net:80":{"Handlers":{"/docs":{"Path":"/srv/docs"}}}},
+ "AllowFunnel":{"box.tail.ts.net:80":true}}
+JSON
+  run "$TSM" serve list --json </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -r 'length' <<< "$output")" = 4 ]
+  [ "$(yq -p json -r '.[] | select(.port == 9292) | .url' <<< "$output")" = "https://box.tail.ts.net/" ]
+  [ "$(yq -p json -r '.[] | select(.port == 19292) | .url' <<< "$output")" = "https://box.tail.ts.net:8443/" ]
+  [ "$(yq -p json -r '.[] | select(.kind == "path") | .url' <<< "$output")" = "http://box.tail.ts.net/docs" ]
+  [ "$(yq -p json -r '.[] | select(.kind == "path") | .funnel' <<< "$output")" = true ]
+  [ "$(yq -p json -r '.[] | select(.kind == "tcp") | .url' <<< "$output")" = "tcp://box.tail.ts.net:5432" ]
+  [ "$(yq -p json -r '.[0].online' <<< "$output")" = true ]
+  run "$TSM" serve ls </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"https://box.tail.ts.net/"*"http://127.0.0.1:9292"* ]]
+}
+
+@test "serve list: stopped is online false; nothing served, no daemon or bad JSON is an empty list" {
+  stub_serve
+  printf '{"BackendState":"Stopped","Self":{"DNSName":"box.tail.ts.net."}}\n' > "$TMP/status.json"
+  printf '{"Web":{"box.tail.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9292"}}}}}\n' > "$TMP/serve.json"
+  run "$TSM" serve list --json </dev/null
+  [ "$(yq -p json -r '.[0].online' <<< "$output")" = false ]
+  printf '{}\n' > "$TMP/serve.json"
+  run "$TSM" serve list --json </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = "[]" ]
+  rm -f "$TMP/serve.json" "$TMP/status.json"
+  run "$TSM" serve list --json </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = "[]" ]
+  printf 'not json\n' > "$TMP/serve.json"
+  run "$TSM" serve list --json </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = "[]" ]
+}
+
+@test "serve list is the only tsm verb the toolkit API may run (package.yml meta.rpc)" {
+  [ "$(yq -r '.meta.rpc.tool' "$PKG/package.yml")" = tsm ]
+  [ "$(yq -r '.meta.rpc.read | join(",")' "$PKG/package.yml")" = "serve list" ]
+  [ "$(yq -r '.meta.rpc.write // [] | length' "$PKG/package.yml")" = 0 ]
+}

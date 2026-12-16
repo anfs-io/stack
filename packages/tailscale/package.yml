@@ -1,4 +1,4 @@
-version: 0.3.0
+version: 0.4.0
 author: rjayroach
 description: Tailscale, and tsm, which joins this host to a tailnet from config
 categories: [utils]
@@ -21,3 +21,9 @@ depends:
   # tsm resolves the join credential with `fnox get`; without it the join is manual.
   # fnox lives in pde, a lower-priority repo than utils, so this edge is legal.
   - fnox
+
+# anfs-ui reads this host's tailnet address through the toolkit API (anfs rpc): a read only
+meta:
+  rpc:
+    tool: tsm
+    read: ["serve list"]

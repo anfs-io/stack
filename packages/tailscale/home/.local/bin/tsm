@@ -68,6 +68,10 @@ cli_cmd status "Tailnet status for this node; what follows goes on to tailscale 
   --passthrough --arg "[word...]" --detail text
 cli_cmd show "Render the flags the config produces, secret masked" \
   --detail "hostname:Name config join set ownership tags[]:- join_flags[]:- set_flags[]:-"
+cli_group serve "What this host serves on the tailnet (tailscale serve)"
+cli_cmd "serve list" "Each URL this host serves on the tailnet and the local target it reaches" \
+  --alias ls \
+  --table "URL:url TARGET:target FUNNEL:funnel? :port# :host :path :kind :online?"
 cli_cmd prereqs "The manual tailnet setup, plus what can be checked from here"
 cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode" \
   --detail "config cache tailscale version daemon key_handoff key_handoff_forced?:- fnox fnox_config:- prereq_ack:Prereq_ack"
@@ -263,6 +267,68 @@ cmd_info() {
     fi
   fi
   anfs_detail
+}
+
+# What `tailscale serve` (and funnel) publish from this host, one row per URL, from
+# `tailscale serve status --json`; a raw TCP forward's name from `tailscale status --json`.
+# A read for a program too (anfs-ui finds its own tailnet address here, through anfs rpc:
+# package.yml's meta.rpc), so it never fails: no tailscale, a daemon that does not answer, or
+# nothing served is an empty list. port is the target's local port, when it is on this host.
+cmd_serve_list() {
+  local serve="" status="" online=false dns=""
+  if [[ -n "${TAILSCALE_BIN:-}" ]]; then
+    serve="$("$TAILSCALE_BIN" serve status --json 2>/dev/null || true)"
+    status="$("$TAILSCALE_BIN" status --json 2>/dev/null || true)"
+  fi
+  if [[ -n "$status" ]]; then
+    [[ "$(yq -p json -oy -r '.BackendState // ""' <<< "$status" 2>/dev/null)" != Running ]] || online=true
+    dns="$(yq -p json -oy -r '.Self.DNSName // ""' <<< "$status" 2>/dev/null || true)"
+    dns="${dns%.}"
+  fi
+  ANFS_TABLE_EMPTY="nothing served on the tailnet" \
+  ANFS_TABLE_EMPTY_NEXT="tailscale serve --bg <port>  (tailnet only; never funnel)" \
+    _serve_rows "$serve" "$dns" "$online" | anfs_table
+}
+
+# The rows of cmd_serve_list: <host:port> <path> <target> <kind> <funnel> <scheme>, from yq,
+# then each as a URL. Web handlers are https (or http on a port Serve marks HTTP); a TCP port
+# with a TCPForward and no Web entry is tcp://.
+_serve_rows() {
+  local serve="$1" dns="$2" online="$3" hp path target kind funnel scheme host hport url port
+  [[ -n "$serve" ]] || return 0
+  # What is not JSON is nothing served
+  # shellcheck disable=SC2016 # yq's variables, not the shell's
+  # (if, not //: yq 4.55 lets `.value.Proxy // .value.Path` change what a later field sees)
+  { yq -p json -oy -r '
+    . as $r |
+    ((($r.Web // {}) | to_entries | .[] | .key as $hp | (.value.Handlers // {}) | to_entries | .[] |
+      [$hp, .key,
+       (.value | if has("Proxy") then .Proxy elif has("Path") then .Path else (.Text // "") end),
+       (.value | if has("Proxy") then "proxy" elif has("Path") then "path" else "text" end),
+       ((($r.AllowFunnel // {})[$hp]) // false),
+       ((($r.TCP // {})[$hp | sub(".*:"; "")]) | if .HTTP then "http" else "https" end)]),
+     (($r.TCP // {}) | to_entries | .[] | select(.value.TCPForward) |
+      [":" + .key, "/", .value.TCPForward, "tcp", false, "tcp"])) | @tsv' <<< "$serve" 2>/dev/null ||
+    true; } |
+  while IFS=$'\t' read -r hp path target kind funnel scheme; do
+    # yq prints an empty line for a section with nothing in it
+    [[ -n "$hp" ]] || continue
+    host="${hp%:*}"
+    hport="${hp##*:}"
+    [[ -n "$host" ]] || host="$dns"
+    [[ -n "$host" ]] || continue
+    url="$scheme://$host"
+    case "$scheme:$hport" in https:443|http:80) ;; *) url+=":$hport" ;; esac
+    # a TCP forward has no path ("/" holds its field: read folds empty tab-separated fields)
+    [[ "$kind" == tcp ]] || url+="$path"
+    [[ "$kind" != tcp ]] || path=""
+    port=""
+    if [[ "$kind" == proxy || "$kind" == tcp ]] &&
+       [[ "$target" =~ ^([a-z+]+://)?(127\.0\.0\.1|localhost|\[::1\]):([0-9]+)(/.*)?$ ]]; then
+      port="${BASH_REMATCH[3]}"
+    fi
+    anfs_row "$url" "$target" "$funnel" "$port" "$host" "${path:-}" "$kind" "$online"
+  done
 }
 
 # Already joined? `tailscale status --json` reports BackendState: Running, Stopped,
