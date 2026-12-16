@@ -50,7 +50,7 @@ hook() {
   echo "$output"
   [ "$status" -eq 0 ]
   grep -q "^git clone .*--branch v0.5.2 https://github.com/solana-foundation/txtx.git" "$CALLS"
-  grep -q "^cargo install --path .*/txtx/crates/txtx-cli --locked --force --root $HOME/.local$" "$CALLS"
+  grep -q "^cargo install --path .*/txtx/crates/txtx-cli --no-default-features --features cli --locked --force --root $HOME/.local$" "$CALLS"
   grep -q "^forge: /.*/bin/forge$" "$CALLS"
   grep -q "the EVM add-on's contracts are not built" "$CALLS"
 }

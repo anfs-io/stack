@@ -4,6 +4,9 @@
 # ignores its exit, and nothing is compiled in from it. So with no Foundry on PATH the build gets a
 # `forge` that does nothing (the EVM add-on's contract deployments are then unavailable; the
 # Solana add-on is whole), rather than this package pulling Foundry in. A Foundry on PATH is used.
+# The build turns off txtx-cli's default features and takes only `cli`: the other default,
+# `supervisor_ui` (the web console), runs npm in a directory not in the repo and fails the build.
+# `txtx runbooks run --unsupervised` (and --term-console) need only `cli`.
 
 post_install() {
   local version
@@ -67,7 +70,7 @@ _txtx_build() {
     chmod +x "$tmp/bin/forge"
   fi
   if git clone -q -c advice.detachedHead=false --depth 1 --branch "v$version" https://github.com/solana-foundation/txtx.git "$tmp/txtx" &&
-    PATH="$tmp/bin:$PATH" cargo install --path "$tmp/txtx/crates/txtx-cli" --locked --force --root "$HOME/.local"; then
+    PATH="$tmp/bin:$PATH" cargo install --path "$tmp/txtx/crates/txtx-cli" --no-default-features --features cli --locked --force --root "$HOME/.local"; then
     rm -rf "$tmp"
   else
     rm -rf "$tmp"
