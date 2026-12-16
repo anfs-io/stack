@@ -94,6 +94,55 @@ RSpec.describe "the Items plugin" do
     end
   end
 
+  describe "a page at a time (anfs-i1rk)" do
+    def groups = body.scan(/<section class="items-group" aria-label="(\w+)">/).flatten
+
+    it "pages the filtered list in its grouped order, the groups within the page, their whole size in the header" do
+      get "/items?per=3"
+      first = ids
+      expect(first.size).to eq(3)
+      expect(groups).to eq(%w[Active Ready])
+      expect(body).to include("1–3 of 9 items", "Page 1 of 3")
+      expect(body).to match(%r{href="/items\?page=2&per=3" [^>]*rel="next"[^>]*data-turbo-frame="items-page"})
+      expect(body).not_to include("All done and dropped") # after the last page
+
+      get "/items?per=3&page=2"
+      expect(ids.size).to eq(3)
+      expect(ids & first).to be_empty
+      expect(groups).to eq(%w[Ready Draft])
+      expect(body).to include("4–6 of 9 items", '<span class="font-normal text-muted-foreground tabular-nums">5</span>',
+                              "continued")
+
+      get "/items?per=3&page=3"
+      expect(ids.size).to eq(3)
+      expect(body).to include("All done and dropped (3) ›")
+    end
+
+    it "keeps the filters in the page links, and per in the filter bar's form and links; a filter starts at page 1" do
+      get "/items?state=draft&per=2&page=2"
+
+      expect(groups).to eq(["Draft"])
+      expect(body).to include("3–4 of 5 items", '<input type="hidden" name="per" value="2">')
+      expect(body).to match(%r{href="/items\?state=draft&page=3&per=2" [^>]*rel="next"})
+      expect(body).to match(%r{<a href="/items\?per=2" class="items-chip-x}) # the chip's ×: no page
+    end
+
+    it "says a page past the last is not there, and links the last" do
+      get "/items?per=4&page=7"
+
+      expect(last_response).to be_ok
+      expect(ids).to be_empty
+      expect(body).to include("There is no page 7", 'href="/items?page=3&per=4"')
+    end
+
+    it "shows the whole list on one page by default (50), with no pages" do
+      get "/items"
+
+      expect(ids.size).to eq(9)
+      expect(body).not_to include('role="navigation"')
+    end
+  end
+
   describe "the filter bar" do
     def checked(key) = body.scan(/name="#{key}" value="([^"]+)" checked>/).flatten
 

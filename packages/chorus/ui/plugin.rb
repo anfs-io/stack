@@ -15,6 +15,9 @@
 # bar's choices and counts need every item anyway, and one read, kept and served stale while it is
 # read again (the ui's Anfs::Plugin#read), serves the list, the board, Home and every filter change.
 # What the list does not show by default (done and dropped) is not rendered: it is a link away.
+# The list is paged here too (anfs-i1rk: the ui's Anfs::Pager over the filtered list), not by chorus:
+# chorus list has no limit or offset, and paging there would save nothing, the cost being the read of
+# every item and git's log, which the bar's counts and the groups need whole.
 require_relative "lib/chorus_ui"
 
 Anfs::Plugin.define("items", label: "Items") do
@@ -44,7 +47,7 @@ Anfs::Plugin.define("items", label: "Items") do
     filtered = lambda do |path, title, view|
       result = list.call
       filters = ChorusUi::Filters.parse(r.query_string, result&.ok? ? Array(result.rows) : [])
-      page.call(title, view.new(result:, filters:, path:, column: r.params["column"]),
+      page.call(title, view.new(result:, filters:, path:, column: r.params["column"], params: r.GET),
                 Views::Items::FilterBar.new(filters:, path:))
     end
 

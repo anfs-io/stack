@@ -452,7 +452,7 @@ verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "pro
 
 | Page | Path | What |
 |---|---|---|
-| List | `/items` | one line per item (state icon, id, title, waits-on-you, P0/P1, unit, age), grouped Active, Ready, Draft (`?group=unit`: by unit), the highest priority first; done and dropped left out unless a state filter asks (this week's folded at the bottom, all of them a link away); two lines on a phone |
+| List | `/items` | one line per item (state icon, id, title, waits-on-you, P0/P1, unit, age), grouped Active, Ready, Draft (`?group=unit`: by unit), the highest priority first; done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); two lines on a phone; 50 a page (`?page=`, `?per=` 1-200: below) |
 | Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
 | Item | `/items/<id>` | its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its commits folded to a line ("11 commits, all merged"), then its Log |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
@@ -471,6 +471,15 @@ views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit` (repeat
 Turbo frame with `data-turbo-action="advance"` (the address bar and Back follow); a change sends it,
 the search after a pause, and the focus (and the open menu) come back after; without JS its Apply
 button sends it.
+
+**Pages** (anfs-i1rk): the List shows 50 items a page with the ui's pager (`Anfs::Pager`, pagy's
+maths; `Views::Pager`, ruby_ui's Pagination: core/containers/ui's README), `?page=2`, `?per=` 1 to
+200, kept with the filters in every link and the bar's form (a changed filter starts at page 1).
+What is paged is the filtered list in its grouped order: the groups are within the page, a group's
+header counts all of it, and one that began on the page before says "continued". The Board is not
+paged (its columns; Done the latest 30). chorus is read whole and paged here: `chorus list` has no
+limit or offset, and one would save nothing, the cost being the read of every item and git's log,
+which the bar's counts and the groups need whole.
 
 Writes are offered only to a viewer who may act (the ui's `may_act?`: the machine running it,
 unless `ANFS_UI_REMOTE_ACTIONS=1`); elsewhere the pages say "Read-only here". The bar of verbs shows

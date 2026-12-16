@@ -10,12 +10,13 @@ module ChorusUi
   # reaches a match or a link. The URL is the view: every filter is in the GET query string, so a
   # filtered page is shared or bookmarked as it is.
   #
-  #   ?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit
+  #   ?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit&per=100
   #
   # A filter's values are any of (repeated, or a comma list: state=ready,draft); not=<key> negates
   # that filter (none of them), as does a leading ^ (state=^done,dropped: chorus list's own form);
   # filters AND. q is words, each in an item's id or title. none is the choice of an item with no
-  # value (no unit, no priority, no tags).
+  # value (no unit, no priority, no tags). per (the list's page size, Anfs::Pager's bounds) is kept
+  # with them; page is not: a changed filter starts at page 1.
   class Filters
     Filter = Data.define(:key, :label, :field, :fixed)
 
@@ -34,7 +35,7 @@ module ChorusUi
     GROUPS = %w[state unit area].freeze
     QUERY_MAX = 200
 
-    attr_reader :items, :selected, :negated, :query, :group
+    attr_reader :items, :selected, :negated, :query, :group, :per
 
     # The view a query string asks for, over items (chorus list --json's rows)
     def self.parse(query_string, items)
@@ -53,8 +54,12 @@ module ChorusUi
       @negated = []
       not_keys = words(raw, "not")
       DECLARED.each { pick(it, words(raw, it.key), not_keys) }
-      @query = Array(raw["q"]).last.to_s.strip[0, QUERY_MAX]
-      @group = GROUPS.find { it == Array(raw["group"]).last } || "state"
+      read_view(raw)
+    end
+
+    # The list's page size asked for (?per=), within Anfs::Pager's bounds; nil: the default
+    def self.per(raw)
+      Array(raw[Anfs::Pager::PER_KEY]).last.to_s[/\A\d{1,3}\z/]&.then { it.to_i.clamp(1, Anfs::Pager::PER_MAX).to_s }
     end
 
     # An item's values for a filter: its field's, or none
@@ -109,8 +114,7 @@ module ChorusUi
     def href(path, selected: @selected, negated: @negated, query: @query, group: @group)
       pairs = DECLARED.flat_map { |filter| Array(selected[filter.key]).map { [filter.key, it] } }
       pairs += (negated & selected.keys).map { ["not", it] }
-      pairs << ["q", query] unless query.empty?
-      pairs << ["group", group] if group != "state"
+      pairs += view(query, group)
       pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
     end
 
@@ -122,6 +126,22 @@ module ChorusUi
     def cleared(path) = href(path, selected: {}, query: "")
 
     private
+
+    # The search, the grouping and the page size
+    def read_view(raw)
+      @query = Array(raw["q"]).last.to_s.strip[0, QUERY_MAX]
+      @group = GROUPS.find { it == Array(raw["group"]).last } || "state"
+      @per = self.class.per(raw)
+    end
+
+    # What a link keeps besides the filters: the search, the grouping, and per when not the default
+    def view(query, group)
+      pairs = []
+      pairs << ["q", query] unless query.empty?
+      pairs << ["group", group] if group != "state"
+      pairs << [Anfs::Pager::PER_KEY, per] if per && per != Anfs::Pager::PER.to_s
+      pairs
+    end
 
     # A param's values: repeated, or comma lists
     def words(raw, key) = Array(raw[key]).flat_map { it.to_s.split(",") }.map(&:strip).reject(&:empty?)

@@ -28,6 +28,9 @@ module Views
         form(method: "get", action: @path, class: "items-filters mb-3", **form_data) do
           (@filters.negated & @filters.selected.keys).each { input(type: "hidden", name: "not", value: it) }
           input(type: "hidden", name: "group", value: @filters.group) if @filters.group != "state"
+          if @filters.per && @filters.per != Anfs::Pager::PER.to_s
+            input(type: "hidden", name: Anfs::Pager::PER_KEY, value: @filters.per)
+          end
           div(class: "flex flex-wrap items-center gap-2") do
             @filters.active.each { |filter, values| chip(filter, values) }
             add_filter
@@ -154,18 +157,25 @@ module Views
     # Ready, Draft; or ?group=unit|area), sorted by priority. Done and dropped are history: left out
     # (not rendered) unless a state filter asks; what was closed this week is a folded group at the
     # bottom, and all of it a link away. On a phone a row is two lines: its facts, then its title.
+    #
+    # A page at a time (anfs-i1rk: the ui's Anfs::Pager and Views::Pager, 50 a page, ?page= and ?per=
+    # beside the filters): what is paged is the filtered list in its grouped order, and the groups are
+    # within the page. A group's header counts all of it; one that began on the page before says
+    # "continued". The history (done this week, the link to all of it) is after the last page.
     class List < Phlex::HTML
       include Parts
 
       ROW = "items-row relative flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border px-3 py-2 " \
             "text-sm last:border-b-0 hover:bg-accent sm:h-9 sm:flex-nowrap sm:py-0"
 
-      def initialize(result:, filters:, path: "/items", column: nil)
+      # params: the page's query (its page and per: Anfs::Pager; the filters are filters')
+      def initialize(result:, filters:, path: "/items", column: nil, params: {})
         @result = result
         @filters = filters
         @group = filters.group
         @path = path
         @column = column
+        @params = params
       end
 
       def view_template
@@ -175,12 +185,21 @@ module Views
         @priorities = ChorusUi.priorities?(items)
         if items.empty?
           nothing_matches
-        else
+          return history
+        end
+
+        pager = page(items)
+        unless pager.rows.empty?
           div(class: "items-list overflow-hidden rounded-lg border border-border bg-background shadow-xs") do
-            ChorusUi.group(items, @group).each { |name, group| group(name, group) }
+            pager.rows.chunk_while { |a, b| a.first == b.first }.each_with_index do |rows, index|
+              name = rows.first.first
+              continued = index.zero? && pager.from > 1 && @ordered[pager.from - 2].first == name
+              group(name, rows.map(&:last), size: @sizes[name], continued:)
+            end
           end
         end
-        history
+        render Views::Pager.new(pager:, noun: "items", label: "Items pages", link: FilterBar::LINK)
+        history if pager.page >= pager.pages
       end
 
       private
@@ -192,12 +211,22 @@ module Views
         end
       end
 
-      def group(name, items)
+      # The items in their groups' order, [[group, item]], and this page of them
+      def page(items)
+        groups = ChorusUi.group(items, @group)
+        @sizes = groups.to_h { |name, members| [name, members.size] }
+        @ordered = groups.flat_map { |name, members| members.map { [name, it] } }
+        Anfs::Pager.new(@ordered, path: @path, params: @params)
+      end
+
+      # size: the whole group's (the page may show part of it); continued: it began on the page before
+      def group(name, items, size: items.size, continued: false)
         section(class: "items-group", aria_label: label(name)) do
           h2(class: "m-0 flex items-baseline gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs " \
                     "font-semibold") do
             plain label(name)
-            span(class: "font-normal text-muted-foreground tabular-nums") { items.size.to_s }
+            span(class: "font-normal text-muted-foreground tabular-nums") { size.to_s }
+            span(class: "items-continued font-normal text-muted-foreground") { "continued" } if continued
             if @group == "unit" && !name.empty?
               a(href: "/items/units/#{name}", class: "items-catalog-link ml-auto font-normal text-primary") do
                 "features"
@@ -264,7 +293,8 @@ module Views
 
       DONE_SHOWN = 30
 
-      def initialize(result:, filters:, path: "/items/board", column: nil)
+      # params: not used: the board is not paged (its columns, Done the latest DONE_SHOWN)
+      def initialize(result:, filters:, path: "/items/board", column: nil, params: {}) # rubocop:disable Lint/UnusedMethodArgument
         @result = result
         @filters = filters
         @path = path
