@@ -6,8 +6,11 @@ ssh config fragments into `~/.ssh/config.d/`, and wraps `ssh` so packages extend
 
 The `Include` is appended to your own `~/.ssh/config` (once; ssh dictates the file): the one
 edit of a person's config file an install makes, accepted in core's AGENTS.md ("Where files
-go"). Fragments are linked files (stack/1password's `99-op.conf`, core/pmm's `05-pmm.conf`, which only
-includes pmm's state file of running machines); nothing writes into `config.d/` as it runs.
+go"). Removing the package takes back only what the install added: the line (when it was not there
+already), and the file when the install made it and nothing else is in it now (what it found is
+recorded in `~/.local/state/ssh/include`; an install from before that record leaves the line).
+No other file in `~/.ssh` is touched. Fragments are linked files (stack/1password's `99-op.conf`,
+core/pmm's `05-pmm.conf`, which only includes pmm's state file of running machines); nothing writes into `config.d/` as it runs.
 
 ## ssh events
 

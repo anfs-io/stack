@@ -7,9 +7,56 @@ post_install() {
     curl -fsSL -o "$HOME/.ssh/authorized_keys" "$PPM_SSH_AUTHORIZED_KEYS_URL"
     chmod 600 "$HOME/.ssh/authorized_keys"
   fi
-  # A line in your own ~/.ssh/config, neither a link nor a copy (a package.yml's links: and files:
-  # cannot say it): a candidate for a setup: key later
-  add_to_file "$HOME/.ssh/config" "Include config.d/*.conf"
+  _ssh_include_add
+}
+
+# The one line this package writes into your own ~/.ssh/config, neither a link nor a copy (a
+# package.yml's links: and files: cannot say it): a candidate for a setup: key later. What the
+# install found is recorded (_ssh_include_record), so the remove takes back only what it added:
+# the line, and the file only when the install made it and nothing else is in it now. No other
+# file in ~/.ssh is touched.
+_SSH_INCLUDE="Include config.d/*.conf"
+
+_ssh_include_record() { printf '%s/ssh/include\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
+
+# The record says `added` (the line was not there) and `created` (nor was the file). Written once:
+# an install over an install keeps the first one's answer
+_ssh_include_add() {
+  local config="$HOME/.ssh/config" record
+  record=$(_ssh_include_record)
+  if [[ ! -f "$record" ]]; then
+    mkdir -p "${record%/*}"
+    {
+      [[ -e "$config" || -L "$config" ]] || echo created
+      grep -qxF "$_SSH_INCLUDE" "$config" 2>/dev/null || echo added
+    } > "$record"
+  fi
+  add_to_file "$config" "$_SSH_INCLUDE"
+}
+
+# No record (installed before there was one): the line may be yours, so it stays
+_ssh_include_remove() {
+  local config="$HOME/.ssh/config" record
+  record=$(_ssh_include_record)
+  [[ -f "$record" ]] || return 0
+  if grep -qx added "$record" && [[ -f "$config" ]]; then
+    # Not remove_from_file: its sed address breaks on the / in the line under GNU sed. Written
+    # back in place, so the file keeps its mode (and a link its target)
+    if grep -qxF "$_SSH_INCLUDE" "$config"; then
+      { grep -vxF "$_SSH_INCLUDE" "$config" || true; } > "$record.config" &&
+        cat "$record.config" > "$config"
+      rm -f "$record.config"
+    fi
+    if grep -qx created "$record" && [[ ! -L "$config" && ! -s "$config" ]]; then
+      rm -f "$config"
+    fi
+  fi
+  rm -f "$record"
+  rmdir "${record%/*}" 2>/dev/null || true
+}
+
+post_remove() {
+  _ssh_include_remove
 }
 
 # --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
