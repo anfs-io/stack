@@ -206,14 +206,17 @@ onboard_publish() {
     # here, before GitHub has a repo the list would not name
     gitsrc_list_writable "$(gitsrc_user_list_file)" ||
       anfs_die "your source list cannot be written, so your repo cannot be listed by its GitHub URL; your repo stays local"
+    # its URL is set by anfs src set-url's writer (core/anfs 0.38.0)
+    declare -F gitsrc_set_url >/dev/null ||
+      anfs_die "this anfs has no anfs src set-url to list your repo by its GitHub URL (ppm install core/anfs); your repo stays local"
     onboard_commit "$dir" "anfs onboard: the user source"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
       anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
-    # Listed by its URL from here on, at the top as anfs onboard's repo step put it: anfs's own
-    # writers (anfs src remove, anfs src add), through the link into the repo's own copy
-    ( gitsrc_remove "$alias" && gitsrc_add --top "$url" "$alias" ) >/dev/null &&
+    # Listed by its URL from here on, in the place anfs onboard's repo step gave it: anfs's own
+    # writer (anfs src set-url: one write, through the link into the repo's own copy)
+    ( gitsrc_set_url "$alias" "$url" ) >/dev/null &&
       [[ "$(onboard_user_repo_url)" == "$url" ]] ||
-      anfs_die "could not list your repo as $url; list it by hand: anfs src remove $alias && anfs src add --top $url $alias"
+      anfs_die "could not list your repo as $url; list it by hand: anfs src set-url $alias $url"
     onboard_commit "$dir" "user.yml: the $alias source is $url"
     git -C "$dir" push -q || ppm_fail "git push failed in $dir; push it by hand"
   fi
