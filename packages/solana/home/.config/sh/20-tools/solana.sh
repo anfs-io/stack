@@ -2,6 +2,8 @@
 
 # Add solana release path to the search path
 ensure_path "$XDG_DATA_HOME/solana/install/active_release/bin"
+# avm's bin: `anchor` (avm's proxy, which picks a project's Anchor) and anchor-<version>
+ensure_path "$HOME/.avm/bin"
 
 anfs_complete solana completion --shell
 anfs_complete anchor completions

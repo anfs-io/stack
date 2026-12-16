@@ -139,3 +139,8 @@ REL() { echo "$XDG_DATA_HOME/solana/install/releases/$1/solana-release"; }
   run bash -c 'os() { echo macos; }; arch() { echo arm64; }; ppm_fail() { echo "FAIL: $*"; }; source "$1"; _solana_versions; _solana_agave' _ "$PKG/install.sh"
   grep -qx "curl -sSfL https://release.anza.xyz/v4.1.2/install" "$CALLS"
 }
+
+@test "solana.sh: the active release's bin and avm's (anchor, the proxy) on PATH" {
+  run bash -c 'ensure_path() { PATH="$1:$PATH"; }; anfs_complete() { :; }; . "$1"; echo "$PATH"' _ "$PKG/home/.config/sh/20-tools/solana.sh"
+  [[ "$output" == "$HOME/.avm/bin:$XDG_DATA_HOME/solana/install/active_release/bin:"* ]]
+}
