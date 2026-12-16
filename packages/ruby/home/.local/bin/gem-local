@@ -59,7 +59,7 @@ line; blank lines and # comments are ignored, a leading ~ is expanded
   - writes a Gemfile of path gems, runs bundle install and puts binstubs for
     gems with an exe/ dir in $RUBY_LOCAL_GEMS_HOME/bin
 
-~/.config/sh/20-tools/ruby.sh adds $RUBY_LOCAL_GEMS_HOME/bin to $PATH and each gem's lib dir to
+~/.config/sh/00-env/ruby.sh adds $RUBY_LOCAL_GEMS_HOME/bin to $PATH and each gem's lib dir to
 $RUBYLIB when the shell starts, so open a new shell after a build.
 EOF
 }

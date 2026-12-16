@@ -1,4 +1,4 @@
-version: 0.2.0
+version: 0.2.1
 author: rjayroach
 description: Solana development tools, pinned - Agave CLI, cargo-build-sbf and Anchor (avm)
 categories: [pdt]

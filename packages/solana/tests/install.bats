@@ -140,7 +140,13 @@ REL() { echo "$XDG_DATA_HOME/solana/install/releases/$1/solana-release"; }
   grep -qx "curl -sSfL https://release.anza.xyz/v4.1.2/install" "$CALLS"
 }
 
-@test "solana.sh: the active release's bin and avm's (anchor, the proxy) on PATH" {
-  run bash -c 'ensure_path() { PATH="$1:$PATH"; }; anfs_complete() { :; }; . "$1"; echo "$PATH"' _ "$PKG/home/.config/sh/20-tools/solana.sh"
+@test "00-env/solana.sh: the active release's bin and avm's (anchor, the proxy) on PATH" {
+  run bash -c 'ensure_path() { PATH="$1:$PATH"; }; . "$1"; echo "$PATH"' _ "$PKG/home/.config/sh/00-env/solana.sh"
   [[ "$output" == "$HOME/.avm/bin:$XDG_DATA_HOME/solana/install/active_release/bin:"* ]]
+}
+
+@test "the PATH is in the env band, so a non-interactive shell (bash -lc, an agent's) has it" {
+  ! grep -q 'ensure_path' "$PKG/home/.config/sh/20-tools/solana.sh"
+  grep -q 'active_release/bin' "$PKG/home/.config/sh/00-env/solana.sh"
+  grep -q '.avm/bin' "$PKG/home/.config/sh/00-env/solana.sh"
 }
