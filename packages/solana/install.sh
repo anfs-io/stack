@@ -85,6 +85,30 @@ _solana_release_yml() {
   printf 'target: %s\ncommit: %s\nchannel: v%s\n' "$target" "$2" "$SOLANA_AGAVE" > "$1/solana-release/version.yml"
 }
 
+# agave-install's own config (~/.config/solana/install/config.yml: agave-install fixes the place),
+# as `agave-install init <version>` writes it: what `agave-install list`, `init` and avm read. The
+# source build installs no agave-install release, so nothing else writes it. Missing: written whole
+# (devnet, no update manifest, as init's defaults); there: only its release and directories set.
+_solana_install_config() {
+  local f="$HOME/.config/solana/install/config.yml" tmp i
+  mkdir -p "${f%/*}" || return 1
+  tmp=$(mktemp "${f%/*}/.config.yml.XXXXXX") || return 1
+  if [[ -f "$f" ]]; then
+    sed -e "s|^explicit_release:.*|explicit_release: !Semver $SOLANA_AGAVE|" \
+        -e "s|^releases_dir:.*|releases_dir: $SOLANA_DIR/releases|" \
+        -e "s|^active_release_dir:.*|active_release_dir: $SOLANA_DIR/active_release|" "$f" > "$tmp"
+  else
+    {
+      printf -- '---\njson_rpc_url: http://api.devnet.solana.com\nupdate_manifest_pubkey:\n'
+      for ((i = 0; i < 32; i++)); do printf -- '- 0\n'; done
+      printf 'current_update_manifest: null\nupdate_poll_secs: 3600\n'
+      printf 'explicit_release: !Semver %s\nreleases_dir: %s\nactive_release_dir: %s\n' \
+        "$SOLANA_AGAVE" "$SOLANA_DIR/releases" "$SOLANA_DIR/active_release"
+    } > "$tmp"
+  fi
+  mv -f "$tmp" "$f"
+}
+
 # Agave: Anza's installer at the pinned version (it keeps releases in $SOLANA_DIR, active_release
 # the current one), or on linux-arm64 the release's tag built with the repo's own
 # cargo-install-all.sh into the same layout
@@ -120,6 +144,7 @@ _solana_agave() {
     _solana_release_yml "$release" unknown || { ppm_fail "solana: could not write $release/solana-release/version.yml (no rustc?)"; return 1; }
   fi
   ln -sfn "$release/solana-release" "$SOLANA_DIR/active_release"
+  _solana_install_config || { ppm_fail "solana: could not write agave-install's config.yml"; return 1; }
 }
 
 # cargo-build-sbf and cargo-test-sbf (one crate, anza-xyz/cargo-build-sbf): no longer in Agave's

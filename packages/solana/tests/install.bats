@@ -94,6 +94,21 @@ REL() { echo "$XDG_DATA_HOME/solana/install/releases/$1/solana-release"; }
   [ ! -e "$XDG_CACHE_HOME/solana/build" ]
 }
 
+@test "linux-arm64: agave-install's config.yml written as init writes it (list and avm read it); one there keeps its other settings" {
+  OS=linux ARCH=arm64 hook post_install
+  [ "$status" -eq 0 ]
+  c="$HOME/.config/solana/install/config.yml"
+  grep -qx 'explicit_release: !Semver 4.1.2' "$c"
+  grep -qx "releases_dir: $XDG_DATA_HOME/solana/install/releases" "$c"
+  grep -qx "active_release_dir: $XDG_DATA_HOME/solana/install/active_release" "$c"
+  grep -qx 'json_rpc_url: http://api.devnet.solana.com' "$c"
+  [ "$(grep -cx -- '- 0' "$c")" -eq 32 ]
+  sed -i.b 's|^json_rpc_url:.*|json_rpc_url: http://localhost:8899|; s|^explicit_release:.*|explicit_release: !Semver 4.0.0|' "$c"
+  OS=linux ARCH=arm64 hook post_install
+  grep -qx 'json_rpc_url: http://localhost:8899' "$c"
+  grep -qx 'explicit_release: !Semver 4.1.2' "$c"
+}
+
 @test "linux-arm64 again: nothing is built twice (Agave there, cargo-build-sbf and avm at their versions, Anchor installed)" {
   OS=linux ARCH=arm64 hook post_install
   printf '#!/bin/sh\necho "cargo-build-sbf 4.1.0"\n' > "$(REL 4.1.2)/bin/cargo-build-sbf"
