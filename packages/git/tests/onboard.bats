@@ -45,8 +45,8 @@ setup() {
   unset SSH_CONNECTION SSH_AUTH_SOCK GH_TOKEN OP_SERVICE_ACCOUNT_TOKEN ANFS_JSON
   export ANFS_LOG=off ANFS_TABLE=tsv GIT_CONFIG_NOSYSTEM=1
 
-  printf '# Your anfs sources\n' > "$HOME/.config/anfs/user.list"
-  echo "$SOURCES/stack  stack" > "$HOME/.config/anfs/system.list"
+  printf '# Your anfs sources\nsources: {}\n' > "$HOME/.config/anfs/user.yml"
+  printf 'sources:\n  stack: {url: %s}\n' "$SOURCES/stack" > "$HOME/.config/anfs/system.yml"
   for t in bash zsh fish sh dash; do touch "$INSTALLED/stack/$t.yml"; done
 
   USER_REPO="$SOURCES/user"
@@ -73,7 +73,7 @@ case "\$1 \$2" in
       mkdir -p "$INSTALLED/\${arg%%/*}"
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
-        */anfs) ln -sf "$SOURCES/\${arg%%/*}/packages/anfs/home/.config/anfs/user.list" "$HOME/.config/anfs/user.list" ;;
+        */anfs) ln -sf "$SOURCES/\${arg%%/*}/packages/anfs/home/.config/anfs/user.yml" "$HOME/.config/anfs/user.yml" ;;
         stack/1password) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/stack/packages/1password/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password" ;;
       esac
     done ;;
@@ -109,6 +109,9 @@ esac
 SH
   chmod +x "$STUBS/gh"
 }
+
+# Your list's first source, as "<alias> <url>"
+first_source() { yq -r '.sources | to_entries | .[0] | .key + " " + .value.url' "$HOME/.config/anfs/user.yml"; }
 
 installed() { local p; for p in "$@"; do touch "$INSTALLED/stack/$p.yml"; done; }
 
@@ -160,7 +163,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   grep -qF "$(awk '{print $2}' "$HOME/.ssh/id_ed25519.pub")" "$ST/gh-keys"
 
   grep -q "^repo create octo/anfs --private --source $USER_REPO --remote origin --push" "$GHLOG"
-  [ "$(head -n 1 "$HOME/.config/anfs/user.list")" = "git@github.com:octo/anfs.git  user" ]
+  [ "$(first_source)" = "user git@github.com:octo/anfs.git" ]
   [ -z "$(git -C "$USER_REPO" status --porcelain)" ]
   [ "$(git -C "$ST/remote.git" rev-list --count HEAD)" = "$(git -C "$USER_REPO" rev-list --count HEAD)" ]
 
@@ -194,7 +197,21 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
   onboard -y --repo new publish
   [ "$status" -eq 0 ]
-  [ "$(head -n 1 "$HOME/.config/anfs/user.list")" = "git@github.com:octo/anfs.git  user" ]
+  [ "$(first_source)" = "user git@github.com:octo/anfs.git" ]
+}
+
+@test "publish: a source list anfs cannot write stops it before GitHub has a repo, and says so" {
+  installed git ssh
+  onboard "${ME[@]}" --key local --repo local
+  [ "$status" -eq 0 ]
+  # the repo's list (your user.yml links to it) back in the old format: anfs reads it, never writes it
+  printf '%s  user\n' "$USER_REPO" > "$USER_REPO/packages/anfs/home/.config/anfs/user.yml"
+
+  onboard -y --repo new publish
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"old format"* ]]
+  [[ "$output" == *"your repo stays local"* ]]
+  not grep -q "^repo create" "$GHLOG"
 }
 
 @test "a repo you have, listed by its own alias: your git config goes into that repo, not 'user'" {
@@ -202,7 +219,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   local mine="$HOME/mine"
   mkdir -p "$mine/packages/anfs/home/.config/anfs"
   printf 'version: 0.1.0\n' > "$mine/packages/anfs/package.yml"
-  printf '%s  mine\n' "$mine" > "$mine/packages/anfs/home/.config/anfs/user.list"
+  printf 'sources:\n  mine: {url: %s}\n' "$mine" > "$mine/packages/anfs/home/.config/anfs/user.yml"
   git -C "$mine" init -q
   git -C "$mine" add -A
   git -C "$mine" -c user.name=t -c user.email=t@t commit -qm init

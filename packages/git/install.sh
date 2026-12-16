@@ -176,10 +176,10 @@ onboard_publish_detect() {
 }
 
 onboard_publish() {
-  local dir url login list name=anfs config="$XDG_CONFIG_HOME/git/config" alias
+  local dir url login name=anfs config="$XDG_CONFIG_HOME/git/config" alias
   ! onboard_publish_detect || return 0
   dir=$(onboard_user_repo)
-  # Your repo's alias: the one its own user.list gives it (ppm_user_repo, ppm 0.2.16), else user
+  # Your repo's alias: the one its own user.yml gives it (ppm_user_repo, ppm 0.2.16), else user
   alias="$PPM_USER_REPO_ALIAS"
   ! declare -F ppm_user_repo >/dev/null || alias=$(ppm_user_repo)
 
@@ -202,14 +202,19 @@ onboard_publish() {
     [[ -n "$login" ]] || anfs_die "gh does not say who you are (gh api user)"
     url="git@github.com:$login/$name.git"
     _git_yes publish "Create the private repo github.com/$login/$name and push ${dir/#$HOME/~} to it" || return 1
+    # Your list is written by anfs alone (sources.sh); one it cannot write (the old format) stops
+    # here, before GitHub has a repo the list would not name
+    gitsrc_list_writable "$(gitsrc_user_list_file)" ||
+      anfs_die "your source list cannot be written, so your repo cannot be listed by its GitHub URL; your repo stays local"
     onboard_commit "$dir" "anfs onboard: the user source"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
       anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
-    # Listed by its URL from here on; written through the link, into the repo's own copy
-    list=$(awk -v dir="$dir" -v url="$url" -v alias="$alias" \
-      '$1 == dir && $NF == alias { print url "  " alias; next } { print }' "$ANFS_USER_LIST")
-    printf '%s\n' "$list" > "$ANFS_USER_LIST"
-    onboard_commit "$dir" "user.list: the $alias source is $url"
+    # Listed by its URL from here on, at the top as anfs onboard's repo step put it: anfs's own
+    # writers (anfs src remove, anfs src add), through the link into the repo's own copy
+    ( gitsrc_remove "$alias" && gitsrc_add --top "$url" "$alias" ) >/dev/null &&
+      [[ "$(onboard_user_repo_url)" == "$url" ]] ||
+      anfs_die "could not list your repo as $url; list it by hand: anfs src remove $alias && anfs src add --top $url $alias"
+    onboard_commit "$dir" "user.yml: the $alias source is $url"
     git -C "$dir" push -q || ppm_fail "git push failed in $dir; push it by hand"
   fi
   onboard_publish_detect

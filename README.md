@@ -1,7 +1,7 @@
 # stack
 
 The packages, containers and skills of [anfs](https://github.com/anfs-io/system), in one source.
-It is in anfs's default `system.list` (alias `stack`), above the toolkit itself (`core`).
+It is in anfs's default `system.yml` (alias `stack`), above the toolkit itself (`core`).
 
 ```
 packages/<name>/     ppm
