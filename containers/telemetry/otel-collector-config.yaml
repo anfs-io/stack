@@ -1,5 +1,8 @@
-# OTLP in -> batch -> OTLP out to Tempo. Traces only; no metrics pipeline
-# because the CNFS bridge emits only spans + span events.
+# OTLP in -> batch -> out: traces to Tempo, metrics to VictoriaMetrics.
+#
+# Metrics go by Prometheus remote write, which translates OTLP names the Prometheus way
+# (unit and _total suffixes: proxmox_vm_mem_bytes), the names Proxmox dashboards query.
+# Resource attributes (service.name, proxmox.node, cim.site) become labels.
 receivers:
   otlp:
     protocols:
@@ -15,7 +18,11 @@ exporters:
   otlp/tempo:
     endpoint: tempo:4317
     tls:
-      insecure: true   # in-network dev traffic, no TLS
+      insecure: true   # in-network traffic, no TLS
+  prometheusremotewrite/victoriametrics:
+    endpoint: http://victoriametrics:8428/api/v1/write
+    resource_to_telemetry_conversion:
+      enabled: true
 
 service:
   pipelines:
@@ -23,6 +30,18 @@ service:
       receivers: [otlp]
       processors: [batch]
       exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheusremotewrite/victoriametrics]
   telemetry:
     logs:
       level: info
+    # The collector's own metrics, scraped by VictoriaMetrics (vm-scrape.yml)
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

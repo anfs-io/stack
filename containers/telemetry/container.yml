@@ -1,3 +1,12 @@
-version: 0.2.0
-description: Local tracing stack (otel-collector, tempo, grafana; traces only)
-upstream: docker.io/grafana/tempo, docker.io/otel/opentelemetry-collector-contrib, docker.io/grafana/grafana
+version: 0.3.0
+description: Traces and metrics (otel-collector, tempo, victoriametrics, grafana)
+upstream: docker.io/grafana/tempo, docker.io/otel/opentelemetry-collector-contrib, docker.io/victoriametrics/victoria-metrics, docker.io/grafana/grafana
+# Each image's own: Tempo and Grafana AGPL-3.0 (run unmodified), VictoriaMetrics and the
+# collector Apache-2.0
+license: AGPL-3.0 AND Apache-2.0
+url: https://docs.victoriametrics.com
+# What the four together need on a dev machine or a small site (~10-30k series), an estimate
+# not yet measured (node2 will): tempo ~300m, victoriametrics ~300m (caches capped by
+# VM_MEMORY_ALLOWED), otel-collector ~150m, grafana ~250m, plus headroom. pcm makes it each
+# compose service's limit too; none needs more than it alone.
+memory: 1280m

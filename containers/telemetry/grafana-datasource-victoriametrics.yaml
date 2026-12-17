@@ -1,0 +1,13 @@
+# VictoriaMetrics as a Prometheus datasource (it answers PromQL; MetricsQL is a superset),
+# wired on boot.
+apiVersion: 1
+
+datasources:
+  - name: VictoriaMetrics
+    type: prometheus
+    uid: victoriametrics
+    access: proxy
+    url: http://victoriametrics:8428
+    jsonData:
+      httpMethod: POST
+      prometheusType: Prometheus

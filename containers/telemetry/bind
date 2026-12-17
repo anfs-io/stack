@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# bind — pcm dependency hook for telemetry
+#
+# Run by pcm (from this directory) once telemetry is healthy, for each service that declares
+# it in x-pcm.depends_on, and by `pcm bind telemetry --as <app>` for an app outside pcm:
+#
+#   bind [host=<host>] [scrape=<host:port>[,<host:port>...]] [metrics_path=<path>]
+#        [interval=<duration>]
+#
+#   host          where the dependent reaches telemetry. Default: the containers' names on the
+#                 shared network, with their own ports (a pcm dependent; telemetry must be on
+#                 that network: PCM_ATTACHED_SERVICES). Given (localhost for an app on this
+#                 host, a site's management address), every key uses it and the published
+#                 ports (OTLP_HTTP_PORT, VM_HTTP_PORT ...)
+#   scrape        Prometheus targets VictoriaMetrics scrapes for the dependent (its container
+#                 name and metrics port on the shared network, e.g. authentik-server-1:9300):
+#                 written as the job pcm-<dependent> in
+#                 ${PCM_VOLUMES_HOME}/telemetry/scrape.d/pcm-<dependent>.yml, picked up within
+#                 30 s; unbind removes it. Without scrape=, an existing file is left alone
+#   metrics_path  the targets' path (default /metrics); only with scrape=
+#   interval      the job's scrape interval (default 30s; <n>s or <n>m); only with scrape=
+#
+# Prints KEY=VALUE; pcm exports each to the dependent as PCM_TELEMETRY_<KEY>:
+#   OTLP_HTTP                 http://<host>:<port>   the OTLP/HTTP base (OTEL_EXPORTER_OTLP_ENDPOINT)
+#   OTLP_GRPC                 <host>:<port>          OTLP/gRPC
+#   OTLP_TRACES               <OTLP_HTTP>/v1/traces  per-signal URLs (OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT)
+#   OTLP_METRICS              <OTLP_HTTP>/v1/metrics
+#   PROMETHEUS_REMOTE_WRITE   http://<host>:<port>/api/v1/write   VictoriaMetrics
+#
+# pcm runs it under varlock, which sets the ports and PCM_VOLUMES_HOME from .env.schema.
+set -euo pipefail
+
+: "${OTLP_HTTP_PORT:?not set; run via pcm (varlock resolves it from .env.schema)}"
+: "${OTLP_GRPC_PORT:?not set; run via pcm}"
+: "${VM_HTTP_PORT:?not set; run via pcm}"
+volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
+dependent="${PCM_DEPENDENT:-external}"
+
+host="" scrape="" metrics_path="" interval=""
+for arg in "$@"; do
+  case "$arg" in
+    host=*) host="${arg#*=}" ;;
+    scrape=*) scrape="${arg#*=}" ;;
+    metrics_path=*) metrics_path="${arg#*=}" ;;
+    interval=*) interval="${arg#*=}" ;;
+    *) echo "bind: unknown setting '${arg%%=*}'" >&2; exit 1 ;;
+  esac
+done
+
+# A DNS name or an IPv4 address: no scheme, port or path
+if [[ -n "$host" && ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+  echo "bind: invalid host '$host' (a host name or IPv4 address, no scheme or port)" >&2
+  exit 1
+fi
+targets=()
+if [[ -n "$scrape" ]]; then
+  IFS=, read -r -a targets <<< "$scrape"
+  for t in ${targets[@]+"${targets[@]}"}; do
+    if [[ ! "$t" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?:[0-9]{1,5}$ ]]; then
+      echo "bind: invalid scrape target '$t' (<host>:<port>)" >&2
+      exit 1
+    fi
+  done
+  (( ${#targets[@]} > 0 )) || { echo "bind: scrape= needs a target (<host>:<port>)" >&2; exit 1; }
+elif [[ -n "$metrics_path$interval" ]]; then
+  echo "bind: metrics_path= and interval= need scrape=" >&2
+  exit 1
+fi
+if [[ -n "$metrics_path" && ! "$metrics_path" =~ ^/[A-Za-z0-9/._-]*$ ]]; then
+  echo "bind: invalid metrics_path '$metrics_path' (an absolute path: /metrics)" >&2
+  exit 1
+fi
+if [[ -n "$interval" && ! "$interval" =~ ^[1-9][0-9]*[sm]$ ]]; then
+  echo "bind: invalid interval '$interval' (<n>s or <n>m: 30s)" >&2
+  exit 1
+fi
+if [[ ! "$dependent" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  echo "bind: invalid dependent name '$dependent'" >&2
+  exit 1
+fi
+
+# The container of compose service $1
+container_of() {
+  local name
+  name=$(podman ps \
+    --filter "label=com.docker.compose.project=${PCM_PROJECT:-telemetry}" \
+    --filter "label=com.docker.compose.service=$1" \
+    --format '{{.Names}}' | head -n1)
+  if [[ -z "$name" ]]; then
+    echo "bind: telemetry's $1 container is not running" >&2
+    return 1
+  fi
+  printf '%s\n' "$name"
+}
+
+if [[ -n "$host" ]]; then
+  collector="${host}:${OTLP_HTTP_PORT}" grpc="${host}:${OTLP_GRPC_PORT}" vm="${host}:${VM_HTTP_PORT}"
+else
+  c=$(container_of otel-collector)
+  v=$(container_of victoriametrics)
+  collector="${c}:4318" grpc="${c}:4317" vm="${v}:8428"
+  # Names resolve only on the shared network, which telemetry joins when it is attached
+  network="${PCM_SHARED_NETWORK:-dev-net}"
+  nets=$(podman inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c" 2>/dev/null || true)
+  if [[ " $nets " != *" $network "* ]]; then
+    echo "bind: telemetry is not on the shared network $network, so a dependent cannot reach $c: add telemetry to PCM_ATTACHED_SERVICES, or bind with host=" >&2
+  fi
+fi
+
+if (( ${#targets[@]} > 0 )); then
+  dir="${volumes}/telemetry/scrape.d"
+  file="pcm-${dependent}.yml"
+  mkdir -p "$dir"
+  tmp=$(mktemp "${dir}/.${file}.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo "# Written by pcm's telemetry bind hook for ${dependent}; unbind removes it."
+    echo "- job_name: pcm-${dependent}"
+    echo "  scrape_interval: ${interval:-30s}"
+    echo "  metrics_path: ${metrics_path:-/metrics}"
+    echo "  static_configs:"
+    echo "    - targets:"
+    for t in "${targets[@]}"; do echo "        - \"$t\""; done
+  } > "$tmp"
+  chmod 644 "$tmp"
+  if cmp -s "$tmp" "${dir}/${file}"; then
+    echo "bind: scrape job pcm-${dependent} unchanged" >&2
+  else
+    mv "$tmp" "${dir}/${file}"
+    echo "bind: wrote scrape job pcm-${dependent} (${targets[*]}); VictoriaMetrics reads it within 30 s" >&2
+  fi
+fi
+
+cat <<EOF
+OTLP_HTTP=http://${collector}
+OTLP_GRPC=${grpc}
+OTLP_TRACES=http://${collector}/v1/traces
+OTLP_METRICS=http://${collector}/v1/metrics
+PROMETHEUS_REMOTE_WRITE=http://${vm}/api/v1/write
+EOF

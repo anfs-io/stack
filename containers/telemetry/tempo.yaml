@@ -1,5 +1,5 @@
 # Monolithic Tempo 3.0 for local dev (`target: all`). Filesystem storage, OTLP
-# receiver on :4317, query/HTTP API on :3200. Throwaway dev store.
+# receiver on :4317, query/HTTP API on :3200. Dev by default.
 #
 # 3.0 architecture: monolithic mode runs the whole write path in-process
 # (distributor -> block-builder -> live-store) with NO Kafka. Recent-data
@@ -28,9 +28,10 @@ storage:
     wal:
       path: /var/tempo/wal
 
-# Short retention for a throwaway dev store. In 3.0 the compactor block is gone;
-# block retention is expressed as a per-tenant override default.
+# Retention: TEMPO_RETENTION (.env.schema; dev 1h, a site longer through local.env), expanded
+# by -config.expand-env. In 3.0 the compactor block is gone; block retention is a per-tenant
+# override default.
 overrides:
   defaults:
     compaction:
-      block_retention: 1h
+      block_retention: ${TEMPO_RETENTION}

@@ -1,47 +1,127 @@
 # Telemetry
 
-A throwaway, local-only tracing stack. Traces flow:
+The machine's traces and metrics: a dev machine's by default, an RWS site's operator telemetry
+with a site's settings ("A site", below; anfs-9rxb). Signals flow:
 
-    host app --OTLP--> otel-collector --OTLP--> tempo <--query-- grafana
+    app, Proxmox VE 9 --OTLP--> otel-collector --traces-->  tempo           <--query-- grafana
+                                               --metrics--> victoriametrics <--query--/
+    TrueNAS --Graphite-->  victoriametrics
+    Proxmox --Influx-->    victoriametrics
+    exporters <--scrape--  victoriametrics   (vm-scrape.yml + scrape.d/*.yml)
 
-Any process that speaks OTLP can export to it. The stack is app-independent: it
-ships no dashboards and no project paths. Images, ports, data and env names:
-`pcm show telemetry`.
+Any process that speaks OTLP can export to it. The stack is app-independent: it ships no
+dashboards and no project paths. Images, ports, data and env names: `pcm show telemetry`.
 
 ## Run
 
 ```sh
 pcm up telemetry
+pcm ps telemetry
+pcm logs telemetry -s victoriametrics --tail 50
 pcm down telemetry
-podman compose --pcm logs -f telemetry
 ```
 
-Grafana (<http://localhost:8080>) has the Tempo datasource pre-wired. Anonymous
-visitors are Viewers who can also use Explore; sign in as `GRAFANA_ADMIN_USER` /
-`GRAFANA_ADMIN_PASSWORD` (`.env.schema`, insecure dev default) to edit dashboards. OTLP comes in on 4317 (gRPC) and 4318 (HTTP).
+Grafana (<http://localhost:8080>) has the Tempo and VictoriaMetrics datasources pre-wired.
 
-## Architecture (Tempo 3.0)
+## Ports
 
-Tempo runs in **monolithic mode** (`target: all`). The whole write path runs
-in-process — distributor → block-builder → live-store — with **no Kafka**.
+Every published port binds `TELEMETRY_LISTEN`: `127.0.0.1` by default (this machine only), a
+site's management address on a site. None of them takes auth.
 
-- **Recent-data TraceQL metrics come from the live-store automatically.** RED /
-  rate / quantile queries (`{ } | rate()`, etc.) work with **no Prometheus** and
-  **no `local-blocks` processor** (removed in 3.0). There is no
-  `metrics_generator`; add span-metrics/service-graph processors only if a
-  dashboard panel can't be expressed against live-store metrics.
-- The 2.x `ingester:` / `compactor:` blocks are gone; compaction is driven by the
-  backend scheduler. Retention (1h) is a per-tenant override default.
+| Port | Service | Protocol | For |
+|---|---|---|---|
+| 4317 | otel-collector | OTLP/gRPC | apps |
+| 4318 | otel-collector | OTLP/HTTP | apps; Proxmox VE 9's OpenTelemetry metric server (`/v1/metrics`, JSON) |
+| 8080 | grafana | HTTP | the UI |
+| 8428 | victoriametrics | HTTP | PromQL query API, Prometheus remote write (`/api/v1/write`), Influx over HTTP (`/write`, `/api/v2/write`) |
+| 2003 | victoriametrics | Graphite plaintext, TCP and UDP | TrueNAS's reporting exporter |
+| 8089 | victoriametrics | Influx line protocol, TCP and UDP | Proxmox's InfluxDB metric server (UDP) |
 
-## Configuration
+New in 0.3.0: 8428, 2003, 8089. Each is a setting in `.env.schema`.
 
-Defaults live in [`.env.schema`](./.env.schema). To override, add a `.env` next
-to it (e.g. stowed from your own ppm layer); none is shipped.
+## Metrics (VictoriaMetrics)
 
-## Connecting an app
+VictoriaMetrics single-node (Apache-2.0) stores every metric; Grafana queries it as a
+Prometheus datasource (PromQL; MetricsQL is a superset), so Prometheus dashboards work
+unchanged. It takes:
 
-Point the app's OpenTelemetry SDK OTLP exporter at `http://localhost:4318`
-(OTLP/HTTP) or `http://localhost:4317` (gRPC). For a Ruby app:
+- **OTLP**, through the collector's metrics pipeline: `otlp -> batch -> prometheusremotewrite`.
+  Remote write translates the names the Prometheus way (`proxmox_vm_mem_bytes`,
+  `..._total`), the names Proxmox dashboards (grafana.com 23855) query, and makes the resource
+  attributes labels (`service_name`, `proxmox_node`, `cim_site`).
+- **Influx line protocol**, on its own listener (8089, TCP and UDP) or over HTTP (8428).
+- **Graphite**, on its own listener (2003, TCP and UDP): TrueNAS 27 exports Graphite only.
+- **Prometheus scraping**: `vm-scrape.yml` holds the stack's own jobs (VictoriaMetrics, the
+  collector's `:8888`), and every `*.yml` in `$PCM_VOLUMES_HOME/telemetry/scrape.d/` is added (a
+  list of scrape configs, Prometheus's format, no top-level key), re-read every 30 s. The bind
+  hook writes a dependent's there (`scrape=`); cim writes a site's (node_exporter on its hosts).
+
+A scrape target must be reachable from the victoriametrics container: another pcm service by
+its container name on the shared network (telemetry attached, below), a host by its address.
+
+## Retention
+
+Settings in `.env.schema`, short for dev; a site sets longer ones in `local.env`:
+
+| Setting | Dev default | A site (suggested) |
+|---|---|---|
+| `TEMPO_RETENTION` | `1h` | `168h` |
+| `VM_RETENTION` | `1d` (VictoriaMetrics' least) | `90d` |
+
+## Memory
+
+`container.yml`'s `memory: 1280m` is an estimate for a dev machine or a small site (10-30k
+active series), not yet measured: Tempo ~300 MB, VictoriaMetrics ~300 MB, the collector
+~150 MB, Grafana ~250 MB, and headroom. pcm makes it every compose service's limit as well.
+VictoriaMetrics would size its caches from that limit (60%); `VM_MEMORY_ALLOWED` (256 MiB) caps
+them. node2's run measures it (`podman stats`); raise it there if it is short.
+
+## Grafana access
+
+`GRAFANA_ANONYMOUS=true` (dev): anonymous visitors are Viewers who can also use Explore, never
+admins, and only from this machine (`TELEMETRY_LISTEN=127.0.0.1`). Sign in as
+`GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (`.env.schema`, insecure dev default) to edit
+dashboards. A site turns anonymous access off and sets a real password.
+
+## A site
+
+On a site host (node2 in the lab) cim writes `~/.config/pcm/containers/telemetry/local.env`:
+
+```sh
+TELEMETRY_LISTEN=10.40.0.1          # the management address; never 0.0.0.0
+GRAFANA_ANONYMOUS=false
+GRAFANA_ADMIN_PASSWORD=<a real one>
+TEMPO_RETENTION=168h
+VM_RETENTION=90d
+```
+
+## Connecting an app: bind
+
+```sh
+pcm bind telemetry --as myapp host=localhost    # an app on this host
+```
+
+A pcm definition depends on it (`x-pcm.depends_on: {telemetry: {}}`) and gets
+`PCM_TELEMETRY_<KEY>`:
+
+| Key | Value (default: the containers' names; `host=`: that host and the published ports) |
+|---|---|
+| `OTLP_HTTP` | `http://<collector>:4318`, for `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `OTLP_GRPC` | `<collector>:4317` |
+| `OTLP_TRACES` | `http://<collector>:4318/v1/traces` |
+| `OTLP_METRICS` | `http://<collector>:4318/v1/metrics` |
+| `PROMETHEUS_REMOTE_WRITE` | `http://<victoriametrics>:8428/api/v1/write` |
+
+Settings: `host=<host>`; `scrape=<host:port>[,...]` (VictoriaMetrics scrapes the dependent:
+the job `pcm-<dependent>` in `scrape.d`, removed by unbind), `metrics_path=` (default
+`/metrics`), `interval=` (default `30s`). The hook's header has the detail; its tests:
+`bats containers/telemetry/tests </dev/null`.
+
+A dependent reaches the containers by name only on the shared network, which telemetry joins
+only when it is listed in `PCM_ATTACHED_SERVICES` (`~/.config/pcm/pcm.local.env`; the default
+is `postgres valkey`); bind warns when it is not. An app outside pcm uses `host=localhost`.
+
+For a Ruby app:
 
 ```ruby
 gem "opentelemetry-sdk"
@@ -49,68 +129,72 @@ gem "opentelemetry-exporter-otlp"
 # gem "opentelemetry-instrumentation-all"   # optional auto-instrumentation
 ```
 
-An app running in a container can't use `localhost`. Add `telemetry` to
-`network_attached_services` in `~/.config/pcm/registry.yml` so it joins
-`dev-net`, then export to `telemetry_otel-collector_1:4318`.
+## Tempo (3.0)
+
+Tempo runs in **monolithic mode** (`target: all`). The whole write path runs in-process
+(distributor, block-builder, live-store) with **no Kafka**. Recent-data TraceQL metrics (`{ } |
+rate()`) come from the live-store, with no Prometheus and no `local-blocks` processor. Retention
+is a per-tenant override default, `TEMPO_RETENTION`.
+
+## Configuration
+
+Defaults live in [`.env.schema`](./.env.schema); this machine's values go in
+`~/.config/pcm/containers/telemetry/local.env` (none is shipped).
 
 ## Dashboards (the coupling boundary)
 
-A generic Grafana provider loads any dashboard JSON (folders from the directory
-structure) in `GRAFANA_DASHBOARDS_DIR`, the single seam. It defaults to
-`$PCM_VOLUMES_HOME/telemetry/dashboards`, which pcm creates empty. To load a
-project's dashboards, set it to that project's store as an absolute path in
-`.env`, e.g. for Chorus:
-
-```sh
-GRAFANA_DASHBOARDS_DIR=/Users/you/spikes/chorus/storage/telemetry/dashboards
-```
-
-That directory must exist before `pcm up` (pcm only creates dirs under its own
-volumes). It is listed in `x-pcm.allow_mounts`, so `pcm validate` accepts it.
+A generic Grafana provider loads any dashboard JSON (folders from the directory structure) in
+`GRAFANA_DASHBOARDS_DIR`, the single seam. It defaults to
+`$PCM_VOLUMES_HOME/telemetry/dashboards`, which pcm creates empty. To load a project's
+dashboards, set it to that project's store as an absolute path in `local.env`, e.g.
+`GRAFANA_DASHBOARDS_DIR=/Users/you/spikes/chorus/storage/telemetry/dashboards`. The directory
+must exist before `pcm up` (pcm only creates dirs under its own volumes); it is in
+`x-pcm.allow_mounts`.
 
 ## Verifying ingest without an app
 
-POST a synthetic span straight to the collector:
+A synthetic span, straight to the collector (HTTP 200 on accept):
 
 ```bash
-curl -X POST http://localhost:4318/v1/traces -H 'Content-Type: application/json' \
+curl -sS -X POST http://localhost:4318/v1/traces -H 'Content-Type: application/json' \
   -d '{"resourceSpans":[{"scopeSpans":[{"scope":{"name":"demo"},"spans":[
        {"traceId":"0000000000000000043d11c6ffc67d15","spanId":"0123456789abcdef",
         "name":"demo.smoke.test","kind":1,
         "startTimeUnixNano":"1","endTimeUnixNano":"2"}]}]}]}'
+pcm exec telemetry -s grafana -- \
+  wget -qO- http://tempo:3200/api/traces/0000000000000000043d11c6ffc67d15
 ```
 
-The collector returns HTTP 200 on accept. Tempo publishes no host ports and its
-3.0 image is distroless (no shell or curl), so read the trace back from the
-Grafana container, which is on the same network:
+A synthetic metric, as Proxmox sends it (OTLP/HTTP JSON), read back from VictoriaMetrics:
 
 ```bash
-podman exec telemetry_grafana_1 curl -s \
-  http://tempo:3200/api/traces/0000000000000000043d11c6ffc67d15
+now=$(date +%s)000000000
+curl -sS -X POST http://localhost:4318/v1/metrics -H 'Content-Type: application/json' \
+  -d '{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"smoke"}}]},
+       "scopeMetrics":[{"scope":{"name":"demo"},"metrics":[{"name":"smoke_test",
+       "gauge":{"dataPoints":[{"asDouble":42,"timeUnixNano":"'"$now"'"}]}}]}]}]}'
+sleep 3
+curl -gsS 'http://localhost:8428/api/v1/export?match[]=smoke_test'
 ```
 
-For the metrics path, post a span with a current timestamp (the example above is
-at the epoch), then:
-
-```bash
-podman exec telemetry_grafana_1 curl -s \
-  "http://tempo:3200/api/metrics/query_range?query=%7B%7D%20%7C%20rate()&start=$(($(date +%s)-900))&end=$(date +%s)&step=60s"
-```
-
-A `series` in the response proves the live-store metrics path with no Prometheus.
+A line with `"service_name":"smoke"` and `"values":[42]` proves the metrics pipeline (no unit,
+so the name has no suffix). `/api/v1/export` returns the raw samples; a PromQL query hides the
+last 30 s (`-search.latencyOffset`).
 
 ## Files
 
 | File | Role |
 |------|------|
-| `compose.yml` | The three services: collector, Tempo, Grafana. |
-| `otel-collector-config.yaml` | OTLP receiver → batch → export to Tempo. |
-| `tempo.yaml` | Monolithic Tempo 3.0: filesystem storage, 1h retention, live-store metrics. |
-| `grafana-datasource.yaml` | Wires the Tempo datasource on boot. |
+| `compose.yml` | The services: collector, Tempo, VictoriaMetrics, Grafana. |
+| `otel-collector-config.yaml` | OTLP in; traces to Tempo, metrics to VictoriaMetrics (remote write). |
+| `tempo.yaml` | Monolithic Tempo 3.0: filesystem storage, `TEMPO_RETENTION`, live-store metrics. |
+| `vm-scrape.yml` | VictoriaMetrics' scrape config: its own jobs, `scrape.d/*.yml` added. |
+| `grafana-datasource-tempo.yaml`, `grafana-datasource-victoriametrics.yaml` | The datasources, wired on boot. |
 | `grafana-dashboards.yaml` | Generic provider loading `GRAFANA_DASHBOARDS_DIR`. |
+| `bind`, `unbind`, `tests/bind.bats` | The endpoints for a dependent; its scrape job. |
 
-Config is mounted file by file: ppm stows files as relative symlinks, and a
-directory mount would pass those into the container unresolved.
+Config is mounted file by file: ppm stows files as relative symlinks, and a directory mount
+would pass those into the container unresolved.
 
-Everything here is local-dev only: anonymous Grafana viewers and a dev admin password, no TLS on in-network
-traffic, 1-hour trace retention.
+Not yet: TLS and auth on ingest (a site keeps it on the management network), alerts (vmalert
+and Alertmanager, deferred: anfs-9rxb), shipped dashboards.

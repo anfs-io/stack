@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# unbind — pcm dependency hook for telemetry: undoes bind for a dependent being removed.
+#
+#   unbind [host=...] [scrape=...] [metrics_path=...] [interval=...]   (bind's settings; ignored)
+#
+# Removes the dependent's scrape job, ${PCM_VOLUMES_HOME}/telemetry/scrape.d/pcm-<dependent>.yml,
+# if bind wrote one (VictoriaMetrics stops scraping it within 30 s). The endpoints bind printed
+# are shared and stay. Idempotent; output to stderr only.
+set -euo pipefail
+
+volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
+dependent="${PCM_DEPENDENT:-external}"
+
+for arg in "$@"; do
+  case "$arg" in
+    host=*|scrape=*|metrics_path=*|interval=*) ;;
+    *) echo "unbind: unknown setting '${arg%%=*}'" >&2; exit 1 ;;
+  esac
+done
+if [[ ! "$dependent" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  echo "unbind: invalid dependent name '$dependent'" >&2
+  exit 1
+fi
+
+file="${volumes}/telemetry/scrape.d/pcm-${dependent}.yml"
+if [[ -e "$file" ]]; then
+  rm -f "$file"
+  echo "unbind: removed scrape job pcm-${dependent}" >&2
+else
+  echo "unbind: no scrape job for ${dependent}; nothing to remove" >&2
+fi
