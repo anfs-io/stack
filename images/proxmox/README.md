@@ -106,8 +106,16 @@ key, or drop `--use_ssh` (the API route asks for pve1's root password and finger
 ```sh
 pmm up                                       # the three, in depends_on order
 pmm exec pve1 -- sudo pvecm create rws-lab --link0 10.41.0.11 --link1 10.40.0.11
+sleep 10                                     # pmxcfs restarts after create: /root/.ssh is read-only until then
+for n in pve2 pve3; do                       # root's key on each joining node, in pve1's authorized_keys
+  pmm exec $n -- sudo sh -c 'test -f /root/.ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519'
+  pmm exec $n -- sudo cat /root/.ssh/id_ed25519.pub | pmm exec pve1 -- sudo tee -a /root/.ssh/authorized_keys >/dev/null
+  # and pve1's host key known: pvecm's ssh-copy-id fails on "Host key verification failed" otherwise
+  pmm exec $n -- sudo ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.40.0.11 true
+done
 pmm exec pve2 -- sudo pvecm add 10.40.0.11 --link0 10.41.0.12 --link1 10.40.0.12 --use_ssh
 pmm exec pve3 -- sudo pvecm add 10.40.0.11 --link0 10.41.0.13 --link1 10.40.0.13 --use_ssh
+# pvecm add can exit 0 having failed: pvecm status is the check
 pmm exec pve1 -- sudo pvecm status           # Quorate: Yes, 3 nodes
 # Ceph (stage 2): on each node, then one pool
 pmm exec pve1 -- sudo pveceph install --repository no-subscription
