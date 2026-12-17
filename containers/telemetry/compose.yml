@@ -1,8 +1,10 @@
-# Telemetry — the machine's (or a site's) traces and metrics.
+# Telemetry — the machine's (or a site's) traces, metrics and logs.
 #
 #   OTLP (apps, Proxmox) --> otel-collector --traces-->  tempo           <--query-- grafana
 #                                          --metrics--> victoriametrics <--query--/
+#                                          --logs-->    victorialogs    <--query--/
 #   Graphite (TrueNAS), Influx line protocol, Prometheus scrape --> victoriametrics
+#   syslog (1514), journald upload (systemd-journal-upload)      --> victorialogs
 #
 # pcm service: `pcm up telemetry`. Every variable, with its default, lives in .env.schema.
 # App-independent: ships no dashboards; GRAFANA_DASHBOARDS_DIR points at a project's.
@@ -61,7 +63,35 @@ services:
       timeout: 5s
       retries: 6
 
-  # OTLP ingest: traces to Tempo, metrics to VictoriaMetrics (remote write).
+  # Logs storage (single-node). OTLP logs from the collector, its own syslog listener (TCP and
+  # UDP, RFC 3164 and 5424) and journald upload (/insert/journald) from the hosts.
+  victorialogs:
+    image: ${VL_IMAGE}:${VL_TAG}
+    restart: unless-stopped
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=${VL_RETENTION}
+      - -memory.allowedBytes=${VL_MEMORY_ALLOWED}
+      - -httpListenAddr=:9428
+      - -syslog.listenAddr.tcp=:1514
+      - -syslog.listenAddr.udp=:1514
+      # The sender's address as a field, for a device whose hostname says little
+      - -syslog.useRemoteIP.tcp=true
+      - -syslog.useRemoteIP.udp=true
+    volumes:
+      - ${PCM_VOLUMES_HOME}/telemetry/victorialogs:/storage:U
+    ports:
+      # HTTP: LogsQL query API, /insert/journald, /insert/opentelemetry/v1/logs
+      - "${TELEMETRY_LISTEN}:${VL_HTTP_PORT}:9428"
+      - "${TELEMETRY_LISTEN}:${SYSLOG_PORT}:1514/tcp"
+      - "${TELEMETRY_LISTEN}:${SYSLOG_PORT}:1514/udp"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9428/health | grep -q OK"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # OTLP ingest: traces to Tempo, metrics to VictoriaMetrics (remote write), logs to VictoriaLogs.
   otel-collector:
     image: ${OTELCOL_IMAGE}:${OTELCOL_TAG}
     command: ["--config=/etc/otelcol/config.yaml"]
@@ -71,9 +101,10 @@ services:
     ports:
       - "${TELEMETRY_LISTEN}:${OTLP_GRPC_PORT}:4317"
       - "${TELEMETRY_LISTEN}:${OTLP_HTTP_PORT}:4318"
-    depends_on: [tempo, victoriametrics]
+    depends_on: [tempo, victoriametrics, victorialogs]
 
-  # Viewer. Tempo and VictoriaMetrics datasources are provisioned on boot (no click-ops).
+  # Viewer. Tempo, VictoriaMetrics and VictoriaLogs datasources are provisioned on boot (no
+  # click-ops); the VictoriaLogs plugin is installed, pinned, before provisioning runs.
   # GRAFANA_ANONYMOUS=true (dev): anonymous Viewers who can also use Explore (viewers_can_edit),
   # never admins; dashboards and settings need the admin login (GRAFANA_ADMIN_*). A site sets
   # it false.
@@ -87,13 +118,19 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
       GF_FEATURE_TOGGLES_ENABLE: "traceqlEditor"
+      # Grafana 11.6: preinstall (id@version), synchronously, so the datasource provisions
+      GF_PLUGINS_PREINSTALL: victoriametrics-logs-datasource@${VL_PLUGIN_VERSION}
+      GF_PLUGINS_PREINSTALL_ASYNC: "false"
     volumes:
       # Mount files, not a directory: ppm stows files as relative symlinks, which a
       # directory mount passes into the container unresolved (and broken)
       - ./grafana-datasource-tempo.yaml:/etc/grafana/provisioning/datasources/tempo.yaml:ro
       - ./grafana-datasource-victoriametrics.yaml:/etc/grafana/provisioning/datasources/victoriametrics.yaml:ro
+      - ./grafana-datasource-victorialogs.yaml:/etc/grafana/provisioning/datasources/victorialogs.yaml:ro
       - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
       - ${GRAFANA_DASHBOARDS_DIR}:/var/lib/grafana/dashboards:ro
+      # Installed plugins survive a recreate (no download on every up); :U for uid 472
+      - ${PCM_VOLUMES_HOME}/telemetry/grafana-plugins:/var/lib/grafana/plugins:U
     ports:
       - "${TELEMETRY_LISTEN}:${GRAFANA_PORT}:3000"
     healthcheck:
@@ -101,4 +138,4 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-    depends_on: [tempo, victoriametrics]
+    depends_on: [tempo, victoriametrics, victorialogs]

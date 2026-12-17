@@ -40,6 +40,9 @@ key() { printf '%s\n' "$output" | sed -n "s/^$1=//p"; }
   [ "$(key OTLP_TRACES)" = http://telemetry_otel-collector_1:4318/v1/traces ]
   [ "$(key OTLP_METRICS)" = http://telemetry_otel-collector_1:4318/v1/metrics ]
   [ "$(key PROMETHEUS_REMOTE_WRITE)" = http://telemetry_victoriametrics_1:8428/api/v1/write ]
+  [ "$(key OTLP_LOGS)" = http://telemetry_otel-collector_1:4318/v1/logs ]
+  [ "$(key SYSLOG)" = telemetry_victorialogs_1:1514 ]
+  [ "$(key JOURNALD)" = http://telemetry_victorialogs_1:9428/insert/journald ]
   [ -z "$stderr" ]
   [ ! -e "$T/vol/telemetry/scrape.d" ]
 }
@@ -51,12 +54,14 @@ key() { printf '%s\n' "$output" | sed -n "s/^$1=//p"; }
 }
 
 @test "host= uses the published ports and never asks podman" {
-  export OTLP_HTTP_PORT=14318 VM_HTTP_PORT=18428
+  export OTLP_HTTP_PORT=14318 VM_HTTP_PORT=18428 VL_HTTP_PORT=19428 SYSLOG_PORT=11514
   run --separate-stderr "$DEF/bind" host=10.40.0.1
   [ "$status" -eq 0 ]
   [ "$(key OTLP_HTTP)" = http://10.40.0.1:14318 ]
   [ "$(key OTLP_GRPC)" = 10.40.0.1:4317 ]
   [ "$(key PROMETHEUS_REMOTE_WRITE)" = http://10.40.0.1:18428/api/v1/write ]
+  [ "$(key SYSLOG)" = 10.40.0.1:11514 ]
+  [ "$(key JOURNALD)" = http://10.40.0.1:19428/insert/journald ]
   [ ! -e "$T/calls" ]
 }
 

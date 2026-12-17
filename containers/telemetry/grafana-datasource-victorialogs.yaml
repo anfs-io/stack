@@ -1,0 +1,10 @@
+# VictoriaLogs through its Grafana plugin (victoriametrics-logs-datasource, Apache-2.0, pinned by
+# VL_PLUGIN_VERSION), wired on boot.
+apiVersion: 1
+
+datasources:
+  - name: VictoriaLogs
+    type: victoriametrics-logs-datasource
+    uid: victorialogs
+    access: proxy
+    url: http://victorialogs:9428

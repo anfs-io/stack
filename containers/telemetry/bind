@@ -11,7 +11,7 @@
 #                 shared network, with their own ports (a pcm dependent; telemetry must be on
 #                 that network: PCM_ATTACHED_SERVICES). Given (localhost for an app on this
 #                 host, a site's management address), every key uses it and the published
-#                 ports (OTLP_HTTP_PORT, VM_HTTP_PORT ...)
+#                 ports (OTLP_HTTP_PORT, VM_HTTP_PORT, VL_HTTP_PORT, SYSLOG_PORT ...)
 #   scrape        Prometheus targets VictoriaMetrics scrapes for the dependent (its container
 #                 name and metrics port on the shared network, e.g. authentik-server-1:9300):
 #                 written as the job pcm-<dependent> in
@@ -25,7 +25,10 @@
 #   OTLP_GRPC                 <host>:<port>          OTLP/gRPC
 #   OTLP_TRACES               <OTLP_HTTP>/v1/traces  per-signal URLs (OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT)
 #   OTLP_METRICS              <OTLP_HTTP>/v1/metrics
+#   OTLP_LOGS                 <OTLP_HTTP>/v1/logs
 #   PROMETHEUS_REMOTE_WRITE   http://<host>:<port>/api/v1/write   VictoriaMetrics
+#   SYSLOG                    <host>:<port>          syslog, TCP and UDP (VictoriaLogs)
+#   JOURNALD                  http://<host>:<port>/insert/journald   systemd-journal-upload's URL=
 #
 # pcm runs it under varlock, which sets the ports and PCM_VOLUMES_HOME from .env.schema.
 set -euo pipefail
@@ -33,6 +36,8 @@ set -euo pipefail
 : "${OTLP_HTTP_PORT:?not set; run via pcm (varlock resolves it from .env.schema)}"
 : "${OTLP_GRPC_PORT:?not set; run via pcm}"
 : "${VM_HTTP_PORT:?not set; run via pcm}"
+: "${VL_HTTP_PORT:?not set; run via pcm}"
+: "${SYSLOG_PORT:?not set; run via pcm}"
 volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
 dependent="${PCM_DEPENDENT:-external}"
 
@@ -95,10 +100,12 @@ container_of() {
 
 if [[ -n "$host" ]]; then
   collector="${host}:${OTLP_HTTP_PORT}" grpc="${host}:${OTLP_GRPC_PORT}" vm="${host}:${VM_HTTP_PORT}"
+  vl="${host}:${VL_HTTP_PORT}" syslog="${host}:${SYSLOG_PORT}"
 else
   c=$(container_of otel-collector)
   v=$(container_of victoriametrics)
-  collector="${c}:4318" grpc="${c}:4317" vm="${v}:8428"
+  l=$(container_of victorialogs)
+  collector="${c}:4318" grpc="${c}:4317" vm="${v}:8428" vl="${l}:9428" syslog="${l}:1514"
   # Names resolve only on the shared network, which telemetry joins when it is attached
   network="${PCM_SHARED_NETWORK:-dev-net}"
   nets=$(podman inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c" 2>/dev/null || true)
@@ -136,5 +143,8 @@ OTLP_HTTP=http://${collector}
 OTLP_GRPC=${grpc}
 OTLP_TRACES=http://${collector}/v1/traces
 OTLP_METRICS=http://${collector}/v1/metrics
+OTLP_LOGS=http://${collector}/v1/logs
 PROMETHEUS_REMOTE_WRITE=http://${vm}/api/v1/write
+SYSLOG=${syslog}
+JOURNALD=http://${vl}/insert/journald
 EOF

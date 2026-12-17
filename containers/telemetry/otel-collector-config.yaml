@@ -1,4 +1,4 @@
-# OTLP in -> batch -> out: traces to Tempo, metrics to VictoriaMetrics.
+# OTLP in -> batch -> out: traces to Tempo, metrics to VictoriaMetrics, logs to VictoriaLogs.
 #
 # Metrics go by Prometheus remote write, which translates OTLP names the Prometheus way
 # (unit and _total suffixes: proxmox_vm_mem_bytes), the names Proxmox dashboards query.
@@ -23,6 +23,9 @@ exporters:
     endpoint: http://victoriametrics:8428/api/v1/write
     resource_to_telemetry_conversion:
       enabled: true
+  # Logs only: VictoriaLogs' OTLP endpoint (protobuf)
+  otlphttp/victorialogs:
+    logs_endpoint: http://victorialogs:9428/insert/opentelemetry/v1/logs
 
 service:
   pipelines:
@@ -34,6 +37,10 @@ service:
       receivers: [otlp]
       processors: [batch]
       exporters: [prometheusremotewrite/victoriametrics]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/victorialogs]
   telemetry:
     logs:
       level: info

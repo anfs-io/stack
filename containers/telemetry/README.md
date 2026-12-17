@@ -1,13 +1,16 @@
 # Telemetry
 
-The machine's traces and metrics: a dev machine's by default, an RWS site's operator telemetry
+The machine's traces, metrics and logs: a dev machine's by default, an RWS site's operator telemetry
 with a site's settings ("A site", below; anfs-9rxb). Signals flow:
 
     app, Proxmox VE 9 --OTLP--> otel-collector --traces-->  tempo           <--query-- grafana
                                                --metrics--> victoriametrics <--query--/
+                                               --logs-->    victorialogs    <--query--/
     TrueNAS --Graphite-->  victoriametrics
     Proxmox --Influx-->    victoriametrics
     exporters <--scrape--  victoriametrics   (vm-scrape.yml + scrape.d/*.yml)
+    hosts --journald upload--> victorialogs  (systemd-journal-upload)
+    devices --syslog 1514-->   victorialogs
 
 Any process that speaks OTLP can export to it. The stack is app-independent: it ships no
 dashboards and no project paths. Images, ports, data and env names: `pcm show telemetry`.
@@ -21,7 +24,8 @@ pcm logs telemetry -s victoriametrics --tail 50
 pcm down telemetry
 ```
 
-Grafana (<http://localhost:8080>) has the Tempo and VictoriaMetrics datasources pre-wired.
+Grafana (<http://localhost:8080>) has the Tempo, VictoriaMetrics and VictoriaLogs datasources
+pre-wired.
 
 ## Ports
 
@@ -36,8 +40,12 @@ site's management address on a site. None of them takes auth.
 | 8428 | victoriametrics | HTTP | PromQL query API, Prometheus remote write (`/api/v1/write`), Influx over HTTP (`/write`, `/api/v2/write`) |
 | 2003 | victoriametrics | Graphite plaintext, TCP and UDP | TrueNAS's reporting exporter |
 | 8089 | victoriametrics | Influx line protocol, TCP and UDP | Proxmox's InfluxDB metric server (UDP) |
+| 9428 | victorialogs | HTTP | LogsQL query API, journald upload (`/insert/journald`), OTLP logs (`/insert/opentelemetry/v1/logs`) |
+| 1514 | victorialogs | syslog, TCP and UDP (RFC 3164, 5424) | TrueNAS, the router, anything that speaks syslog |
 
-New in 0.3.0: 8428, 2003, 8089. Each is a setting in `.env.schema`.
+New in 0.3.0: 8428, 2003, 8089; in 0.4.0: 9428, 1514. Each is a setting in `.env.schema`.
+Syslog is on 1514, not 514: rootless podman cannot publish a port below 1024 (cim's telemetry
+kind still says 514: its fix is cim's).
 
 ## Metrics (VictoriaMetrics)
 
@@ -59,6 +67,28 @@ unchanged. It takes:
 A scrape target must be reachable from the victoriametrics container: another pcm service by
 its container name on the shared network (telemetry attached, below), a host by its address.
 
+## Logs (VictoriaLogs)
+
+VictoriaLogs single-node (Apache-2.0) stores every log; Grafana queries it (LogsQL) through the
+VictoriaLogs plugin, `victoriametrics-logs-datasource` (Apache-2.0, its LICENSE checked; signed
+by Grafana, so no unsigned-plugin setting), pinned by `VL_PLUGIN_VERSION` (0.36.1) and installed
+from grafana.com at Grafana's first start (`GF_PLUGINS_PREINSTALL`, synchronously, kept in
+`$PCM_VOLUMES_HOME/telemetry/grafana-plugins`). It takes:
+
+- **OTLP logs**, through the collector's logs pipeline: `otlp -> batch -> otlphttp` to
+  `/insert/opentelemetry/v1/logs`.
+- **Syslog** on its own listener (1514, TCP and UDP, RFC 3164 and 5424 told apart by itself),
+  with the sender's address as a field (`remote_ip`).
+- **journald**, from a host's `systemd-journal-upload` (Debian's `systemd-journal-remote`
+  package), in `/etc/systemd/journal-upload.conf`:
+
+  ```ini
+  [Upload]
+  URL=http://10.40.0.1:9428/insert/journald
+  ```
+
+  Streams are `(_MACHINE_ID, _HOSTNAME, _SYSTEMD_UNIT)`. Plain HTTP: the management network only.
+
 ## Retention
 
 Settings in `.env.schema`, short for dev; a site sets longer ones in `local.env`:
@@ -67,13 +97,15 @@ Settings in `.env.schema`, short for dev; a site sets longer ones in `local.env`
 |---|---|---|
 | `TEMPO_RETENTION` | `1h` | `168h` |
 | `VM_RETENTION` | `1d` (VictoriaMetrics' least) | `90d` |
+| `VL_RETENTION` | `1d` (VictoriaLogs' least) | `30d` |
 
 ## Memory
 
-`container.yml`'s `memory: 1280m` is an estimate for a dev machine or a small site (10-30k
-active series), not yet measured: Tempo ~300 MB, VictoriaMetrics ~300 MB, the collector
-~150 MB, Grafana ~250 MB, and headroom. pcm makes it every compose service's limit as well.
-VictoriaMetrics would size its caches from that limit (60%); `VM_MEMORY_ALLOWED` (256 MiB) caps
+`container.yml`'s `memory: 1536m` is an estimate for a dev machine or a small site (10-30k
+active series, a few GB of logs a week), not yet measured: Tempo ~300 MB, VictoriaMetrics
+~300 MB, VictoriaLogs ~200 MB, the collector ~150 MB, Grafana ~250 MB, and headroom. pcm makes
+it every compose service's limit as well. VictoriaMetrics and VictoriaLogs would size their
+caches from that limit (60%); `VM_MEMORY_ALLOWED` (256 MiB) and `VL_MEMORY_ALLOWED` (128 MiB) cap
 them. node2's run measures it (`podman stats`); raise it there if it is short.
 
 ## Grafana access
@@ -93,6 +125,7 @@ GRAFANA_ANONYMOUS=false
 GRAFANA_ADMIN_PASSWORD=<a real one>
 TEMPO_RETENTION=168h
 VM_RETENTION=90d
+VL_RETENTION=30d
 ```
 
 ## Connecting an app: bind
@@ -110,7 +143,10 @@ A pcm definition depends on it (`x-pcm.depends_on: {telemetry: {}}`) and gets
 | `OTLP_GRPC` | `<collector>:4317` |
 | `OTLP_TRACES` | `http://<collector>:4318/v1/traces` |
 | `OTLP_METRICS` | `http://<collector>:4318/v1/metrics` |
+| `OTLP_LOGS` | `http://<collector>:4318/v1/logs` |
 | `PROMETHEUS_REMOTE_WRITE` | `http://<victoriametrics>:8428/api/v1/write` |
+| `SYSLOG` | `<victorialogs>:1514` (TCP and UDP) |
+| `JOURNALD` | `http://<victorialogs>:9428/insert/journald`, systemd-journal-upload's `URL=` |
 
 Settings: `host=<host>`; `scrape=<host:port>[,...]` (VictoriaMetrics scrapes the dependent:
 the job `pcm-<dependent>` in `scrape.d`, removed by unbind), `metrics_path=` (default
@@ -181,15 +217,31 @@ A line with `"service_name":"smoke"` and `"values":[42]` proves the metrics pipe
 so the name has no suffix). `/api/v1/export` returns the raw samples; a PromQL query hides the
 last 30 s (`-search.latencyOffset`).
 
+A synthetic log, through the collector, read back from VictoriaLogs; and one by syslog:
+
+```bash
+curl -sS -X POST http://localhost:4318/v1/logs -H 'Content-Type: application/json' \
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"smoke"}}]},
+       "scopeLogs":[{"scope":{"name":"demo"},"logRecords":[{"timeUnixNano":"'"$(date +%s)000000000"'",
+       "severityText":"INFO","body":{"stringValue":"smoke log test"}}]}]}]}'
+printf '<14>1 %s smokehost smoke - - - smoke syslog test\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" |
+  nc -w1 -u 127.0.0.1 1514
+sleep 3
+curl -sS http://localhost:9428/select/logsql/query --data-urlencode 'query=smoke _time:5m'
+```
+
+Two lines, `"_msg":"smoke log test"` and `"_msg":"smoke syslog test"`, prove the logs pipeline
+and the syslog listener.
+
 ## Files
 
 | File | Role |
 |------|------|
-| `compose.yml` | The services: collector, Tempo, VictoriaMetrics, Grafana. |
-| `otel-collector-config.yaml` | OTLP in; traces to Tempo, metrics to VictoriaMetrics (remote write). |
+| `compose.yml` | The services: collector, Tempo, VictoriaMetrics, VictoriaLogs, Grafana. |
+| `otel-collector-config.yaml` | OTLP in; traces to Tempo, metrics to VictoriaMetrics (remote write), logs to VictoriaLogs. |
 | `tempo.yaml` | Monolithic Tempo 3.0: filesystem storage, `TEMPO_RETENTION`, live-store metrics. |
 | `vm-scrape.yml` | VictoriaMetrics' scrape config: its own jobs, `scrape.d/*.yml` added. |
-| `grafana-datasource-tempo.yaml`, `grafana-datasource-victoriametrics.yaml` | The datasources, wired on boot. |
+| `grafana-datasource-{tempo,victoriametrics,victorialogs}.yaml` | The datasources, wired on boot. |
 | `grafana-dashboards.yaml` | Generic provider loading `GRAFANA_DASHBOARDS_DIR`. |
 | `bind`, `unbind`, `tests/bind.bats` | The endpoints for a dependent; its scrape job. |
 
