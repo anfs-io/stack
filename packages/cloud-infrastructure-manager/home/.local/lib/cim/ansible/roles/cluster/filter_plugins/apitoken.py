@@ -23,7 +23,9 @@ bpg/proxmox's calls (PVE's API's permission checks):
   addresses)   VM.Allocate VM.Audit VM.Config.* VM.PowerMgmt, VM.GuestAgent.Audit (PVE 9) or
                VM.Monitor (PVE 8)
   disks, cloud-init and uploads (import_from, proxmox_virtual_environment_file's import content
-  over the API, the datastores' contents)   Datastore.AllocateSpace Datastore.AllocateTemplate
+  over the API, the datastores' contents; bpg reads a datastore's config, GET /storage/{id}, before
+  uploading a snippet, and that needs Datastore.Allocate: found on node2)   Datastore.Allocate
+               Datastore.AllocateSpace Datastore.AllocateTemplate
                Datastore.Audit
   a NIC on a bridge (PVE 8+)   SDN.Use SDN.Audit
   proxmox_download_file (download-url: Sys.Audit and Sys.Modify on the node), the telemetry kind's
@@ -41,7 +43,7 @@ ROLE = "cim"
 MARK = "cim"
 
 PRIVS = [
-    "Datastore.AllocateSpace", "Datastore.AllocateTemplate", "Datastore.Audit",
+    "Datastore.Allocate", "Datastore.AllocateSpace", "Datastore.AllocateTemplate", "Datastore.Audit",
     "SDN.Audit", "SDN.Use",
     "Sys.Audit", "Sys.Modify",
     "VM.Allocate", "VM.Audit",

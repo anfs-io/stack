@@ -4923,7 +4923,7 @@ print(json.dumps([c[:4] for c in r["pre"]]), r["remove"], r["create"])
 print(json.dumps(r["post"]))
 print(r["pre"][1][5])'
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "${lines[0]}" = '["+ user cim@pve: the API token'"'"'s", "+ role cim: 19 privileges (VMs, datastores, SDN, Sys.Audit, Sys.Modify)", "+ acl / cim@pve: role cim", "+ api token cim@pve!cim"]' ]
+  [ "${lines[0]}" = '["+ user cim@pve: the API token'"'"'s", "+ role cim: 20 privileges (VMs, datastores, SDN, Sys.Audit, Sys.Modify)", "+ acl / cim@pve: role cim", "+ api token cim@pve!cim"]' ]
   [ "${lines[1]}" = '[["pveum", "user", "add", "cim@pve"], ["pveum", "role", "add", "cim"], ["pveum", "acl", "modify", "/"]] False True' ]
   [ "${lines[2]}" = '[["pveum", "acl", "modify", "/", "--tokens", "cim@pve!cim", "--roles", "cim", "--propagate", "1"]]' ]
   [[ "${lines[3]}" == *VM.GuestAgent.Audit* && "${lines[3]}" != *VM.Monitor* && "${lines[3]}" != *VM.Backup* && "${lines[3]}" == *Sys.Modify* ]]
