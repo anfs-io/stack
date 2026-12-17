@@ -1,10 +1,15 @@
 version: 0.1.0
-description: GitLab CE, self-hosted git, merge requests and CI (omnibus, all in one container)
+description: GitLab CE, self-hosted git, merge requests and CI (on the shared postgres and valkey)
 upstream: docker.io/gitlab/gitlab-ce
 license: MIT
 url: https://about.gitlab.com
 # GitLab's memory-constrained guide: 2.5 GB RAM + 1 GB swap with the settings compose.yml sets
-# (2 GB the minimum). A container limit has no swap of its own to lean on, so 4g: the guide's
-# 2.5 GB plus room for a CI pipeline's Sidekiq burst and a big push. GitLab's requirements page
-# says 8 GB minimum, 16 GB the single-node baseline: those are for real users, not this profile.
-memory: 4g
+# (2 GB the floor), its own measurement ~1.7 GiB in use plus ~150 MiB of swap, all of that with
+# the bundled PostgreSQL and Redis inside. They now run in the shared postgres and valkey (which
+# have no limit of their own), taking out roughly 0.5-0.8 GB (omnibus sizes PostgreSQL's
+# shared_buffers to a quarter of the RAM, Redis ~100 MB): about 1.2-1.5 GB left for Puma,
+# Sidekiq, Gitaly, Workhorse, nginx and sshd. 3g is that with room for a CI pipeline's Sidekiq
+# burst and a big push, a container limit having no swap to lean on. A guess until the Sapphire
+# run measures it (anfs-tt0e). GitLab's requirements page says 8 GB minimum and 16 GB the
+# single-node baseline: those are for real users, not this profile.
+memory: 3g

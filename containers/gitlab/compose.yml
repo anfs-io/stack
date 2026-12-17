@@ -1,17 +1,28 @@
 # GitLab — self-hosted git, merge requests and CI (https://about.gitlab.com).
 #
-# pcm service: `pcm up gitlab`. GitLab's official omnibus image, all in one container: it
-# bundles its own PostgreSQL, Redis, nginx, sshd and Gitaly, so it depends on no other pcm
-# service. Every variable, with its default, lives in .env.schema.
+# pcm service: `pcm up gitlab`. GitLab's official omnibus image, on pcm's shared postgres and
+# valkey (x-pcm.depends_on): bind makes the `gitlab` database (with the extensions GitLab
+# requires) and a Valkey db of its own, and the omnibus' own PostgreSQL and Redis are off.
+# Every variable, with its default, lives in .env.schema.
 #
-# The omnibus settings below are GitLab's "Running GitLab in a memory-constrained environment"
-# (https://docs.gitlab.com/omnibus/settings/memory_constrained_envs/): Puma in single mode,
-# Sidekiq concurrency 10, Prometheus and every exporter off, KAS off, Gitaly's concurrency capped,
-# jemalloc returning memory sooner. They are read on every start (GITLAB_OMNIBUS_CONFIG is
-# evaluated after /etc/gitlab/gitlab.rb), so a change here or in .env.schema takes `pcm up`.
+# The rest of the omnibus settings are GitLab's "Running GitLab in a memory-constrained
+# environment" (https://docs.gitlab.com/omnibus/settings/memory_constrained_envs/): Puma in
+# single mode, Sidekiq concurrency 10, Prometheus and every exporter off, KAS off, Gitaly's
+# concurrency capped, jemalloc returning memory sooner. They are read on every start
+# (GITLAB_OMNIBUS_CONFIG is evaluated after /etc/gitlab/gitlab.rb), so a change here or in
+# .env.schema takes `pcm up`.
 #
 # No x-pcm.ingress yet: it would make traefik a dependency and external_url a hostname; the
 # host port is the way in (README, "HTTPS").
+
+x-pcm:
+  depends_on:
+    postgres:
+      database: gitlab
+      # GitLab's required extensions (docs.gitlab.com/install/requirements, PostgreSQL); plpgsql
+      # is in every database. Its schema creates the first two itself, amcheck it does not.
+      extensions: pg_trgm,btree_gist,amcheck
+    valkey: {}
 
 services:
   gitlab:
@@ -21,11 +32,22 @@ services:
     ports:
       - "${GITLAB_HTTP_PORT}:80"
       - "${GITLAB_SSH_PORT}:22"
-    # Shared memory for Puma's and Prometheus' metrics files; the image's docs ask for 256m.
+    # Shared memory for Puma's metrics files; the image's docs ask for 256m.
     shm_size: 256m
     environment:
-      # First reconfigure only (an empty /var/opt/gitlab): the root user's password.
+      # First reconfigure only (an empty database): the root user's password.
       GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD}
+      # The shared postgres's and valkey's bindings, read by the omnibus config below through
+      # ENV (no quoting of a password inside Ruby source). Also seen by a later
+      # `pcm exec gitlab -- gitlab-ctl reconfigure`, which runs with the container's env.
+      PCM_POSTGRES_HOST: ${PCM_POSTGRES_HOST}
+      PCM_POSTGRES_PORT: ${PCM_POSTGRES_PORT}
+      PCM_POSTGRES_USER: ${PCM_POSTGRES_USER}
+      PCM_POSTGRES_PASSWORD: ${PCM_POSTGRES_PASSWORD}
+      PCM_POSTGRES_DATABASE: ${PCM_POSTGRES_DATABASE}
+      PCM_VALKEY_HOST: ${PCM_VALKEY_HOST}
+      PCM_VALKEY_PORT: ${PCM_VALKEY_PORT}
+      PCM_VALKEY_DATABASE: ${PCM_VALKEY_DATABASE}
       GITLAB_OMNIBUS_CONFIG: |
         external_url '${GITLAB_EXTERNAL_URL}'
         # external_url's port is the host's; nginx keeps listening on 80 in the container,
@@ -35,6 +57,23 @@ services:
         letsencrypt['enable'] = false
         # Clone URLs carry the host's SSH port, not the container's 22.
         gitlab_rails['gitlab_shell_ssh_port'] = ${GITLAB_SSH_PORT}
+
+        # The shared pcm postgres (docs.gitlab.com/administration/postgresql/external).
+        postgresql['enable'] = false
+        gitlab_rails['db_adapter'] = 'postgresql'
+        gitlab_rails['db_encoding'] = 'unicode'
+        gitlab_rails['db_host'] = ENV.fetch('PCM_POSTGRES_HOST')
+        gitlab_rails['db_port'] = ENV.fetch('PCM_POSTGRES_PORT').to_i
+        gitlab_rails['db_username'] = ENV.fetch('PCM_POSTGRES_USER')
+        gitlab_rails['db_password'] = ENV.fetch('PCM_POSTGRES_PASSWORD')
+        gitlab_rails['db_database'] = ENV.fetch('PCM_POSTGRES_DATABASE')
+
+        # The shared pcm valkey, GitLab's own logical db (docs.gitlab.com/administration/redis/standalone;
+        # Valkey is GA as GitLab's Redis since 19.0).
+        redis['enable'] = false
+        gitlab_rails['redis_host'] = ENV.fetch('PCM_VALKEY_HOST')
+        gitlab_rails['redis_port'] = ENV.fetch('PCM_VALKEY_PORT').to_i
+        gitlab_rails['redis_database'] = ENV.fetch('PCM_VALKEY_DATABASE').to_i
 
         # Memory-constrained profile (GitLab's docs, linked above).
         puma['worker_processes'] = ${GITLAB_PUMA_WORKERS}
@@ -67,14 +106,23 @@ services:
         ${GITLAB_EXTRA_CONFIG:-}
     volumes:
       # The image's three VOLUMEs. No :U: omnibus runs as root in the container and chowns its
-      # own trees to git, gitlab-psql, gitlab-redis... on every reconfigure; :U would undo that.
+      # own trees to its users (git, gitlab-www...) on every reconfigure; :U would chown them all
+      # back to the container's root on each start.
       - ${PCM_VOLUMES_HOME}/gitlab/config:/etc/gitlab
       - ${PCM_VOLUMES_HOME}/gitlab/logs:/var/log/gitlab
       - ${PCM_VOLUMES_HOME}/gitlab/data:/var/opt/gitlab
-    # The image's own check (/-/health on the bundled nginx). The first boot runs reconfigure
-    # and the database migrations: several minutes, hence the long start_period.
+    # Healthy only once GitLab answers AND this release's database migrations are done: the
+    # image's own check (/-/health) passes as soon as Puma is up, which can be before
+    # reconfigure's migrations end. The second test is omnibus' own record of a finished
+    # db:migrate (RailsMigrationHelper: upgrade-status/db-migrate-<connection>-<revision>,
+    # "0" on success), for the revision the image ships. The first boot runs reconfigure and
+    # loads the schema into the shared postgres: several minutes, hence the long start_period.
     healthcheck:
-      test: ["CMD", "/opt/gitlab/bin/gitlab-healthcheck", "--fail", "--max-time", "10"]
+      test:
+        - CMD-SHELL
+        - >-
+          /opt/gitlab/bin/gitlab-healthcheck --fail --max-time 10 &&
+          grep -qsx 0 /var/opt/gitlab/gitlab-rails/upgrade-status/db-migrate-*-$$(cat /opt/gitlab/embedded/service/gitlab-rails/REVISION)
       interval: 30s
       timeout: 15s
       retries: 5

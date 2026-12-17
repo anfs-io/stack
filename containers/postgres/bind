@@ -4,9 +4,11 @@
 # Run by pcm (from this directory) once postgres is healthy, for each service
 # that declares it in x-pcm.depends_on:
 #
-#   bind [database=<name>]
+#   bind [database=<name>] [extensions=<ext>,<ext>...]
 #
-# Creates the database if it doesn't exist (default: POSTGRES_DB) and prints
+# Creates the database if it doesn't exist (default: POSTGRES_DB), creates each extension
+# named in it (CREATE EXTENSION IF NOT EXISTS, as the superuser: for an upstream that needs
+# one its own user could not create, e.g. GitLab's amcheck; the image has the contrib ones), and prints
 # connection details as KEY=VALUE. pcm exports each to the dependent service's
 # compose as PCM_POSTGRES_<KEY>: URL, HOST, PORT, USER, PASSWORD, DATABASE.
 #
@@ -18,10 +20,12 @@ set -euo pipefail
 user="${POSTGRES_USER:?not set; run via pcm (varlock resolves it from .env.schema)}"
 admin_db="${POSTGRES_DB:?not set; run via pcm (varlock resolves it from .env.schema)}"
 database="$admin_db"
+extensions=""
 
 for arg in "$@"; do
   case "$arg" in
     database=*) database="${arg#*=}" ;;
+    extensions=*) extensions="${arg#*=}" ;;
     *) echo "bind: unknown setting '$arg'" >&2; exit 1 ;;
   esac
 done
@@ -46,6 +50,20 @@ if [[ "$exists" != "1" ]]; then
   podman exec "$container" createdb -U "$user" "$database" >&2
   echo "bind: created database '$database' for ${PCM_DEPENDENT:-unknown}" >&2
 fi
+
+exts=()
+[[ -z "$extensions" ]] || IFS=, read -r -a exts <<< "$extensions"
+for ext in ${exts[@]+"${exts[@]}"}; do
+  ext="${ext// /}"
+  [[ -n "$ext" ]] || continue
+  if [[ ! "$ext" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+    echo "bind: invalid extension name '$ext'" >&2
+    exit 1
+  fi
+  podman exec -e PGOPTIONS="-c client_min_messages=warning" "$container" \
+    psql -U "$user" -d "$database" -v ON_ERROR_STOP=1 -qc \
+    "CREATE EXTENSION IF NOT EXISTS $ext" >&2
+done
 
 urlencode() {
   local LC_ALL=C s="$1" out="" c hex i
