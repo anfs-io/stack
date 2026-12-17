@@ -1,6 +1,6 @@
 # stack
 
-The anfs-io packages (ppm), containers (pcm), machine profiles (pmm) and skills (psm), in one anfs source. The toolkit and
+The anfs-io definitions (one item each of the catalog, by kind: packages (ppm), containers (pcm), images and machine sizes (pmm), skills (psm), stacks (anfs)), in one anfs source. The toolkit and
 its conventions are in the `core` source (anfs-io/system): read its AGENTS.md for how packages,
 layering, hooks and declared software work.
 
@@ -10,8 +10,9 @@ layering, hooks and declared software work.
 packages/<name>/     package.yml (required), optional install.sh and home/ (stowed to $HOME)
 containers/<name>/   pcm
 machines/sizes.yml   pmm: the standard machine sizes (small, medium, large, xlarge)
+machines/images/<name>/  pmm: VM images (app-host, rails-dev, solana-dev; moving to images/, a kind of its own)
 skills/<name>/       psm
-isos/isos.yml        the ISO catalog (anfs iso, ventoy cp, pmm media)
+isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
 stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and stack/chorus)
 docs/<category>.md   what each category holds
 ```
@@ -60,9 +61,9 @@ output: units/cli/03), and each tool has `tests/*.bats`
 `home/.config/sh/20-tools/<tool>.sh` through `_anfs_cd` (core's AGENTS.md, "Shell Integration"); `ovm cd`
 is the one here.
 
-`isos/isos.yml` is this source's ISO catalog (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`
+`isos/isos.yml` holds this source's ISO entries (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`
 downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
-and what a pmm machine names in `media:`. The catalog and the store have one command, core's
+and what a pmm machine names in `media:`. The entries and the store have one command, core's
 `iso` (core/anfs's `bin/iso`, the only caller of `anfs_iso_cli`: `ls`, `pull`, `rm`, `path`,
 `prune`, `catalog ls|show|add|rm|update`, `src ls|path|cd`); `ventoy` calls `lib/anfs/iso.sh`'s
 functions, not its commands. Its keys are in core's table.
