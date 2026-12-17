@@ -3047,6 +3047,13 @@ router_wd() {
   lib 'cim_site sg; cim_play_render services telemetry; cat "$WD/site.json"'
   [ "$(yq -p=json -o=json -I0 '.lan_agents | map(.address + ":" + (.port | tostring))' <<< "$output")" = '["172.31.1.41:9100"]' ]
   grep -q 'tel.site.lan_agents' "$CIM_LIB/kinds/pcm-telemetry/playbook.yml"
+  # an apply that changes them: its Next is the telemetry's apply; one that does not, nothing
+  lib "cim_site sg; was=\$(cim_lan_agents_json); WD=\$SITE_STATE/tofu/network/router
+    cim_lan_hosts_record '{\"lan_hosts\": {\"router1\": {\"address\": \"172.31.1.41\", \"node_exporter\": 9100}, \"router2\": {\"address\": \"172.31.1.42\", \"node_exporter\": 9100}}}'
+    cim_next_telemetry_scrape \"\$was\"; echo ---; cim_next_telemetry_scrape \"\$(cim_lan_agents_json)\""
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"cim service apply telemetry  # its scrape of the agents on the LAN changed: router1 172.31.1.41:9100, router2 172.31.1.42:9100"*"---" ]]
+  grep -q 'cim_next_telemetry_scrape "$agents_was"' "$CIM_LIB/sh/cmd/layered.sh"
 }
 
 @test "network list: its entries, pending until applied; an entry naming no known kind is invalid" {

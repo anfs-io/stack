@@ -360,8 +360,11 @@ cim_apply_entry() {
     anfs_fail "$rc" "the apply of $label failed: $(anfs_display "$LAST_LOG")"
   fi
   cim_record_apply "$layer" "$name" passed "$FP"
+  local agents_was
+  agents_was="$(cim_lan_agents_json)"
   cim_lan_hosts_record "$(cim_tofu_outputs)"
   anfs_item "$label" applied "$FP"
+  cim_next_telemetry_scrape "$agents_was"
   anfs_next "$(cim_layer_cmd "$layer" show "$name") --json  # what it publishes"
 }
 

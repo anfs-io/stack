@@ -87,3 +87,16 @@ cim_telemetry_vars() {
   mv "$f.new" "$f"
   printf '%s\n' "$f"
 }
+
+# After an apply that changed the VMs on the LAN that run node_exporter (a router's members,
+# lan_hosts), the site's pcm-telemetry scrapes them only once it is applied again: its Next.
+# Usage: cim_next_telemetry_scrape <the agents before, cim_lan_agents_json>
+cim_next_telemetry_scrape() {
+  local was="$1" now kind tname
+  now="$(cim_lan_agents_json)"
+  [[ "$now" != "$was" ]] || return 0
+  read -r kind tname <<< "$(cim_telemetry_entry)"
+  [[ "$kind" == pcm-telemetry && -n "$tname" ]] || return 0
+  anfs_next "$(cim_layer_cmd services apply "$tname")  # its scrape of the agents on the LAN changed: $(
+    yq -p=json -r '[.[] | .name + " " + .address + ":" + (.port | tostring)] | join(", ") | select(. != "") // "none"' <<< "$now")"
+}
