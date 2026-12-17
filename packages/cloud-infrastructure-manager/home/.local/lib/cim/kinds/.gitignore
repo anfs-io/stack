@@ -1,3 +1,5 @@
 # tofu init / tofu test in a module (its tests): never shipped
 .terraform/
 .terraform.lock.hcl
+# python, when Ansible or a test loads a kind's filter
+__pycache__/

@@ -1,8 +1,17 @@
 # The site's services (cim's services layer: cim service plan). One entry each, naming its kind
-# (cim kinds lists them, with what each takes). Applied only while the network is ok (the gate).
+# (cim kinds lists them, with what each takes). Applied only while the network is ok (the gate;
+# the cluster, when network.yml declares nothing).
 # Each entry is fingerprinted on its own: editing one changes only its STATUS. For example:
 #
 #   telemetry:
 #     kind: telemetry
 #     receiver: bp1
+#
+#   nas:                          # a TrueNAS, adopted through its API (kinds/truenas/README.md)
+#     kind: truenas
+#     address: 10.40.0.20
+#     admin: {user: truenas_admin, password_file: ~/.local/state/pmm/installs/truenas/admin-password}
+#     storage_address: 10.41.0.20
+#     pool: {name: tank, layout: mirror, disks: [tank1, tank2]}
+#     shares: {backups: {content: [backup]}, iso: {content: [iso]}}
 {}

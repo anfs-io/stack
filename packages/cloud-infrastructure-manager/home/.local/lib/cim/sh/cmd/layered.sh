@@ -9,7 +9,9 @@
 #   cluster   plan: the members against the last apply's, and cluster.yml --check --diff;
 #             apply: cluster.yml; verify: verify.yml (here, read-only, no key)
 #   network,  per entry, its run directory (tofu.sh): plan: plan -out (kept); apply: that plan
-#   services  while it is fresh, else a new one; verify: the kind's verify.sh, when it has one
+#   services  while it is fresh, else a new one; verify: the kind's verify.sh, when it has one.
+#             A kind that is a playbook (play.sh): plan: its check run; apply: its run; verify:
+#             its run with cim_verify
 
 # --- Plans -----------------------------------------------------------------------------------
 
@@ -145,7 +147,8 @@ cim_plan_entry() {
   local layer="$1" name="$2"
   cim_entry_problem "$layer" "$name"
   [[ -z "$REPLY" ]] || anfs_die "$REPLY"
-  cim_tofu_render "$layer" "$name"
+  cim_entry_render "$layer" "$name"
+  if [[ "$ENGINE" == ansible ]]; then cim_play_plan "$layer" "$name"; return 0; fi
   cim_tofu_require_token
   cim_tofu_warn_local
   cim_tofu_init "$layer" "$name"
@@ -308,7 +311,8 @@ cim_apply_entry() {
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
   [[ -z "$REPLY" ]] || anfs_die "$REPLY"
-  cim_tofu_render "$layer" "$name"
+  cim_entry_render "$layer" "$name"
+  if [[ "$ENGINE" == ansible ]]; then cim_play_apply "$layer" "$name"; return 0; fi
   cim_tofu_require_token
   cim_tofu_warn_local
   cim_agent_start
@@ -392,7 +396,8 @@ cim_verify_entry() {
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
   [[ -z "$REPLY" ]] || { anfs_item "$label" invalid "$REPLY"; return 1; }
-  cim_tofu_render "$layer" "$name"
+  cim_entry_render "$layer" "$name"
+  if [[ "$ENGINE" == ansible ]]; then cim_play_verify "$layer" "$name"; return; fi
   check="$(cim_kind_dir "$KIND")/verify.sh"
   if [[ -x "$check" ]]; then
     log="$(cim_log_new "verify-$layer-$name")"
@@ -488,7 +493,7 @@ cim_entries_list() {
       if anfs_json_on; then applied="$(date -u -d "@$applied" +%Y-%m-%dT%H:%M:%SZ)"; else applied="$(date -d "@$applied" '+%F %H:%M')"; fi
     fi
     rows+="$(anfs_row "$name" "$STATUS" "$NEXT" "$ekind" "$applied" "$DETAIL" \
-      "$([[ "$STATUS" == invalid ]] || echo "$SITE_STATE/tofu/$layer/$name")")"$'\n'
+      "$([[ "$STATUS" == invalid ]] || cim_entry_dir "$layer" "$name")")"$'\n'
   done < <(cim_layer_entries "$layer")
   printf '%s' "$rows" | ANFS_TABLE_TONES="ok=32 pending=36 changed=33 failed=31 invalid=31" anfs_table
   [[ -n "$rows" ]] || anfs_json_on || anfs_list_completing \
@@ -566,7 +571,7 @@ cim_show_entry() {
       applied="${REPLY%% *}"
       if anfs_json_on; then
         applied="$(date -u -d "@$applied" +%Y-%m-%dT%H:%M:%SZ)"
-        outputs="$(cim_tofu_outputs)"
+        outputs="$(cim_entry_outputs)"
       else
         applied="$(date -d "@$applied" '+%F %H:%M')"
       fi
@@ -589,9 +594,13 @@ cim_show_entry() {
     anfs_field fingerprint "$FP" "its entry, the site's facts, its kind's files"
     anfs_field log "$log"
     cim_detail_record "$layer" "$name"
-    cim_tofu_cmd
-    anfs_block --label "By hand (where CIM_PROXMOX_API_TOKEN is set)" by_hand \
-      "PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
+    if [[ "$ENGINE" == ansible ]]; then
+      anfs_block --label "By hand (add --check --diff for its plan)" by_hand "$(cim_play_line "$layer" "$name")"
+    else
+      cim_tofu_cmd
+      anfs_block --label "By hand (where CIM_PROXMOX_API_TOKEN is set)" by_hand \
+        "PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
+    fi
     [[ -z "$outputs" ]] || anfs_block outputs "$outputs" --json
   fi
   anfs_detail
@@ -607,7 +616,10 @@ cim_destroy_entry() {
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
   [[ -z "$REPLY" ]] || anfs_die "$REPLY"
-  cim_tofu_render "$layer" "$name"
+  cim_entry_render "$layer" "$name"
+  # a playbook's kind makes what holds data (a NAS's datasets): cim does not take it away
+  [[ "$ENGINE" != ansible ]] \
+    || anfs_die "$label is a $KIND: cim does not destroy what it made (it holds data); take it out of $(anfs_display "$(cim_layer_file "$layer")") and remove it by hand ($(anfs_display "$(cim_kind_dir "$KIND")")/README.md)"
   cim_tofu_require_token
   cim_agent_start
   cim_tofu_init "$layer" "$name"

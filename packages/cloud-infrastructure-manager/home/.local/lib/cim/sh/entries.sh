@@ -1,6 +1,7 @@
 # cim: the network's and the services' entries, and the kinds they name. Each is a top-level key
 # of the site's network.yml or services.yml, `<name>: {kind: <kind>, ...}`, naming a kind cim
-# ships (lib/cim/kinds/<kind>/, its variables.tf the inputs). A site without the file has none.
+# ships (lib/cim/kinds/<kind>/). A kind is made by OpenTofu (its variables.tf, the inputs: tofu.sh)
+# or by Ansible (its playbook.yml: play.sh), its engine. A site without the file has none.
 # Each entry is its own: rendered, fingerprinted and recorded on its own, so editing one changes
 # only its STATUS. Sourced by cim.sh; functions only.
 
@@ -40,11 +41,12 @@ cim_entry_get() {
 # An entry's kind, "" when it names none
 cim_entry_kind() { cim_entry_get "$1" "$2" .kind; }
 
-# The kinds cim ships: each directory of lib/cim/kinds with a variables.tf, one per line
+# The kinds cim ships: each directory of lib/cim/kinds with a variables.tf or a playbook.yml, one
+# per line
 cim_kinds() {
   local d
   for d in "$CIM_LIB_DIR"/kinds/*/; do
-    [[ ! -f "$d/variables.tf" ]] || basename "$d"
+    [[ -z "$(cim_kind_engine "$(basename "$d")")" ]] || basename "$d"
   done
 }
 
@@ -52,9 +54,55 @@ cim_kind_dir() {
   printf '%s\n' "$CIM_LIB_DIR/kinds/$1"
 }
 
-# A kind's one-line description: its variables.tf's first line, after "# <kind>: "
+# A kind's engine: tofu (a module: its variables.tf) or ansible (its playbook.yml: what has no
+# OpenTofu provider, a NAS's API); "" when it is neither
+cim_kind_engine() {
+  local d
+  d="$(cim_kind_dir "$1")"
+  if [[ -f "$d/variables.tf" ]]; then echo tofu
+  elif [[ -f "$d/playbook.yml" ]]; then echo ansible
+  fi
+}
+
+# The file that says what a kind takes: its variables.tf, or its playbook.yml
+cim_kind_file() {
+  case "$(cim_kind_engine "$1")" in
+    tofu) printf '%s\n' "$(cim_kind_dir "$1")/variables.tf" ;;
+    ansible) printf '%s\n' "$(cim_kind_dir "$1")/playbook.yml" ;;
+  esac
+}
+
+# A kind's one-line description: that file's first line, after "# <kind>: "
 cim_kind_description() {
-  sed -n '1s/^# [a-z-]*: //p' "$(cim_kind_dir "$1")/variables.tf"
+  sed -n '1s/^# [a-z-]*: //p' "$(cim_kind_file "$1")"
+}
+
+# An entry's run directory: $SITE_STATE/tofu/<layer>/<entry> (an OpenTofu kind's), else
+# $SITE_STATE/runs/<layer>/<entry> (a playbook's). Usage: cim_entry_dir <layer> <name>
+cim_entry_dir() {
+  if [[ "$(cim_kind_engine "$(cim_entry_kind "$1" "$2")")" == ansible ]]; then
+    printf '%s\n' "$SITE_STATE/runs/$1/$2"
+  else
+    printf '%s\n' "$SITE_STATE/tofu/$1/$2"
+  fi
+}
+
+# Make an entry's run directory, by its kind's engine: WD, KIND, ENGINE and FP (its fingerprint)
+cim_entry_render() {
+  ENGINE="$(cim_kind_engine "$(cim_entry_kind "$1" "$2")")"
+  if [[ "$ENGINE" == ansible ]]; then cim_play_render "$1" "$2"
+  else cim_tofu_render "$1" "$2"
+  fi
+}
+
+# What an applied entry publishes, as JSON ("" when nothing): an OpenTofu kind's outputs, a
+# playbook's outputs.json (after cim_entry_render)
+cim_entry_outputs() {
+  if [[ "$ENGINE" == ansible ]]; then
+    [[ ! -f "$WD/outputs.json" ]] || cat "$WD/outputs.json"
+  else
+    cim_tofu_outputs
+  fi
 }
 
 # Why an entry cannot be made, into REPLY ("" when it can)
@@ -70,7 +118,7 @@ cim_entry_problem() {
   fi
   kind="$(cim_entry_kind "$layer" "$name")"
   if [[ -z "$kind" ]]; then REPLY="${file##*/}: $name names no kind (cim kinds)"
-  elif [[ ! "$kind" =~ ^[a-z][a-z0-9-]*$ || "$kind" == modules || ! -f "$(cim_kind_dir "$kind")/variables.tf" ]]; then
+  elif [[ ! "$kind" =~ ^[a-z][a-z0-9-]*$ || "$kind" == modules || -z "$(cim_kind_engine "$kind")" ]]; then
     REPLY="${file##*/}: $name's kind $kind is not one cim makes (cim kinds)"
   fi
 }

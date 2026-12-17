@@ -29,7 +29,8 @@ cim_ansible_ready() {
   cim_agent_paths
 }
 
-# The command that runs a playbook by hand for the site, as cim runs it
+# The command that runs a playbook by hand for the site, as cim runs it: <playbook>, one of cim's
+# by name (site, cluster, ...) or a kind's by its path
 cim_playbook_line() {
   local inv
   inv="-i $(anfs_display "$SITE_INV")"
@@ -37,8 +38,14 @@ cim_playbook_line() {
   printf 'CIM_STATE=%s ANSIBLE_CONFIG=%s ANSIBLE_COLLECTIONS_PATH=%s %s %s %s\n' \
     "$(anfs_display "$SITE_STATE")" \
     "$(anfs_display "$CIM_LIB_DIR/ansible/ansible.cfg")" "$(anfs_display "$CIM_COLLECTIONS")" \
-    "$(anfs_display "$CIM_VENV/bin/ansible-playbook")" "$inv" \
-    "$(anfs_display "$CIM_LIB_DIR/ansible/playbooks")/${1:-site}.yml"
+    "$(anfs_display "$CIM_VENV/bin/ansible-playbook")" "$inv" "$(anfs_display "$(cim_playbook_file "${1:-site}")")"
+}
+
+# A playbook's file: one of cim's by name (playbooks/<name>.yml), or a path as it is (a kind's)
+cim_playbook_file() {
+  if [[ "$1" == /* ]]; then printf '%s\n' "$1"
+  else printf '%s\n' "$CIM_LIB_DIR/ansible/playbooks/$1.yml"
+  fi
 }
 
 # The names given exist in hosts.yml and each has a role or an os in <kinds> (space-separated;
@@ -115,6 +122,7 @@ cim_declarations_check() {
 }
 
 # Run a playbook for the site. Usage: cim_playbook <playbook> <log name> [ansible-playbook args...]
+# (<playbook>: one of cim's by name, or a kind's by its path)
 # With CIM_CHECK=true it is the dry run (--check --diff). The run uses the site's agent, with
 # only the site's key, and ssh is pointed at that key (IdentitiesOnly, its public half), so the
 # operator's own keys are never offered; CIM_LOCAL=true runs it with no agent and no key (a
@@ -129,7 +137,7 @@ cim_playbook() (
   cim_declarations_check
   local -a argv=(ansible-playbook -i "$SITE_INV")
   [[ ! -f "$SITE_DISCOVERED" ]] || argv+=(-i "$SITE_DISCOVERED")
-  argv+=("$CIM_LIB_DIR/ansible/playbooks/$play.yml" "$@")
+  argv+=("$(cim_playbook_file "$play")" "$@")
   ! ${CIM_CHECK:-false} || argv+=(--check --diff)
   # A run with sudo on the backplane (CIM_BECOME, set by the caller: the backplane is in it, or a
   # media play): Ansible asks for the password when sudo needs one (the operator's own sudo,

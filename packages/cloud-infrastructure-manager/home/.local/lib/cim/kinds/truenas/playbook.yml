@@ -1,0 +1,154 @@
+# truenas: a TrueNAS adopted through its API: its pool, NFS shares on the storage network, the cluster's storage
+#
+# A kind that is a playbook (cim's play.sh), run by cim service plan (--check), apply and verify
+# (cim_verify=true) with entry_dir (entry.json, site.json), secrets_dir (0700: cim's API key for
+# the NAS, the certificate's pin) and cluster_file. The entry, in services.yml:
+#
+#   nas:
+#     kind: truenas
+#     address: 10.40.0.20          # its API, wss://<address>/api/current (or its name in hosts.yml)
+#     admin:                       # first contact only: then cim's own API key (secrets_dir)
+#       user: truenas_admin
+#       password_file: ~/.local/state/pmm/installs/truenas/admin-password   # 0600 (the lab's)
+#     storage_address: 10.41.0.20  # its address on the storage network; storage_mac: its port
+#     pool: {name: tank, layout: mirror, disks: [tank1, tank2]}   # by serial or name
+#     shares:                      # default: backups (content backup) and iso (content iso)
+#       backups: {content: [backup]}
+#       iso: {content: [iso]}
+#
+# 1. the NAS (localhost, truenas.py: the standard library, cim's venv): the API key, the storage
+#    port, the pool, a dataset and NFS share per share (open to storage_cidr alone), the NFS
+#    service; a check run looks only, verify says what is not so
+# 2. the cluster (its first member, cluster.yml's): each share a Proxmox NFS storage, <entry>-<share>
+#    (pvesm add nfs; storage.cfg is the cluster's, so once); verify: active on every member
+# 3. what was found (plan.json) and, after an apply, what it publishes (outputs.json)
+
+- name: The NAS, through its API
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster: "{{ lookup('ansible.builtin.file', cluster_file) | from_yaml | default({}, true) }}"
+    nas_mode: "{{ 'verify' if (cim_verify | default(false) | bool) else ('plan' if ansible_check_mode else 'apply') }}"
+  tasks:
+    - name: The cluster names its members (the storage is added through the first)
+      ansible.builtin.assert:
+        that: cluster.members | default([], true) | length > 0
+        fail_msg: "{{ cluster_file }} names no members: the NAS's shares become the cluster's storage, so it needs one"
+        quiet: true
+
+    - name: The NAS ({{ nas_mode }})
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/truenas.py", "{{ nas_mode }}", "{{ entry_dir }}", "{{ secrets_dir }}"]
+      register: nas_run
+      check_mode: false
+      changed_when: nas_run.rc == 0 and (nas_run.stdout | from_json).changed > 0
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        nas: "{{ nas_run.stdout | from_json }}"
+        nas_run_mode: "{{ nas_mode }}"
+        nas_members: "{{ cluster.members }}"
+        cim_storage_via: "{{ cluster.members[0] }}"
+
+    - name: Say it
+      ansible.builtin.debug:
+        msg: "{{ (nas.lines | map('join', ' ') | list) or ['the NAS is as declared'] }}"
+
+    - name: The member the storage is added through
+      ansible.builtin.add_host:
+        name: "{{ cluster.members[0] }}"
+        groups: cim_storage_via
+      changed_when: false
+
+- name: The shares as the cluster's storage
+  hosts: cim_storage_via
+  become: true
+  gather_facts: false
+  vars:
+    nas: "{{ hostvars['localhost'].nas }}"
+    nas_mode: "{{ hostvars['localhost'].nas_run_mode }}"
+    nas_members: "{{ hostvars['localhost'].nas_members }}"
+  tasks:
+    - name: The cluster's storage
+      ansible.builtin.command: pvesh get /storage --output-format json
+      register: pve_storage
+      changed_when: false
+      check_mode: false
+
+    - name: Against the shares
+      ansible.builtin.set_fact:
+        storage_plan: "{{ nas.storages | pve_storage_plan(pve_storage.stdout | from_json) }}"
+
+    - name: Refuse a storage of that name that is something else
+      ansible.builtin.assert:
+        that: storage_plan.differs | length == 0
+        fail_msg: "{{ storage_plan.differs | join('; ') }}"
+        quiet: true
+      when: nas_mode == 'apply'
+
+    - name: Add each share (pvesm add nfs)
+      ansible.builtin.command:
+        argv: [pvesm, add, nfs, "{{ item.id }}", --server, "{{ item.server }}", --export, "{{ item.export }}", --content, "{{ item.content | join(',') }}"]
+      loop: "{{ storage_plan.add }}"
+      loop_control: {label: "{{ item.id }}"}
+      when: nas_mode == 'apply'
+
+    - name: Set what each holds (pvesm set)
+      ansible.builtin.command:
+        argv: [pvesm, set, "{{ item.id }}", --content, "{{ item.content | join(',') }}"]
+      loop: "{{ storage_plan.set }}"
+      loop_control: {label: "{{ item.id }}"}
+      when: nas_mode == 'apply'
+
+    - name: Each storage on each member
+      ansible.builtin.command: pvesh get /nodes/{{ item.0 }}/storage/{{ item.1.id }}/status --output-format json
+      loop: "{{ nas_members | product(nas.storages) | list }}"
+      loop_control: {label: "{{ item.0 }} {{ item.1.id }}"}
+      register: pve_storage_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: nas_mode == 'verify'
+
+    - name: Note what is wrong
+      ansible.builtin.set_fact:
+        storage_problems: >-
+          {{ (storage_plan.lines | map(attribute=1) | list)
+             + (storage_inactive | map('first') | zip(storage_inactive | map('last') | map(attribute='id'))
+                | map('join', ': storage ') | map('regex_replace', '$', ' is not active (pvesm status)') | list) }}
+      vars:
+        storage_inactive: >-
+          {{ pve_storage_status.results | default([]) | rejectattr('skipped', 'defined')
+             | rejectattr('stdout', 'search', '"active"\s*:\s*1') | map(attribute='item') | list }}
+      when: nas_mode == 'verify'
+
+    - name: The NAS and its storage, as declared
+      ansible.builtin.assert:
+        that: (nas.problems + storage_problems) | length == 0
+        fail_msg: "{{ (nas.problems + storage_problems) | join('; ') }}"
+        success_msg: >-
+          {{ nas.outputs.address }} ({{ nas.outputs.version }}): pool {{ nas.outputs.pool }}, shares
+          {{ nas.outputs.shares.keys() | join(', ') }}, active on {{ nas_members | join(', ') }}
+      when: nas_mode == 'verify'
+
+- name: What was found, for cim
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: The plan (plan.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/plan.json"
+        content: >-
+          {{ {'lines': nas.lines + hostvars[cim_storage_via].storage_plan.lines, 'notes': nas.notes | default([])} | to_nice_json }}
+        mode: "0644"
+      check_mode: false
+      changed_when: false
+      when: nas_run_mode == 'plan'
+
+    - name: What it publishes (outputs.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/outputs.json"
+        content: "{{ nas.outputs | combine({'storages': nas.storages | map(attribute='id') | list}) | to_nice_json }}\n"
+        mode: "0644"
+      changed_when: false
+      when: nas_run_mode == 'apply'

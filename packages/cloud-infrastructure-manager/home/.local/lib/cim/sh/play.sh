@@ -1,0 +1,135 @@
+# cim: a network or service entry whose kind is a playbook (lib/cim/kinds/<kind>/playbook.yml),
+# not an OpenTofu module: what has no provider, such as a NAS reached through its own API. Its
+# run directory, $SITE_STATE/runs/<layer>/<entry>/, is made again before every run:
+#
+#   entry.json     the entry, with its name
+#   site.json      the site's facts (cim_site_json), with the storage network's (storage.cidr)
+#   plan.json      what the last run found to do, {"lines": [[<sign>, <what>], ...], "notes":
+#                  [...]} (+ make, ~ change, - take away; a note for a person): the kind's
+#                  playbook writes it, a check run's (plan) and a real one's (apply)
+#   outputs.json   what it publishes, after a passing apply (cim service show --json)
+#
+# The playbook gets entry_dir (that directory), secrets_dir ($SITE_STATE/secrets/<layer>/<entry>,
+# 0700: what the kind keeps that is secret, never in the site's repo), cluster_file and, for
+# verify, cim_verify=true. plan is its check run (--check --diff), apply a run, verify a run with
+# cim_verify; each through cim_playbook, as the hosts' and the cluster's (the site's agent, its
+# key alone; the run logs). Sourced by cim.sh; functions only.
+
+# Make an entry's run directory (cim_entry_problem first). Sets WD, KIND and FP: the fingerprint
+# of the entry, the site's facts, the cluster's members (where a kind's storage goes) and the
+# kind's files (its README aside).
+# shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
+cim_play_render() {
+  local layer="$1" name="$2"
+  KIND="$(cim_entry_kind "$layer" "$name")"
+  ENGINE=ansible
+  WD="$SITE_STATE/runs/$layer/$name"
+  BACKEND=""
+  mkdir -p "$WD"
+  N="$name" yq -o=json -I=2 '.[strenv(N)] + {"name": strenv(N)}' "$(cim_layer_file "$layer")" > "$WD/entry.json"
+  cim_site_json | STORAGE="$(cim_yq .storage_cidr "$SITE_INV/group_vars/all.yml")" \
+    yq -p=json -o=json -I=2 '. + {"storage": {"cidr": strenv(STORAGE)}}' > "$WD/site.json"
+  FP="$( { cat "$WD/entry.json" "$WD/site.json"
+           cim_cluster_members
+           find "$(cim_kind_dir "$KIND")" -type f -not -path '*/tests/*' -not -path '*/__pycache__/*' -not -name '*.md' | sort | xargs cat
+         } | sha256sum | cut -c1-16 )"
+}
+
+# Where a playbook kind keeps its entry's secrets (an API key, a certificate's pin): made 0700
+cim_play_secrets() {
+  local d="$SITE_STATE/secrets/$1/$2"
+  (umask 077 && mkdir -p "$d")
+  chmod 700 "$d"
+  printf '%s\n' "$d"
+}
+
+# Run an entry's playbook: <layer> <name> <run> [ansible-playbook args...]; CIM_CHECK, CIM_QUIET
+# as cim_playbook's. LAST_LOG is its log; returns its status.
+cim_play_run() {
+  local layer="$1" name="$2" run="$3" rc=0
+  shift 3
+  LAST_LOG="$(cim_log_new "$layer-$name-$run")"
+  CIM_LOG="$LAST_LOG" cim_playbook "$(cim_kind_dir "$KIND")/playbook.yml" "$layer-$name-$run" \
+    -e "entry_dir=$WD" -e "secrets_dir=$(cim_play_secrets "$layer" "$name")" -e "cluster_file=$SITE_CLUSTER" "$@" || rc=$?
+  return "$rc"
+}
+
+# The lines plan.json holds, into PLAN_LINES ("<sign> <layer> <entry> <what>") and the counts
+cim_play_plan_lines() {
+  local layer="$1" name="$2" sign what
+  PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
+  [[ -f "$WD/plan.json" ]] || return 0
+  while IFS=$'\t' read -r sign what; do
+    [[ -n "$sign" ]] || continue
+    case "$sign" in
+      +) PLAN_ADD=$((PLAN_ADD + 1)) ;;
+      -) PLAN_DESTROY=$((PLAN_DESTROY + 1)) ;;
+      *) sign="~" PLAN_CHANGE=$((PLAN_CHANGE + 1)) ;;
+    esac
+    PLAN_LINES+=("$sign $layer $name $what")
+  done < <(yq -p=json -r '(.lines // [])[] | .[0] + "\t" + .[1]' "$WD/plan.json")
+  while IFS= read -r what; do
+    [[ -z "$what" ]] || PLAN_NOTES+=("$(cim_entry_label "$layer" "$name"): $what")
+  done < <(yq -p=json -r '(.notes // [])[]' "$WD/plan.json")
+}
+
+# An entry's plan: its playbook's check run, what it would do from plan.json. Exact as far as the
+# kind's tasks can tell; a run that fails is said with its log
+cim_play_plan() {
+  local layer="$1" name="$2" a=$PLAN_ADD c=$PLAN_CHANGE d=$PLAN_DESTROY
+  cim_ansible_ready
+  cim_discover_ensure
+  rm -f "$WD/plan.json"
+  if ! CIM_QUIET=true CIM_CHECK=true cim_play_run "$layer" "$name" plan; then
+    cim_show_failure "$LAST_LOG"
+    anfs_die "the plan of $(cim_entry_label "$layer" "$name") failed"
+  fi
+  [[ -f "$WD/plan.json" ]] || anfs_die "the plan of $(cim_entry_label "$layer" "$name") left no plan.json: $(anfs_display "$LAST_LOG")"
+  cim_play_plan_lines "$layer" "$name"
+  PLAN_ADD=$((PLAN_ADD + a)) PLAN_CHANGE=$((PLAN_CHANGE + c)) PLAN_DESTROY=$((PLAN_DESTROY + d))
+}
+
+# Apply an entry by its playbook: the plan first when someone is there to read it and no -y
+# (as the cluster's), then the run, recorded; outputs.json is what it publishes
+cim_play_apply() {
+  local layer="$1" name="$2" label rc=0
+  label="$(cim_entry_label "$layer" "$name")"
+  cim_ansible_ready
+  cim_discover_ensure
+  PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
+  if ! ${CLI_OPT[yes]:-false} && [[ -t 0 ]]; then
+    cim_play_plan "$layer" "$name"
+    cim_plan_print
+    (( ${#PLAN_LINES[@]} > 0 )) || anfs_info "$label: no changes"
+    cim_plan_confirm "$label" false
+  fi
+  rm -f "$WD/plan.json"
+  cim_play_run "$layer" "$name" apply || rc=$?
+  if (( rc != 0 )); then
+    cim_record_apply "$layer" "$name" failed
+    anfs_fail "$rc" "the apply of $label failed: $(anfs_display "$LAST_LOG")"
+  fi
+  cim_record_apply "$layer" "$name" passed "$FP"
+  anfs_item "$label" applied "$FP"
+  anfs_next "$(cim_layer_cmd "$layer" show "$name") --json  # what it publishes"
+}
+
+# Verify an entry by its playbook (cim_verify=true): read-only, recorded
+cim_play_verify() {
+  local layer="$1" name="$2" label rc=0
+  label="$(cim_entry_label "$layer" "$name")"
+  cim_ansible_ready
+  cim_discover_ensure
+  cim_play_run "$layer" "$name" verify -e cim_verify=true || rc=$?
+  if (( rc == 0 )); then cim_record_verify "$layer" "$name" passed; anfs_item "$label" verified
+  else cim_record_verify "$layer" "$name" failed; anfs_item "$label" failed "$(anfs_display "$LAST_LOG")"
+  fi
+  return "$rc"
+}
+
+# The line that runs an entry's playbook by hand (cim service show)
+cim_play_line() {
+  printf '%s -e entry_dir=%s -e secrets_dir=%s -e cluster_file=%s\n' \
+    "$(cim_playbook_line "$(cim_kind_dir "$KIND")/playbook.yml")" \
+    "$(anfs_display "$WD")" "$(anfs_display "$SITE_STATE/secrets/$1/$2")" "$(anfs_display "$SITE_CLUSTER")"
+}

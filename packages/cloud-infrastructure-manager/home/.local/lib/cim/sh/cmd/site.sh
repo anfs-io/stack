@@ -326,9 +326,9 @@ cmd_site_show() {
       [[ -n "$e" ]] || continue
       cim_record_get "$layer" "$e" applied
       [[ -n "$REPLY" ]] || continue
-      # shellcheck disable=SC2034 # cim_tofu_outputs's
-      WD="$SITE_STATE/tofu/$layer/$e"
-      out="$(cim_tofu_outputs)"
+      # shellcheck disable=SC2034 # cim_entry_outputs's
+      WD="$(cim_entry_dir "$layer" "$e")" ENGINE="$(cim_kind_engine "$(cim_entry_kind "$layer" "$e")")"
+      out="$(cim_entry_outputs)"
       [[ -n "$out" ]] || out="{}"
       outs="$(E="$e" O="${outs:-"{}"}" V="$out" yq -n -o=yaml '(strenv(O) | from_yaml) * {strenv(E): (strenv(V) | from_yaml)} | ... style=""')"
     done < <(cim_entry_names "$layer" 2>/dev/null)

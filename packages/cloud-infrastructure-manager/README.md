@@ -25,7 +25,7 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
 | `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, the guests' replication and HA | `cluster` (`cim cluster`) |
 | `network.yml` | one entry per top-level key, naming its kind (`router: {kind: vyos, ...}`) | `network` (`cim network`) |
-| `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`) | `services` (`cim service`) |
+| `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
 
 **The IP plan** is `ip_blocks` in `inventory/group_vars/all.yml`: per role, the LAN's last
@@ -36,6 +36,16 @@ exposed .150-.199); `--ip-blocks node=10-19,backplane=1-9` changes or adds the r
 (`routing=` takes one out), so an existing scheme fits: blocks may not overlap each other or the
 DHCP pool. After `site new`, edit `ip_blocks` by hand before defining the devices it is for; a
 host defined already keeps its `target_ip` (edit that in `hosts.yml`, then `cim host apply`).
+
+**A kind that is a playbook**: `lib/cim/kinds/<kind>/playbook.yml` instead of an OpenTofu module,
+for what has no provider (the NAS's API). Its run directory is `runs/<layer>/<entry>/` (`entry.json`,
+`site.json`, `plan.json`, `outputs.json`) and its secrets `secrets/<layer>/<entry>/` (0700), both in
+the site's state; it needs no `CIM_PROXMOX_API_TOKEN` (it reaches the cluster through the site's
+key), and `destroy` refuses it. `truenas`: `lib/cim/kinds/truenas/README.md`.
+
+**The services stand on the network, or on the cluster when `network.yml` declares nothing** (a
+site with no router of cim's yet, the lab whose NAS is its first service): the gate passes over an
+empty network, never an empty cluster.
 
 The site a command works on: `--site`, else the site directory you are in, else `CIM_SITE`
 (the environment, or `cim site use <site>`, which writes it to `~/.config/cim/cim.local.env`),
@@ -87,6 +97,7 @@ What each layer runs:
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's) | `cluster.yml` | `verify.yml` (with members: on each, through the key) |
 | network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
+| a kind that is a playbook (truenas) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
 member at a time, in `members:` order (the backup before the master), then the rest. Each step is
@@ -216,7 +227,7 @@ a failed host names the failed task and its run.
 | What | Where |
 |---|---|
 | The library, the commands, the Ansible, the kinds, the skeleton | `~/.local/lib/cim/` (`sh/`, `sh/cmd/`, `ansible/`, `kinds/`, `skel/`) |
-| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/` |
+| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key), `cluster/{observed,guests}.json` (the cluster plan's check run) |
 | The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |

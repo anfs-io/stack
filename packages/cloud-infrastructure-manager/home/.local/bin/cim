@@ -120,8 +120,9 @@ says. Recorded: a failed check is the entry's STATUS until an apply or a verify 
   --example "cim verify"
 cli_cmd kinds "What network.yml and services.yml entries can be
 
-Each kind is a directory of cim's (lib/cim/kinds/<kind>/): its variables.tf says what an entry
-of it holds. --json adds the directory." \
+Each kind is a directory of cim's (lib/cim/kinds/<kind>/): an OpenTofu module, whose
+variables.tf says what an entry of it holds, or a playbook (playbook.yml, its header the same:
+truenas, a NAS through its API). --json adds the directory." \
   --table "KIND:kind DESCRIPTION:description :dir" \
   --example "cim kinds"
 cli_cmd setup "This machine's toolchain, made or checked
@@ -511,9 +512,10 @@ Its VMs and their disks, its settings in the cluster. You confirm by typing the 
 
 cli_group service "The services: services.yml's entries, standing on the network
 
-One entry per top-level key, naming its kind (cim kinds): telemetry, ... Each is planned,
-applied and recorded on its own, in its run directory; the layer is applied only while the
-network is ok (the gate). STATUS pending (never applied), ok, changed, failed, invalid."
+One entry per top-level key, naming its kind (cim kinds): telemetry, truenas, ... Each is
+planned, applied and recorded on its own, in its run directory; the layer is applied only while
+the network is ok (the gate; the cluster, when network.yml declares nothing). STATUS pending
+(never applied), ok, changed, failed, invalid."
 cli_cmd "service list" "The services, and the command that takes each on
 
 STATUS pending (never applied), ok (its last apply passed, and nothing it is made from has
@@ -534,29 +536,31 @@ last run's log and the command to run it by hand; --json adds what it publishes 
 cli_cmd "service plan" "What service apply would change, exact and kept
 
 Each service named, else every one: its run directory's tofu plan -out, kept, which apply uses
-while nothing it was made from has changed. Says so when the network below is not ok.
-Changes nothing." \
+while nothing it was made from has changed; a playbook's kind (truenas), its check run. Says so
+when the network below is not ok. Changes nothing." \
   --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
 --example "cim service plan" \
   --example "cim service plan telemetry"
 cli_cmd "service apply" "Make services so, behind the gate
 
-Each service named, else every one, only while the network is ok by its record (else 75). Its
-fresh plan, else a new one, shown, and asked about unless -y; with no terminal, a plan with a
-- line is refused (64) without -y." \
+Each service named, else every one, only while the network is ok by its record (the cluster,
+when network.yml declares nothing; else 75). Its fresh plan, else a new one, shown, and asked
+about unless -y; with no terminal, a plan with a - line is refused (64) without -y." \
   --opt "-y --yes: Do not ask" --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
   --example "cim service apply telemetry" \
   --example "cim service apply -y"
 cli_cmd "service verify" "The services' checks: each kind's verify.sh
 
-Each service named, else every one. A kind with no checks of its own answers by its last
-apply. Recorded: a failure is its STATUS until an apply or a verify passes." \
+Each service named, else every one; a playbook's kind, its playbook with cim_verify. A kind with
+no checks of its own answers by its last apply. Recorded: a failure is its STATUS until an
+apply or a verify passes." \
   --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
   --example "cim service verify"
 cli_cmd "service destroy" "Everything a service made, confirmed by typing its name
 
 Its VMs and their disks, its settings in the cluster. You confirm by typing the entry's name,
--y or not. Its entry stays in services.yml: apply makes it again." \
+-y or not. Its entry stays in services.yml: apply makes it again. A playbook's kind (truenas)
+is refused: what it made holds data." \
   --arg "entry: An entry of services.yml" "${_site[@]}" \
   --example "cim service destroy telemetry"
 

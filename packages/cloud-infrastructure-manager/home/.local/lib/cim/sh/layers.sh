@@ -38,18 +38,25 @@
 #   invalid   a network or service entry cim cannot make          NEXT cim <noun> show <entry>
 #
 # The gate: a layer is applied only while every entry of the layer below is ok by its record
-# (cim_gate). It runs no check (that is verify); an empty layer below blocks too.
+# (cim_gate). It runs no check (that is verify); an empty layer below blocks too, but for an
+# empty network under the services, which stand on the cluster then (cim_layer_below).
 
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 CIM_LAYERS="hosts cluster network services"
 
-# The layer below <layer>, into REPLY ("" for hosts: devices do not gate)
+# The layer below <layer>, into REPLY ("" for hosts: devices do not gate). The services stand on
+# the network, or on the cluster when the network declares nothing (a site with no router of
+# cim's, such as a lab whose NAS is its first service): an empty network is passed over, never
+# an empty cluster.
 cim_layer_below() {
   case "$1" in
     hosts) REPLY="" ;;
     cluster) REPLY=hosts ;;
     network) REPLY=cluster ;;
-    services) REPLY=network ;;
+    services)
+      REPLY=network
+      cim_entries_problem network
+      [[ -n "$REPLY" || -n "$(cim_entry_names network)" ]] && REPLY=network || REPLY=cluster ;;
   esac
 }
 
@@ -263,7 +270,7 @@ cim_entry_stage() {
         STATUS=invalid DETAIL="$REPLY" NEXT="$(cim_layer_cmd "$layer" show "$name")" NEXT_WHY="$REPLY" FAILED_RUNS=""
         return 0
       fi
-      cim_tofu_render "$layer" "$name"
+      cim_entry_render "$layer" "$name"
       cim_record_stage "$layer" "$name" "$FP" ;;
   esac
   case "$STATUS" in

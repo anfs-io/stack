@@ -110,6 +110,7 @@ SH
 # temp directory (helper.bash), whatever started it
 teardown() {
   cim_test_reap_agents "$BATS_TEST_TMPDIR"
+  [[ -z "${FAKE_PID:-}" ]] || kill "$FAKE_PID" 2>/dev/null || true
 }
 
 # And whatever a test left outside its own directory (BATS_FILE_TMPDIR), after the guard has said so
@@ -209,7 +210,7 @@ discover() {
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
 # and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
 # leaves $STUB_OBSERVED as what runs on the members and $STUB_GUESTS as the guests' plan, when they
-# are set.
+# are set; a kind's playbook's check run leaves $STUB_PLAY_PLAN as its plan.json.
 stub_venv() {
   local bin="$XDG_DATA_HOME/cim/venv/bin"
   mkdir -p "$bin"
@@ -232,6 +233,13 @@ fi
 # and what it found to do for the guests: STUB_GUESTS
 if [ -n "${STUB_GUESTS:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
   mkdir -p "$CIM_STATE/cluster" && cp "$STUB_GUESTS" "$CIM_STATE/cluster/guests.json"
+fi
+# a kind's playbook: its check run leaves STUB_PLAY_PLAN as plan.json, an apply its outputs.json
+if [[ " $* " == *"/kinds/"*"/playbook.yml "* ]]; then
+  ed=""; for a in "$@"; do case "$a" in entry_dir=*) ed="${a#entry_dir=}" ;; esac; done
+  if [[ " $* " == *" --check "* ]]; then [ -z "${STUB_PLAY_PLAN:-}" ] || cp "$STUB_PLAY_PLAN" "$ed/plan.json"
+  elif [[ " $* " != *" cim_verify=true "* ]]; then echo '{"address": "10.40.0.20", "storages": ["nas-backups", "nas-iso"]}' > "$ed/outputs.json"
+  fi
 fi
 # a whole run's output, as Ansible prints it (tests/fixtures/ansible-*.txt)
 [ -z "${STUB_OUTPUT:-}" ] || { cat "$STUB_OUTPUT"; exit "${STUB_RC:-0}"; }
@@ -3239,7 +3247,7 @@ test_venv() {
       run "$venv/bin/ansible-playbook" --syntax-check -i localhost, "$HOME/p.yml"
     [ "$status" -eq 0 ] || { echo "$f: $output"; false; }
   done
-  for f in "$ans"/playbooks/*.yml; do
+  for f in "$ans"/playbooks/*.yml "$CIM_LIB"/kinds/*/playbook.yml; do
     ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 \
       run "$venv/bin/ansible-playbook" --syntax-check -i localhost, -e cluster_file=/dev/null "$f"
     [ "$status" -eq 0 ] || { echo "$f: $output"; false; }
@@ -3529,7 +3537,7 @@ observed() {
 
 # --- Last: the guard ---------------------------------------------------------------------------
 
-# --- Storage: the guests' replication and HA --------------------------------------------
+# --- Storage: the guests' replication and HA, the NAS ----------------------------------------
 
 # The cluster role's guests filter, run by python3 alone: <python statements>, with g the module;
 # R the guests (pvesh's /cluster/resources), J the jobs, H the HA resources, D the cluster declared
@@ -3667,6 +3675,206 @@ print("\n".join(g.cluster_guests_verify(dict(p, lines=[["+", "replicate x"]]), {
   grep -q 'playbooks/cluster.yml' "$HOME/ansible-run"
   # the default skeleton says how
   grep -q 'replication' "$CIM_LIB/skel/site/cluster.yml" && grep -q 'ha       true' "$CIM_LIB/skel/site/cluster.yml"
+}
+
+# The truenas kind's script against the fake NAS (tests/fake-truenas.py, TLS with a certificate of
+# the test's): FAKE (its directory), ENTRY (the run directory), SECRETS; the admin password in PW
+fake_nas() {
+  command -v openssl >/dev/null || skip "no openssl, for the fake NAS's certificate"
+  FAKE="$BATS_TEST_TMPDIR/fake" ENTRY="$BATS_TEST_TMPDIR/entry" SECRETS="$BATS_TEST_TMPDIR/secrets" PW="$BATS_TEST_TMPDIR/admin-password"
+  mkdir -p "$FAKE" "$ENTRY"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$FAKE/key.pem" -out "$FAKE/cert.pem" -days 2 -subj /CN=nas >/dev/null 2>&1
+  python3 -B "$BATS_TEST_DIRNAME/fake-truenas.py" "$FAKE" >/dev/null 2>&1 3>&- &
+  FAKE_PID=$!
+  local i
+  for i in $(seq 50); do [ -f "$FAKE/port" ] && break; sleep 0.1; done
+  printf 'pw-secret-123\n' > "$PW"
+  chmod 600 "$PW"
+  E="$BATS_TEST_TMPDIR/entry.yml"
+  printf 'name: nas\nkind: truenas\naddress: 127.0.0.1\nport: %s\nadmin: {user: truenas_admin, password_file: %s}\nstorage_address: 10.41.0.20\npool: {name: tank, layout: mirror, disks: [tank1, tank2]}\n' \
+    "$(cat "$FAKE/port")" "$PW" > "$E"
+  yq -o=json '.' "$E" > "$ENTRY/entry.json"
+  echo '{"name": "lab", "hosts": {"nas1": "127.0.0.1"}, "storage": {"cidr": "10.41.0.0/24"}}' > "$ENTRY/site.json"
+}
+
+truenas_run() {
+  run --separate-stderr python3 -B "$CIM_LIB/kinds/truenas/truenas.py" "$1" "$ENTRY" "$SECRETS"
+}
+
+@test "the truenas kind: adopted by its admin password once, then cim's API key; pool, datasets, shares on the storage network, NFS; idempotent" {
+  fake_nas
+  # plan: the admin's password reads, nothing changes, nothing kept
+  truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json '.changed' <<< "$output")" -eq 0 ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' <<< "$output" | cut -c1-40 | paste -sd'|')" = "+ api key cim-lab-nas for truenas_admin,|~ port enp0s4 (52:54:00:00:00:02): 10.41|+ pool tank: mirror of tank1, tank2 (wha|+ dataset tank/backups|+ nfs share /mnt/tank/backups for 10.41.|+ dataset tank/iso|+ nfs share /mnt/tank/iso for 10.41.0.0/|~ nfs service: bound to 10.41.0.20 (was |~ nfs service: started at boot|~ nfs service: running" ]
+  [ ! -e "$SECRETS/api-key" ]
+  ! grep -q 'pool.create\|sharing.nfs.create\|api_key.create' "$FAKE/calls"
+  # apply: every step; the key and the certificate's pin kept 0600 in a 0700 directory
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json '.changed' <<< "$output")" -eq 10 ]
+  [ "$(stat -c %a "$SECRETS")" = 700 ] && [ "$(stat -c %a "$SECRETS/api-key")" = 600 ] && [ "$(stat -c %a "$SECRETS/cert-sha256")" = 600 ]
+  [ "$(yq -p=json -o=json -I0 '.shares | map({"path": .path, "networks": .networks, "maproot_user": .maproot_user})' "$FAKE/state.json")" = '[{"path":"/mnt/tank/backups","networks":["10.41.0.0/24"],"maproot_user":"root"},{"path":"/mnt/tank/iso","networks":["10.41.0.0/24"],"maproot_user":"root"}]' ]
+  [ "$(yq -p=json -o=json -I0 '[.pools[0].topology.data[0].children[].disk, .nfs.bindip[0], .service.enable, .service.state, (.interfaces[1].aliases[0].address)]' "$FAKE/state.json")" = '["vdb","vdc","10.41.0.20",true,"RUNNING","10.41.0.20"]' ]
+  [ "$(yq -p=json -o=json -I0 '.storages' <<< "$output")" = '[{"id":"nas-backups","server":"10.41.0.20","export":"/mnt/tank/backups","content":["backup"]},{"id":"nas-iso","server":"10.41.0.20","export":"/mnt/tank/iso","content":["iso"]}]' ]
+  # the password never in what it says
+  [[ "$output$stderr" != *pw-secret-123* && "$output$stderr" != *fakekey* ]]
+  # then: no changes, verify passes, and the password is not read again (its file gone)
+  rm "$PW"
+  : > "$FAKE/calls"
+  truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  grep -q '"mechanism": "API_KEY_PLAIN"' "$FAKE/calls"
+  ! grep -q PASSWORD_PLAIN "$FAKE/calls"
+  truenas_run verify
+  [ "$status" -eq 0 ]
+  [ "$(yq -p=json -o=json -I0 '.problems' <<< "$output")" = '[]' ]
+  # a share changed by hand: verify says it, apply puts it back
+  yq -i -p=json -o=json '.shares[1].networks = ["0.0.0.0/0"]' "$FAKE/state.json"
+  truenas_run verify
+  [[ "$(yq -p=json -r '.problems[0]' <<< "$output")" == "nfs share /mnt/tank/iso: networks ['0.0.0.0/0'] -> ['10.41.0.0/24']" ]]
+  truenas_run apply
+  [ "$(yq -p=json -r '.shares[1].networks[0]' "$FAKE/state.json")" = 10.41.0.0/24 ]
+  kill "$FAKE_PID"
+}
+
+@test "the truenas kind refuses: a password file others can read, no pool and no disks, a disk in use, a certificate not the pinned one, no storage network" {
+  fake_nas
+  chmod 644 "$PW"
+  truenas_run plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == "truenas: $PW (the admin's password) is readable by others (mode 0o644): chmod 600 it" ]]
+  chmod 600 "$PW"
+  yq -i -p=json -o=json 'del(.pool.disks)' "$ENTRY/entry.json"
+  truenas_run plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == "truenas: pool tank is not there and pool.disks names none to make it from; free: vdb (serial tank1), vdc (serial tank2)" ]]
+  yq -i -p=json -o=json '.pool.disks = ["vda", "tank2"]' "$ENTRY/entry.json"
+  truenas_run plan
+  [[ "$stderr" == "truenas: pool.disks: vda (vda) is in another pool or the boot pool" ]]
+  yq -i -p=json -o=json '.pool.disks = ["tank1", "tank2"] | .address = "nas1"' "$ENTRY/entry.json"
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$stderr"; kill "$FAKE_PID"; false; }
+  # another certificate: refused, until its pin is removed
+  echo 0000 > "$SECRETS/cert-sha256"
+  truenas_run plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"127.0.0.1's certificate is not the one pinned at its adoption ($SECRETS/cert-sha256)"* ]]
+  rm "$SECRETS/cert-sha256" "$SECRETS/api-key"
+  # verify of a NAS not adopted: what to run
+  truenas_run verify
+  [[ "$stderr" == "truenas: nas is not adopted yet (no API key of cim's): cim service apply nas" ]]
+  echo '{"name": "lab", "hosts": {}}' > "$ENTRY/site.json"
+  yq -i -p=json -o=json '.address = "127.0.0.1"' "$ENTRY/entry.json"
+  truenas_run plan
+  [[ "$stderr" == *"the site has no storage network (storage_cidr in group_vars/all.yml) and the share names no networks"* ]]
+  kill "$FAKE_PID"
+}
+
+@test "the truenas kind's storage filter: a share missing is added, its content set; another storage of its name is not touched" {
+  run python3 -B -c "
+import sys, json
+sys.path.insert(0, '$CIM_LIB/kinds/truenas/filter_plugins')
+from pve_storage import pve_storage_plan as p
+W = [{'id': 'nas-backups', 'server': '10.41.0.20', 'export': '/mnt/tank/backups', 'content': ['backup']},
+     {'id': 'nas-iso', 'server': '10.41.0.20', 'export': '/mnt/tank/iso', 'content': ['iso']}]
+print(json.dumps(p(W, [{'storage': 'local-zfs', 'type': 'zfspool'}])['lines']))
+print(json.dumps(p(W, [{'storage': 'nas-backups', 'type': 'nfs', 'server': '10.41.0.20', 'export': '/mnt/tank/backups', 'content': 'backup'},
+                       {'storage': 'nas-iso', 'type': 'nfs', 'server': '10.41.0.20', 'export': '/mnt/tank/iso', 'content': 'iso,vztmpl'}])))
+print(p(W, [{'storage': 'nas-iso', 'type': 'dir', 'path': '/srv'}])['differs'])"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '[["+", "proxmox storage nas-backups: nfs 10.41.0.20:/mnt/tank/backups (backup)"], ["+", "proxmox storage nas-iso: nfs 10.41.0.20:/mnt/tank/iso (iso)"]]' ]
+  [ "${lines[1]}" = '{"add": [], "set": [{"id": "nas-iso", "content": ["iso"]}], "differs": [], "lines": [["~", "proxmox storage nas-iso: content iso, vztmpl -> iso"]]}' ]
+  [ "${lines[2]}" = "['proxmox storage nas-iso is dir -:-, not nfs 10.41.0.20:/mnt/tank/iso: cim does not change it (pvesm remove nas-iso, then apply)']" ]
+}
+
+# SG with the NAS as its one service, on the cluster (network.yml declares nothing), the cluster ok
+nas_site() {
+  rws_site
+  printf '{}\n' > "$SITES/sg/network.yml"
+  cat > "$SITES/sg/services.yml" <<'YML'
+nas:
+  kind: truenas
+  address: nas1
+  admin: {user: truenas_admin, password_file: ~/admin-password}
+  storage_address: 172.31.2.31
+  pool: {name: tank, layout: mirror, disks: [tank1, tank2]}
+YML
+  ok_record cluster cluster
+}
+
+@test "a service of a playbook kind: plan its check run's plan.json, apply its run, verify with cim_verify; no API token; destroy refused" {
+  nas_site
+  printf '%s\n' '{"lines": [["+", "pool tank: mirror of tank1, tank2 (what is on them is lost)"], ["+", "proxmox storage nas-iso: nfs 172.31.2.31:/mnt/tank/iso (iso)"], ["~", "nfs service: running"]], "notes": ["nfs share /mnt/tank/old is no longer declared: left as it is (cim takes no data away)"]}' > "$BATS_TEST_TMPDIR/plan.json"
+  export STUB_PLAY_PLAN="$BATS_TEST_TMPDIR/plan.json"
+  run "$CIM" kinds
+  [[ "$output" == *$'truenas\ta TrueNAS adopted through its API'* ]]
+  run "$CIM" service plan nas
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [ "${#PL[@]}" -eq 3 ]
+  [[ "${PL[0]}" == "+ service nas"*"pool tank: mirror of tank1, tank2 (what is on them is lost)" ]]
+  [[ "${PL[2]}" == "~ service nas"*"nfs service: running" ]]
+  [[ "$output" == *"Plan: 2 to create, 1 to change, 0 to destroy."* && "$output" == *"service nas: nfs share /mnt/tank/old is no longer declared"* ]]
+  grep -q "kinds/truenas/playbook.yml" "$HOME/ansible-run" && grep -qx 'ARG --check' "$HOME/ansible-run"
+  grep -qx "ARG entry_dir=$(STATE_SG)/runs/services/nas" "$HOME/ansible-run"
+  grep -qx "ARG secrets_dir=$(STATE_SG)/secrets/services/nas" "$HOME/ansible-run"
+  grep -qx "ARG cluster_file=$SITES/sg/cluster.yml" "$HOME/ansible-run"
+  [ "$(stat -c %a "$(STATE_SG)/secrets/services/nas")" = 700 ]
+  # the run directory: the entry, its address a host of the site, the storage network
+  [ "$(yq -p=json -r '.address' "$(STATE_SG)/runs/services/nas/entry.json")" = nas1 ]
+  [ "$(yq -p=json -r '.storage.cidr + " " + .hosts.nas1' "$(STATE_SG)/runs/services/nas/site.json")" = "172.31.2.0/24 172.31.1.31" ]
+  # apply: no API token asked for; recorded; what it publishes
+  run "$CIM" service apply nas -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! grep -qx 'ARG --check' "$HOME/ansible-run"
+  [[ "$output" == *"service nas"*" applied "* ]]
+  run --separate-stderr "$CIM" service list
+  [[ "$output" == *$'nas\tok\t-\ttruenas\t'* ]]
+  run "$CIM" service show nas --json
+  [ "$(yq -p=json -r '.outputs.storages | join(",")' <<< "$output")" = nas-backups,nas-iso ]
+  [[ "$(yq -p=json -r '.by_hand' <<< "$output")" == *"kinds/truenas/playbook.yml -e entry_dir="*"-e secrets_dir="* ]]
+  # verify: the same playbook, cim_verify
+  run "$CIM" service verify nas
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
+  # an edit: changed
+  yq -i '.nas.storage_address = "172.31.2.32"' "$SITES/sg/services.yml"
+  run --separate-stderr "$CIM" service list
+  [[ "$output" == *$'nas\tchanged\tcim service plan nas'* ]]
+  # a failed run: failed, its log said
+  STUB_RC=2 run "$CIM" service apply nas -y
+  [ "$status" -eq 2 ]
+  run --separate-stderr "$CIM" service list
+  [[ "$output" == *$'nas\tfailed\tcim service apply nas'* ]]
+  # destroy: refused, nothing run
+  rm -f "$HOME/ansible-run"
+  run "$CIM" service destroy nas
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"service nas is a truenas: cim does not destroy what it made (it holds data)"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+}
+
+@test "the gate: the services stand on the cluster when network.yml declares nothing; a network that declares something gates them" {
+  nas_site
+  printf 'qdevice: bp1\n' >> "$SITES/sg/cluster.yml"
+  run "$CIM" service apply nas -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"services is not applied: cluster, below it, is not all ok"* && "$output" == *"cluster changed: cim cluster plan"* ]]
+  ok_record cluster cluster
+  run "$CIM" service apply nas -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run --separate-stderr "$CIM" status
+  [[ "$output" == *$'services\tok'* ]]
+  # a router declared, not applied: it gates them
+  cat > "$SITES/sg/network.yml" <<'YML'
+router: {kind: vyos, image: {file_id: "local:import/v.qcow2"}, members: {vyos1: {node: node2}}}
+YML
+  run "$CIM" service apply nas -y
+  [ "$status" -eq 75 ]
+  [[ "$output" == *"services is not applied: network, below it, is not all ok"* && "$output" == *"network router pending"* ]]
 }
 
 @test "guard: no ssh-agent started by this run is left (every test's teardown stopped its own)" {

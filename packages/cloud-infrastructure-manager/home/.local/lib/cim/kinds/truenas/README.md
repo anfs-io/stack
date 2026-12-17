@@ -1,0 +1,50 @@
+# truenas (a service kind)
+
+A TrueNAS (25.04 or later; the lab's is 27.0, stack's `images/truenas`) adopted through its own
+API, the middleware's JSON-RPC 2.0 over a WebSocket (`wss://<address>/api/current`): its pool, a
+dataset and NFS share per share (open to the storage network alone), and each share as the
+cluster's Proxmox storage. A kind that is a playbook (`playbook.yml`; cim's `sh/play.sh`), not an
+OpenTofu module: there is no provider for TrueNAS's current API. `truenas.py` speaks it with
+Python's standard library (cim's venv, nothing added), as stack/pmm-installers' `truenas.py`
+speaks the installer's.
+
+```yaml
+# services.yml
+nas:
+  kind: truenas
+  address: 10.40.0.20              # its API and web UI (or its name in hosts.yml); port: 443
+  admin:
+    user: truenas_admin
+    password_file: ~/.local/state/pmm/installs/truenas/admin-password
+  storage_address: 10.41.0.20      # its leg on the storage network; storage_mac: that port's MAC
+  pool: {name: tank, layout: mirror, disks: [tank1, tank2]}   # by serial (pmm's: the disk's name) or name
+  shares:                          # the default: these two
+    backups: {content: [backup]}
+    iso: {content: [iso]}
+```
+
+| Step | What | Once it is so |
+|---|---|---|
+| the key | first contact logs in as `admin.user` with the password in `admin.password_file` (0600 or 0400, else refused), makes the API key `cim-<site>-<entry>` and keeps it in `~/.local/state/cim/sites/<site>/secrets/services/<entry>/api-key` (0600, the directory 0700); the NAS's certificate is pinned beside it (`cert-sha256`) | every run logs in with the key alone; the password file is not read again (it may go). A key the NAS no longer takes: the next apply makes one through the password |
+| the storage port | `storage_address/<storage_cidr's prefix>`, static, on the port `storage_mac` names, else the one physical port that is not the API's (`interface.update`, `commit` with a 60 s rollback, `checkin`) | |
+| the pool | `pool.create` (a job), `layout` of `disks`, only when the pool is missing and never from a disk another pool or the boot pool has | never changed or destroyed |
+| the shares | `<pool>/<share>` (`pool.dataset.create`), its NFS share: `networks: [storage_cidr]` (or the share's `networks:`), root mapped to root (Proxmox writes as root), enabled | a difference is put back; a share no longer declared is kept, and said |
+| NFS | bound to `storage_address`, started at boot, running (`service.control START`, else `service.start`) | |
+| the cluster's storage | through the first member in `cluster.yml`: `pvesm add nfs <entry>-<share> --server <storage_address> --export /mnt/<pool>/<share> --content <content>` (storage.cfg is the cluster's) | `content` set when it differs; a storage of that name that is another type, server or export is refused (pvesm cannot change those) |
+
+`cim service plan nas` is the playbook's check run: it logs in (the password, before the key) and
+reads, and each step it would take is a line. `apply` takes them; `verify` (`cim_verify=true`)
+fails on any step not so, and checks each storage active on every member
+(`pvesh get /nodes/<m>/storage/<id>/status`). `cim service show nas --json` publishes the address,
+the API, the version, the pool and the shares with their storages.
+
+Never in an output or a log: the password, the key. **Production** reads the admin's credential
+from the vault, not a file (anfs-92t8); until then `password_file` is the lab's way.
+
+**Destroy** is refused: the datasets hold the backups and ISOs. To take it out: remove the
+storages (`pvesm remove nas-backups nas-iso`), then the shares and datasets in TrueNAS's UI, then
+the entry.
+
+**Not proven on a real TrueNAS yet** (tests: a fake middleware, `tests/fake-truenas.py`): the
+method names and shapes are 27.0's documented API (api.truenas.com/v27.0); the first lab run is
+the proof, the storage port's `interface.update` payload above all.

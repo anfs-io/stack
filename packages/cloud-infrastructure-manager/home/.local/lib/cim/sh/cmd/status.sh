@@ -129,7 +129,8 @@ cmd_status() {
     if ! $below_ok && [[ "$L_STATUS" != ok && "$L_STATUS" != none ]]; then
       L_STATUS=blocked lnext="" lwhy=""
     fi
-    [[ "$L_STATUS" == ok ]] || below_ok=false
+    # an empty network is passed over: the services stand on the cluster then (cim_layer_below)
+    [[ "$L_STATUS" == ok || ( "$layer" == network && -z "${lines[*]}" && -z "$problem" ) ]] || below_ok=false
     [[ -n "$next" || -z "$lnext" ]] || { next="$lnext" why="$lwhy"; }
     rows+=("$layer"$'\x1f'"$L_STATUS"$'\x1f'"$summary"$'\x1f'"${lnext:--}")
     ! anfs_json_on || layers_json+="$(cim_status_layer_json "$layer" "$L_STATUS" "$summary" "$lnext" "$lwhy" "$L_COUNTS" "$L_ENTRIES")"$'\n'
