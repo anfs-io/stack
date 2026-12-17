@@ -6,7 +6,9 @@
 #
 #   bind slug=<name> redirect=<uri>[,<uri>...] [redirect=<uri>...]
 #             [redirect_regex=<pattern>...] [name=<display name>] [client_type=public]
-#             [host=<host>]
+#             [host=<host>] [user=<email>[,<email>...]...] [password=<password>]
+#             [group=<name>...]
+#   bind slug=<name> user=<email>[,<email>...] [password=<password>] [group=<name>...]
 #
 #   slug            required; the application slug and OIDC client_id (a DNS label:
 #                   lower-case letters, digits, '-')
@@ -19,7 +21,7 @@
 #                   ^) and hold no whitespace, quotes or control characters. The hook
 #                   anchors it: stored as ^(?:<pattern>)$ unless it already starts with ^
 #                   and ends with $ (authentik fullmatches anyway; the anchors make it
-#                   explicit). At least one redirect or redirect_regex is required
+#                   explicit). A client needs a redirect or redirect_regex (or both)
 #   name         display name of the application (default: slug)
 #   client_type  public (default; PKCE, no secret). confidential is not supported yet
 #   host         the host name or IP the browser and the app both reach authentik on
@@ -27,16 +29,41 @@
 #                the issuer (discovery's and the tokens' iss) from the request's Host, so
 #                the browser's authorize and the app's discovery/token/JWKS calls must use
 #                this same host, e.g. the server's IP for a browser on another machine
+#   user=<email>[,<email>...]
+#                users to seed: an email or a comma-separated list, repeatable. Each is
+#                created (username and email the address, name its local part) or
+#                updated (email, active, password), never deleted. With user=, the
+#                client's provider sends the email as the subject (sub_mode: user_email),
+#                so an iam link (issuer, email) matches; that stays on the client's
+#                blueprint for later binds without user=
+#   password=<password>
+#                the seeded users' password (default: authentik's bootstrap password,
+#                AUTHENTIK_BOOTSTRAP_PASSWORD as the worker has it). Sent to authentik on
+#                stdin, never printed; it is set only where it differs
+#   group=<name>
+#                a group (e.g. a tenant), repeatable, never split on commas: created if
+#                missing, and every user= user added to it (nobody is removed). The
+#                groups reach the tokens as the `groups` claim of the profile scope
+#                (authentik's own mapping), for a client that asks for `profile`
+#
+# Without redirect or redirect_regex, user= or group= is a directory-only bind (cnfs's
+# seed: slug=<slug> user=<emails>): it seeds the users and groups and leaves the client
+# alone, but for sub_mode, which it adds to the client's blueprint if one exists. It
+# prints no keys.
 #
 # Registers an OAuth2/OpenID client: writes the blueprint
 # ${PCM_VOLUMES_HOME}/authentik/blueprints/pcm-<slug>.yaml (/blueprints/custom in the
 # worker) and applies it synchronously with `ak apply_blueprint`. Re-running with the
 # same settings changes nothing; with different ones it updates the provider in place.
+# Users, passwords and group memberships go through `ak shell` (Django's models), not the
+# blueprint: a blueprint replaces a user's groups and re-hashes the password on every apply,
+# and neither is a no-op nor additive. Re-running changes nothing.
 #
 # Prints KEY=VALUE; pcm exports each to the dependent as PCM_AUTHENTIK_<KEY>:
 #   ISSUER       http://<host>:<AUTHENTIK_HTTP_PORT>/application/o/<slug>/
 #   CLIENT_ID    <slug>
 #   CLIENT_TYPE  public
+# (none in a directory-only bind)
 #
 # pcm runs it under varlock, which sets AUTHENTIK_* and PCM_VOLUMES_HOME from .env.schema.
 set -euo pipefail
@@ -44,18 +71,23 @@ set -euo pipefail
 port="${AUTHENTIK_HTTP_PORT:?not set; run via pcm (varlock resolves it from .env.schema)}"
 volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
 
-slug="" name="" client_type=public host=localhost
+slug="" name="" client_type=public host=localhost password="" password_given=false
 redirects=()
 regexes=()
+users=()
+groups=()
 for arg in "$@"; do
   case "$arg" in
     slug=*) slug="${arg#*=}" ;;
     name=*) name="${arg#*=}" ;;
     client_type=*) client_type="${arg#*=}" ;;
     host=*) host="${arg#*=}" ;;
-    redirect=*) IFS=, read -r -a more <<< "${arg#*=}"; redirects+=("${more[@]}") ;;
+    redirect=*) IFS=, read -r -a more <<< "${arg#*=}"; redirects+=(${more[@]+"${more[@]}"}) ;;
     redirect_regex=*) regexes+=("${arg#*=}") ;;
-    *) echo "bind: unknown setting '$arg'" >&2; exit 1 ;;
+    user=*) IFS=, read -r -a more <<< "${arg#*=}"; users+=(${more[@]+"${more[@]}"}) ;;
+    password=*) password="${arg#*=}"; password_given=true ;;
+    group=*) groups+=("${arg#*=}") ;;
+    *) echo "bind: unknown setting '${arg%%=*}'" >&2; exit 1 ;;
   esac
 done
 
@@ -68,18 +100,23 @@ if [[ ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
   echo "bind: invalid host '$host' (a host name or IPv4 address, no scheme or port)" >&2
   exit 1
 fi
+# A client (redirects given), or a directory-only bind (users or groups, no redirect)
+client=true
 if (( ${#redirects[@]} + ${#regexes[@]} == 0 )); then
-  echo "bind: redirect=<uri> or redirect_regex=<pattern> is required" >&2
-  exit 1
+  if (( ${#users[@]} + ${#groups[@]} == 0 )); then
+    echo "bind: redirect=<uri> or redirect_regex=<pattern> is required (or user=/group= alone, to seed users)" >&2
+    exit 1
+  fi
+  client=false
 fi
-for uri in "${redirects[@]}"; do
+for uri in ${redirects[@]+"${redirects[@]}"}; do
   if [[ ! "$uri" =~ ^https?://[^[:space:]\"\'\\]+$ ]]; then
     echo "bind: invalid redirect URI '$uri' (http(s)://, no spaces or quotes)" >&2
     exit 1
   fi
 done
 anchored=()
-for rx in "${regexes[@]}"; do
+for rx in ${regexes[@]+"${regexes[@]}"}; do
   # Backslashes are the point of a regex; quotes, whitespace and control characters never
   # belong in a redirect URI, and a literal scheme keeps it from matching another one
   if [[ "$rx" =~ [[:space:][:cntrl:]\"\'] || ! "$rx" =~ ^\^?https?:// ]]; then
@@ -101,6 +138,28 @@ case "$client_type" in
   confidential) echo "bind: client_type=confidential: not yet supported" >&2; exit 1 ;;
   *) echo "bind: invalid client_type '$client_type' (public|confidential)" >&2; exit 1 ;;
 esac
+# An address, no TLD needed (akadmin@localhost): one @, none of what breaks a list or a quote
+for email in ${users[@]+"${users[@]}"}; do
+  if [[ ! "$email" =~ ^[^@[:space:][:cntrl:]\"\'\\]+@[^@[:space:][:cntrl:]\"\'\\]+$ ]]; then
+    echo "bind: invalid user '$email' (an email address)" >&2
+    exit 1
+  fi
+done
+for group in ${groups[@]+"${groups[@]}"}; do
+  if [[ -z "$group" || "$group" =~ [[:cntrl:]] ]]; then
+    echo "bind: group= needs a name on a single line" >&2
+    exit 1
+  fi
+done
+# Never echo it: a password only says that it is wrong
+if $password_given && (( ${#users[@]} == 0 )); then
+  echo "bind: password= needs user=" >&2
+  exit 1
+fi
+if $password_given && [[ -z "$password" || "$password" =~ [[:cntrl:]] ]]; then
+  echo "bind: password= must be non-empty and a single line" >&2
+  exit 1
+fi
 
 container=$(podman ps \
   --filter "label=com.docker.compose.project=${PCM_PROJECT:-authentik}" \
@@ -128,7 +187,7 @@ ok = (
 print("PCM_READY" if ok else "PCM_WAITING")
 '
 for (( i = 0; ; i++ )); do
-  if podman exec "$container" ak shell -c "$ready_check" 2>/dev/null | grep -q '^PCM_READY$'; then
+  if grep -q '^PCM_READY$' <<< "$(podman exec "$container" ak shell -c "$ready_check" 2>/dev/null || true)"; then
     break
   fi
   if (( i >= 30 )); then
@@ -136,7 +195,7 @@ for (( i = 0; ; i++ )); do
     exit 1
   fi
   (( i == 0 )) && echo "bind: waiting for authentik's default blueprints" >&2
-  sleep 5
+  sleep "${PCM_AUTHENTIK_WAIT:-5}"
 done
 
 # A YAML double-quoted scalar
@@ -150,8 +209,49 @@ dir="${volumes}/authentik/blueprints"
 mkdir -p "$dir"
 tmp=$(mktemp "${dir}/.${file}.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-{
-  cat <<EOF
+
+# The email as the subject: asked for by user=, and kept once a client's blueprint has it
+sub_line='      sub_mode: user_email'
+email_sub=false
+if (( ${#users[@]} > 0 )) || grep -qxF "$sub_line" "${dir}/${file}" 2>/dev/null; then
+  email_sub=true
+fi
+
+# Moves $tmp into place unless it says what the file says already
+install_blueprint() {
+  chmod 644 "$tmp"
+  if cmp -s "$tmp" "${dir}/${file}"; then
+    echo "bind: blueprint ${file} unchanged" >&2
+  else
+    mv "$tmp" "${dir}/${file}"
+    echo "bind: wrote blueprint ${file} for ${PCM_DEPENDENT:-unknown}" >&2
+  fi
+}
+
+# Applied every time, so a fresh database (or an edit made in the UI) is put back. ak logs
+# every app it loads; show them only if the apply fails. apply_blueprint exits 0 even when
+# an entry fails to apply, so check the result
+apply_blueprint() {
+  local log check sub=""
+  if ! log=$(podman exec "$container" ak apply_blueprint "custom/${file}" 2>&1); then
+    printf '%s\n' "$log" >&2
+    echo "bind: applying ${file} failed" >&2
+    exit 1
+  fi
+  $email_sub && sub=", provider__oauth2provider__sub_mode='user_email'"
+  check="from authentik.core.models import Application
+print('PCM_OK' if Application.objects.filter(slug='${slug}', provider__oauth2provider__client_id='${slug}'${sub}).exists() else 'PCM_MISSING')"
+  if ! grep -q '^PCM_OK$' <<< "$(podman exec "$container" ak shell -c "$check" 2>/dev/null || true)"; then
+    printf '%s\n' "$log" >&2
+    echo "bind: applied ${file}, but application '${slug}' with its provider${sub:+ (sub_mode user_email)} is not there" >&2
+    exit 1
+  fi
+  echo "bind: applied ${file} (application and OAuth2 provider '${slug}'${sub:+, subject: the email})" >&2
+}
+
+if $client; then
+  {
+    cat <<EOF
 # Written by pcm's authentik bind hook for ${PCM_DEPENDENT:-unknown}; unbind removes it.
 version: 1
 metadata:
@@ -167,17 +267,20 @@ entries:
     attrs:
       name: $(yq_str "${name} (pcm ${slug})")
       client_type: ${client_type}
+EOF
+    $email_sub && printf '%s\n' "$sub_line"
+    cat <<EOF
       # Since 2026.x a provider allows only the grant types listed here (none by default)
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
 EOF
-  for uri in "${redirects[@]}"; do
-    printf '        - matching_mode: strict\n          url: %s\n' "$(yq_str "$uri")"
-  done
-  for rx in "${anchored[@]}"; do
-    printf '        - matching_mode: regex\n          url: %s\n' "$(yq_str "$rx")"
-  done
-  cat <<EOF
+    for uri in ${redirects[@]+"${redirects[@]}"}; do
+      printf '        - matching_mode: strict\n          url: %s\n' "$(yq_str "$uri")"
+    done
+    for rx in ${anchored[@]+"${anchored[@]}"}; do
+      printf '        - matching_mode: regex\n          url: %s\n' "$(yq_str "$rx")"
+    done
+    cat <<EOF
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
@@ -193,35 +296,106 @@ EOF
       provider: !KeyOf provider
       policy_engine_mode: any
 EOF
-} > "$tmp"
-chmod 644 "$tmp"
-
-if cmp -s "$tmp" "${dir}/${file}"; then
-  echo "bind: blueprint ${file} unchanged" >&2
-else
-  mv "$tmp" "${dir}/${file}"
-  echo "bind: wrote blueprint ${file} for ${PCM_DEPENDENT:-unknown}" >&2
+  } > "$tmp"
+  install_blueprint
+  apply_blueprint
+elif (( ${#users[@]} > 0 )); then
+  # Directory-only: the client keeps its redirects; only sub_mode is added to its blueprint
+  if [[ ! -f "${dir}/${file}" ]]; then
+    echo "bind: no client '${slug}' bound yet; its provider gets sub_mode user_email when bound with user=" >&2
+  else
+    if ! grep -qxF "$sub_line" "${dir}/${file}"; then
+      awk -v line="$sub_line" '{ print } /^      client_type: / && !done { print line; done = 1 }' \
+        "${dir}/${file}" > "$tmp"
+      grep -qxF "$sub_line" "$tmp" || { echo "bind: ${file} has no client_type line to put sub_mode after" >&2; exit 1; }
+      install_blueprint
+    fi
+    apply_blueprint
+  fi
 fi
 
-# Applied every time, so a fresh database (or an edit made in the UI) is put back
-# ak logs every app it loads; show them only if the apply fails
-if ! log=$(podman exec "$container" ak apply_blueprint "custom/${file}" 2>&1); then
-  printf '%s\n' "$log" >&2
-  echo "bind: applying ${file} failed" >&2
-  exit 1
+# Users and groups through Django's models: create or update, set a password only where it
+# differs, add memberships, never remove. The emails and groups go in the environment, the
+# password on stdin (never on a command line); without password= the worker's own
+# AUTHENTIK_BOOTSTRAP_PASSWORD is used.
+seed='
+import os, sys
+from django.db import transaction
+from authentik.core.models import Group, User
+emails = [e for e in os.environ.get("PCM_USERS", "").split("\n") if e]
+names = [g for g in os.environ.get("PCM_GROUPS", "").split("\n") if g]
+if os.environ.get("PCM_PASSWORD_STDIN") == "1":
+    password = sys.stdin.readline().rstrip("\n")
+else:
+    password = os.environ.get("AUTHENTIK_BOOTSTRAP_PASSWORD", "")
+n = dict(users_created=0, users_updated=0, users_unchanged=0, groups_created=0, members_added=0)
+if emails and not password:
+    print("PCM_ERROR no password: no password= and the worker has no AUTHENTIK_BOOTSTRAP_PASSWORD")
+else:
+    with transaction.atomic():
+        users = []
+        for email in emails:
+            user = User.objects.filter(username=email).first()
+            if user is None:
+                same = list(User.objects.filter(email__iexact=email)[:2])
+                user = same[0] if len(same) == 1 else None
+            if user is None:
+                user = User(username=email, email=email, name=email.split("@")[0], is_active=True)
+                user.set_password(password, signal=False)
+                user.save()
+                n["users_created"] += 1
+            else:
+                changed = []
+                if user.email != email:
+                    user.email = email
+                    changed.append("email")
+                if not user.is_active:
+                    user.is_active = True
+                    changed.append("is_active")
+                if not user.check_password(password):
+                    user.set_password(password)
+                    changed += ["password", "password_change_date"]
+                if changed:
+                    user.save(update_fields=changed)
+                    n["users_updated"] += 1
+                else:
+                    n["users_unchanged"] += 1
+            users.append(user)
+        for gname in names:
+            group, made = Group.objects.get_or_create(name=gname)
+            n["groups_created"] += int(made)
+            have = set(group.users.filter(pk__in=[u.pk for u in users]).values_list("pk", flat=True))
+            add = [u for u in users if u.pk not in have]
+            if add:
+                group.users.add(*add)
+                n["members_added"] += len(add)
+    print("PCM_SEEDED " + " ".join("%s=%d" % kv for kv in n.items()))
+'
+if (( ${#users[@]} + ${#groups[@]} > 0 )); then
+  env_users=$(printf '%s\n' ${users[@]+"${users[@]}"})
+  env_groups=$(printf '%s\n' ${groups[@]+"${groups[@]}"})
+  exec_args=(-i -e "PCM_USERS=${env_users}" -e "PCM_GROUPS=${env_groups}")
+  $password_given && exec_args+=(-e PCM_PASSWORD_STDIN=1)
+  # The output is authentik's banner and our one line; nothing in it holds the password
+  if ! out=$({ printf '%s\n' "$password" || true; } | podman exec "${exec_args[@]}" "$container" ak shell -c "$seed" 2>&1); then
+    printf '%s\n' "$out" >&2
+    echo "bind: seeding users and groups failed" >&2
+    exit 1
+  fi
+  result=$(printf '%s\n' "$out" | sed -n 's/^PCM_SEEDED //p' | tail -n1)
+  if [[ -z "$result" ]]; then
+    printf '%s\n' "$out" | grep -v '^PCM_ERROR' >&2 || true
+    printf '%s\n' "$out" | sed -n 's/^PCM_ERROR /bind: /p' >&2
+    echo "bind: seeding users and groups did not finish" >&2
+    exit 1
+  fi
+  echo "bind: users ${users[*]+${users[*]}}${groups[*]+; groups ${groups[*]}}: ${result}" >&2
 fi
-# apply_blueprint exits 0 even when an entry fails to apply, so check the result
-check="from authentik.core.models import Application
-print('PCM_OK' if Application.objects.filter(slug='${slug}', provider__oauth2provider__client_id='${slug}').exists() else 'PCM_MISSING')"
-if ! podman exec "$container" ak shell -c "$check" 2>/dev/null | grep -q '^PCM_OK$'; then
-  printf '%s\n' "$log" >&2
-  echo "bind: applied ${file}, but application '${slug}' with its provider is not there" >&2
-  exit 1
-fi
-echo "bind: applied ${file} (application and OAuth2 provider '${slug}')" >&2
 
-cat <<EOF
+if $client; then
+  cat <<EOF
 ISSUER=http://${host}:${port}/application/o/${slug}/
 CLIENT_ID=${slug}
 CLIENT_TYPE=${client_type}
 EOF
+fi

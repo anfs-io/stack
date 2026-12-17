@@ -75,8 +75,24 @@ x-pcm:
 | `name` | Display name, default the slug |
 | `client_type` | `public` (default: PKCE, no secret). `confidential` fails with "not yet supported" |
 | `host` | The host name or IPv4 address in the printed `ISSUER` (default `localhost`). Set it to the server's address when the browser is on another machine; the redirect URIs must say the same host |
+| `user` | Users to seed: an email, or a comma-separated list; repeat `user=` for more. Each is created (username and email the address, name its local part) or updated (email, active, password); never deleted, by `bind` or `unbind`. With `user=` the provider's subject is the email (`sub_mode: user_email`), so an iam link (issuer, email) matches; once a client's blueprint has it, later binds without `user=` keep it |
+| `password` | The `user=` users' password. Default: the bootstrap one, `AUTHENTIK_BOOTSTRAP_PASSWORD` as the worker has it. Sent to authentik on stdin, never printed or put on a command line; set only where it differs. (It is still in `pcm bind`'s own arguments: prefer the default) |
+| `group` | A group, e.g. a tenant; repeat `group=` for more (never split on commas). Created if missing; every `user=` user is added to it, nobody is removed. Groups reach the tokens as the `groups` claim of the `profile` scope (authentik's own mapping: `[g.name for g in request.user.groups.all()]`), in the ID token too (`include_claims_in_id_token`, on by default) |
 
-It prints, and pcm injects as `PCM_AUTHENTIK_<KEY>`:
+**Seeding users only.** Without `redirect`/`redirect_regex`, `user=` or `group=` alone is a
+directory-only bind, the call `cnfs seed` makes:
+
+```sh
+pcm bind authentik --as cnfs/shop slug=shop user=alice@example.test,bob@example.test
+pcm bind authentik --as lab/acme slug=shop user=alice@example.test group=acme
+```
+
+It seeds the users and groups and leaves the client as it is (its redirects stay), but for
+`sub_mode: user_email`, which it adds to the client's blueprint `pcm-<slug>.yaml` and applies,
+when that client is bound; with none bound yet it says so and seeds the users only. It prints
+no keys.
+
+It prints, and pcm injects as `PCM_AUTHENTIK_<KEY>` (a client bind only):
 
 | Key | Value |
 |---|---|
@@ -116,6 +132,14 @@ labelled `instantiate: "false"`, so the worker's file discovery leaves it alone 
 only the hooks apply it. Applying is idempotent; every `pcm up` re-applies it, which
 also puts back anything edited in the UI. `unbind` rewrites the file with
 `state: absent`, applies it, checks the app and provider are gone, then deletes it.
+
+Users, passwords and groups are not in the blueprint: a blueprint sets a user's groups (removing
+the others) and re-hashes the password on every apply, so it is neither additive nor a no-op.
+`bind` sets them through `ak shell` (authentik's Django models), in one transaction: a user found
+by username, else by its one user with that email, else created; a password set only when
+`check_password` says it differs; a group `get_or_create`d and the missing members added.
+Re-running changes nothing. Tests (podman stubbed, nothing started):
+`bats containers/authentik/tests/bind.bats </dev/null`.
 
 ### By hand
 
