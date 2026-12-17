@@ -15,7 +15,9 @@ for s in pve-cluster pvedaemon pveproxy pvestatd; do
 done
 v=$(pvesh get /version --output-format json 2>&1) && ok "the API answers: $v" || bad "pvesh get /version: $v"
 sudo -n -u "$u" sudo -n true && ok "$u has passwordless sudo" || bad "$u has no passwordless sudo"
-systemctl is-active --quiet qemu-guest-agent && ok "qemu-guest-agent is running" || bad "qemu-guest-agent is not running"
+# enabled, not running: a build's and a test's boots have no guest-agent channel (a machine's
+# `pmm up` gives one, org.qemu.guest_agent.0), and the unit starts only with its device
+systemctl is-enabled --quiet qemu-guest-agent && ok "qemu-guest-agent is enabled" || bad "qemu-guest-agent is not enabled"
 grep -rqs 'pve-no-subscription' /etc/apt/sources.list.d/ && ok "pve-no-subscription is enabled" || bad "no pve-no-subscription repository"
 ! grep -rqs 'enterprise.proxmox.com' /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null &&
   ok "the enterprise repositories are off" || bad "an enterprise repository is still enabled"

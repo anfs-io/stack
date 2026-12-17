@@ -2,7 +2,7 @@
 # hypervisor node for the three-node lab (README). pmm boots a derived ISO with answer.toml and
 # pmm's first-boot script embedded (proxmox-auto-install-assistant prepare-iso --fetch-from iso),
 # then this image's steps run as for any image. amd64 only, built on an amd64 Linux host with KVM.
-version: 0.1.0
+version: 0.1.1
 description: Proxmox VE 9 from Proxmox's ISO (automated installation); a lab node, amd64
 distro: proxmox
 arch: [amd64]
