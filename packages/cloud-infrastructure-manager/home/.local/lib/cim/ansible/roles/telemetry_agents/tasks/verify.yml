@@ -26,10 +26,18 @@
       register: telemetry_v_conf
       failed_when: false
 
+    - name: journal-upload not active yet (it retries until the site's telemetry listens; cim service apply telemetry)
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: systemd-journal-upload is {{ (telemetry_v_services.stdout_lines | default(['?', '?']))[1] | default('?') }}"
+      when: (telemetry_v_services.stdout_lines | default(['?', '?']))[1] | default('') != 'active'
+
     - name: The agents run, as the site's telemetry declares them
       ansible.builtin.assert:
         that:
-          - telemetry_v_services.stdout_lines | default([]) == ['active', 'active']
+          # node_exporter must run; journal-upload retries until the site's telemetry listens
+          # (applied after the hosts layer), so its state is the next task's warning and the
+          # telemetry service's verify (logs from each host) is what proves it
+          - (telemetry_v_services.stdout_lines | default([]))[0] | default('') == 'active'
           - telemetry_v_metrics.status | default(0) == 200
           - telemetry_v_url in (telemetry_v_conf.content | default('') | b64decode)
         fail_msg: >-

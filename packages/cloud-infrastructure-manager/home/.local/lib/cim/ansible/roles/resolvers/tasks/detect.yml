@@ -45,7 +45,7 @@
           os == 'proxmox' or not resolvers_d_file.stat.islnk | default(false)
           or 'systemd/resolve/' in resolvers_d_file.stat.lnk_target | default('')
         fail_msg: >-
-          {{ inventory_hostname }}: {{ resolvers_resolv_conf }} is a link to {{ resolvers_d_file.stat.lnk_target }},
+          {{ inventory_hostname }}: {{ resolvers_resolv_conf }} is a link to {{ resolvers_d_file.stat.lnk_target | default('') }},
           which cim does not manage (systemd-resolved's, dhcpcd's, or a plain file it does)
         quiet: true
 
