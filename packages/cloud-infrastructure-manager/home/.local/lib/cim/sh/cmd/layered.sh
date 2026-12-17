@@ -135,7 +135,8 @@ cim_plan_cluster() {
   local -a lines=("${PLAN_LINES[@]+"${PLAN_LINES[@]}"}") notes=("${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}")
   local a=$PLAN_ADD c=$PLAN_CHANGE d=$PLAN_DESTROY
   observed="$(cim_cluster_observed_file)"
-  rm -f "$observed" "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)" "$(cim_cluster_token_plan_file)"
+  rm -f "$observed" "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)" "$(cim_cluster_storage_file)" \
+    "$(cim_cluster_token_plan_file)"
   if ${CIM_PLAN_RUN:-true}; then
     log="$(cim_log_new plan-cluster)"
     CIM_LOG="$log" CIM_QUIET=true CIM_CHECK=true cim_playbook cluster plan-cluster -e "cluster_file=$SITE_CLUSTER" || rc=$?

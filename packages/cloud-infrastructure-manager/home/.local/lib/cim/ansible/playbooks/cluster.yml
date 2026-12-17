@@ -18,12 +18,15 @@
 #      notification webhook (backups, fencing, replication: VictoriaLogs), to the site's
 #      telemetry (services.yml's pcm-telemetry entry: cim_telemetry); a check run compares only
 #      (CIM_STATE/cluster/telemetry.json)
-#   7. on the same member: cim's own API token (cim@pve!cim, privilege-separated, the role cim on
+#   7. on the same member: the content types cim's kinds put on Proxmox's `local` storage
+#      (snippets, import), added to what it allows; the cluster's (/etc/pve/storage.cfg), so once
+#      for every node; a check run compares only (CIM_STATE/cluster/storage.json)
+#   8. on the same member: cim's own API token (cim@pve!cim, privilege-separated, the role cim on
 #      /), for the OpenTofu layers; its secret kept on the site host (secrets/cluster/
 #      proxmox-api-token, 0600), shown by Proxmox only when it is made; a check run compares only
 #      (CIM_STATE/cluster/token.json)
-#   8. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
-#      HA running; the metric server and the webhook as declared
+#   9. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
+#      HA running; the metric server and the webhook as declared; local allows snippets, import
 #
 # The NAS is a service (services.yml, kind truenas): its pool, shares and the cluster's storage
 # from them. To come, in this order: Debian -> Proxmox on the members, the QDevice, SDN's
@@ -165,6 +168,21 @@
       ansible.builtin.include_role:
         name: cluster
         tasks_from: telemetry
+      when:
+        - inventory_hostname == cluster_plan.via
+        - not ansible_check_mode or cluster_plan.state in ['matches', 'join']
+
+- name: The content types cim's kinds need on Proxmox's local storage, through one member
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  vars:
+    cluster_plan: "{{ hostvars['localhost'].cluster_plan }}"
+  tasks:
+    - name: local allows snippets and import (the cluster's storage.cfg)
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: storage
       when:
         - inventory_hostname == cluster_plan.via
         - not ansible_check_mode or cluster_plan.state in ['matches', 'join']

@@ -7,7 +7,8 @@
 # member: quorate, the cluster's name, every declared member in it and no other, each declared
 # link up to every other member (corosync-cfgtool -s); with replication or ha declared, each
 # member's replication jobs not failing, every declared guest replicated, HA running; Proxmox's
-# metric server and notification webhook as the site's telemetry declares them (cim's API token
+# metric server and notification webhook as the site's telemetry declares them; Proxmox's local
+# storage allowing the content cim's kinds put on it (snippets, import) (cim's API token
 # authenticating is checked by cim itself, after this play: sh/cluster.sh). A check run (cim cluster plan) skips the
 # members' checks: a cluster to be created is not there yet. To come: NAS storage on every node,
 # jumbo frames on the storage network, the KVMs and the boot media.
@@ -84,6 +85,16 @@
         tasks_from: telemetry
       vars:
         cluster_telemetry_verify: true
+      when:
+        - not ansible_check_mode
+        - inventory_hostname == cluster_declared.members[0]
+
+    - name: Proxmox's local storage allows what cim's kinds put on it (snippets, import)
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: storage
+      vars:
+        cluster_storage_verify: true
       when:
         - not ansible_check_mode
         - inventory_hostname == cluster_declared.members[0]

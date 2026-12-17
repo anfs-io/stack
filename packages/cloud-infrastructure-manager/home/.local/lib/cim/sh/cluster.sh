@@ -106,6 +106,12 @@ cim_cluster_telemetry_file() {
   printf '%s\n' "$SITE_STATE/cluster/telemetry.json"
 }
 
+# What the last check run found to do for Proxmox's local storage (the cluster role's
+# storage.yml): the content types cim's kinds need on it, {lines, notes} as guests.json's
+cim_cluster_storage_file() {
+  printf '%s\n' "$SITE_STATE/cluster/storage.json"
+}
+
 # What the last check run found to do for cim's own API token (the cluster role's token.yml):
 # {lines, notes} as guests.json's
 cim_cluster_token_plan_file() {
@@ -159,11 +165,12 @@ cim_cluster_token_verify() {
   return 1
 }
 
-# The guests' lines (cim_cluster_guests_file), the telemetry's (cim_cluster_telemetry_file) and
-# the API token's (cim_cluster_token_plan_file), added to PLAN_LINES, the counts and PLAN_NOTES
+# The guests' lines (cim_cluster_guests_file), the telemetry's (cim_cluster_telemetry_file), the
+# local storage's (cim_cluster_storage_file) and the API token's (cim_cluster_token_plan_file),
+# added to PLAN_LINES, the counts and PLAN_NOTES
 cim_cluster_plan_guests() {
   local f
-  for f in "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)" "$(cim_cluster_token_plan_file)"; do
+  for f in "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)" "$(cim_cluster_storage_file)" "$(cim_cluster_token_plan_file)"; do
     cim_cluster_plan_file "$f"
   done
 }

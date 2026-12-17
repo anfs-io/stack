@@ -8,6 +8,9 @@ and an OpenTelemetry metric server's create and set test the connection, a disab
 
   pvesh get|create|set|delete <path> [--<key> <value>]... [--output-format json]
 
+A storage's definition (the cluster role's storage.yml): /storage/<id>, get and set, in the
+state's "storage" (local made as a node has it, content iso,vztmpl,backup, when missing).
+
 And a node's DNS (the resolvers role): /nodes/<node>/dns, get and set, as Proxmox does it from
 and to resolv.conf, here $FAKE_PVESH_RESOLV (search, nameserver lines; set rewrites it whole).
 """
@@ -60,6 +63,8 @@ def main(argv):
     if path.startswith("/nodes/") and path.endswith("/dns"):
         return node_dns(verb, opts)
     s = load()
+    if path.startswith("/storage/"):
+        return storage(s, verb, path[len("/storage/"):], opts)
     coll = next((c for c in COLLECTIONS if path == c or path.startswith(c + "/")), None)
     if coll is None:
         print(f"no such path {path}", file=sys.stderr)
@@ -96,6 +101,24 @@ def main(argv):
         have.update(opts)
     elif verb == "delete":
         s[coll] = [x for x in items if x.get(key) != name]
+    with open(STATE, "w") as f:
+        json.dump(s, f, indent=1)
+    return 0
+
+
+def storage(s, verb, sid, opts):
+    stores = s.setdefault("storage", {})
+    stores.setdefault("local", {"storage": "local", "type": "dir", "path": "/var/lib/vz", "content": "iso,vztmpl,backup"})
+    have = stores.get(sid)
+    if have is None:
+        print(f"storage '{sid}' does not exist", file=sys.stderr)
+        return 2
+    if verb == "get":
+        print(json.dumps(have))
+        return 0
+    if verb != "set":
+        return 2
+    have.update(opts)
     with open(STATE, "w") as f:
         json.dump(s, f, indent=1)
     return 0

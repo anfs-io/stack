@@ -17,3 +17,9 @@ cluster_token_plan_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/clust
 # Where cim keeps that token's secret, on the site host (0600; tofu.sh reads it): none when cim
 # does not set CIM_STATE (a run by hand), and then the token is left alone
 cluster_token_file: "{{ (lookup('ansible.builtin.env', 'CIM_STATE') ~ '/secrets/cluster/proxmox-api-token') if lookup('ansible.builtin.env', 'CIM_STATE') | length > 0 else '' }}"
+# The storage cim's kinds put their files on (each member's cloud-init snippets; the router's
+# image, uploaded as import), and the content types it must allow beside its own (storage.yml)
+cluster_local_storage: local
+cluster_local_content: [snippets, import]
+# Where the play leaves what it found to do for that storage (storage.yml), beside guests.json
+cluster_storage_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/cluster/storage.json"

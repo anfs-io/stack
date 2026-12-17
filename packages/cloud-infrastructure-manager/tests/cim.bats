@@ -221,7 +221,7 @@ discover() {
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
 # and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
 # leaves $STUB_OBSERVED as what runs on the members, $STUB_GUESTS as the guests' plan,
-# $STUB_TELEMETRY as the telemetry's and $STUB_TOKEN as cim's API token's, when they are set; a kind's playbook's check run leaves
+# $STUB_TELEMETRY as the telemetry's, $STUB_STORAGE as the local storage's and $STUB_TOKEN as cim's API token's, when they are set; a kind's playbook's check run leaves
 # $STUB_PLAY_PLAN as its plan.json.
 stub_venv() {
   local bin="$XDG_DATA_HOME/cim/venv/bin"
@@ -249,6 +249,10 @@ fi
 # and for the site's telemetry (the metric server, the webhook): STUB_TELEMETRY
 if [ -n "${STUB_TELEMETRY:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
   mkdir -p "$CIM_STATE/cluster" && cp "$STUB_TELEMETRY" "$CIM_STATE/cluster/telemetry.json"
+fi
+# and for Proxmox's local storage: STUB_STORAGE
+if [ -n "${STUB_STORAGE:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
+  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_STORAGE" "$CIM_STATE/cluster/storage.json"
 fi
 # and for cim's API token: STUB_TOKEN
 if [ -n "${STUB_TOKEN:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
@@ -4390,6 +4394,68 @@ print(json.dumps([c[2] for c in r["run"]]), len(r["notes"]))'
   [ ! -e "$(STATE_SG)/cluster/telemetry.json" ]
 }
 
+@test "cluster plan: local storage's content types from the check run (anfs-gdchr); none to add, no line" {
+  telemetry_site
+  observed '{"state": "matches", "name": "rws-lab", "create": false, "join": [], "via": "node2", "differences": []}'
+  printf '%s\n' '{"lines": [["~", "storage local: content + snippets, import (iso,vztmpl,backup -> iso,vztmpl,backup,snippets,import)"]], "notes": []}' > "$BATS_TEST_TMPDIR/storage.json"
+  export STUB_STORAGE="$BATS_TEST_TMPDIR/storage.json"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [ "${#PL[@]}" -eq 1 ]
+  [[ "${PL[0]}" == "~ cluster"*"storage local: content + snippets, import (iso,vztmpl,backup -> iso,vztmpl,backup,snippets,import)" ]]
+  [[ "$output" == *"0 to create, 1 to change, 0 to destroy"* ]]
+  printf '%s\n' '{"lines": [], "notes": []}' > "$BATS_TEST_TMPDIR/storage.json"
+  run "$CIM" cluster plan
+  [[ "$output" == *"No changes."* ]]
+  # the play: once, through the plan's via (the cluster's storage.cfg), and in verify
+  [ "$(yq '.[] | select(.name | test("local storage")) | .tasks[0] | [.["ansible.builtin.include_role"].tasks_from, .when[0]] | join(" ")' "$CIM_LIB/ansible/playbooks/cluster.yml")" = "storage inventory_hostname == cluster_plan.via" ]
+  [ "$(yq '.[] | .tasks[]? | select(.name | test("local storage allows")) | .vars.cluster_storage_verify' "$CIM_LIB/ansible/playbooks/verify.yml")" = true ]
+}
+
+@test "the cluster's local storage tasks run: snippets and import added through fake pvesh, what it allows kept; then no change; verify; a check run sets nothing" {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/state/cluster"
+  ln -s "$BATS_TEST_DIRNAME/fake-pvesh.py" "$BATS_TEST_TMPDIR/bin/pvesh"
+  printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.include_role: {name: cluster, tasks_from: storage}\n' > "$BATS_TEST_TMPDIR/p.yml"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" ANSIBLE_ROLES_PATH="$ans/roles" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  export FAKE_PVESH_STATE="$BATS_TEST_TMPDIR/pvesh.json" CIM_STATE="$BATS_TEST_TMPDIR/state" PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  local -a argv=("$venv/bin/ansible-playbook" -i localhost, -e ansible_connection=local -e "ansible_python_interpreter=$venv/bin/python" "$BATS_TEST_TMPDIR/p.yml")
+  # a node's default: iso,vztmpl,backup
+  run "${argv[@]}" -e cluster_storage_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"storage local allows iso,vztmpl,backup, and cim's kinds need snippets, import"* ]]
+  run "${argv[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -o=json -r '.lines[0][0] + " " + .lines[0][1]' "$CIM_STATE/cluster/storage.json")" = "~ storage local: content + snippets, import (iso,vztmpl,backup -> iso,vztmpl,backup,snippets,import)" ]
+  ! grep -q '^set' "$FAKE_PVESH_STATE.calls"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c '^set /storage/local' "$FAKE_PVESH_STATE.calls")" -eq 1 ]
+  [ "$(yq -p=json -o=json -r '.storage.local.content' "$FAKE_PVESH_STATE")" = "iso,vztmpl,backup,snippets,import" ]
+  # again: nothing to do
+  : > "$FAKE_PVESH_STATE.calls"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"changed=0"* ]]
+  ! grep -q '^set' "$FAKE_PVESH_STATE.calls"
+  [ "$(yq -p=json -o=json -I0 '.lines' "$CIM_STATE/cluster/storage.json")" = '[]' ]
+  run "${argv[@]}" -e cluster_storage_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"storage local allows snippets, import"* ]]
+  # pve1's, set by hand in another order with more: kept as it is
+  yq -i -p=json -o=json '.storage.local.content = "import,iso,snippets,vztmpl,backup,rootdir"' "$FAKE_PVESH_STATE"
+  : > "$FAKE_PVESH_STATE.calls"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ]
+  ! grep -q '^set' "$FAKE_PVESH_STATE.calls"
+}
+
 @test "the hosts' telemetry agents: Debian's node_exporter on the target address, journal-upload to VictoriaLogs; checked by verify" {
   local s="$CIM_LIB/ansible/playbooks/site.yml" v="$CIM_LIB/ansible/playbooks/host-verify.yml" r="$CIM_LIB/ansible/roles/telemetry_agents"
   [ "$(yq '.[] | select(.name == "Telemetry agents") | [.hosts, .become, .roles[0]] | join(" ")' "$s")" = "debian:proxmox true telemetry_agents" ]
@@ -5240,8 +5306,9 @@ print([l for l in r["lines"] if l[0] == "~"][0][1])'
 
 @test "the cluster's play: cim's API token through one member, after the telemetry, before the checks; changed never in a check run; the secret never logged" {
   local p="$CIM_LIB/ansible/playbooks/cluster.yml" r="$CIM_LIB/ansible/roles/cluster/tasks/token.yml"
-  [ "$(yq '.[7].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = token ]
-  [ "$(yq '.[7].tasks[0].when[0]' "$p")" = "inventory_hostname == cluster_plan.via" ]
+  [ "$(yq '.[7].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = storage ]
+  [ "$(yq '.[8].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = token ]
+  [ "$(yq '.[8].tasks[0].when[0]' "$p")" = "inventory_hostname == cluster_plan.via" ]
   [ "$(yq '.[-1]["ansible.builtin.import_playbook"]' "$p")" = verify.yml ]
   # every task that changes a thing: not in a check run
   [ "$(yq '[.[] | select(.["ansible.builtin.command"] or .["ansible.builtin.file"] or .["ansible.builtin.copy"]) | select(.check_mode != false) | select([.when] | flatten | contains(["not ansible_check_mode"]) | not)] | length' "$r")" -eq 0 ]

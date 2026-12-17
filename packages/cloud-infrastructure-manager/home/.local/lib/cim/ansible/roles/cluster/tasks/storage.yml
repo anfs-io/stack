@@ -1,0 +1,72 @@
+# On one member of the running cluster (the plan's via): the content types cim's kinds put on
+# Proxmox's `local` storage, added to what it allows (anfs-gdchr). The OpenTofu kinds upload each
+# member's cloud-init user-data and network-config as snippets (vyos, router) and the router's
+# image as import (image.path; PVE 8.4+); a node's `local` allows neither by default
+# (iso,vztmpl,backup). `local` is a directory on each node (/var/lib/vz), but its definition, with
+# its content types, is the cluster's (/etc/pve/storage.cfg): once, for every node, never per host
+# (a node's own storage.cfg is replaced by the cluster's when it joins). Read, compared, left for
+# cim cluster plan (storage.json beside guests.json); then, not in a check run or a verify, set
+# (pvesh set /storage/local --content, what it allows kept). cluster_storage_verify: true fails
+# when it does not allow them.
+- name: Proxmox's local storage
+  ansible.builtin.command: pvesh get /storage/{{ cluster_local_storage }} --output-format json
+  register: cluster_s_get
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Against what cim's kinds need
+  ansible.builtin.set_fact:
+    cluster_s_have: "{{ cluster_s_content | split(',') | map('trim') | select | list }}"
+    cluster_s_missing: "{{ cluster_local_content | difference(cluster_s_content | split(',') | map('trim') | list) }}"
+  vars:
+    cluster_s_content: "{{ (cluster_s_get.stdout | from_json).content | default('') if cluster_s_get.rc == 0 else '' }}"
+
+- name: The plan's line
+  ansible.builtin.set_fact:
+    cluster_storage_plan:
+      lines: >-
+        {{ [] if cluster_s_get.rc != 0 or cluster_s_missing | length == 0
+           else [['~', 'storage ' ~ cluster_local_storage ~ ': content + ' ~ cluster_s_missing | join(', ')
+                  ~ ' (' ~ cluster_s_have | join(',') ~ ' -> ' ~ (cluster_s_have + cluster_s_missing) | join(',') ~ ')']] }}
+      notes: >-
+        {{ ['storage ' ~ cluster_local_storage ~ ': none in the cluster (pvesh get /storage/' ~ cluster_local_storage
+            ~ ' failed): the kinds\' snippets and images need ' ~ cluster_local_content | join(', ') ~ ' on a storage of the nodes']
+           if cluster_s_get.rc != 0 else [] }}
+
+- name: Leave it for cim cluster plan
+  ansible.builtin.copy:
+    dest: "{{ cluster_storage_file }}"
+    content: "{{ cluster_storage_plan | to_nice_json }}\n"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  when:
+    - lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
+    - not (cluster_storage_verify | default(false) | bool)
+
+- name: Say it
+  ansible.builtin.debug:
+    msg: "{{ (cluster_storage_plan.lines | map('join', ' ') | list + cluster_storage_plan.notes) or ['storage ' ~ cluster_local_storage ~ ' allows ' ~ cluster_local_content | join(', ')] }}"
+
+- name: Its content types, with what cim's kinds need (pvesh set /storage/local --content)
+  ansible.builtin.command:
+    argv: [pvesh, set, "/storage/{{ cluster_local_storage }}", --content, "{{ (cluster_s_have + cluster_s_missing) | join(',') }}"]
+  when:
+    - not ansible_check_mode
+    - not (cluster_storage_verify | default(false) | bool)
+    - cluster_s_get.rc == 0
+    - cluster_s_missing | length > 0
+
+- name: It allows them
+  ansible.builtin.assert:
+    that:
+      - cluster_s_get.rc == 0
+      - cluster_s_missing | length == 0
+    fail_msg: >-
+      storage {{ cluster_local_storage }} allows {{ cluster_s_have | join(',') or 'nothing (none in the cluster)' }}, and cim's kinds
+      need {{ cluster_local_content | join(', ') }} on it (their snippets and images): cim cluster apply
+    success_msg: "storage {{ cluster_local_storage }} allows {{ cluster_local_content | join(', ') }} (cim's kinds' snippets and images)"
+  when: cluster_storage_verify | default(false) | bool
