@@ -37,6 +37,8 @@ person deciding to scale up. core's `packages/anfs/tests/system.bats` checks it 
 beside core. The chorus *package* (`stack/chorus`, the tool, its guard and adapters) installs on
 its own and needs no bus; the chorus *stack* is the bus.
 
+`stacks/cim-lab` is a lab host's software (anfs-j0v8 G9): `stacks: [core/system]`, core/pmm, core/qemu, core/pmm-network, stack/pmm-installers, stack/cloud-infrastructure-manager, stack/fnox and the core/pmm-images skill.
+
 ## Tools shipped by packages
 
 A new tool starts from core's generator, `anfs tool new <name> --source stack`, and any tool is

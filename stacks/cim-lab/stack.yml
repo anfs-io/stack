@@ -1,0 +1,19 @@
+version: 0.1.0
+description: "A cim lab host: a site's metal as pmm machines (Proxmox nodes, TrueNAS), converged by cim"
+# The cim lab stack (anfs-j0v8, G9; accepted 2026-12-17). Install it on the host that runs a lab:
+# a cim site on virtual metal, its nodes pmm machines restored from the organization's repo. It
+# brings pmm and qemu (the machines), pmm-network (libvirt and dnsmasq: the lab's LAN; on Linux,
+# where the networks are real), pmm-installers (the installer kinds a node's image uses: TrueNAS),
+# cim (the layers, from network to services) and fnox (the site's secrets, from the vault). The
+# host needs KVM and nested virtualization for Proxmox nodes (pmm's `nested: true` says when it
+# has not). The pmm-images skill is for the agent that writes or changes the lab's images.
+# `anfs remove cim-lab` removes them again; the toolkit stays.
+stacks: [core/system]
+packages:
+  - core/pmm
+  - core/qemu
+  - core/pmm-network
+  - stack/pmm-installers
+  - stack/cloud-infrastructure-manager
+  - stack/fnox
+skills: [core/pmm-images]
