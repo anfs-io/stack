@@ -1,13 +1,80 @@
 # cim host verify / media verify, and the end of cim host apply: each host's checks for its role,
 # read-only; a host that passes them is online. Every check is reported; the run fails if one
-# is wrong. So far the boot media (the media role's verify task files): the backplane exports it
-# and the image holds what media apply put there; each PiKVM has it mounted and kvmd lists it.
-# The NAS's and the nodes' checks are to come: until then their configuration alone makes them
-# online.
+# is wrong. So far: each node runs the os hosts.yml declares, and a Proxmox node's services are
+# active and its API answers; the boot media (the media role's verify task files): the backplane
+# exports it and the image holds what media apply put there; each PiKVM has it mounted and kvmd
+# lists it. The NAS's checks are to come: until then its configuration alone makes it online.
+# Tagged by what they check (node, media): cim media verify runs the media's alone.
+- name: Each node, what it runs; a Proxmox node's services and API
+  hosts: node
+  become: true
+  gather_facts: false
+  tags: [node]
+  vars:
+    # pmxcfs (/etc/pve), the API's two daemons, the status daemon the UI and pvecm read
+    node_pve_services: [pve-cluster, pvedaemon, pveproxy, pvestatd]
+  tasks:
+    - name: Gather facts
+      ansible.builtin.setup:
+        gather_subset: [min]
+
+    - name: Find what it runs
+      ansible.builtin.stat:
+        path: /usr/bin/pveversion
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: node_v_pve
+
+    - name: It runs the os hosts.yml declares
+      ansible.builtin.assert:
+        that: node_v_os == os
+        fail_msg: "{{ inventory_hostname }} runs {{ node_v_os }}, and hosts.yml declares {{ os }}"
+        success_msg: "{{ inventory_hostname }} runs {{ os }}, as declared"
+      vars:
+        node_v_os: "{{ 'proxmox' if node_v_pve.stat.exists else (ansible_facts['distribution'] | lower) }}"
+
+    - name: Proxmox's services
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-active'] + node_pve_services }}"
+      register: node_v_services
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: os == 'proxmox'
+
+    - name: The API, here (a 401 without a ticket is an answer)
+      ansible.builtin.uri:
+        url: https://127.0.0.1:8006/api2/json/version
+        validate_certs: false
+        status_code: [200, 401]
+        timeout: 10
+      register: node_v_api
+      failed_when: false
+      check_mode: false
+      when: os == 'proxmox'
+
+    - name: Proxmox's services are active and its API answers
+      ansible.builtin.assert:
+        that:
+          - node_v_down | length == 0
+          - node_v_api.status | default(-1) in [200, 401]
+        fail_msg: >-
+          {{ inventory_hostname }}:{{ (' not active: ' ~ node_v_down | join(', ')) if node_v_down else '' }}{{
+          (' the API (https://' ~ target_ip ~ ':8006) does not answer: ' ~ (node_v_api.msg | default(node_v_api.status | default('-'))))
+          if node_v_api.status | default(-1) not in [200, 401] else '' }}
+        success_msg: "{{ inventory_hostname }}: {{ node_pve_services | join(', ') }} active, the API answers"
+      vars:
+        node_v_down: >-
+          {{ node_pve_services | zip(node_v_services.stdout_lines | default([]) + [''] * node_pve_services | length)
+             | rejectattr('1', 'equalto', 'active') | map(attribute='0') | list }}
+      when: os == 'proxmox'
+
 - name: The boot media, the backplane's side
   hosts: backplane
   become: true
   gather_facts: false
+  tags: [media]
   tasks:
     - name: The backplane's side
       ansible.builtin.include_role:
@@ -17,6 +84,7 @@
 - name: The boot media, each PiKVM's side
   hosts: pikvm
   gather_facts: false
+  tags: [media]
   tasks:
     - name: The PiKVM's side
       ansible.builtin.include_role:

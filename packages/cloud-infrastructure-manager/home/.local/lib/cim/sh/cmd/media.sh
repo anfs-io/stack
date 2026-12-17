@@ -96,7 +96,7 @@ cmd_media_verify() {
   cim_site_has_backplane || anfs_die "$SITE_NAME defines no backplane (cim device define <ip> --role backplane)"
   cim_ansible_ready
   cim_discover_ensure
-  CIM_RECORD=verify CIM_BECOME=true cim_playbook host-verify media-verify
+  CIM_RECORD=verify CIM_BECOME=true cim_playbook host-verify media-verify --tags media
 }
 
 # Present the image to a node through the site's PiKVM, or take it away

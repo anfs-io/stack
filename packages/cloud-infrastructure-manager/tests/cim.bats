@@ -2291,6 +2291,41 @@ EOF
   [ "$status" -eq 0 ]
   grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
   ! grep -q -- '--check' "$HOME/ansible-run"
+  # the media's checks alone, not the nodes'
+  grep -qx 'ARG --tags' "$HOME/ansible-run" && grep -qx 'ARG media' "$HOME/ansible-run"
+}
+
+@test "host-verify.yml: each node runs its declared os; a Proxmox node's services active and its API answering" {
+  local p="$CIM_LIB/ansible/playbooks/host-verify.yml"
+  [ "$(yq '.[0].hosts' "$p")" = node ]
+  [ "$(yq -o json -I0 '.[0].tags' "$p")" = '["node"]' ]
+  [ "$(yq -o json -I0 '.[0].vars.node_pve_services' "$p")" = '["pve-cluster","pvedaemon","pveproxy","pvestatd"]' ]
+  [ "$(yq '.[0].tasks[] | select(has("ansible.builtin.uri")) | .["ansible.builtin.uri"].url' "$p")" = "https://127.0.0.1:8006/api2/json/version" ]
+  [ "$(yq '[.[0].tasks[] | select(.when == "os == '"'"'proxmox'"'"'")] | length' "$p")" -eq 3 ]
+  [ "$(yq '[.[] | select(.tags[0] == "media")] | length' "$p")" -eq 2 ]
+}
+
+@test "host-verify.yml runs: a node running its declared os passes, another os is said (real Ansible, this machine as the node)" {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  mkdir -p "$HOME/inv"
+  cp "$CIM_LIB/skel/site/inventory/zz-groups.yml" "$HOME/inv/"
+  os="$(. /etc/os-release && echo "$ID")"
+  printf 'all:\n  hosts:\n    node2: {role: node, os: %s, target_ip: 127.0.0.1}\n' "$os" > "$HOME/inv/hosts.yml"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1
+  local -a argv=("$venv/bin/ansible-playbook" -i "$HOME/inv" "$ans/playbooks/host-verify.yml" --tags node
+    -e ansible_connection=local -e ansible_become=false -e "ansible_python_interpreter=$(command -v python3)")
+  run "${argv[@]}"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"node2 runs $os, as declared"* ]]
+  # declared proxmox, running Debian: said, and the run fails
+  printf 'all:\n  hosts:\n    node2: {role: node, os: proxmox, target_ip: 127.0.0.1}\n' > "$HOME/inv/hosts.yml"
+  run "${argv[@]}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"node2 runs $os, and hosts.yml declares proxmox"* ]]
 }
 
 @test "media list, add, rm: the site's media list in group_vars/backplane.yml, and whether it is on the image" {
