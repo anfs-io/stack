@@ -76,7 +76,7 @@ x-pcm:
 | `redirect_regex` | Regex redirect URI(s) (`matching_mode: regex`), e.g. one for every tenant subdomain: `http://[a-z0-9-]+\.localhost:3000/auth/callback` (escape the dots). Repeat `redirect_regex=` for several; it is never split on commas. Must start with `http://` or `https://` (after an optional `^`), no whitespace, quotes or control characters. **Anchored by the hook**: stored as `^(?:<pattern>)$` unless it already starts with `^` and ends with `$` (authentik `fullmatch`es anyway). At least one `redirect` or `redirect_regex` is required; both combine |
 | `name` | Display name, default the slug |
 | `client_type` | `public` (default: PKCE, no secret) or `confidential` (a server-side app such as the tenant console: a client secret, and PKCE when the app sends it). The secret is generated on the first confidential bind (512 random bits, hex) and kept in the client's blueprint, so every later bind, cnfs's directory-only one included, prints the same; a bind back to `public` drops it, and a later confidential bind makes a new one. Needs a redirect (a client bind) |
-| `host` | The host name or IPv4 address in the printed `ISSUER` (default `localhost`). Set it to the server's address when the browser is on another machine; the redirect URIs must say the same host |
+| `host` | The host name or IPv4 address in the printed `ISSUER` (default: the issuer is `AUTHENTIK_WEB__BASE_URL`'s, `http://localhost:9000` on a dev host). Set it to the server's address when the browser is on another machine; the redirect URIs must say the same host |
 | `user` | Users to seed: an email, or a comma-separated list; repeat `user=` for more. Each is created (username and email the address, name its local part) or updated (email, active, password); never deleted, by `bind` or `unbind`. With `user=` the provider's subject is the email (`sub_mode: user_email`), so an iam link (issuer, email) matches; once a client's blueprint has it, later binds without `user=` keep it |
 | `password` | The `user=` users' password. Default: the bootstrap one, `AUTHENTIK_BOOTSTRAP_PASSWORD` as the worker has it. Sent to authentik on stdin, never printed or put on a command line; set only where it differs. (It is still in `pcm bind`'s own arguments: prefer the default) |
 | `group` | A group, e.g. a tenant; repeat `group=` for more (never split on commas). Created if missing; every `user=` user is added to it, nobody is removed. Groups reach the tokens as the `groups` claim of the `profile` scope (authentik's own mapping: `[g.name for g in request.user.groups.all()]`), in the ID token too (`include_claims_in_id_token`, on by default) |
@@ -98,13 +98,13 @@ It prints, and pcm injects as `PCM_AUTHENTIK_<KEY>` (a client bind only):
 
 | Key | Value |
 |---|---|
-| `ISSUER` | `http://<host>:${AUTHENTIK_HTTP_PORT}/application/o/<slug>/` (`host` default `localhost`) |
+| `ISSUER` | `<AUTHENTIK_WEB__BASE_URL>/application/o/<slug>/`; with `host=`, `http://<host>:${AUTHENTIK_HTTP_PORT}/application/o/<slug>/` |
 | `CLIENT_ID` | `<slug>` |
 | `CLIENT_TYPE` | `public` or `confidential` |
 | `CLIENT_SECRET` | The client secret (confidential only). A secret: `pcm bind` logs only key names; keep it out of logs and git |
 
-The issuer is `localhost` unless `host=` says otherwise: the intended consumer is an
-app run on the host (e.g. a Rails dev server). authentik derives the issuer (in
+The issuer is the Base URL's (`AUTHENTIK_WEB__BASE_URL`: `http://localhost:9000` on a dev host,
+the site's on a site) unless `host=` says otherwise. authentik derives the issuer (in
 discovery and in the tokens' `iss`) from the request's `Host`, on 2026.11 too (the Base URL
 does not fix it: checked 2026-12-18, discovery on `127.0.0.1` says `http://127.0.0.1:9000/...`), so the browser (authorize)
 and the app's back channel (discovery, token, JWKS) must reach authentik on the same
@@ -137,7 +137,10 @@ default invalidation flow, the openid/email/profile scopes, grant types
 labelled `instantiate: "false"`, so the worker's file discovery leaves it alone and
 only the hooks apply it. Applying is idempotent; every `pcm up` re-applies it, which
 also puts back anything edited in the UI. `unbind` rewrites the file with
-`state: absent`, applies it, checks the app and provider are gone, then deletes it.
+`state: absent`, applies it, checks the app and provider are gone, then deletes it. **Users stay:** `unbind` removes the
+application and its provider only; the users and groups `bind` seeded are site data and are
+kept (it says so: `unbind: user ada@example.test kept`, for each `user=` it is given). Remove a
+user in authentik (Directory > Users, or the API).
 
 Users, passwords and groups are not in the blueprint: a blueprint sets a user's groups (removing
 the others) and re-hashes the password on every apply, so it is neither additive nor a no-op.

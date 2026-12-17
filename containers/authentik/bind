@@ -29,7 +29,8 @@
 #                blueprint, so every later bind prints the same one; a bind back to public
 #                drops it, and a later confidential bind makes a new one
 #   host         the host name or IP the browser and the app both reach authentik on
-#                (default localhost); only the printed ISSUER uses it. authentik derives
+#                (default: the issuer is AUTHENTIK_WEB__BASE_URL's, http://localhost:<port>
+#                on a dev host); only the printed ISSUER uses it. authentik derives
 #                the issuer (discovery's and the tokens' iss) from the request's Host, so
 #                the browser's authorize and the app's discovery/token/JWKS calls must use
 #                this same host, e.g. the server's IP for a browser on another machine
@@ -64,7 +65,8 @@
 # and neither is a no-op nor additive. Re-running changes nothing.
 #
 # Prints KEY=VALUE; pcm exports each to the dependent as PCM_AUTHENTIK_<KEY>:
-#   ISSUER       http://<host>:<AUTHENTIK_HTTP_PORT>/application/o/<slug>/
+#   ISSUER       <AUTHENTIK_WEB__BASE_URL>/application/o/<slug>/, or with host=
+#                http://<host>:<AUTHENTIK_HTTP_PORT>/application/o/<slug>/
 #   CLIENT_ID    <slug>
 #   CLIENT_TYPE  public or confidential
 #   CLIENT_SECRET  the client secret (confidential only; a secret: pcm logs only key names)
@@ -76,7 +78,7 @@ set -euo pipefail
 port="${AUTHENTIK_HTTP_PORT:?not set; run via pcm (varlock resolves it from .env.schema)}"
 volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
 
-slug="" name="" client_type=public host=localhost password="" password_given=false
+slug="" name="" client_type=public host="" password="" password_given=false
 redirects=()
 regexes=()
 users=()
@@ -101,7 +103,7 @@ if [[ ! "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
   exit 1
 fi
 # A DNS name or an IPv4 address: no scheme, port or path
-if [[ ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+if [[ -n "$host" && ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
   echo "bind: invalid host '$host' (a host name or IPv4 address, no scheme or port)" >&2
   exit 1
 fi
@@ -434,9 +436,16 @@ if (( ${#users[@]} + ${#groups[@]} > 0 )); then
   echo "bind: users ${users[*]+${users[*]}}${groups[*]+; groups ${groups[*]}}: ${result}" >&2
 fi
 
+# The issuer: host='s, else the Base URL's (the URL the browser reaches authentik on)
+if [[ -n "$host" ]]; then
+  issuer_base="http://${host}:${port}"
+else
+  issuer_base="${AUTHENTIK_WEB__BASE_URL:-http://localhost:${port}}"
+  issuer_base="${issuer_base%/}"
+fi
 if $client; then
   cat <<EOF
-ISSUER=http://${host}:${port}/application/o/${slug}/
+ISSUER=${issuer_base}/application/o/${slug}/
 CLIENT_ID=${slug}
 CLIENT_TYPE=${client_type}
 EOF

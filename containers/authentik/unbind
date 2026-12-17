@@ -10,6 +10,7 @@
 # Takes bind's settings; only slug matters. Deletes the application and the OAuth2
 # provider bind registered for it (by applying pcm-<slug>.yaml rewritten with
 # state: absent), then removes the blueprint file. Idempotent: nothing there, nothing done.
+# The users and groups bind seeded are site data: kept, and said so on stderr.
 #
 # pcm runs it under varlock, which sets PCM_VOLUMES_HOME from .env.schema.
 set -euo pipefail
@@ -17,11 +18,14 @@ set -euo pipefail
 volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
 
 slug=""
+users=()
 for arg in "$@"; do
   case "$arg" in
     slug=*) slug="${arg#*=}" ;;
     redirect=* | redirect_regex=* | name=* | client_type=* | host=*) ;;
-    user=* | password=* | group=*) ;;  # bind's seeding keys: users and groups are never removed
+    # bind's seeding keys: users and groups are site data, never removed (said below)
+    user=*) IFS=, read -r -a more <<< "${arg#*=}"; users+=(${more[@]+"${more[@]}"}) ;;
+    password=* | group=*) ;;
     *) echo "unbind: unknown setting '$arg'" >&2; exit 1 ;;
   esac
 done
@@ -84,3 +88,5 @@ if ! podman exec "$container" ak shell -c "$check" 2>/dev/null | grep -q '^PCM_G
 fi
 as_owner rm -f "${dir}/${file}"
 echo "unbind: removed application and OAuth2 provider '${slug}' for ${PCM_DEPENDENT:-unknown}" >&2
+for u in ${users[@]+"${users[@]}"}; do echo "unbind: user ${u} kept (users are site data: unbind never removes them)" >&2; done
+(( ${#users[@]} > 0 )) || echo "unbind: users and groups bind seeded, if any, kept (unbind never removes them)" >&2

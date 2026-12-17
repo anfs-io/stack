@@ -13,7 +13,7 @@ setup() {
   mkdir -p "$T/bin" "$T/vol"
   export AUTHENTIK_HTTP_PORT=9000 PCM_VOLUMES_HOME="$T/vol" PCM_PROJECT=authentik
   export PCM_DEPENDENT=test PCM_AUTHENTIK_WAIT=0 STUB_DIR="$T"
-  unset STUB_NO_WORKER STUB_SEED_ERROR STUB_LINUX AUTHENTIK_BOOTSTRAP_PASSWORD
+  unset STUB_NO_WORKER STUB_SEED_ERROR STUB_LINUX AUTHENTIK_BOOTSTRAP_PASSWORD AUTHENTIK_WEB__BASE_URL
   BP="$T/vol/authentik/blueprints/pcm-shop.yaml"
   cat > "$T/bin/podman" <<'STUB'
 #!/usr/bin/env bash
@@ -213,6 +213,25 @@ bind() { "$DEF/bind" "$@"; }
   chmod 755 "$T/vol/authentik/blueprints"
 }
 
+@test "ISSUER: the Base URL's without host=, host='s with it" {
+  run --separate-stderr env AUTHENTIK_WEB__BASE_URL=http://10.40.0.1:9000/ "$DEF/bind" slug=shop redirect=http://10.40.0.1:3000/cb
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ISSUER=http://10.40.0.1:9000/application/o/shop/"* ]]
+  run --separate-stderr env AUTHENTIK_WEB__BASE_URL=https://id.example.test "$DEF/bind" slug=shop redirect=https://app.example.test/cb host=172.31.16.185
+  [[ "$output" == *"ISSUER=http://172.31.16.185:9000/application/o/shop/"* ]]
+  run --separate-stderr bind slug=shop redirect=http://localhost:3000/cb
+  [[ "$output" == *"ISSUER=http://localhost:9000/application/o/shop/"* ]]
+}
+
+@test "unbind keeps the seeded users and says so" {
+  printf '#!/usr/bin/env bash\ncase "$1" in ps) echo w ;; exec) [[ "$*" == *PCM_GONE* ]] && echo PCM_GONE ;; esac; exit 0\n' > "$T/bin/podman"
+  run --separate-stderr "$DEF/unbind" slug=shop user=ada@x.test,bo@x.test group=acme
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"user ada@x.test kept"* && "$stderr" == *"user bo@x.test kept"* ]]
+  run --separate-stderr "$DEF/unbind" slug=shop
+  [[ "$stderr" == *"users and groups bind seeded, if any, kept"* ]]
+}
+
 @test "settings are checked" {
   run bind slug=shop redirect=http://localhost:3000/cb client_type=secret
   [ "$status" -eq 1 ]; [[ "$output" == *"invalid client_type 'secret'"* ]]
@@ -255,6 +274,7 @@ bind() { "$DEF/bind" "$@"; }
 }
 
 @test "unbind takes bind's seeding keys (a depends_on map with user: is removable)" {
-  run bash -c "grep -q 'user=\* | password=\* | group=\*' '$BATS_TEST_DIRNAME/../unbind'"
+  printf '#!/usr/bin/env bash\ncase "$1" in ps) echo w ;; exec) [[ "$*" == *PCM_GONE* ]] && echo PCM_GONE ;; esac; exit 0\n' > "$T/bin/podman"
+  run "$DEF/unbind" slug=shop user=a@x.test password=pw group=acme
   [ "$status" -eq 0 ]
 }
