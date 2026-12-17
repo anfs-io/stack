@@ -40,6 +40,11 @@ project networks, `mgmt` (API, ssh, vmbr0 and the guests' bridge, NAT out) and `
 link0, Ceph's cluster network), each with nested virtualization and an empty disk for a Ceph OSD.
 About 21 GB of RAM with Ceph; one 32 GB SSD host.
 
+The host needs `core/pmm-network` (the lab's networks) and its user in the `libvirt` and `kvm`
+groups **in the session that runs pmm**: log in again after the package adds them (`id -nG`).
+`sg`/`newgrp` are no substitute: with libvirt as the primary group rootless podman's uid
+mapping refuses it.
+
 ```yaml
 # pmm.yml
 name: pve
