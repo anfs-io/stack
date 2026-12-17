@@ -1,6 +1,6 @@
 # stack
 
-The anfs-io definitions (one item each of the catalog, by kind: packages (ppm), containers (pcm), images and machine sizes (pmm), skills (psm), stacks (anfs)), in one anfs source. The toolkit and
+The anfs-io definitions (one item each of the catalog, by kind: packages (ppm), containers (pcm), images (pmm, builds them), machine sizes (pmm), skills (psm), stacks (anfs)), in one anfs source. The toolkit and
 its conventions are in the `core` source (anfs-io/system): read its AGENTS.md for how packages,
 layering, hooks and declared software work.
 
@@ -10,7 +10,7 @@ layering, hooks and declared software work.
 packages/<name>/     package.yml (required), optional install.sh and home/ (stowed to $HOME)
 containers/<name>/   pcm
 machines/sizes.yml   pmm: the standard machine sizes (small, medium, large, xlarge)
-machines/images/<name>/  pmm: VM images (app-host, rails-dev, solana-dev; moving to images/, a kind of its own)
+images/<name>/       pmm: VM images (app-host, rails-dev, solana-dev), a kind of its own
 skills/<name>/       psm
 isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
 stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and stack/chorus)
