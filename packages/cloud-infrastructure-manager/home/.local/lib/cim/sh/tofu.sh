@@ -90,7 +90,8 @@ provider "proxmox" {
   # The cluster address (the node block's .x0, keepalived) unless site.yml says otherwise
   endpoint = coalesce(var.proxmox.endpoint, "https://\${cidrhost(var.site.lan.cidr, var.site.ip_blocks["node"][0])}:8006/")
   insecure = var.proxmox.insecure
-  # The API token is PROXMOX_VE_API_TOKEN, which cim sets from CIM_PROXMOX_API_TOKEN for the run.
+  # The API token is PROXMOX_VE_API_TOKEN, which cim sets for the run: CIM_PROXMOX_API_TOKEN, else
+  # the cluster layer's own (secrets/cluster/proxmox-api-token).
   # Uploads (the members' cloud-init) go over ssh, through the site's agent: the site key alone.
   ssh {
     agent    = true
@@ -163,10 +164,17 @@ cim_tofu_init() {
     || anfs_die "init failed for $1/$2: $(anfs_display "$LAST_LOG")"
 }
 
-# The API token, for the provider. A secret: from the environment only (fnox), never a file.
+# The API token, for the provider: CIM_PROXMOX_API_TOKEN from the environment (fnox, in
+# production) wins; else the one the cluster layer makes and keeps (cim_cluster_token_file); else
+# 69, naming cim cluster apply
 cim_tofu_require_token() {
-  [[ -n "${CIM_PROXMOX_API_TOKEN:-}" ]] \
-    || anfs_fail 69 "CIM_PROXMOX_API_TOKEN is not set: the cluster's API token for cim (user@realm!name=secret), from fnox in the site's directory"
+  local f
+  if [[ -z "${CIM_PROXMOX_API_TOKEN:-}" ]]; then
+    f="$(cim_cluster_token_file)"
+    [[ -s "$f" ]] \
+      || anfs_fail 69 "no API token for the cluster: cim cluster apply makes cim's own ($(anfs_display "$f")), or set CIM_PROXMOX_API_TOKEN (user@realm!name=secret, fnox)"
+    CIM_PROXMOX_API_TOKEN="$(head -n1 "$f")"
+  fi
   export PROXMOX_VE_API_TOKEN="$CIM_PROXMOX_API_TOKEN"
 }
 

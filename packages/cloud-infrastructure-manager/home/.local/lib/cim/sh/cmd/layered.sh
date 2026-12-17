@@ -118,7 +118,7 @@ cim_plan_cluster() {
   local -a lines=("${PLAN_LINES[@]+"${PLAN_LINES[@]}"}") notes=("${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}")
   local a=$PLAN_ADD c=$PLAN_CHANGE d=$PLAN_DESTROY
   observed="$(cim_cluster_observed_file)"
-  rm -f "$observed" "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)"
+  rm -f "$observed" "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)" "$(cim_cluster_token_plan_file)"
   if ${CIM_PLAN_RUN:-true}; then
     log="$(cim_log_new plan-cluster)"
     CIM_LOG="$log" CIM_QUIET=true CIM_CHECK=true cim_playbook cluster plan-cluster -e "cluster_file=$SITE_CLUSTER" || rc=$?
@@ -440,6 +440,8 @@ cim_verify_layer() {
         cim_ansible_ready
         cim_discover_ensure
         cim_playbook verify verify-cluster -e "cluster_file=$SITE_CLUSTER" || r=$?
+        # and cim's API token authenticates, from here, as the OpenTofu layers use it
+        cim_cluster_token_verify || r=1
       else
         # read-only and here: no key needed, so it runs on a site not bootstrapped yet too
         cim_ansible_require
@@ -604,8 +606,8 @@ cim_show_entry() {
       anfs_block --label "By hand (add --check --diff for its plan)" by_hand "$(cim_play_line "$layer" "$name")"
     else
       cim_tofu_cmd
-      anfs_block --label "By hand (where CIM_PROXMOX_API_TOKEN is set)" by_hand \
-        "PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
+      anfs_block --label "By hand (the token: CIM_PROXMOX_API_TOKEN, else cim's own)" by_hand \
+        "PROXMOX_VE_API_TOKEN=\${CIM_PROXMOX_API_TOKEN:-\$(cat $(anfs_display "$(cim_cluster_token_file)"))} ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
     fi
     [[ -z "$outputs" ]] || anfs_block outputs "$outputs" --json
   fi

@@ -87,6 +87,23 @@ host that is a site resolver are left, and said. `cim host plan` names the tasks
 (roles/apt_refresh) fails when it fails: `apt update failed: <its first error>`, or no lists
 (Proxmox's enterprise repository aside).
 
+**cim's API token** is the cluster layer's, made through the first member (pveum): the user
+`cim@pve` (the pve realm: no Linux account), the role `cim` on `/` for the user and the token
+`cim@pve!cim` (privilege-separated, so it has only its own ACL). The role is what the router,
+vyos and telemetry kinds' resources need: `VM.Allocate VM.Audit VM.Config.{CDROM,CPU,Cloudinit,Disk,HWType,Memory,Network,Options}
+VM.PowerMgmt`, `VM.GuestAgent.Audit` (PVE 9; `VM.Monitor` on PVE 8), `Datastore.{AllocateSpace,AllocateTemplate,Audit}`,
+`SDN.{Use,Audit}`, `Sys.{Audit,Modify}` (download-url, the metric server); derived from their
+calls, not yet exercised on a real cluster (`roles/cluster/filter_plugins/apitoken.py`). A role
+that differs is set back. Proxmox shows a token's secret once, when it is made: cim keeps it in
+`~/.local/state/cim/sites/<site>/secrets/cluster/proxmox-api-token` (0600, user@realm!name=secret),
+never printed. A credential cim makes is its own and is made again on a restore: a token that
+exists while cim keeps no secret for it is deleted and made again, a `-` line in `cim cluster
+plan` (apply asks; a copy elsewhere stops working). The OpenTofu layers take
+`CIM_PROXMOX_API_TOKEN` from the environment first (fnox, in production), else this file, else
+exit 69 naming `cim cluster apply`. `cim cluster verify` checks it authenticates: a GET of
+`/api2/json/version` with it, from the site host, TLS as the layers take it (site.yml's
+`proxmox.insecure`).
+
 **The services stand on the network, or on the cluster when `network.yml` declares nothing** (a
 site with no router of cim's yet, the lab whose NAS is its first service): the gate passes over an
 empty network, never an empty cluster.
@@ -139,7 +156,7 @@ What each layer runs:
 | Layer | plan | apply | verify |
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
-| cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests' and the telemetry's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key) |
+| cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests', the telemetry's and cim's API token's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key), and cim's API token authenticates |
 | network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
 | a kind that is a playbook (truenas, pcm-telemetry) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
@@ -271,12 +288,12 @@ a failed host names the failed task and its run.
 | What | Where |
 |---|---|
 | The library, the commands, the Ansible, the kinds, the skeleton | `~/.local/lib/cim/` (`sh/`, `sh/cmd/`, `ansible/`, `kinds/`, `skel/`) |
-| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key, Grafana's admin password), `cluster/{observed,guests,telemetry}.json` (the cluster plan's check run), `telemetry.json` (the site's telemetry, for the plays) |
+| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key, Grafana's admin password), `secrets/cluster/proxmox-api-token` (0600: cim's API token), `cluster/{observed,guests,telemetry,token}.json` (the cluster plan's check run), `telemetry.json` (the site's telemetry, for the plays) |
 | The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |
 | The sites | `$CIM_SITES_DIR`, default `~/.config/cim/sites/<site>/` (each a repo of its own) |
-| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment, which stack/fnox puts there (`meta.fnox.wrap`): `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` |
+| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment, which stack/fnox puts there (`meta.fnox.wrap`): `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` (else cim's own token, the cluster layer's) |
 
 A record is one line per fact, `<fact> <epoch> <detail>`: `enrolled <fp>` (a host), `applied
 <fp>`, `failed <run>…` (apply, verify, update: the runs whose last one failed), `verified -`,
@@ -315,5 +332,5 @@ A temp HOME with a link to anfs's libraries (`ANFS_TEST_LIB`, else `~/.local/lib
 agents in the test's `CIM_RUNTIME_DIR` (the live one is refused under bats), stand-ins for ssh,
 ansible-playbook, OpenTofu (through a mise stand-in), pikvm and sudo. The Ansible syntax checks
 and the plays run for real (the pcm-telemetry kind against a fake pcm and `tests/fake-telemetry.py`,
-the cluster's telemetry against `tests/fake-pvesh.py`) use `CIM_TEST_VENV` (and
+the cluster's telemetry against `tests/fake-pvesh.py`, cim's API token against `tests/fake-pveum.py`) use `CIM_TEST_VENV` (and
 `CIM_TEST_COLLECTIONS`), else `~/.local/share/cim/venv`, when there is one; they run on a Mac too.

@@ -18,12 +18,16 @@
 #      notification webhook (backups, fencing, replication: VictoriaLogs), to the site's
 #      telemetry (services.yml's pcm-telemetry entry: cim_telemetry); a check run compares only
 #      (CIM_STATE/cluster/telemetry.json)
-#   7. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
+#   7. on the same member: cim's own API token (cim@pve!cim, privilege-separated, the role cim on
+#      /), for the OpenTofu layers; its secret kept on the site host (secrets/cluster/
+#      proxmox-api-token, 0600), shown by Proxmox only when it is made; a check run compares only
+#      (CIM_STATE/cluster/token.json)
+#   8. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
 #      HA running; the metric server and the webhook as declared
 #
 # The NAS is a service (services.yml, kind truenas): its pool, shares and the cluster's storage
 # from them. To come, in this order: Debian -> Proxmox on the members, the QDevice, SDN's
-# packages, the API tokens for cim and ctm (backplane/docs/cim-plan.md §1, round 2).
+# packages, the API token for ctm (backplane/docs/cim-plan.md §1, round 2).
 
 - name: The cluster's prerequisites
   hosts: localhost
@@ -164,6 +168,21 @@
       when:
         - inventory_hostname == cluster_plan.via
         - not ansible_check_mode or cluster_plan.state in ['matches', 'join']
+
+- name: cim's API token, through one member
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  vars:
+    cluster_plan: "{{ hostvars['localhost'].cluster_plan }}"
+  tasks:
+    - name: The user, the role, the token, its secret kept on the site host
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: token
+      when:
+        - inventory_hostname == cluster_plan.via
+        - lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
 
 - name: The site's checks
   ansible.builtin.import_playbook: verify.yml

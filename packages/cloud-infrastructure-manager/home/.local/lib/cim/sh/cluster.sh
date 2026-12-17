@@ -106,11 +106,64 @@ cim_cluster_telemetry_file() {
   printf '%s\n' "$SITE_STATE/cluster/telemetry.json"
 }
 
-# The guests' lines (cim_cluster_guests_file) and the telemetry's (cim_cluster_telemetry_file),
-# added to PLAN_LINES, the counts and PLAN_NOTES
+# What the last check run found to do for cim's own API token (the cluster role's token.yml):
+# {lines, notes} as guests.json's
+cim_cluster_token_plan_file() {
+  printf '%s\n' "$SITE_STATE/cluster/token.json"
+}
+
+# Where cim keeps its API token's secret (user@realm!name=secret), which the cluster layer makes
+# (token.yml) and the OpenTofu layers use when the environment has none (cim_tofu_require_token):
+# 0600, in the site's secrets (0700); recreated, never recovered, on a restore (anfs-j0v8)
+cim_cluster_token_file() {
+  printf '%s\n' "$SITE_STATE/secrets/cluster/proxmox-api-token"
+}
+
+# The cluster's API endpoint, as the OpenTofu layers reach it: site.yml's proxmox.endpoint, else
+# the cluster address (the node block's first, keepalived) on 8006. Printed.
+cim_cluster_endpoint() {
+  local ep cidr first
+  ep="$(cim_conf '.proxmox.endpoint')"
+  if [[ -z "$ep" ]]; then
+    cidr="$(cim_yq .lan_cidr "$SITE_INV/group_vars/all.yml")"
+    first="$(cim_yq '.ip_blocks.node[0]' "$SITE_INV/group_vars/all.yml")"
+    ep="https://$(cim_cidr_host "$cidr" "$first"):8006/"
+  fi
+  printf '%s\n' "${ep%/}"
+}
+
+# Whether the token cim keeps authenticates: from here, a GET of /api2/json/version with it, TLS
+# as the OpenTofu layers take it (site.yml's proxmox.insecure, default true: not checked). The
+# secret goes to curl on its stdin, never in an argument. Says what it found; 0 when it does.
+cim_cluster_token_verify() {
+  local f url code
+  f="$(cim_cluster_token_file)"
+  url="$(cim_cluster_endpoint)/api2/json/version"
+  if [[ ! -s "$f" ]]; then
+    anfs_warn "cim's API token: none kept ($(anfs_display "$f")): cim cluster apply makes it"
+    return 1
+  fi
+  local -a k=()
+  [[ "$(yq -r '.proxmox.insecure | tostring' "$SITE_CONF" 2>/dev/null)" == false ]] || k=(-k)
+  code="$(printf 'header = "Authorization: PVEAPIToken=%s"\n' "$(head -n1 "$f")" \
+    | curl -sS -o /dev/null -w '%{http_code}' --max-time 10 ${k[@]+"${k[@]}"} -K - "$url" 2>/dev/null)" || code="${code:-000}"
+  if [[ "$code" == 200 ]]; then
+    echo "  ok: cim's API token (cim@pve!cim) authenticates at $url" >&2
+    return 0
+  fi
+  case "$code" in
+    401) anfs_warn "cim's API token is refused at $url (401): take $(anfs_display "$f") away, then cim cluster apply makes it again" ;;
+    000) anfs_warn "cim's API token: $url does not answer" ;;
+    *)   anfs_warn "cim's API token: $url answers $code" ;;
+  esac
+  return 1
+}
+
+# The guests' lines (cim_cluster_guests_file), the telemetry's (cim_cluster_telemetry_file) and
+# the API token's (cim_cluster_token_plan_file), added to PLAN_LINES, the counts and PLAN_NOTES
 cim_cluster_plan_guests() {
   local f
-  for f in "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)"; do
+  for f in "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)" "$(cim_cluster_token_plan_file)"; do
     cim_cluster_plan_file "$f"
   done
 }

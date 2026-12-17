@@ -1,0 +1,112 @@
+# On one member of the cluster (the plan's via): cim's own API token, the one its OpenTofu layers
+# use (the apitoken filter's header has the user, the role and why). Read, compared, left for cim
+# cluster plan (token.json beside telemetry.json); then, not in a check run, made (pveum). The
+# token's secret is printed by Proxmox once, when it is made: it goes straight to the site host's
+# cluster_token_file (0600, its directory 0700), never to the output or a log. A token cim keeps no
+# secret for (a restore) is deleted and made again: a - line in the plan, so apply asks.
+- name: Where cim keeps the token's secret
+  ansible.builtin.stat:
+    path: "{{ cluster_token_file }}"
+  register: cluster_k_file
+  delegate_to: localhost
+  become: false
+  check_mode: false
+
+- name: The users
+  ansible.builtin.command: pveum user list --output-format json
+  register: cluster_k_users
+  changed_when: false
+  check_mode: false
+
+- name: The roles
+  ansible.builtin.command: pveum role list --output-format json
+  register: cluster_k_roles
+  changed_when: false
+  check_mode: false
+
+- name: The ACLs
+  ansible.builtin.command: pveum acl list --output-format json
+  register: cluster_k_acls
+  changed_when: false
+  check_mode: false
+
+- name: cim's user's tokens
+  ansible.builtin.command: pveum user token list cim@pve --output-format json
+  register: cluster_k_tokens
+  changed_when: false
+  check_mode: false
+  when: cluster_k_users.stdout | from_json | selectattr('userid', 'equalto', 'cim@pve') | list | length > 0
+
+- name: Against what cim needs
+  ansible.builtin.set_fact:
+    cluster_token_plan: >-
+      {{ cluster_k_users.stdout | from_json | cluster_token(cluster_k_roles.stdout | from_json,
+           cluster_k_acls.stdout | from_json, cluster_k_tokens.stdout | default('[]', true) | from_json,
+           cluster_k_file.stat.exists and cluster_k_file.stat.size > 0) }}
+
+- name: Leave it for cim cluster plan
+  ansible.builtin.copy:
+    dest: "{{ cluster_token_plan_file }}"
+    content: "{{ {'lines': cluster_token_plan.lines, 'notes': cluster_token_plan.notes} | to_nice_json }}\n"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  when: lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
+
+- name: Say it
+  ansible.builtin.debug:
+    msg: "{{ (cluster_token_plan.lines | map('join', ' ') | list + cluster_token_plan.notes) or ['cim\\'s API token is as it should be'] }}"
+
+- name: The user, the role, the user's ACL (pveum)
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop: "{{ cluster_token_plan.pre }}"
+  loop_control: {label: "{{ item[:4] | join(' ') }}"}
+  when: not ansible_check_mode
+
+- name: The token cim keeps no secret for, deleted
+  ansible.builtin.command: pveum user token remove cim@pve cim
+  when:
+    - not ansible_check_mode
+    - cluster_token_plan.remove
+
+- name: The token's directory on the site host (0700)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: ["{{ cluster_token_file | dirname | dirname }}", "{{ cluster_token_file | dirname }}"]
+  delegate_to: localhost
+  become: false
+  when:
+    - not ansible_check_mode
+    - cluster_token_plan.create
+
+- name: The token, made (its secret is shown once)
+  ansible.builtin.command: pveum user token add cim@pve cim --privsep 1 --comment cim --output-format json
+  register: cluster_k_made
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - cluster_token_plan.create
+
+- name: Its secret, kept on the site host (0600)
+  ansible.builtin.copy:
+    dest: "{{ cluster_token_file }}"
+    content: "{{ (cluster_k_made.stdout | from_json)['full-tokenid'] }}={{ (cluster_k_made.stdout | from_json)['value'] }}\n"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - cluster_token_plan.create
+
+- name: The token's ACL (pveum)
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop: "{{ cluster_token_plan.post }}"
+  loop_control: {label: "{{ item[:4] | join(' ') }}"}
+  when: not ansible_check_mode

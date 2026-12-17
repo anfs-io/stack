@@ -98,6 +98,16 @@ case "${args[0]}" in
 esac
 exit 0
 SH
+  # curl: Proxmox's API as cim's token check reaches it (-K - : its header on stdin, never in an
+  # argument): 200 for the token STUB_API_TOKEN (default cim@pve!cim=s3cret), else 401; with
+  # STUB_API_DOWN, no answer (000, 7). Each call's arguments are a line in $HOME/curl-run.
+  cat > "$STUBS/curl" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$HOME/curl-run"
+cfg="$(cat)"
+[[ -z "${STUB_API_DOWN:-}" ]] || { printf 000; exit 7; }
+if [[ "$cfg" == "header = \"Authorization: PVEAPIToken=${STUB_API_TOKEN:-cim@pve!cim=s3cret}\"" ]]; then printf 200; else printf 401; fi
+SH
   chmod +x "$STUBS"/*
   export PATH="$STUBS:$PATH" STUBS STUB_LOG="$BATS_TEST_TMPDIR/calls.log"
   : > "$STUB_LOG"
@@ -210,8 +220,8 @@ discover() {
 
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
 # and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
-# leaves $STUB_OBSERVED as what runs on the members, $STUB_GUESTS as the guests' plan and
-# $STUB_TELEMETRY as the telemetry's, when they are set; a kind's playbook's check run leaves
+# leaves $STUB_OBSERVED as what runs on the members, $STUB_GUESTS as the guests' plan,
+# $STUB_TELEMETRY as the telemetry's and $STUB_TOKEN as cim's API token's, when they are set; a kind's playbook's check run leaves
 # $STUB_PLAY_PLAN as its plan.json.
 stub_venv() {
   local bin="$XDG_DATA_HOME/cim/venv/bin"
@@ -239,6 +249,10 @@ fi
 # and for the site's telemetry (the metric server, the webhook): STUB_TELEMETRY
 if [ -n "${STUB_TELEMETRY:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
   mkdir -p "$CIM_STATE/cluster" && cp "$STUB_TELEMETRY" "$CIM_STATE/cluster/telemetry.json"
+fi
+# and for cim's API token: STUB_TOKEN
+if [ -n "${STUB_TOKEN:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
+  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_TOKEN" "$CIM_STATE/cluster/token.json"
 fi
 # a kind's playbook: its check run leaves STUB_PLAY_PLAN as plan.json, an apply its outputs.json
 if [[ " $* " == *"/kinds/"*"/playbook.yml "* ]]; then
@@ -2638,6 +2652,7 @@ EOF
   run "$CIM" cluster apply -y
   [ "$status" -eq 0 ]
   grep -q 'playbooks/cluster.yml' "$HOME/ansible-run"
+  token_file
   run "$CIM" cluster verify
   [ "$status" -eq 0 ]
   grep -q 'playbooks/verify.yml' "$HOME/ansible-run"
@@ -3056,7 +3071,7 @@ router_wd() {
   [ "$(yq -r '.proxmox.insecure' "$wd/proxmox.auto.tfvars.json")" = false ]
   run "$CIM" network show router
   [[ "$output" == *"Definition: ~/sites/sg/network.yml (router)"* ]]
-  [[ "$output" == *"PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN mise x opentofu@"*"-chdir=~/.local/state/cim/sites/sg/tofu/network/router plan"* ]]
+  [[ "$output" == *'PROXMOX_VE_API_TOKEN=${CIM_PROXMOX_API_TOKEN:-$(cat ~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token)} mise x opentofu@'*"-chdir=~/.local/state/cim/sites/sg/tofu/network/router plan"* ]]
   run env -u ANFS_TABLE "$CIM" service show telemetry --json
   [ "$(yq -p=json -r .entry <<< "$output")" = telemetry ]
   [ "$(yq -p=json -r .definition <<< "$output")" = "$SITES/sg/services.yml" ]
@@ -3081,16 +3096,34 @@ router_wd() {
   [ "$status" -eq 1 ]
 }
 
-@test "plan needs the API token from the environment; a local state is warned about" {
+@test "plan needs an API token: the environment's, else cim's own (the cluster layer's), else 69 naming cim cluster apply; a local state is warned about" {
   layered_site
+  # tofu's environment, as the stand-in sees it
+  sed -i 's|^echo "${args\[\*\]}" >> "$STUB_LOG"$|&\necho "TOKEN ${PROXMOX_VE_API_TOKEN:-}" >> "$STUB_LOG"|' "$STUBS/tofu"
   run "$CIM" service plan telemetry
   [ "$status" -eq 69 ]
-  [[ "$output" == *"CIM_PROXMOX_API_TOKEN is not set"* ]]
+  [[ "$output" == *"no API token for the cluster: cim cluster apply makes cim's own (~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token), or set CIM_PROXMOX_API_TOKEN"* ]]
   CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" service plan telemetry
   [ "$status" -eq 0 ]
   grep -q '^init -input=false -backend-config=backend.hcl' "$STUB_LOG"
   grep -q '^plan -input=false -out=tfplan' "$STUB_LOG"
+  grep -qx 'TOKEN cim@pve!t=x' "$STUB_LOG"
   [[ "$output" == *"the state is local"*"the only record of what exists"* ]]
+  # cim's own, from the site's state; the environment's still wins; the secret never printed
+  token_file 'cim@pve!cim=0f1e2d'
+  : > "$STUB_LOG"
+  run "$CIM" service plan telemetry
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'TOKEN cim@pve!cim=0f1e2d' "$STUB_LOG"
+  ! grep -q 0f1e2d <<< "$output"
+  : > "$STUB_LOG"
+  CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" service plan telemetry
+  grep -qx 'TOKEN cim@pve!t=x' "$STUB_LOG"
+  ! grep -q 'TOKEN cim@pve!cim' "$STUB_LOG"
+  # how to run it by hand says where the token is, not what
+  run "$CIM" service show telemetry
+  [[ "$output" == *'PROXMOX_VE_API_TOKEN=${CIM_PROXMOX_API_TOKEN:-$(cat ~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token)} mise x opentofu@'* ]]
+  [[ "$output" != *0f1e2d* ]]
 }
 
 @test "apply of an entry: ok; an edited entry is changed; a failed apply is failed" {
@@ -3548,7 +3581,18 @@ r = c.cluster_compare({m: P for m in d["members"]}, d); print(r["state"]); print
   [ "$output" = "['pve1 is in no cluster (pvecm status)']" ]
 }
 
-# cluster.yml's rws-lab on SG: name, members node2 and node3, links [storage, compute]; both hosts ok
+# cim's API token, as the cluster layer keeps it: [<user@realm!name=secret>] (default the curl
+# stand-in's)
+token_file() {
+  local d
+  d="$(STATE_SG)/secrets/cluster"
+  mkdir -p "$d" && chmod 700 "$(dirname "$d")" "$d"
+  printf '%s\n' "${1:-cim@pve!cim=s3cret}" > "$d/proxmox-api-token"
+  chmod 600 "$d/proxmox-api-token"
+}
+
+# cluster.yml's rws-lab on SG: name, members node2 and node3, links [storage, compute]; both hosts
+# ok; cim's API token kept
 rws_site() {
   layered_site
   discover
@@ -3557,6 +3601,7 @@ rws_site() {
   ok_record hosts node2
   ok_record hosts node3
   printf 'name: rws-lab\nmembers: [node2, node3]\nlinks: [storage, compute]\n' > "$SITES/sg/cluster.yml"
+  token_file
 }
 
 # What the cluster's check run leaves: <json>
@@ -4853,4 +4898,180 @@ while True:
   n="$(log | wc -l)"
   ANFS_EVENTS=off run "$CIM" service apply telemetry -y
   [ "$(log | wc -l)" -eq "$n" ]
+}
+
+# --- cim's API token (the cluster layer's) ----------------------------------------------------
+
+apitoken_py() {
+  run python3 -B -c "
+import sys, json
+sys.path.insert(0, '$CIM_LIB/ansible/roles/cluster/filter_plugins')
+import apitoken as k
+ADMIN9 = {'roleid': 'Administrator', 'privs': ','.join(p for p in k.PRIVS if p != 'VM.Monitor') + ',VM.Backup,Sys.Console'}
+ADMIN8 = {'roleid': 'Administrator', 'privs': ','.join(p for p in k.PRIVS if p != 'VM.GuestAgent.Audit') + ',VM.Backup'}
+USERS = [{'userid': 'root@pam'}, {'userid': 'cim@pve'}]
+ACLS = [{'path': '/', 'type': 'user', 'ugid': 'cim@pve', 'roleid': 'cim', 'propagate': 1},
+        {'path': '/', 'type': 'token', 'ugid': 'cim@pve!cim', 'roleid': 'cim', 'propagate': 1}]
+TOK = [{'tokenid': 'cim', 'privsep': 1}]
+$1"
+}
+
+@test "the apitoken filter: cim@pve, the role cim (least privilege, PVE 9's or 8's guest agent privilege), the token privilege-separated; a token with no kept secret deleted and made again" {
+  apitoken_py 'r = k.cluster_token([{"userid": "root@pam"}], [ADMIN9], [], [], False)
+print(json.dumps([" ".join(l) for l in r["lines"]]))
+print(json.dumps([c[:4] for c in r["pre"]]), r["remove"], r["create"])
+print(json.dumps(r["post"]))
+print(r["pre"][1][5])'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '["+ user cim@pve: the API token'"'"'s", "+ role cim: 19 privileges (VMs, datastores, SDN, Sys.Audit, Sys.Modify)", "+ acl / cim@pve: role cim", "+ api token cim@pve!cim"]' ]
+  [ "${lines[1]}" = '[["pveum", "user", "add", "cim@pve"], ["pveum", "role", "add", "cim"], ["pveum", "acl", "modify", "/"]] False True' ]
+  [ "${lines[2]}" = '[["pveum", "acl", "modify", "/", "--tokens", "cim@pve!cim", "--roles", "cim", "--propagate", "1"]]' ]
+  [[ "${lines[3]}" == *VM.GuestAgent.Audit* && "${lines[3]}" != *VM.Monitor* && "${lines[3]}" != *VM.Backup* && "${lines[3]}" == *Sys.Modify* ]]
+  # PVE 8: VM.Monitor instead
+  apitoken_py 'print(",".join(k.want_privs([ADMIN8])))'
+  [[ "$output" == *VM.Monitor* && "$output" != *VM.GuestAgent* ]]
+  # all as it should be, the secret kept: nothing
+  apitoken_py 'role = {"roleid": "cim", "privs": ",".join(k.want_privs([ADMIN9]))}
+r = k.cluster_token(USERS, [ADMIN9, role], ACLS, TOK, True)
+print(json.dumps(r["lines"]), json.dumps(r["pre"]), r["remove"], r["create"], json.dumps(r["post"]))'
+  [ "$output" = '[] [] False False []' ]
+  # no secret kept (a restore): deleted and made again, a - line, said; its ACL again
+  apitoken_py 'role = {"roleid": "cim", "privs": ",".join(k.want_privs([ADMIN9]))}
+r = k.cluster_token(USERS, [ADMIN9, role], ACLS, TOK, False)
+print(json.dumps([l[0] for l in r["lines"]]), r["remove"], r["create"], len(r["post"]))
+print(r["lines"][0][1])
+print(r["notes"][0])'
+  [ "${lines[0]}" = '["-", "+"] True True 1' ]
+  [[ "${lines[1]}" == "api token cim@pve!cim: its secret is not in cim's state"*"deleted and made again"* ]]
+  [[ "${lines[2]}" == *"apply deletes it and makes it again"* ]]
+  # a role that differs is set to exactly cim's; a token without its ACL gets it
+  apitoken_py 'role = {"roleid": "cim", "privs": "VM.Audit,Sys.PowerMgmt"}
+r = k.cluster_token(USERS, [ADMIN9, role], ACLS[:1], TOK, True)
+print(json.dumps([" ".join(l)[:40] for l in r["lines"]]))
+print(r["pre"][0][:4], len(r["post"]))'
+  [[ "${lines[0]}" == '["~ role cim: +Datastore.AllocateSpace'*'", "+ acl / cim@pve!cim: role cim"]' ]]
+  [ "${lines[1]}" = "['pveum', 'role', 'modify', 'cim'] 1" ]
+  apitoken_py 'r = k.cluster_token(USERS, [ADMIN9, {"roleid": "cim", "privs": "VM.Audit,Sys.PowerMgmt"}], [], TOK, True)
+print([l for l in r["lines"] if l[0] == "~"][0][1])'
+  [[ "$output" == *"-Sys.PowerMgmt"* ]]
+}
+
+@test "cluster plan: cim's API token from the check run (+ api token cim@pve!cim); one made again is a - line apply asks for" {
+  rws_site
+  observed '{"state": "matches", "name": "rws-lab", "create": false, "join": [], "via": "node2", "differences": []}'
+  printf '%s\n' '{"lines": [["+", "user cim@pve: the API token'"'"'s"], ["+", "api token cim@pve!cim"]], "notes": []}' > "$BATS_TEST_TMPDIR/token.json"
+  export STUB_TOKEN="$BATS_TEST_TMPDIR/token.json"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [ "${#PL[@]}" -eq 2 ]
+  [[ "${PL[0]}" == "+ cluster"*"user cim@pve: the API token's" ]]
+  [[ "${PL[1]}" == "+ cluster"*"api token cim@pve!cim" ]]
+  [ -f "$(STATE_SG)/cluster/token.json" ]
+  printf '%s\n' '{"lines": [["-", "api token cim@pve!cim: its secret is not in cim'"'"'s state"], ["+", "api token cim@pve!cim"]], "notes": ["api token cim@pve!cim exists and cim keeps no secret for it"]}' > "$BATS_TEST_TMPDIR/token.json"
+  run "$CIM" cluster plan
+  [[ "$output" == *"1 to create, 0 to change, 1 to destroy"* ]]
+  [[ "$output" == *"cim keeps no secret for it"* ]]
+  run "$CIM" cluster apply
+  [ "$status" -eq 64 ]
+  unset STUB_TOKEN
+  run "$CIM" cluster plan
+  [[ "$output" != *"api token"* ]]
+  [ ! -e "$(STATE_SG)/cluster/token.json" ]
+}
+
+@test "cluster verify: cim's API token authenticates, from here (GET /api2/json/version, its header on curl's stdin); none kept, refused or no answer fails" {
+  rws_site
+  run "$CIM" cluster verify
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"ok: cim's API token (cim@pve!cim) authenticates at https://172.31.1.100:8006/api2/json/version"* ]]
+  [ "$(tail -n1 "$HOME/curl-run")" = "-sS -o /dev/null -w %{http_code} --max-time 10 -k -K - https://172.31.1.100:8006/api2/json/version" ]
+  ! grep -q s3cret "$HOME/curl-run"
+  [[ "$output" != *s3cret* ]]
+  # TLS checked when site.yml says so; its endpoint when it names one
+  printf 'proxmox: {endpoint: "https://pve.sg.rws.internal:8006/", insecure: false}\n' >> "$SITES/sg/site.yml"
+  run "$CIM" cluster verify
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(tail -n1 "$HOME/curl-run")" = "-sS -o /dev/null -w %{http_code} --max-time 10 -K - https://pve.sg.rws.internal:8006/api2/json/version" ]
+  # refused
+  token_file 'cim@pve!cim=stale'
+  run "$CIM" cluster verify
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cim's API token is refused at https://pve.sg.rws.internal:8006/api2/json/version (401): take ~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token away, then cim cluster apply makes it again"* ]]
+  # no answer
+  token_file
+  STUB_API_DOWN=1 run "$CIM" cluster verify
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not answer"* ]]
+  # none kept
+  rm "$(STATE_SG)/secrets/cluster/proxmox-api-token"
+  run "$CIM" cluster verify
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cim's API token: none kept (~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token): cim cluster apply makes it"* ]]
+  # no cluster: not checked
+  printf 'members: []\n' > "$SITES/sg/cluster.yml"
+  : > "$HOME/curl-run"
+  run "$CIM" cluster verify
+  [ "$status" -eq 0 ]
+  [ ! -s "$HOME/curl-run" ]
+}
+
+@test "the cluster's play: cim's API token through one member, after the telemetry, before the checks; changed never in a check run; the secret never logged" {
+  local p="$CIM_LIB/ansible/playbooks/cluster.yml" r="$CIM_LIB/ansible/roles/cluster/tasks/token.yml"
+  [ "$(yq '.[7].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = token ]
+  [ "$(yq '.[7].tasks[0].when[0]' "$p")" = "inventory_hostname == cluster_plan.via" ]
+  [ "$(yq '.[-1]["ansible.builtin.import_playbook"]' "$p")" = verify.yml ]
+  # every task that changes a thing: not in a check run
+  [ "$(yq '[.[] | select(.["ansible.builtin.command"] or .["ansible.builtin.file"] or .["ansible.builtin.copy"]) | select(.check_mode != false) | select([.when] | flatten | contains(["not ansible_check_mode"]) | not)] | length' "$r")" -eq 0 ]
+  # what holds the secret: no_log, and kept 0600
+  [ "$(yq '[.[] | select(.register == "cluster_k_made" or .name == "Its secret, kept on the site host (0600)") | .no_log] | all' "$r")" = true ]
+  [ "$(yq '.[] | select(.name == "Its secret, kept on the site host (0600)") | .["ansible.builtin.copy"].mode' "$r")" = 0600 ]
+}
+
+@test "the cluster's token tasks run: made through fake pveum, the secret kept 0600 and never printed; then no change; a missing secret makes it again" {
+  local venv cols ans secret
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/state/cluster"
+  ln -s "$BATS_TEST_DIRNAME/fake-pveum.py" "$BATS_TEST_TMPDIR/bin/pveum"
+  printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.include_role: {name: cluster, tasks_from: token}\n' > "$BATS_TEST_TMPDIR/p.yml"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" ANSIBLE_ROLES_PATH="$ans/roles" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  export FAKE_PVEUM_STATE="$BATS_TEST_TMPDIR/pveum.json" CIM_STATE="$BATS_TEST_TMPDIR/state" PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  local f="$CIM_STATE/secrets/cluster/proxmox-api-token"
+  local -a argv=("$venv/bin/ansible-playbook" -i localhost, -e ansible_connection=local -e "ansible_python_interpreter=$venv/bin/python" "$BATS_TEST_TMPDIR/p.yml")
+  # a check run: the lines, nothing made
+  run "${argv[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$CIM_STATE/cluster/token.json" | tail -n1)" = "+ api token cim@pve!cim" ]
+  [ ! -e "$f" ]
+  ! grep -q '^user add\|^role add\|^acl modify\|^user token add' "$FAKE_PVEUM_STATE.calls"
+  # apply: made, its secret kept (0600, its directories 0700), and in no output
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  secret="$(yq -p=json -r '.secrets["cim@pve!cim"]' "$FAKE_PVEUM_STATE")"
+  [ "$(cat "$f")" = "cim@pve!cim=$secret" ]
+  [ "$(file_mode "$f")" = 600 ]
+  [ "$(file_mode "$(dirname "$f")")" = 700 ]
+  [ "$(file_mode "$CIM_STATE/secrets")" = 700 ]
+  [[ "$output" != *"$secret"* ]]
+  [ "$(yq -p=json -o=json -I0 '[.acls[] | .type + " " + .ugid + " " + .path + " " + .roleid]' "$FAKE_PVEUM_STATE")" = '["user cim@pve / cim","token cim@pve!cim / cim"]' ]
+  [ "$(yq -p=json -o=json -I0 '.tokens["cim@pve"][0].privsep' "$FAKE_PVEUM_STATE")" = 1 ]
+  # again: nothing to do
+  : > "$FAKE_PVEUM_STATE.calls"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -o=json -I0 '.lines' "$CIM_STATE/cluster/token.json")" = '[]' ]
+  ! grep -q 'add\|modify\|remove' "$FAKE_PVEUM_STATE.calls"
+  # the secret lost (a restore): deleted and made again, a new secret kept
+  rm "$f"
+  run "${argv[@]}" --check </dev/null
+  [ "$(yq -p=json -r '[.lines[][0]] | join(" ")' "$CIM_STATE/cluster/token.json")" = "- +" ]
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'user token remove cim@pve cim' "$FAKE_PVEUM_STATE.calls"
+  [ "$(cat "$f")" = "cim@pve!cim=$(yq -p=json -r '.secrets["cim@pve!cim"]' "$FAKE_PVEUM_STATE")" ]
+  [ "$(cat "$f")" != "cim@pve!cim=$secret" ]
+  [ "$(yq -p=json -r '[.acls[] | select(.type == "token")] | length' "$FAKE_PVEUM_STATE")" -eq 1 ]
 }

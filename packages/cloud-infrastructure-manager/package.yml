@@ -1,4 +1,4 @@
-version: 0.9.0
+version: 0.9.1
 author: rjayroach
 description: "A site's cloud, from its metal to its services, converged in layers (cim)"
 categories: [pdt]
@@ -14,7 +14,8 @@ depends: [network-tools, ssh, ventoy, pikvm]
 # site skeleton
 links: [.local/lib/cim/]
 # The secrets cim reads, set by fnox for the cim command wherever it runs (stack/fnox's
-# "Declared wraps"): never in a file of cim's
+# "Declared wraps"): never in a file of cim's. Without CIM_PROXMOX_API_TOKEN, cim uses the token
+# its cluster layer makes and keeps in the site's state (a credential cim makes is its own)
 meta:
   fnox:
     wrap:

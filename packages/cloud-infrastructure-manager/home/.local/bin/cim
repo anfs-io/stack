@@ -616,8 +616,9 @@ The layers, in order: host, cluster, network, service; each takes plan, apply
 and verify, and cim plan, apply and verify take every layer.
 
 The site is --site, else the current directory's, else CIM_SITE (cim site
-use). Secrets come from the environment only: CIM_SSH_PRIVATE_KEY,
-CIM_PROXMOX_API_TOKEN. The other settings are ~/.config/cim/cim.env's: cim
+use). Secrets come from the environment: CIM_SSH_PRIVATE_KEY,
+CIM_PROXMOX_API_TOKEN (else the token cim cluster apply keeps in the site's
+state). The other settings are ~/.config/cim/cim.env's: cim
 config ls shows them.
 TOPIC
 }
