@@ -182,3 +182,8 @@ bind() { "$DEF/bind" "$@"; }
   [ "$status" -eq 0 ]
   grep -qx '      sub_mode: user_email' "$BP"
 }
+
+@test "unbind takes bind's seeding keys (a depends_on map with user: is removable)" {
+  run bash -c "grep -q 'user=\* | password=\* | group=\*' '$BATS_TEST_DIRNAME/../unbind'"
+  [ "$status" -eq 0 ]
+}

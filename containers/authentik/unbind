@@ -21,6 +21,7 @@ for arg in "$@"; do
   case "$arg" in
     slug=*) slug="${arg#*=}" ;;
     redirect=* | redirect_regex=* | name=* | client_type=* | host=*) ;;
+    user=* | password=* | group=*) ;;  # bind's seeding keys: users and groups are never removed
     *) echo "unbind: unknown setting '$arg'" >&2; exit 1 ;;
   esac
 done
