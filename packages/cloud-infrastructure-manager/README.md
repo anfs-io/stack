@@ -55,6 +55,17 @@ VictoriaLogs; the cluster layer sets Proxmox's metric server (`cim-otlp`, OpenTe
 Its address is in the fingerprints of the Debian hosts and the cluster: moving it marks them
 changed. `deployment.environment` is site.yml's `environment:` (none when it says none).
 
+**Each Debian host resolves through the site's DNS** (`lan_dns`, `site_domain`; roles/resolvers),
+set by the hosts layer before anything needs a name, the way its network expects: on a Proxmox node
+Proxmox's own setting (`pvesh set /nodes/<node>/dns`), its DHCP clients told to leave resolv.conf
+(a dhclient enter hook, dhcpcd's `nohook resolv.conf`); on a Debian host dhcpcd's `static
+domain_name_servers` (debian-13-netinst: DHCP on every NIC), systemd-resolved's drop-in (debian-13's
+cloud image), or the file when nothing manages it. The backplane (its network is its own) and a
+host that is a site resolver are left, and said. `cim host plan` names the tasks that would change;
+`cim host verify` checks the resolvers named and a lookup of deb.debian.org. apt's refresh
+(roles/apt_refresh) fails when it fails: `apt update failed: <its first error>`, or no lists
+(Proxmox's enterprise repository aside).
+
 **The services stand on the network, or on the cluster when `network.yml` declares nothing** (a
 site with no router of cim's yet, the lab whose NAS is its first service): the gate passes over an
 empty network, never an empty cluster.

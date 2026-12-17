@@ -1,0 +1,15 @@
+# Nothing manages resolv.conf (a static install, ifupdown): the file itself, cim's; a dhclient,
+# when there is one, told to leave it
+- name: dhclient
+  ansible.builtin.include_tasks: dhclient.yml
+
+- name: The site's resolvers, in resolv.conf
+  ansible.builtin.copy:
+    dest: "{{ resolvers_resolv_conf }}"
+    mode: "0644"
+    content: |
+      # cim (the hosts layer, roles/resolvers): the site's resolvers (group_vars/all.yml lan_dns, site_domain)
+      search {{ resolvers_domain }}
+      {% for d in resolvers_dns %}
+      nameserver {{ d }}
+      {% endfor %}

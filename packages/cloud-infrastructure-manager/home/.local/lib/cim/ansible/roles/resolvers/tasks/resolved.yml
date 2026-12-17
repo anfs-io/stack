@@ -1,0 +1,24 @@
+# systemd-resolved (resolv.conf its stub: debian-13's cloud image, the router): the site's
+# resolvers for every query (Domains=~.), beside what each link's lease says; then a restart,
+# and its own list of the resolvers awaited
+- name: systemd-resolved's resolvers are the site's
+  ansible.builtin.copy:
+    dest: "{{ resolvers_resolved_dropin }}"
+    mode: "0644"
+    content: |
+      # cim (the hosts layer, roles/resolvers): the site's resolvers (group_vars/all.yml lan_dns, site_domain)
+      [Resolve]
+      DNS={{ resolvers_dns | join(' ') }}
+      Domains={{ resolvers_domain }} ~.
+  notify: Restart systemd-resolved
+
+- name: Restart now
+  ansible.builtin.meta: flush_handlers
+
+- name: systemd-resolved names them
+  ansible.builtin.wait_for:
+    path: "{{ resolvers_resolved_upstream }}"
+    search_regex: '(?m)^nameserver\s+{{ resolvers_dns[0] | regex_escape }}\s*$'
+    timeout: "{{ resolvers_wait }}"
+    msg: "systemd-resolved did not name {{ resolvers_dns[0] }} in {{ resolvers_named_in }} within {{ resolvers_wait }} s"
+  when: not ansible_check_mode

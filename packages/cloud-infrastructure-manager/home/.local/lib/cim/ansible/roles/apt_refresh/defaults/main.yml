@@ -1,0 +1,7 @@
+# apt_refresh: apt-get update, failing when it fails. Its interface: these defaults.
+
+# Failures tolerated, by a regex on apt's line: Proxmox VE's enterprise repository, which fails
+# without a subscription while the Debian mirrors and the no-subscription repository refresh
+apt_refresh_tolerated: 'enterprise\.proxmox\.com'
+# Where apt keeps the lists: none there after the update is a failure whatever apt said
+apt_refresh_lists: /var/lib/apt/lists

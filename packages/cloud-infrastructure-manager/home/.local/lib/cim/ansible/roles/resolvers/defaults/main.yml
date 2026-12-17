@@ -1,0 +1,31 @@
+# resolvers: each Debian host (debian, proxmox) resolves names through the site's DNS, not
+# whatever a DHCP lease on another leg handed it (an isolated network's resolver, which reaches
+# nothing). Its interface: these defaults, and the site's group_vars (lan_dns, site_domain).
+
+# The site's resolvers, in order (three at most: resolv.conf's and Proxmox's limit), and its domain
+resolvers_dns: "{{ lan_dns | default([]) }}"
+resolvers_domain: "{{ site_domain | default('') }}"
+
+# How the host's resolv.conf is managed; empty: found on the host (tasks/detect.yml)
+#   proxmox   Proxmox's own setting (pvesh set /nodes/<node>/dns), which writes resolv.conf; the
+#             DHCP clients are told to leave the file alone
+#   resolved  systemd-resolved (resolv.conf its stub: debian-13's cloud image, the router): a
+#             drop-in with the site's DNS for every query (Domains=~.)
+#   dhcpcd    dhcpcd writes resolv.conf (debian-13-netinst: DHCP on every NIC): its static
+#             domain_name_servers and domain_search, for every interface
+#   file      nothing manages it (a static install): the file itself; a dhclient told to leave it
+resolvers_mode: ""
+
+# The files, here so a test can point them elsewhere
+resolvers_resolv_conf: /etc/resolv.conf
+resolvers_resolved_upstream: /run/systemd/resolve/resolv.conf
+resolvers_resolved_dropin: /etc/systemd/resolved.conf.d/cim.conf
+resolvers_dhcpcd_conf: /etc/dhcpcd.conf
+resolvers_dhclient: /sbin/dhclient
+resolvers_dhclient_hook: /etc/dhcp/dhclient-enter-hooks.d/cim-resolvers
+
+# Seconds to wait for dhcpcd or systemd-resolved to rewrite the file after a change
+resolvers_wait: 30
+
+# verify: a name that must resolve (apt's mirror)
+resolvers_lookup: deb.debian.org

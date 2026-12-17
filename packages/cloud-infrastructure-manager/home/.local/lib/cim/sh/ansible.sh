@@ -193,6 +193,16 @@ cim_recap() {
       print $1, ok, c }' "$1"
 }
 
+# The tasks a run's log says changed on <host> (a check run: would change), in order, once each,
+# joined by ", ": "resolvers : The site's resolvers, through Proxmox (would set)"
+# Usage: cim_changed_tasks <log> <host>
+cim_changed_tasks() {
+  awk -v h="changed: [$2]" '
+    /^TASK \[/ { t = $0; sub(/^TASK \[/, "", t); sub(/\] \**$/, "", t); next }
+    index($0, h) == 1 && !(t in seen) { seen[t] = 1; out = out (out == "" ? "" : ", ") t }
+    END { print out }' "$1"
+}
+
 # The hosts' names joined for --limit
 cim_limit() {
   local IFS=,

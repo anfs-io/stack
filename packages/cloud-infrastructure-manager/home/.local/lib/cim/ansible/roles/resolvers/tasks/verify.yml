@@ -1,0 +1,37 @@
+# resolvers' checks, read-only: the file that names the host's resolvers names the site's (alone,
+# but for systemd-resolved, whose list has each link's too), and a lookup of apt's mirror works
+- name: How
+  ansible.builtin.include_tasks: detect.yml
+
+- name: The checks
+  when: resolvers_skip == ''
+  block:
+    - name: The resolvers it names
+      ansible.builtin.slurp:
+        src: "{{ resolvers_named_in }}"
+      register: resolvers_v_file
+      failed_when: false
+
+    - name: A lookup of {{ resolvers_lookup }}
+      ansible.builtin.command:
+        argv: [getent, ahosts, "{{ resolvers_lookup }}"]
+      register: resolvers_v_lookup
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: It resolves through the site's resolvers
+      ansible.builtin.assert:
+        that:
+          - (resolvers_v_have == resolvers_dns) if resolvers_how != 'resolved' else (resolvers_dns | difference(resolvers_v_have) | length == 0)
+          - resolvers_v_lookup.rc | default(1) == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ resolvers_named_in }} names {{ resolvers_v_have | join(', ') or 'no resolver' }},
+          the site's are {{ resolvers_dns | join(', ') }};
+          {{ resolvers_lookup }} {{ 'resolves' if resolvers_v_lookup.rc | default(1) == 0 else 'does not resolve' }}
+          (cim host apply {{ inventory_hostname }})
+        success_msg: "{{ inventory_hostname }}: resolves through {{ resolvers_dns | join(', ') }} ({{ resolvers_how }}); {{ resolvers_lookup }} resolves"
+      vars:
+        resolvers_v_have: >-
+          {{ (resolvers_v_file.content | default('') | b64decode).splitlines()
+             | select('match', '^\s*nameserver\s') | map('regex_replace', '^\s*nameserver\s+(\S+).*$', '\1') | list }}

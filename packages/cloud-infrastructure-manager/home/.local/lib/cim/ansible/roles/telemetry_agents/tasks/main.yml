@@ -11,13 +11,10 @@
 - name: The agents
   when: cim_telemetry.address | default('') | length > 0
   block:
-    # Proxmox VE's enterprise repository fails apt-get update without a subscription: tolerated,
-    # the Debian mirrors still refresh (bootstrap's way)
-    - name: Refresh package lists (tolerating the Proxmox enterprise repo)
-      ansible.builtin.command: apt-get update
-      changed_when: false
-      failed_when: false
-      when: not ansible_check_mode
+    # failing when it fails (a host that resolves nothing), Proxmox's enterprise repository aside
+    - name: Refresh package lists
+      ansible.builtin.include_role:
+        name: apt_refresh
 
     - name: The packages
       ansible.builtin.apt:

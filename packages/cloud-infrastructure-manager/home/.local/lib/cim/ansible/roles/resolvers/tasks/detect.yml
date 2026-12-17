@@ -1,0 +1,66 @@
+# Why a host is left alone (resolvers_skip, '' when it is not), and how its resolv.conf is
+# managed (resolvers_how); main.yml and verify.yml both start here. Read-only.
+- name: Whether the site's resolvers are this host's to set
+  ansible.builtin.set_fact:
+    resolvers_skip: >-
+      {{ 'the site declares no lan_dns (group_vars/all.yml)' if resolvers_dns | length == 0
+         else ('its network is its own (the backplane)' if role | default('') == 'backplane'
+         else ('it is one of the site\'s resolvers (' ~ target_ip ~ ')' if target_ip | default('') in resolvers_dns
+         else '')) }}
+
+- name: The site's resolvers are ones cim can set
+  ansible.builtin.assert:
+    that:
+      - resolvers_dns | length <= 3
+      - resolvers_domain | length > 0
+    fail_msg: >-
+      lan_dns {{ resolvers_dns | join(', ') }}, site_domain '{{ resolvers_domain }}' (group_vars/all.yml):
+      three resolvers at most, and a domain
+    quiet: true
+  when: resolvers_skip == ''
+
+- name: How the host's resolv.conf is managed
+  when: resolvers_skip == '' and resolvers_mode == ''
+  block:
+    - name: resolv.conf, as it is
+      ansible.builtin.stat:
+        path: "{{ resolvers_resolv_conf }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: resolvers_d_file
+
+    - name: Whether dhcpcd runs
+      ansible.builtin.command: systemctl is-active dhcpcd
+      register: resolvers_d_dhcpcd
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: os != 'proxmox'
+
+    - name: A resolv.conf that is someone else's link is refused
+      ansible.builtin.assert:
+        that: >-
+          os == 'proxmox' or not resolvers_d_file.stat.islnk | default(false)
+          or 'systemd/resolve/' in resolvers_d_file.stat.lnk_target | default('')
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ resolvers_resolv_conf }} is a link to {{ resolvers_d_file.stat.lnk_target }},
+          which cim does not manage (systemd-resolved's, dhcpcd's, or a plain file it does)
+        quiet: true
+
+- name: Note how
+  ansible.builtin.set_fact:
+    resolvers_how: >-
+      {{ resolvers_mode if resolvers_mode != ''
+         else ('proxmox' if os == 'proxmox'
+         else ('resolved' if resolvers_d_file.stat.islnk | default(false)
+         else ('dhcpcd' if resolvers_d_dhcpcd.rc | default(1) == 0
+         else 'file'))) }}
+  when: resolvers_skip == ''
+
+# The file that names the resolvers: systemd-resolved's own list of them, when its stub is resolv.conf
+- name: The file that names them
+  ansible.builtin.set_fact:
+    resolvers_named_in: "{{ resolvers_resolved_upstream if resolvers_how == 'resolved' else resolvers_resolv_conf }}"
+  when: resolvers_skip == ''

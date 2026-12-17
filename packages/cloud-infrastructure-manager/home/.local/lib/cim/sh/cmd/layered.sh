@@ -76,9 +76,10 @@ cim_show_failure() {
   grep -v '^#' "$1" | tail -n 12 | sed 's/^/  | /' >&2
 }
 
-# A check run of site.yml for <hosts>: PLAN_LINES, one ~ line for each host it says would change
+# A check run of site.yml for <hosts>: PLAN_LINES, one ~ line for each host it says would change,
+# with the tasks that would
 cim_plan_hosts() {
-  local log host result changed rc=0
+  local log host result changed tasks rc=0
   cim_ansible_ready
   cim_discover_ensure
   log="$(cim_log_new "plan-hosts-$(cim_limit "$@" | tr , -)")"
@@ -90,7 +91,8 @@ cim_plan_hosts() {
       PLAN_LINES+=("~ hosts $host its check run failed: apply would find out (approximate; cim host log $host)")
       PLAN_CHANGE=$((PLAN_CHANGE + 1))
     elif (( changed > 0 )); then
-      PLAN_LINES+=("~ hosts $host $changed task(s) would change (approximate)")
+      tasks="$(cim_changed_tasks "$log" "$host")"
+      PLAN_LINES+=("~ hosts $host $changed task(s) would change (approximate)${tasks:+: $tasks}")
       PLAN_CHANGE=$((PLAN_CHANGE + 1))
     fi
   done < <(cim_recap "$log")

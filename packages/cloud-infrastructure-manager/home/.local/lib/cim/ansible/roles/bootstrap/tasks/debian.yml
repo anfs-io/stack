@@ -20,8 +20,8 @@
   ansible.builtin.setup:
     gather_subset: [min]
 
-# Proxmox VE ships without sudo, and its enterprise repository fails `apt-get update` without a
-# subscription: update errors are tolerated, the Debian mirrors still refresh
+# Proxmox VE ships without sudo; the lists refreshed first, failing when that fails (its enterprise
+# repository, which fails without a subscription, aside: roles/apt_refresh)
 - name: Check for sudo
   ansible.builtin.command: which sudo
   register: bootstrap_sudo
@@ -29,10 +29,9 @@
   failed_when: false
   check_mode: false
 
-- name: Refresh package lists (tolerating the Proxmox enterprise repo)
-  ansible.builtin.command: apt-get update
-  changed_when: false
-  failed_when: false
+- name: Refresh package lists
+  ansible.builtin.include_role:
+    name: apt_refresh
   when: bootstrap_sudo.rc != 0
 
 - name: Install sudo

@@ -1,0 +1,24 @@
+# dhcpcd writes resolv.conf from every interface's lease (debian-13-netinst: DHCP on every NIC):
+# its static values for every interface, so a lease on any leg says the site's resolvers
+# (dhcpcd's way, not the file, which it rewrites); then a rebind, and the file it writes awaited
+- name: dhcpcd's resolvers are the site's
+  ansible.builtin.blockinfile:
+    path: "{{ resolvers_dhcpcd_conf }}"
+    marker: "# {mark} cim: the site's resolvers (roles/resolvers)"
+    insertbefore: BOF
+    block: |
+      static domain_name_servers={{ resolvers_dns | join(' ') }}
+      static domain_search={{ resolvers_domain }}
+      static domain_name={{ resolvers_domain }}
+  notify: Rebind dhcpcd
+
+- name: Rebind now
+  ansible.builtin.meta: flush_handlers
+
+- name: The file dhcpcd writes names them
+  ansible.builtin.wait_for:
+    path: "{{ resolvers_resolv_conf }}"
+    search_regex: '(?m)^nameserver\s+{{ resolvers_dns[0] | regex_escape }}\s*$'
+    timeout: "{{ resolvers_wait }}"
+    msg: "dhcpcd did not name {{ resolvers_dns[0] }} in {{ resolvers_named_in }} within {{ resolvers_wait }} s"
+  when: not ansible_check_mode

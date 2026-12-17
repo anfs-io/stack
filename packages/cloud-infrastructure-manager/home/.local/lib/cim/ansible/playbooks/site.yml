@@ -4,7 +4,7 @@
 # right. The address plays are enroll's too: here they follow a change of target_ip.
 #
 # Plays so far: the declaration check, the backplane, address (PiKVMs, the TrueNAS), the Debian
-# hosts' telemetry agents, the checks.
+# hosts' resolvers, their telemetry agents, the checks.
 # To come, in this order: kvm, nas, baseline, proxmox (Debian -> Proxmox), cluster, storage, api
 # (backplane/docs/cim-hosts.md §4).
 
@@ -75,6 +75,16 @@
   tags: [address]
   roles:
     - address
+
+# Each Debian host's resolvers: the site's (lan_dns, site_domain), set the way its network expects
+# (Proxmox's setting, systemd-resolved, dhcpcd, the file), before anything that needs a name
+# (apt). The backplane's network is its own: said, and left.
+- name: Resolvers
+  hosts: debian:proxmox
+  become: true
+  tags: [resolvers]
+  roles:
+    - resolvers
 
 # Each Debian host's telemetry agents (the nodes, the backplane, the router once it is a host):
 # Debian's node_exporter on its target address and systemd-journal-upload to the site's

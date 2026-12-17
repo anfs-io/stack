@@ -1,0 +1,12 @@
+# dhcpcd reads its configuration again and asks each interface again: the hooks write resolv.conf
+- name: Rebind dhcpcd
+  ansible.builtin.command: dhcpcd --rebind
+  changed_when: true
+  # a host whose dhcpcd does not run (a Proxmox node's unused dhcpcd.conf) has nothing to rebind;
+  # where it writes resolv.conf, the wait after it says when it did not
+  failed_when: false
+
+- name: Restart systemd-resolved
+  ansible.builtin.systemd_service:
+    name: systemd-resolved
+    state: restarted

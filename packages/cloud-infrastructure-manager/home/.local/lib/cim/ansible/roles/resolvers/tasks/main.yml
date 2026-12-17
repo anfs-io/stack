@@ -1,0 +1,16 @@
+# resolvers: the host resolves through the site's DNS (lan_dns, site_domain), set the way its
+# network expects (tasks/<how>.yml; defaults/main.yml says each); a check run says what would
+# change (cim host plan). Left alone, and said: the backplane (its network is its own), a host
+# that is one of the site's resolvers, a site with no lan_dns. tasks/verify.yml checks it.
+- name: How
+  ansible.builtin.include_tasks: detect.yml
+
+- name: The site's resolvers
+  ansible.builtin.debug:
+    msg: >-
+      {{ (inventory_hostname ~ ': left as it is: ' ~ resolvers_skip) if resolvers_skip != ''
+         else (inventory_hostname ~ ': ' ~ resolvers_dns | join(', ') ~ ', search ' ~ resolvers_domain ~ ' (' ~ resolvers_how ~ ')') }}
+
+- name: The {{ resolvers_how | default('') }} way
+  ansible.builtin.include_tasks: "{{ resolvers_how }}.yml"
+  when: resolvers_skip == ''

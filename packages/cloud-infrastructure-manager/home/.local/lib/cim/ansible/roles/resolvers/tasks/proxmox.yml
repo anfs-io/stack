@@ -1,0 +1,61 @@
+# On a Proxmox node: Proxmox's own setting, which owns resolv.conf there (pvesh set
+# /nodes/<node>/dns); first, the DHCP clients are told to leave the file alone, so a lease does
+# not undo it
+- name: dhclient
+  ansible.builtin.include_tasks: dhclient.yml
+
+- name: Whether the host has dhcpcd's configuration
+  ansible.builtin.stat:
+    path: "{{ resolvers_dhcpcd_conf }}"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: resolvers_p_dhcpcd
+
+- name: dhcpcd leaves resolv.conf to Proxmox
+  ansible.builtin.blockinfile:
+    path: "{{ resolvers_dhcpcd_conf }}"
+    marker: "# {mark} cim: the site's resolvers are Proxmox's setting (roles/resolvers)"
+    block: nohook resolv.conf
+  when: resolvers_p_dhcpcd.stat.exists
+  notify: Rebind dhcpcd
+
+- name: The node's name in Proxmox
+  ansible.builtin.command: hostname -s
+  register: resolvers_p_node
+  changed_when: false
+  check_mode: false
+
+- name: Proxmox's DNS setting
+  ansible.builtin.command: pvesh get /nodes/{{ resolvers_p_node.stdout }}/dns --output-format json
+  register: resolvers_p_get
+  changed_when: false
+  check_mode: false
+
+- name: Against the site's
+  ansible.builtin.set_fact:
+    resolvers_p_have: >-
+      {{ [resolvers_p_now.search | default('')] + [resolvers_p_now.dns1 | default(''), resolvers_p_now.dns2 | default(''),
+          resolvers_p_now.dns3 | default('')] | select | list }}
+    resolvers_p_want: "{{ [resolvers_domain] + resolvers_dns }}"
+  vars:
+    resolvers_p_now: "{{ resolvers_p_get.stdout | from_json }}"
+
+- name: The site's resolvers, through Proxmox (pvesh set /nodes/<node>/dns)
+  ansible.builtin.command:
+    argv: >-
+      {{ ['pvesh', 'set', '/nodes/' ~ resolvers_p_node.stdout ~ '/dns', '--search', resolvers_domain]
+         + (range(1, resolvers_dns | length + 1) | map('string') | map('regex_replace', '^', '--dns')
+            | zip(resolvers_dns) | map('list') | flatten) }}
+  when:
+    - resolvers_p_have != resolvers_p_want
+    - not ansible_check_mode
+
+# a check run cannot run pvesh set: it says it would (cim host plan counts it)
+- name: The site's resolvers, through Proxmox (would set)
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: {{ resolvers_p_have | join(' ') }} -> search {{ resolvers_domain }}, {{ resolvers_dns | join(', ') }}"
+  changed_when: true
+  when:
+    - resolvers_p_have != resolvers_p_want
+    - ansible_check_mode

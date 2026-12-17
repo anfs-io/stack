@@ -1,0 +1,33 @@
+# apt_refresh: refresh the package lists, and fail when that failed: "apt update failed: <its
+# first error>" (a fetch that failed, an E: line), the tolerated ones aside (defaults/main.yml),
+# or no lists at all. apt-get's own status is not enough: a mirror it cannot reach is a warning
+# to it, and the tolerated repository is an error to it. Not in a check run.
+- name: Refresh package lists
+  ansible.builtin.command: apt-get update
+  register: apt_refresh_run
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: The lists there are
+  ansible.builtin.find:
+    paths: "{{ apt_refresh_lists }}"
+    patterns: "*_Packages*"
+  register: apt_refresh_found
+  when: not ansible_check_mode
+
+- name: apt update worked
+  ansible.builtin.assert:
+    that:
+      - apt_refresh_errors | length == 0
+      - apt_refresh_found.matched | default(0) > 0
+    fail_msg: >-
+      apt update failed: {{ (apt_refresh_errors | select('match', '^[EW]: ') | list + apt_refresh_errors) | first
+      | default('no package lists in ' ~ apt_refresh_lists ~ ' (apt-get update exited ' ~ apt_refresh_run.rc ~ ')') }}
+    quiet: true
+  vars:
+    apt_refresh_errors: >-
+      {{ (apt_refresh_run.stdout_lines + apt_refresh_run.stderr_lines)
+         | select('match', '^(E: |W: Failed to fetch |Err:)')
+         | reject('search', apt_refresh_tolerated) | reject('search', 'Some index files failed to download') | list }}
+  when: not ansible_check_mode

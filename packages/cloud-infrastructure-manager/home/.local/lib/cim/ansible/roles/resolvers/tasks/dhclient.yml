@@ -1,0 +1,20 @@
+# A dhclient (ifupdown's inet dhcp: a Proxmox node's vmbr0 and its other NICs) rewrites
+# resolv.conf at each lease: told not to, the Debian way (an enter hook that makes
+# make_resolv_conf do nothing), when the host has one
+- name: Whether the host has dhclient
+  ansible.builtin.stat:
+    path: "{{ resolvers_dhclient }}"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: resolvers_dhclient_stat
+
+- name: dhclient leaves resolv.conf to cim
+  ansible.builtin.copy:
+    dest: "{{ resolvers_dhclient_hook }}"
+    mode: "0644"
+    content: |
+      # cim (the hosts layer, roles/resolvers): the site's resolvers are set by cim; a DHCP lease
+      # (on any leg: an isolated network's resolver reaches nothing) leaves resolv.conf as it is
+      make_resolv_conf() { :; }
+  when: resolvers_dhclient_stat.stat.exists
