@@ -19,6 +19,17 @@ Not taken from it:
 - **admin-console**: not needed for one person (`disable-admin-console`); the CLI does accounts.
 - **Telemetry**: off (`PENPOT_TELEMETRY_ENABLED=false`, no `enable-telemetry` flag).
 
+## Shared services
+
+Checked 2026-12-17 against Penpot's docs (pinned 2.20.0):
+
+- **PostgreSQL**: 15 and above recommended, no maximum stated
+  (<https://help.penpot.app/technical-guide/configuration/>; its compose file pins
+  `postgres:15`, which is not a requirement); the shared 18: unstated, not forbidden. Penpot
+  connects as the `penpot` role, which owns its database (postgres's bind); its migrations
+  create no extension (`gen_random_uuid()` is core).
+- **Valkey**: no version stated (its compose file runs `valkey/valkey:8.1`); the shared 9.
+
 ## Run
 
 ```sh

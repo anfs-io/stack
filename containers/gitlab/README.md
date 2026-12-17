@@ -12,21 +12,21 @@ Checked against GitLab's docs for 19.x (2026-12-17; the pinned tag is 19.6.4):
 
 - **PostgreSQL**: GitLab 19.x needs PostgreSQL 17 at least, 18 at most
   (<https://docs.gitlab.com/install/requirements/>). The shared postgres is
-  `postgres:17-alpine` (17.11 when checked): supported. Its bind makes the `gitlab` database
-  (`database: gitlab`) and GitLab's connection comes from `PCM_POSTGRES_HOST/PORT/USER/PASSWORD/
+  `postgres:18-alpine`: supported. Its bind makes the `gitlab` database and the `gitlab` role
+  owning it (`database: gitlab`) and GitLab's connection comes from `PCM_POSTGRES_HOST/PORT/USER/PASSWORD/
   DATABASE` (`gitlab_rails['db_*']`, read through `ENV` in the omnibus config).
 - **Extensions**: GitLab requires `amcheck` (since 18.4), `btree_gist`, `pg_trgm` and `plpgsql`
   in its database, and creating one takes a superuser. The alpine image ships the contrib
   extensions (`amcheck`, `btree_gist`, `pg_trgm`, `pg_stat_statements` are in it; `pg_trgm` and
   `btree_gist` are trusted, `amcheck` is not); `plpgsql` is in every database. The shared
   postgres's bind creates the three at every `up` (`extensions: pg_trgm,btree_gist,amcheck`,
-  its `extensions=` setting, `CREATE EXTENSION IF NOT EXISTS` as the superuser), so GitLab
-  needs no privilege for them; GitLab's schema creates `btree_gist` and `pg_trgm` itself too,
+  its `extensions=` setting, `CREATE EXTENSION IF NOT EXISTS` as the superuser, `amcheck`'s
+  functions granted to the role), so GitLab needs no privilege for them; GitLab's schema creates `btree_gist` and `pg_trgm` itself too,
   `amcheck` it does not. `pg_stat_statements` (recommended, not required) needs
   `shared_preload_libraries` on the shared server: not set.
-- **Privileges**: the bind user is the shared postgres's superuser (`POSTGRES_USER`), as for
-  every dependent today: GitLab connects as it. GitLab's docs want a `gitlab` user owning the
-  database; per-dependent roles would be a change to postgres's bind, for all of them.
+- **Privileges**: GitLab connects as the `gitlab` role, which owns its database and is no
+  superuser, as GitLab's docs want (the person, 2026-12-17: a role per database, for every
+  dependent).
 - **Valkey**: supported as GitLab's Redis, generally available since GitLab 19.0 (beta in 18.9;
   <https://docs.gitlab.com/administration/redis/standalone/>): minimum and recommended 7.2,
   standalone (no Cluster). The shared valkey is 9 (9.1 when checked): above the version GitLab

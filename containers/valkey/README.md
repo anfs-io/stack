@@ -50,3 +50,10 @@ podman exec valkey_valkey_1 valkey-cli -n 0 HGETALL pcm:databases
 - **Persistence:** AOF on.
 - **Reset one app's keys:** `valkey-cli -n <db> FLUSHDB`. Leave its entry in
   `pcm:databases` so it keeps the same number.
+
+## Version
+
+`VALKEY_TAG=9`, the newest major (9.2.2 when checked, 2026-12-17: no 10 yet). Its dependents:
+GlitchTip 7 and above, GitLab 7.2 minimum and recommended (no maximum stated), Penpot none
+stated (their READMEs, `## Shared services`). A new major is to be `pcm upgrade`'s
+(anfs-hsf3); the data (RDB and AOF) carries over to a newer valkey.

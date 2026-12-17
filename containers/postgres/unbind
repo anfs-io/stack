@@ -8,8 +8,10 @@
 #   unbind [database=<name>] [extensions=...]
 #
 # Drops the database bind created for it (its extensions go with it; the setting is accepted
-# and ignored). With no database setting the dependent
-# used the admin database (POSTGRES_DB), which is shared, so nothing is dropped.
+# and ignored), then the role bind made for it (named for the database), and forgets the role's
+# password (ROLE_PASSWORD_<role> in $PCM_STATE_HOME/containers/postgres/state.env). With no
+# database setting the dependent used the admin database (POSTGRES_DB), which is shared, so
+# nothing is dropped: not its role either, which owns its schema there.
 #
 # pcm runs it under varlock, which sets the POSTGRES_* vars from .env.schema
 # (overridden by .env and the environment).
@@ -49,3 +51,19 @@ fi
 # --force terminates sessions left over from the dependent's containers
 podman exec "$container" dropdb -U "$user" --if-exists --force "$database" >&2
 echo "unbind: dropped database '$database' for ${PCM_DEPENDENT:-unknown}" >&2
+
+role="$database"
+if [[ "$role" == "$user" || "$role" == pg_* ]]; then
+  exit 0
+fi
+podman exec -e PGOPTIONS="-c client_min_messages=warning" "$container" \
+  psql -U "$user" -d "$admin_db" -v ON_ERROR_STOP=1 -qc "DROP ROLE IF EXISTS \"$role\"" >&2
+echo "unbind: dropped role '$role'" >&2
+
+state_file="${PCM_STATE_HOME:-}/containers/${PCM_SERVICE:-postgres}/state.env"
+if [[ -n "${PCM_STATE_HOME:-}" && -f "$state_file" ]] && grep -q "^ROLE_PASSWORD_$role=" "$state_file"; then
+  tmp=$(mktemp "$state_file.XXXXXX")
+  chmod 600 "$tmp"
+  grep -v "^ROLE_PASSWORD_$role=" "$state_file" > "$tmp" || true
+  mv "$tmp" "$state_file"
+fi

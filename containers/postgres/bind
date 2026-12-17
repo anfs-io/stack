@@ -6,19 +6,39 @@
 #
 #   bind [database=<name>] [extensions=<ext>,<ext>...]
 #
-# Creates the database if it doesn't exist (default: POSTGRES_DB), creates each extension
-# named in it (CREATE EXTENSION IF NOT EXISTS, as the superuser: for an upstream that needs
-# one its own user could not create, e.g. GitLab's amcheck; the image has the contrib ones), and prints
-# connection details as KEY=VALUE. pcm exports each to the dependent service's
-# compose as PCM_POSTGRES_<KEY>: URL, HOST, PORT, USER, PASSWORD, DATABASE.
+# Gives the dependent a login role of its own, never the superuser:
+#
+# - database=<name>: the role is named for the database and owns it. The database is created
+#   if it doesn't exist; one that exists is handed to the role (ALTER DATABASE ... OWNER), and
+#   every object in it the superuser owns (schemas, tables, views, sequences, types, routines,
+#   large objects; not an extension's own) is reassigned to the role: a database made before
+#   roles (every dependent until 2026-12) keeps working as the role's.
+# - no database: the dependent uses the admin database (POSTGRES_DB), which is shared; the role
+#   is named for the dependent (PCM_DEPENDENT) and gets a schema of its own named for it (first
+#   on postgres's default search_path), and owns nothing else.
+#
+# Each extension named is created in the database as the superuser first (CREATE EXTENSION IF
+# NOT EXISTS: for one the role could not create, e.g. GitLab's amcheck; the image has the
+# contrib ones), and its functions granted to the role (amcheck's are revoked from PUBLIC).
+#
+# The role's password is generated once and kept in what pcm records for postgres on this
+# machine, $PCM_STATE_HOME/containers/postgres/state.env (mode 0600 in a 0700 directory, as
+# ROLE_PASSWORD_<role>=...), so it is the same on every `up`; bind sets it on the role each
+# time, so the two never drift (a data dir reset, or state.env deleted, heals on the next bind).
+# A ROLE_PASSWORD_<role> in the environment (local.env) wins over the recorded one.
+#
+# Prints connection details as KEY=VALUE; pcm exports each to the dependent service's compose
+# as PCM_POSTGRES_<KEY>: URL, HOST, PORT, USER, PASSWORD, DATABASE (USER and PASSWORD the
+# role's).
 #
 # pcm runs it under varlock, which sets the POSTGRES_* vars from .env.schema
-# (overridden by .env and the environment).
+# (overridden by local.env and the environment).
 set -euo pipefail
 
 : "${POSTGRES_PASSWORD:?not set; run via pcm (varlock resolves it from .env.schema)}"
 user="${POSTGRES_USER:?not set; run via pcm (varlock resolves it from .env.schema)}"
 admin_db="${POSTGRES_DB:?not set; run via pcm (varlock resolves it from .env.schema)}"
+state_dir="${PCM_STATE_HOME:?not set; run via pcm}/containers/${PCM_SERVICE:-postgres}"
 database="$admin_db"
 extensions=""
 
@@ -30,8 +50,24 @@ for arg in "$@"; do
   esac
 done
 
-if [[ ! "$database" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+name_re='^[A-Za-z_][A-Za-z0-9_]{0,62}$'
+if [[ ! "$database" =~ $name_re ]]; then
   echo "bind: invalid database name '$database'" >&2
+  exit 1
+fi
+
+if [[ "$database" == "$admin_db" ]]; then
+  role="${PCM_DEPENDENT:-external}"
+  role="${role//-/_}"
+else
+  role="$database"
+fi
+if [[ ! "$role" =~ $name_re || "$role" == pg_* ]]; then
+  echo "bind: invalid role name '$role' (named for the database, or the dependent)" >&2
+  exit 1
+fi
+if [[ "$role" == "$user" || "$role" == postgres ]]; then
+  echo "bind: the role for '$database' would be the superuser '$role': name another database" >&2
   exit 1
 fi
 
@@ -44,11 +80,53 @@ if [[ -z "$container" ]]; then
   exit 1
 fi
 
-exists=$(podman exec "$container" psql -U "$user" -d "$admin_db" -tAc \
-  "SELECT 1 FROM pg_database WHERE datname = '$database'")
-if [[ "$exists" != "1" ]]; then
-  podman exec "$container" createdb -U "$user" "$database" >&2
-  echo "bind: created database '$database' for ${PCM_DEPENDENT:-unknown}" >&2
+# SQL on stdin, as the superuser, in database $1 (stdin, not argv: the password is in it)
+psql_in() {
+  podman exec -i -e PGOPTIONS="-c client_min_messages=warning" "$container" \
+    psql -U "$user" -d "$1" -v ON_ERROR_STOP=1 -qtAX >&2
+}
+
+# The role's password: the environment's, else the recorded one, else a new one, recorded
+key="ROLE_PASSWORD_$role"
+password="${!key:-}"
+state_file="$state_dir/state.env"
+if [[ -z "$password" && -f "$state_file" ]]; then
+  password=$(sed -n "s/^$key=//p" "$state_file" | tail -n1)
+fi
+if [[ -z "$password" ]]; then
+  password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+  mkdir -p "$state_dir"
+  chmod 700 "$state_dir"
+  tmp=$(mktemp "$state_file.XXXXXX")
+  chmod 600 "$tmp"
+  { [[ -f "$state_file" ]] && grep -v "^$key=" "$state_file" || true; echo "$key=$password"; } > "$tmp"
+  mv "$tmp" "$state_file"
+  echo "bind: generated a password for role '$role' (in $state_file)" >&2
+fi
+if [[ "$password" == *"'"* || "$password" == *\\* ]]; then
+  echo "bind: $key holds a quote or a backslash; choose another" >&2
+  exit 1
+fi
+
+psql_in "$admin_db" <<SQL
+SELECT format('CREATE ROLE %I', '$role') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$role')
+\\gexec
+ALTER ROLE "$role" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '$password';
+SQL
+
+if [[ "$database" == "$admin_db" ]]; then
+  psql_in "$admin_db" <<SQL
+CREATE SCHEMA IF NOT EXISTS "$role" AUTHORIZATION "$role";
+SQL
+else
+  exists=$(podman exec "$container" psql -U "$user" -d "$admin_db" -tAc \
+    "SELECT 1 FROM pg_database WHERE datname = '$database'")
+  if [[ "$exists" != "1" ]]; then
+    psql_in "$admin_db" <<< "CREATE DATABASE \"$database\" OWNER \"$role\";"
+    echo "bind: created database '$database' owned by '$role' for ${PCM_DEPENDENT:-unknown}" >&2
+  else
+    psql_in "$admin_db" <<< "ALTER DATABASE \"$database\" OWNER TO \"$role\";"
+  fi
 fi
 
 exts=()
@@ -60,10 +138,83 @@ for ext in ${exts[@]+"${exts[@]}"}; do
     echo "bind: invalid extension name '$ext'" >&2
     exit 1
   fi
-  podman exec -e PGOPTIONS="-c client_min_messages=warning" "$container" \
-    psql -U "$user" -d "$database" -v ON_ERROR_STOP=1 -qc \
-    "CREATE EXTENSION IF NOT EXISTS $ext" >&2
+  # Created by the superuser, used by the role: an untrusted extension's functions are often
+  # revoked from PUBLIC (amcheck's), so grant them to the role
+  psql_in "$database" <<SQL
+CREATE EXTENSION IF NOT EXISTS "$ext";
+SELECT format('GRANT EXECUTE ON ROUTINE %s TO %I', d.objid::regprocedure, '$role')
+FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+WHERE d.classid = 'pg_proc'::regclass AND d.refclassid = 'pg_extension'::regclass
+  AND d.deptype = 'e' AND e.extname = '$ext'
+  AND (SELECT p.prokind FROM pg_proc p WHERE p.oid = d.objid) IN ('f', 'p')
+\\gexec
+SQL
 done
+
+# Hand the role what the superuser owns in its database (a database made before roles).
+# Not REASSIGN OWNED BY <superuser>: that also takes every other database the superuser owns
+# (shared objects), and is refused for the bootstrap superuser. An extension's own objects stay
+# the superuser's; an owned sequence (serial, identity) follows its table.
+if [[ "$database" != "$admin_db" ]]; then
+  psql_in "$database" <<SQL
+DO \$pcm\$
+DECLARE
+  su oid := (SELECT oid FROM pg_roles WHERE rolname = '$user');
+  o record;
+  n int := 0;
+BEGIN
+  FOR o IN
+    SELECT s.nspname FROM pg_namespace s
+    WHERE s.nspowner = su AND s.nspname NOT LIKE 'pg\\_%' AND s.nspname <> 'information_schema'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = 'pg_namespace'::regclass AND d.objid = s.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('ALTER SCHEMA %I OWNER TO %I', o.nspname, '$role'); n := n + 1;
+  END LOOP;
+  FOR o IN
+    SELECT c.oid, c.relkind FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
+    WHERE c.relowner = su AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+      AND s.nspname NOT LIKE 'pg\\_%' AND s.nspname <> 'information_schema'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                        AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i'))))
+  LOOP
+    EXECUTE format('ALTER %s %s OWNER TO %I',
+      CASE o.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                     WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
+      o.oid::regclass, '$role');
+    n := n + 1;
+  END LOOP;
+  FOR o IN
+    SELECT t.oid, t.typtype FROM pg_type t JOIN pg_namespace s ON s.oid = t.typnamespace
+    WHERE t.typowner = su AND t.typtype IN ('e', 'd', 'r', 'b', 'c')
+      AND (t.typrelid = 0 OR (SELECT r.relkind FROM pg_class r WHERE r.oid = t.typrelid) = 'c')
+      AND s.nspname NOT LIKE 'pg\\_%' AND s.nspname <> 'information_schema'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype IN ('e', 'i', 'a'))
+  LOOP
+    EXECUTE format('ALTER %s %s OWNER TO %I',
+      CASE o.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, o.oid::regtype, '$role');
+    n := n + 1;
+  END LOOP;
+  FOR o IN
+    SELECT p.oid FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+    WHERE p.proowner = su AND s.nspname NOT LIKE 'pg\\_%' AND s.nspname <> 'information_schema'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('ALTER ROUTINE %s OWNER TO %I', o.oid::regprocedure, '$role'); n := n + 1;
+  END LOOP;
+  FOR o IN SELECT m.oid FROM pg_largeobject_metadata m WHERE m.lomowner = su LOOP
+    EXECUTE format('ALTER LARGE OBJECT %s OWNER TO %I', o.oid, '$role'); n := n + 1;
+  END LOOP;
+  IF n > 0 THEN
+    RAISE WARNING 'bind: reassigned % object(s) in % from % to %', n, current_database(), '$user', '$role';
+  END IF;
+END
+\$pcm\$;
+SQL
+fi
 
 urlencode() {
   local LC_ALL=C s="$1" out="" c hex i
@@ -79,10 +230,10 @@ urlencode() {
 
 # Container name resolves via DNS on the shared network
 cat <<EOF
-URL=postgres://$(urlencode "$user"):$(urlencode "$POSTGRES_PASSWORD")@${container}:5432/${database}
+URL=postgres://$(urlencode "$role"):$(urlencode "$password")@${container}:5432/${database}
 HOST=${container}
 PORT=5432
-USER=${user}
-PASSWORD=${POSTGRES_PASSWORD}
+USER=${role}
+PASSWORD=${password}
 DATABASE=${database}
 EOF

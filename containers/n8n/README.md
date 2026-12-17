@@ -10,6 +10,15 @@ shared pcm postgres (declared in `x-pcm.depends_on`). It is adapted from
 the bundled postgres and its `init-data.sh` are replaced by pcm's. Images, ports,
 data and env names: `pcm show n8n`.
 
+## Shared services
+
+Checked 2026-12-17 against n8n's docs (pinned 2.38.7):
+
+- **PostgreSQL**: 17 and 18, 16 until PostgreSQL 19.1
+  (<https://docs.n8n.io/hosting/configuration/supported-databases-settings/>); the shared 18:
+  supported. n8n connects as the `n8n` role, which owns its database (postgres's bind).
+- **Valkey**: not used (no queue mode).
+
 ## Run
 
 ```sh

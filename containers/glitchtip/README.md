@@ -7,6 +7,17 @@ In a dev environment this gives you a local error inbox. The stack is GlitchTip,
 using the shared pcm postgres and valkey (declared in `x-pcm.depends_on`). Image,
 port, data and env names: `pcm show glitchtip`.
 
+## Shared services
+
+Checked 2026-12-17 against GlitchTip's docs (pinned 6):
+
+- **PostgreSQL**: 14 and above (<https://glitchtip.com/documentation/install>; its compose
+  sample runs `postgres:18`); the shared 18: supported. GlitchTip connects as the `glitchtip`
+  role, which owns its database (postgres's bind); its docs say the migrating role needs no
+  superuser.
+- **Valkey**: 7 and above (optional; its compose sample runs `valkey/valkey:9`); the shared 9:
+  supported.
+
 ## Run
 
 ```sh

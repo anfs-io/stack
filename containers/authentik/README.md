@@ -9,6 +9,15 @@ The stack is the authentik `server` + `worker`, using the shared pcm postgres
 (declared in `x-pcm.depends_on`). authentik 2025.10+ needs no Redis. Images, ports,
 data and env names: `pcm show authentik`.
 
+## Shared services
+
+Checked 2026-12-17 against authentik's docs (pinned 2026.5.3):
+
+- **PostgreSQL**: 14 to 18 (<https://docs.goauthentik.io/install-config/configuration/>); the
+  shared 18: supported. authentik connects as the `authentik` role, which owns its database
+  (postgres's bind); no extension asked for.
+- **Valkey**: none: authentik needs no Redis since 2025.10.
+
 ## Run
 
 ```sh

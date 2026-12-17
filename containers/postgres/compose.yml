@@ -1,19 +1,30 @@
+# Postgres — the shared pcm PostgreSQL (https://www.postgresql.org).
+#
+# pcm service: dependents declare it in x-pcm.depends_on and get a database and a login role of
+# their own from ./bind (never the superuser). Every variable, with its default, lives in
+# .env.schema; README.md has the 17 -> 18 upgrade.
+
 services:
   postgres:
-    image: docker.io/library/postgres:17-alpine
+    image: ${POSTGRES_IMAGE}:${POSTGRES_TAG}
     restart: unless-stopped
+    # check-data refuses a data dir of another major (the 17 one at pgdata/) and says what to
+    # do, then hands over to the image's own entrypoint. Overriding the entrypoint drops the
+    # image's CMD, hence command.
+    entrypoint: ["/bin/sh", "/usr/local/bin/pcm-check-data"]
+    command: ["postgres"]
     ports:
       - "${POSTGRES_PORT}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-      PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
-      # Mount the image's declared VOLUME itself so podman doesn't add an anonymous
-      # volume; the cluster lives in the pgdata subdirectory (PGDATA)
-      - ${PCM_VOLUMES_HOME}/postgres:/var/lib/postgresql/data
-      # - ./initdb:/docker-entrypoint-initdb.d:ro
+      # postgres 18's image declares VOLUME /var/lib/postgresql and keeps the cluster in
+      # <major>/docker under it (PGDATA=/var/lib/postgresql/18/docker): mount the parent, so a
+      # later major's pg_upgrade --link sees both.
+      - ${PCM_VOLUMES_HOME}/postgres:/var/lib/postgresql
+      - ./check-data:/usr/local/bin/pcm-check-data:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 10s
