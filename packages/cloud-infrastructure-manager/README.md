@@ -28,6 +28,15 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 | `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
 
+**The IP plan** is `ip_blocks` in `inventory/group_vars/all.yml`: per role, the LAN's last
+octets `[first, last]`; `cim device define` gives a new host its role's first + its name's index
+(node3 in `[100, 119]` is `.103`). `cim site new` writes the defaults (backplane .10-.19, kvm
+.20-.29, nas .30-.39, routing .40-.49, interconnect .50-.59, node .100-.119, services .120-.149,
+exposed .150-.199); `--ip-blocks node=10-19,backplane=1-9` changes or adds the roles it names
+(`routing=` takes one out), so an existing scheme fits: blocks may not overlap each other or the
+DHCP pool. After `site new`, edit `ip_blocks` by hand before defining the devices it is for; a
+host defined already keeps its `target_ip` (edit that in `hosts.yml`, then `cim host apply`).
+
 The site a command works on: `--site`, else the site directory you are in, else `CIM_SITE`
 (the environment, or `cim site use <site>`, which writes it to `~/.config/cim/cim.local.env`),
 else the only site in `CIM_SITES_DIR`. Every list and `cim status` name it first, on stderr

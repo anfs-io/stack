@@ -63,6 +63,80 @@ complete_domain() {
   echo "$slug.${!suffixes[*]}"
 }
 
+# The IP plan's blocks a new site gets, in order: <role>=<first>-<last>, the LAN's last octets
+CIM_IP_BLOCKS_DEFAULT="backplane=10-19 kvm=20-29 nas=30-39 routing=40-49 interconnect=50-59 node=100-119 services=120-149 exposed=150-199"
+
+# -i's default for --ip-blocks: the defaults, as the option takes them
+complete_ip_blocks() { echo "${CIM_IP_BLOCKS_DEFAULT// /,}"; }
+
+# The blocks of a new site: the defaults, with --ip-blocks' over them (<role>=<first>-<last>,
+# comma-separated; <role>= takes a default out), checked: 1-254, first <= last, no two
+# overlapping, none in the DHCP pool. Into S_BLOCK_ROLES (in order) and S_BLOCKS[role]="first last".
+# Usage: cim_ip_blocks_plan <--ip-blocks' value> <lan> <pool>
+declare -A S_BLOCKS=()
+S_BLOCK_ROLES=()
+cim_ip_blocks_plan() {
+  local given="$1" lan="$2" pool="$3" item role range lo hi r o plo="" phi="" base
+  local -a items=()
+  S_BLOCKS=() S_BLOCK_ROLES=()
+  for item in $CIM_IP_BLOCKS_DEFAULT; do
+    role="${item%%=*}" range="${item#*=}"
+    S_BLOCK_ROLES+=("$role") S_BLOCKS[$role]="${range%-*} ${range#*-}"
+  done
+  IFS=, read -ra items <<< "$given"
+  for item in ${items[@]+"${items[@]}"}; do
+    item="${item// /}"
+    [[ -n "$item" ]] || continue
+    [[ "$item" =~ ^([a-z][a-z0-9_]*)=(([0-9]+)-([0-9]+))?$ ]] \
+      || cli_usage_err "--ip-blocks $item: <role>=<first>-<last> (the LAN's last octets, e.g. node=10-19), or <role>= for none"
+    role="${BASH_REMATCH[1]}"
+    if [[ -z "${BASH_REMATCH[2]}" ]]; then
+      unset "S_BLOCKS[$role]"
+      continue
+    fi
+    lo=$((10#${BASH_REMATCH[3]})) hi=$((10#${BASH_REMATCH[4]}))
+    (( lo >= 1 && hi <= 254 && lo <= hi )) || cli_usage_err "--ip-blocks $item: first and last are 1-254, first <= last"
+    [[ -n "${S_BLOCKS[$role]+set}" || " ${S_BLOCK_ROLES[*]} " == *" $role "* ]] || S_BLOCK_ROLES+=("$role")
+    S_BLOCKS[$role]="$lo $hi"
+  done
+  local -a kept=()
+  for role in "${S_BLOCK_ROLES[@]}"; do [[ -z "${S_BLOCKS[$role]+set}" ]] || kept+=("$role"); done
+  S_BLOCK_ROLES=(${kept[@]+"${kept[@]}"})
+  # the DHCP pool's last octets, when it is in the LAN
+  if [[ "$pool" == *-* ]] && cim_cidr "$lan" && base=$CIDR_NET && cim_ip2int "${pool%%-*}"; then
+    plo=$((REPLY - base))
+    cim_ip2int "${pool#*-}" && phi=$((REPLY - base)) || plo=""
+  fi
+  for role in ${S_BLOCK_ROLES[@]+"${S_BLOCK_ROLES[@]}"}; do
+    read -r lo hi <<< "${S_BLOCKS[$role]}"
+    for r in "${S_BLOCK_ROLES[@]}"; do
+      [[ "$r" != "$role" ]] || break
+      read -r o _ <<< "${S_BLOCKS[$r]}"
+      local ohi="${S_BLOCKS[$r]#* }"
+      (( hi < o || lo > ohi )) \
+        || cli_usage_err "the IP plan's $role block .$lo-.$hi overlaps $r's .$o-.$ohi: move one (--ip-blocks $r=<first>-<last>), or take it out ($r=)"
+    done
+    [[ -z "$plo" ]] || (( hi < plo || lo > phi )) \
+      || cli_usage_err "the IP plan's $role block .$lo-.$hi is in the DHCP pool $pool: move it, or the pool (--pool)"
+  done
+}
+
+# The blocks, one line each as all.yml has them ("  node: [100, 119]")
+cim_ip_blocks_yaml() {
+  local role lo hi
+  for role in ${S_BLOCK_ROLES[@]+"${S_BLOCK_ROLES[@]}"}; do
+    read -r lo hi <<< "${S_BLOCKS[$role]}"
+    printf '  %s: [%s, %s]\n' "$role" "$lo" "$hi"
+  done
+}
+
+# The blocks as --ip-blocks takes them, for a person and --json: node=100-119,...
+cim_ip_blocks_line() {
+  local role out=""
+  for role in ${S_BLOCK_ROLES[@]+"${S_BLOCK_ROLES[@]}"}; do out+="${out:+,}$role=${S_BLOCKS[$role]/ /-}"; done
+  printf '%s\n' "$out"
+}
+
 # all.yml: the site-wide settings
 cim_render_all_yml() {
   cat <<EOF
@@ -92,19 +166,14 @@ lan_dns: [$S_DNS]
 lan_mtu: 1500
 $([[ -n "$S_POOL" ]] && echo "lan_dhcp_pool: $S_POOL   # never assign statics here" || echo "# lan_dhcp_pool:                    # first-last, if the LAN has DHCP")
 
-# The IP plan: the LAN's blocks, keyed by host role, [first, last] last octet. A block's start
-# is its shared address (.x0); members are start + index, so node3 = .103. \`cim device define\` takes
-# a host's target_ip from its role's block; a role with none (unmanaged) keeps its address.
-# routing, interconnect, services and exposed have no hosts yet: they reserve the ranges.
+# The IP plan: the LAN's blocks, keyed by host role, [first, last] last octet (cim site new
+# --ip-blocks sets them; edit them here before devices are defined). A block's start is its
+# shared address; members are start + index, so node3 in [100, 119] = .103. \`cim device
+# define\` takes a host's target_ip from its role's block when it is defined (a host defined
+# already keeps its target_ip); a role with none (unmanaged) keeps its address. routing,
+# interconnect, services and exposed have no hosts yet: they reserve the ranges.
 ip_blocks:
-  backplane: [10, 19]
-  kvm: [20, 29]
-  nas: [30, 39]
-  routing: [40, 49]
-  interconnect: [50, 59]
-  node: [100, 119]
-  services: [120, 149]
-  exposed: [150, 199]
+$(cim_ip_blocks_yaml)
 
 $([[ -n "$S_STORAGE" ]] && printf 'storage_cidr: %s         # no gateway, no DHCP\nstorage_mtu: 1500' "$S_STORAGE" || echo "# storage_cidr:                     # the storage network, if the site has one")
 
@@ -154,16 +223,19 @@ cmd_site_new() {
   { [[ -n "$S_GATEWAY" ]] && cim_cidr_contains "$S_GATEWAY" "$S_LAN"; } || cli_usage_err "--gateway is needed, an address in $S_LAN"
   [[ -n "$S_DOMAIN" ]] || cli_usage_err "--domain is needed: the DNS domain of the site's names (e.g. $slug.example.internal)"
   { [[ "$S_INDEX" =~ ^[0-9]+$ ]] && (( S_INDEX < 256 )); } || cli_usage_err "--index $S_INDEX is not 0-255"
+  cim_ip_blocks_plan "${CLI_OPT[ip-blocks]:-}" "$S_LAN" "$S_POOL"
+  S_IP_BLOCKS="$(cim_ip_blocks_line)"
 
   anfs_info "New site $slug in $(anfs_display "$dir"):"
   local k v
   while read -r k v; do anfs_info "$(printf '  %-8s %s' "$k" "$v")"; done < <(printf '%s %s\n' name "$S_NAME" index "$S_INDEX" \
-    lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" pool "${S_POOL:--}" storage "${S_STORAGE:--}" domain "$S_DOMAIN" block "${S_BLOCK:--}")
+    lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" pool "${S_POOL:--}" storage "${S_STORAGE:--}" domain "$S_DOMAIN" block "${S_BLOCK:--}" \
+    ip-plan "$S_IP_BLOCKS")
   cim_site_set "$dir"
   if ${CLI_OPT[dry-run]:-false}; then
     anfs_info "$(printf '  %-8s %s' key "$(anfs_display "$(cim_key_file)"), made with it")"
     anfs_result site "$slug" dir "$dir" name "$S_NAME" index# "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
-      pool "$S_POOL" storage "$S_STORAGE" domain "$S_DOMAIN" block "$S_BLOCK" action "would make"
+      pool "$S_POOL" storage "$S_STORAGE" domain "$S_DOMAIN" block "$S_BLOCK" ip_blocks "$S_IP_BLOCKS" action "would make"
     return 0
   fi
 
@@ -176,7 +248,7 @@ cmd_site_new() {
   [[ "$KEY_SOURCE" != none ]] || cim_key_generate
   cim_key_resolve
   anfs_result site "$slug" dir "$dir" name "$S_NAME" index# "$S_INDEX" lan "$S_LAN" gateway "$S_GATEWAY" dns "$S_DNS" \
-    pool "$S_POOL" storage "$S_STORAGE" domain "$S_DOMAIN" block "$S_BLOCK" key "$KEY_FP" action made
+    pool "$S_POOL" storage "$S_STORAGE" domain "$S_DOMAIN" block "$S_BLOCK" ip_blocks "$S_IP_BLOCKS" key "$KEY_FP" action made
   anfs_item "$slug" made "$(anfs_display "$dir"), and its key"
   anfs_next "cim site use $slug, cim site agent, then the devices: cim device discover"
 }

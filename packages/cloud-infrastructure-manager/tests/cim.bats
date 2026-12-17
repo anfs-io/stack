@@ -745,6 +745,43 @@ kvm_stubs() {
   [ "$status" -eq 73 ]
 }
 
+@test "site new --ip-blocks: an existing scheme over the defaults, in all.yml; overlaps and the pool refused" {
+  run "$CIM" site new lab -n --lan 10.40.0.0/24 --gateway 10.40.0.1 --domain lab.internal --ip-blocks node=10-19,backplane=1-9
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"ip-plan  backplane=1-9,kvm=20-29,nas=30-39,routing=40-49,interconnect=50-59,node=10-19,services=120-149,exposed=150-199"* ]]
+  [ ! -e "$SITES/lab" ]
+  run "$CIM" site new lab --lan 10.40.0.0/24 --gateway 10.40.0.1 --domain lab.internal --pool '' \
+    --ip-blocks 'node=10-19, backplane=1-9, routing=, ceph=60-69'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  gv="$SITES/lab/inventory/group_vars/all.yml"
+  [ "$(yq -o json -I0 .ip_blocks.node "$gv")" = '[10,19]' ]
+  [ "$(yq -o json -I0 .ip_blocks.backplane "$gv")" = '[1,9]' ]
+  [ "$(yq -o json -I0 .ip_blocks.ceph "$gv")" = '[60,69]' ]
+  [ "$(yq '.ip_blocks | has("routing")' "$gv")" = false ]
+  [ "$(yq '.ip_blocks | keys | .[0]' "$gv")" = backplane ]
+  grep -q 'edit them here before devices are defined' "$gv"
+  # a node defined in it takes its address from it: pve1 at .11
+  printf 'Nmap scan report for 10.40.0.50\nMAC Address: 52:54:00:00:00:11 (QEMU)\nNmap done\n' > "$BATS_TEST_TMPDIR/scan.txt"
+  run "$CIM" device discover --site lab --from "$BATS_TEST_TMPDIR/scan.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run "$CIM" device define 10.40.0.50 pve1 --role node --os proxmox -y --site lab
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq .all.hosts.pve1.target_ip "$SITES/lab/inventory/hosts.yml")" = 10.40.0.11 ]
+  # refused: an overlap (a default it moved onto), a range out of 1-254, a bad item, the DHCP pool
+  run "$CIM" site new lab2 -n --lan 10.40.0.0/24 --gateway 10.40.0.1 --domain x.internal --ip-blocks node=10-19
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"the IP plan's node block .10-.19 overlaps backplane's .10-.19"* ]]
+  run "$CIM" site new lab2 -n --lan 10.40.0.0/24 --gateway 10.40.0.1 --domain x.internal --ip-blocks node=200-300
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"first and last are 1-254"* ]]
+  run "$CIM" site new lab2 -n --lan 10.40.0.0/24 --gateway 10.40.0.1 --domain x.internal --ip-blocks node:10-19
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"<role>=<first>-<last>"* ]]
+  run "$CIM" site new lab2 -n --lan 10.40.0.0/24 --gateway 10.40.0.1 --domain x.internal --ip-blocks exposed=150-210
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"exposed block .150-.210 is in the DHCP pool 10.40.0.200-10.40.0.254"* ]]
+}
+
 @test "site new refuses a bad name, a gateway outside the LAN, and no domain; CIM_SITES_DIR defaults to ~/.config/cim/sites" {
   run "$CIM" site new Bad --lan 10.0.0.0/24 --gateway 10.0.0.1 --domain x.internal
   [ "$status" -eq 64 ]

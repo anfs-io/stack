@@ -146,7 +146,12 @@ skeleton: site.yml, the inventory (hosts.yml, zz-groups.yml, group_vars with the
 blocks), cluster.yml, network.yml, services.yml, ssh/authorized_keys; then its key (unless CIM_SSH_PRIVATE_KEY has one), its public half added
 to ssh/authorized_keys. What is not given comes from this machine's network (the LAN and
 gateway of its default route; DNS the gateway; the DHCP pool .200-.254 on a /24) and the other
-sites (the next free index, their shared domain). -i asks for each, offering that default; -n
+sites (the next free index, their shared domain). The IP plan's blocks (ip_blocks in
+group_vars/all.yml: a role's hosts get their address from its block) are the defaults
+(backplane .10-.19, kvm .20-.29, nas .30-.39, routing .40-.49, interconnect .50-.59, node
+.100-.119, services .120-.149, exposed .150-.199), --ip-blocks changing or adding the ones it
+names, so an existing addressing scheme fits; they may not overlap, nor the DHCP pool. Or edit
+ip_blocks after, before the devices are defined. -i asks for each, offering that default; -n
 shows them and makes nothing." \
   --opt "--name NAME: The site's display name (default: its name)" \
   --opt "--index INDEX: The site's index, 0-255: its tenant supernet is 10.<index>.0.0/16" \
@@ -157,10 +162,12 @@ shows them and makes nothing." \
   --opt "--storage STORAGE: The storage network, a CIDR (default: none)" \
   --opt "--domain DOMAIN: The DNS domain of the site's names: <host>.<domain>" \
   --opt "--block BLOCK: The site's address block, a CIDR (default: none)" \
+  --opt "--ip-blocks IP_BLOCKS: The IP plan's blocks over the defaults: node=10-19,..." \
   --opt "-n --dry-run: Show the settings, make nothing" \
   --arg "name: The site's name, a DNS label: its directory in CIM_SITES_DIR" \
   --example "cim site new roc --name 'US - ROC' --lan 172.31.9.0/24 --gateway 172.31.9.1" \
-  --example "cim site new lab -i -n  # asked for each setting, nothing made"
+  --example "cim site new lab -i -n  # asked for each setting, nothing made" \
+  --example "cim site new lab --lan 10.40.0.0/24 --gateway 10.40.0.1 --ip-blocks node=10-19,backplane=1-9"
 cli_cmd "site list" "The sites, the one cim uses marked
 
 STATUS ok, or what is missing (no inventory, no name in site.yml). CURRENT is true for the
