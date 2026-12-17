@@ -4013,7 +4013,7 @@ print(" ".join(r["run"][2]))'
   [ "${lines[4]}" = "http://10.40.0.1:9428/insert/jsonline?_stream_fields=source%2Cfields.hostname&_msg_field=message" ]
   [ "${lines[5]}" = proxmox ]
   [ "${lines[6]}" = "application/json cim" ]
-  [ "${lines[7]}" = "pvesh create /cluster/notifications/matchers --name cim-events --target cim-events --comment cim" ]
+  [ "${lines[7]}" = "pvesh create /cluster/notifications/matchers --name cim-events-all --target cim-events --comment cim" ]
   # as made: nothing to do (idempotent); the address moved: set, only what differs
   telemetry_py '
 def made(T):
@@ -4021,7 +4021,7 @@ def made(T):
     srv = dict(zip([k[2:] for k in r["run"][0][5::2]], r["run"][0][6::2]), id="cim-otlp", type="opentelemetry")
     hook = dict(zip([k[2:] for k in r["run"][1][5::2]], r["run"][1][6::2]), name="cim-events")
     hook["header"] = [hook["header"]]
-    return [srv], srv, [hook], [{"name": "cim-events", "target": ["cim-events"], "comment": "cim"}]
+    return [srv], srv, [hook], [{"name": "cim-events-all", "target": ["cim-events"], "comment": "cim"}]
 S, C, H, M = made(T)
 r = t.cluster_telemetry(T, S, C, H, M)
 print(json.dumps([r["lines"], r["run"], r["problems"]]))
@@ -4041,7 +4041,7 @@ r = t.cluster_telemetry(T, [{"id": "cim-otlp", "type": "influxdb"}], {}, [], [])
 print(json.dumps(r["refused"]))
 S = [{"id": "cim-otlp", "type": "opentelemetry"}]
 H = [{"name": "cim-events", "comment": "cim"}]
-r = t.cluster_telemetry({}, S, {}, H, [{"name": "cim-events", "target": ["cim-events"]}])
+r = t.cluster_telemetry({}, S, {}, H, [{"name": "cim-events-all", "target": ["cim-events"]}])
 print(json.dumps([l[0] + " " + l[1].split(":")[0] for l in r["lines"]]))
 print(json.dumps(r["run"]))
 r = t.cluster_telemetry({"kind": "telemetry", "address": "172.31.1.11"}, [], {}, [], [])
@@ -4051,6 +4051,55 @@ print(json.dumps([r["lines"], len(r["notes"])]))'
   [ "${lines[1]}" = '["- metric server cim-otlp", "- notification webhook cim-events"]' ]
   [ "${lines[2]}" = '[["pvesh", "delete", "/cluster/metrics/server/cim-otlp"], ["pvesh", "delete", "/cluster/notifications/endpoints/webhook/cim-events"]]' ]
   [ "${lines[3]}" = '[[], 1]' ]
+  # cim's matcher made by hand under the webhook's name is not cim's matcher; ours taken away by its own name
+  telemetry_py '
+r = t.cluster_telemetry({}, [], {}, [], [{"name": "cim-events-all", "target": ["cim-events"], "comment": "cim"}])
+print(json.dumps(r["run"]))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '[["pvesh", "delete", "/cluster/notifications/matchers/cim-events-all"]]' ]
+}
+
+@test "the cluster's telemetry filter: a webhook without its matcher gets the matcher alone; an unanswering collector defers the metric server" {
+  # the webhook made, its matcher not (a run that failed between them): only the matcher, to the webhook
+  telemetry_py '
+r = t.cluster_telemetry(T, [], {}, [], [])
+hook = dict(zip([k[2:] for k in r["run"][1][5::2]], r["run"][1][6::2]), name="cim-events")
+hook["header"] = [hook["header"]]
+S = [dict(zip([k[2:] for k in r["run"][0][5::2]], r["run"][0][6::2]), id="cim-otlp", type="opentelemetry")]
+r = t.cluster_telemetry(T, S, S[0], [hook], [])
+print(json.dumps(r["lines"]))
+print(json.dumps(r["run"]))
+# disabled, the matcher pointed elsewhere: set to the webhook, enabled
+r = t.cluster_telemetry(T, S, S[0], [hook], [{"name": "cim-events-all", "target": ["mail-to-root"], "disable": 1}])
+print(json.dumps(r["run"]))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '[["+", "notification matcher cim-events-all: every notification to cim-events"]]' ]
+  [ "${lines[1]}" = '[["pvesh", "create", "/cluster/notifications/matchers", "--name", "cim-events-all", "--target", "cim-events", "--comment", "cim"]]' ]
+  [ "${lines[2]}" = '[["pvesh", "set", "/cluster/notifications/matchers/cim-events-all", "--target", "cim-events", "--disable", "0"]]' ]
+  # the collector does not answer: no metric server made or set (PVE tests the connection, even a
+  # disabled one's), a note and not a problem; the webhook and matcher made all the same
+  telemetry_py '
+r = t.cluster_telemetry(T, [], {}, [], [], False)
+print(json.dumps([[l[0] + " " + l[1].split(":")[0] for l in r["lines"]], r["problems"] == [w for _, w in r["lines"]]]))
+print(json.dumps([c[2] for c in r["run"]]))
+print(r["notes"][0])
+S = [{"id": "cim-otlp", "type": "opentelemetry", "disable": 1}]
+C = dict(S[0], **t.want_server(T))
+r = t.cluster_telemetry(T, S, C, [], [], reachable=False)
+print(json.dumps([c[:3] for c in r["run"]]), r["notes"][0].split(": ")[-1])
+r = t.cluster_telemetry(T, S, C, [], [], reachable=True)
+print(json.dumps(r["run"][0]))
+S = [{"id": "cim-otlp", "type": "opentelemetry"}]
+r = t.cluster_telemetry(T, S, dict(S[0], **t.want_server(T)), [], [], reachable=False)
+print(json.dumps([c[2] for c in r["run"]]), len(r["notes"]))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '[["+ notification webhook cim-events", "+ notification matcher cim-events-all"], true]' ]
+  [ "${lines[1]}" = '["/cluster/notifications/endpoints/webhook", "/cluster/notifications/matchers"]' ]
+  [ "${lines[2]}" = "metric server cim-otlp waits for the site's telemetry (10.40.0.1:4318 does not answer from the cluster; PVE tests the connection on create and set): the next cim cluster apply makes it" ]
+  [ "${lines[3]}" = '[["pvesh", "create", "/cluster/notifications/endpoints/webhook"], ["pvesh", "create", "/cluster/notifications/matchers"]] the next cim cluster apply sets it' ]
+  [ "${lines[4]}" = '["pvesh", "set", "/cluster/metrics/server/cim-otlp", "--disable", "0"]' ]
+  # as declared and enabled: nothing to say, reachable or not
+  [ "${lines[5]}" = '["/cluster/notifications/endpoints/webhook", "/cluster/notifications/matchers"] 0' ]
 }
 
 @test "the cluster's play: the metric server and webhook through one member, changed never in a check run or a verify; verified" {
@@ -4066,6 +4115,25 @@ print(json.dumps([r["lines"], len(r["notes"])]))'
   # verify.yml: on the first member, the filter's problems asserted
   [ "$(yq '.[-1].tasks[] | select(.["ansible.builtin.include_role"].tasks_from == "telemetry") | .vars.cluster_telemetry_verify' "$CIM_LIB/ansible/playbooks/verify.yml")" = true ]
   [ "$(yq '.[] | select(.name == "The metric server and the webhook as the site'"'"'s telemetry declares them") | has("ansible.builtin.assert")' "$r")" = true ]
+}
+
+@test "verify.yml: replication and HA checked when either is declared, replication a mapping (a boolean conditional; real Ansible)" {
+  local v="$CIM_LIB/ansible/playbooks/verify.yml" venv cols c
+  c="$(yq '.[] | select(.hosts == "cim_cluster") | .tasks[] | select(.name == "Replication healthy, HA running") | .when[1]' "$v")"
+  [ "$c" = "(cluster_declared.replication | default(false)) is truthy or (cluster_declared.ha | default(false)) is truthy" ]
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.debug: {msg: "checked {{ n }}"}\n      when: %s\n' "$c" > "$BATS_TEST_TMPDIR/p.yml"
+  export ANSIBLE_CONFIG="$CIM_LIB/ansible/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  local d n
+  for d in '{"n": 1, "cluster_declared": {"replication": {"schedule": "*/15"}, "ha": false}}' '{"n": 2, "cluster_declared": {"replication": null, "ha": true}}' \
+           '{"n": 3, "cluster_declared": {"replication": null, "ha": false}}' '{"n": 4, "cluster_declared": {}}'; do
+    run "$venv/bin/ansible-playbook" -i localhost, -e ansible_connection=local -e "ansible_python_interpreter=$venv/bin/python" -e "$d" "$BATS_TEST_TMPDIR/p.yml" </dev/null
+    [ "$status" -eq 0 ] || { echo "$output"; false; }
+    n="$(yq -p=json .n <<< "$d")"
+    if (( n <= 2 )); then [[ "$output" == *"checked $n"* ]]; else [[ "$output" != *"checked"* ]]; fi
+  done
 }
 
 @test "cluster plan: the metric server and webhook from the check run, beside the guests'; taking them away is a - line" {
@@ -4454,28 +4522,57 @@ YML
   [[ "$output" == *"has no pcm"* ]]
 }
 
-@test "the cluster's telemetry tasks run: made through fake pvesh, then no change; verify passes; a moved receiver set; none taken away" {
-  local venv cols ans
+@test "the cluster's telemetry tasks run: made through fake pvesh, the metric server once the collector answers, then no change; verify passes; a moved receiver set; none taken away" {
+  local venv cols ans p1 p2 closed
   test_venv
   venv="$REPLY" cols="$TEST_COLLECTIONS"
   [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
   ans="$CIM_LIB/ansible"
   mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/state/cluster"
   ln -s "$BATS_TEST_DIRNAME/fake-pvesh.py" "$BATS_TEST_TMPDIR/bin/pvesh"
+  # the collector: two ports that accept (fake pvesh's connection test and the play's wait_for), and one that does not
+  python3 -B -c '
+import socket, sys, select
+ls = [socket.create_server(("127.0.0.1", 0)) for _ in range(2)]
+c = socket.create_server(("127.0.0.1", 0)); closed = c.getsockname()[1]; c.close()
+open(sys.argv[1] + ".tmp", "w").write(" ".join(str(x) for x in [l.getsockname()[1] for l in ls] + [closed]) + "\n")
+__import__("os").rename(sys.argv[1] + ".tmp", sys.argv[1])
+while True:
+    for l in select.select(ls, [], [])[0]:
+        l.accept()[0].close()' "$BATS_TEST_TMPDIR/ports" >/dev/null 2>&1 3>&- &
+  FAKE_PID=$!
+  local i
+  for i in $(seq 50); do [ -f "$BATS_TEST_TMPDIR/ports" ] && break; sleep 0.1; done
+  read -r p1 p2 closed < "$BATS_TEST_TMPDIR/ports"
+  tj() { printf '{"cim_telemetry": {"kind": "pcm-telemetry", "site": "sg", "environment": "lab", "address": "127.0.0.1", "otlp_http_port": %s, "vl_http_port": %s, "webhook": true}}\n' "$1" "$2" > "$BATS_TEST_TMPDIR/t.json"; }
   printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.include_role: {name: cluster, tasks_from: telemetry}\n' > "$BATS_TEST_TMPDIR/p.yml"
-  printf '{"cim_telemetry": {"kind": "pcm-telemetry", "site": "sg", "environment": "lab", "address": "10.40.0.1", "otlp_http_port": 4318, "vl_http_port": 9428, "webhook": true}}\n' > "$BATS_TEST_TMPDIR/t.json"
   export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" ANSIBLE_ROLES_PATH="$ans/roles" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
   export FAKE_PVESH_STATE="$BATS_TEST_TMPDIR/pvesh.json" CIM_STATE="$BATS_TEST_TMPDIR/state" PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   local -a argv=("$venv/bin/ansible-playbook" -i localhost, -e ansible_connection=local -e "ansible_python_interpreter=$venv/bin/python"
     -e "@$BATS_TEST_TMPDIR/t.json" "$BATS_TEST_TMPDIR/p.yml")
+  # the collector not listening yet (the cluster layer runs before the services layer): the
+  # webhook and its matcher (names apart: PVE's one namespace), the metric server a note
+  tj "$closed" 9428
   run "${argv[@]}" --check </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[][0]' "$CIM_STATE/cluster/telemetry.json" | paste -sd' ' -)" = "+ + +" ]
+  [ "$(yq -p=json -r '.lines[][0]' "$CIM_STATE/cluster/telemetry.json" | paste -sd' ' -)" = "+ +" ]
+  [[ "$(yq -p=json -r '.notes[0]' "$CIM_STATE/cluster/telemetry.json")" == "metric server cim-otlp waits for the site's telemetry"* ]]
   [ ! -e "$FAKE_PVESH_STATE" ]
   run "${argv[@]}" </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(grep -c '^create' "$FAKE_PVESH_STATE.calls")" -eq 3 ]
-  [ "$(yq -p=json -r '."/cluster/metrics/server"[0] | .server + ":" + .port + " " + .type' "$FAKE_PVESH_STATE")" = "10.40.0.1:4318 opentelemetry" ]
+  [ "$(grep -c '^create' "$FAKE_PVESH_STATE.calls")" -eq 2 ]
+  [ "$(yq -p=json -o=json -I0 '[.[] | length]' "$FAKE_PVESH_STATE")" = '[0,1,1]' ]
+  run "${argv[@]}" -e cluster_telemetry_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"the next cim cluster apply makes it"* ]]
+  # it answers: the metric server made, alone
+  tj "$p1" 9428
+  : > "$FAKE_PVESH_STATE.calls"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep '^create\|^set\|^delete' "$FAKE_PVESH_STATE.calls")" = "create /cluster/metrics/server/cim-otlp --type" ]
+  [ "$(yq -p=json -r '."/cluster/metrics/server"[0] | .server + ":" + .port + " " + .type' "$FAKE_PVESH_STATE")" = "127.0.0.1:$p1 opentelemetry" ]
   : > "$FAKE_PVESH_STATE.calls"
   run "${argv[@]}" </dev/null
   [ "$status" -eq 0 ]
@@ -4483,11 +4580,13 @@ YML
   run "${argv[@]}" -e cluster_telemetry_verify=true </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   flat
-  [[ "$FLAT" == *"metric server cim-otlp to 10.40.0.1:4318, webhook cim-events to VictoriaLogs"* ]]
-  printf '{"cim_telemetry": {"kind": "pcm-telemetry", "site": "sg", "environment": "lab", "address": "10.40.0.2", "otlp_http_port": 4318, "vl_http_port": 9428, "webhook": true}}\n' > "$BATS_TEST_TMPDIR/t.json"
+  [[ "$FLAT" == *"metric server cim-otlp to 127.0.0.1:$p1, webhook cim-events to VictoriaLogs"* ]]
+  [[ "$FLAT" != *"waits for"* ]]
+  tj "$p2" 9429
   run "${argv[@]}" -e cluster_telemetry_verify=true </dev/null
   [ "$status" -ne 0 ]
   run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(grep -c '^set' "$FAKE_PVESH_STATE.calls")" -eq 2 ]
   printf '{"cim_telemetry": {}}\n' > "$BATS_TEST_TMPDIR/t.json"
   run "${argv[@]}" </dev/null

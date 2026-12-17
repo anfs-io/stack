@@ -1,7 +1,7 @@
 """The cluster role's telemetry filter: Proxmox's metric server and notification webhook, as the
 site's telemetry (cim_telemetry, sh/telemetry.sh) declares them, against what the cluster has.
 
-  cluster_telemetry(t, servers, server, webhooks, matchers)
+  cluster_telemetry(t, servers, server, webhooks, matchers, reachable=True)
 
 t         cim_telemetry: {kind, address, otlp_http_port, vl_http_port, site, environment,
           metric_server, webhook, ...}, {} when the site declares none
@@ -9,10 +9,17 @@ servers   pvesh get /cluster/metrics/server (a list: id, type, ...)
 server    pvesh get /cluster/metrics/server/<ID> (cim's, its whole configuration), {} when none
 webhooks  pvesh get /cluster/notifications/endpoints/webhook (a list: name, url, method, ...)
 matchers  pvesh get /cluster/notifications/matchers (a list: name, target, ...)
+reachable whether the collector answers at <address>:<otlp_http_port> from the node (the play's
+          wait_for). PVE tests an OpenTelemetry server's connection on every create and set, a
+          disabled one's too (pve-manager PVE/Status/OpenTelemetry.pm's test_connection overrides
+          Plugin.pm's, which skips a disabled server's): while the collector does not answer
+          (the cluster layer runs before the services layer applies telemetry), the metric server
+          is neither made nor set, a note says so, and the next cim cluster apply does it
 
 Returns {lines: [[sign, what]], notes, problems (verify: every line), run: [[argv]...] (the pvesh
 commands an apply runs, in order), refused: [...] (what an apply will not change: it fails)}. cim's objects are named ID (the
-metric server), HOOK (the webhook endpoint and its matcher); the endpoint and matcher carry the
+metric server), HOOK (the webhook endpoint) and MATCH (its matcher, to HOOK: PVE keeps endpoints
+and matchers in one namespace, so they cannot share a name); the endpoint and matcher carry the
 comment cim. A pcm-telemetry receiver gets both; any other (the telemetry kind makes its own
 metric server through the API), or none, takes away what cim made.
 
@@ -30,6 +37,7 @@ from urllib.parse import quote
 
 ID = "cim-otlp"
 HOOK = "cim-events"
+MATCH = "cim-events-all"
 MARK = "cim"
 
 # The webhook's body: Proxmox's Handlebars template (escape: a JSON string's; json: a value as
@@ -95,7 +103,7 @@ def args(d, skip=()):
     return out
 
 
-def cluster_telemetry(t, servers, server, webhooks, matchers):
+def cluster_telemetry(t, servers, server, webhooks, matchers, reachable=True):
     t = t or {}
     servers, webhooks, matchers = servers or [], webhooks or [], matchers or []
     server = server or {}
@@ -103,12 +111,16 @@ def cluster_telemetry(t, servers, server, webhooks, matchers):
     ours = t.get("kind") == "pcm-telemetry" and bool(t.get("address"))
     have_srv = next((s for s in servers if s.get("id") == ID), None)
     have_hook = next((w for w in webhooks if w.get("name") == HOOK), None)
-    have_match = next((m for m in matchers if m.get("name") == HOOK), None)
+    have_match = next((m for m in matchers if m.get("name") == MATCH), None)
 
     if ours:
         want = want_server(t)
         where = f"{t['address']}:{want['port']}"
-        if have_srv is None:
+        wait = (f"metric server {ID} waits for the site's telemetry ({where} does not answer from the cluster; "
+                f"PVE tests the connection on create and set): the next cim cluster apply {{}} it")
+        if have_srv is None and not reachable:
+            notes.append(wait.format("makes"))
+        elif have_srv is None:
             lines.append(["+", f"metric server {ID}: OpenTelemetry to {where}/v1/metrics, every node's"])
             run.append(["pvesh", "create", f"/cluster/metrics/server/{ID}", "--type", "opentelemetry"] + args(want))
         elif have_srv.get("type") != "opentelemetry":
@@ -119,7 +131,9 @@ def cluster_telemetry(t, servers, server, webhooks, matchers):
             cfg = {**have_srv, **server}
             diff = {k: v for k, v in want.items() if str(cfg.get(k, "")) != v}
             disabled = str(cfg.get("disable", "0")) in ("1", "true")
-            if diff or disabled:
+            if (diff or disabled) and not reachable:
+                notes.append(wait.format("sets"))
+            elif diff or disabled:
                 what = ", ".join(sorted(diff)) + (" (disabled)" if disabled else "")
                 lines.append(["~", f"metric server {ID}: {what.strip(', ')} to {where}"])
                 run.append(["pvesh", "set", f"/cluster/metrics/server/{ID}"] + args(diff)
@@ -147,19 +161,19 @@ def cluster_telemetry(t, servers, server, webhooks, matchers):
                 run.append(["pvesh", "set", f"/cluster/notifications/endpoints/webhook/{HOOK}"] + args(want)
                            + (["--disable", "0"] if "disable" in diff else []))
         if have_match is None:
-            lines.append(["+", f"notification matcher {HOOK}: every notification to {HOOK}"])
-            run.append(["pvesh", "create", "/cluster/notifications/matchers", "--name", HOOK, "--target", HOOK, "--comment", MARK])
+            lines.append(["+", f"notification matcher {MATCH}: every notification to {HOOK}"])
+            run.append(["pvesh", "create", "/cluster/notifications/matchers", "--name", MATCH, "--target", HOOK, "--comment", MARK])
         else:
             targets = have_match.get("target") or []
             targets = targets if isinstance(targets, list) else [targets]
             if HOOK not in targets or str(have_match.get("disable", "0")) in ("1", "true"):
-                lines.append(["~", f"notification matcher {HOOK}: to {HOOK}, enabled"])
-                run.append(["pvesh", "set", f"/cluster/notifications/matchers/{HOOK}", "--target", HOOK, "--disable", "0"])
+                lines.append(["~", f"notification matcher {MATCH}: to {HOOK}, enabled"])
+                run.append(["pvesh", "set", f"/cluster/notifications/matchers/{MATCH}", "--target", HOOK, "--disable", "0"])
     else:
         # only what carries cim's comment is cim's to take away
         if have_match is not None and have_match.get("comment") == MARK:
-            lines.append(["-", f"notification matcher {HOOK}: the site's telemetry is no longer pcm-telemetry"])
-            run.append(["pvesh", "delete", f"/cluster/notifications/matchers/{HOOK}"])
+            lines.append(["-", f"notification matcher {MATCH}: the site's telemetry is no longer pcm-telemetry"])
+            run.append(["pvesh", "delete", f"/cluster/notifications/matchers/{MATCH}"])
         if have_hook is not None and have_hook.get("comment") == MARK:
             lines.append(["-", f"notification webhook {HOOK}: the site's telemetry is no longer pcm-telemetry"])
             run.append(["pvesh", "delete", f"/cluster/notifications/endpoints/webhook/{HOOK}"])

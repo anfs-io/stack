@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """A fake pvesh for the cluster role's telemetry tasks: what Proxmox's API keeps of the metric
 servers, the notification webhooks and matchers, in $FAKE_PVESH_STATE (JSON; made empty when
-missing). Each call is a line in $FAKE_PVESH_STATE.calls. The standard library only.
+missing). Each call is a line in $FAKE_PVESH_STATE.calls. The standard library only. As Proxmox:
+webhook endpoints and matchers share one namespace (a name in one cannot be made in the other),
+and an OpenTelemetry metric server's create and set test the connection, a disabled one's too
+(pve-manager PVE/Status/OpenTelemetry.pm), here a TCP connect to its server and port.
 
   pvesh get|create|set|delete <path> [--<key> <value>]... [--output-format json]
 
@@ -10,6 +13,7 @@ and to resolv.conf, here $FAKE_PVESH_RESOLV (search, nameserver lines; set rewri
 """
 import json
 import os
+import socket
 import sys
 
 STATE = os.environ["FAKE_PVESH_STATE"]
@@ -19,6 +23,15 @@ COLLECTIONS = {
     "/cluster/notifications/matchers": "name",
 }
 LISTS = ("header", "target")
+NAMESPACE = ("/cluster/notifications/endpoints/webhook", "/cluster/notifications/matchers")
+
+
+def connects(cfg):
+    try:
+        socket.create_connection((cfg.get("server", ""), int(cfg.get("port", 0))), timeout=2).close()
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def load():
@@ -65,13 +78,21 @@ def main(argv):
         print(json.dumps(have))
         return 0
     if verb == "create":
-        if have is not None:
-            print(f"'{name}' already exists", file=sys.stderr)
+        if have is not None or (coll in NAMESPACE and any(x.get("name") == name for c in NAMESPACE for x in s[c])):
+            print(f"400 Cannot create '{name}', an entity with the same name already exists", file=sys.stderr)
             return 255
-        items.append({key: name, **opts})
+        new = {key: name, **opts}
+        if coll == "/cluster/metrics/server" and new.get("type") == "opentelemetry" and not connects(new):
+            print(f"Connection test failed: 500 Can't connect to {new.get('server')}:{new.get('port')}", file=sys.stderr)
+            return 111
+        items.append(new)
     elif verb == "set":
         if have is None:
             return 2
+        new = {**have, **opts}
+        if coll == "/cluster/metrics/server" and new.get("type") == "opentelemetry" and not connects(new):
+            print(f"Connection test failed: 500 Can't connect to {new.get('server')}:{new.get('port')}", file=sys.stderr)
+            return 111
         have.update(opts)
     elif verb == "delete":
         s[coll] = [x for x in items if x.get(key) != name]

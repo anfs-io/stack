@@ -50,8 +50,11 @@ or `telemetry`, a collector elsewhere (Proxmox's metric server through the API a
 pcm-telemetry entry, the hosts layer installs Debian's `prometheus-node-exporter` and
 `systemd-journal-upload` on every Debian host (`debian`, `proxmox`) and points the journal at its
 VictoriaLogs; the cluster layer sets Proxmox's metric server (`cim-otlp`, OpenTelemetry to its
-4318) and notification webhook (`cim-events`, to VictoriaLogs), through the first member, in
-`cim cluster plan`, checked by `cim cluster verify`; the truenas kind its Graphite exporter (2003).
+4318) and notification webhook (`cim-events`, to VictoriaLogs; its matcher `cim-events-all`), through
+the first member, in `cim cluster plan`, checked by `cim cluster verify`. Proxmox tests an OpenTelemetry
+metric server's connection on create and set, even a disabled one's, and the collector listens only
+once the services layer applies telemetry: until it answers from the cluster, the metric server is a
+note (not a problem), and the next `cim cluster apply` makes it; the truenas kind its Graphite exporter (2003).
 Its address is in the fingerprints of the Debian hosts and the cluster: moving it marks them
 changed. `deployment.environment` is site.yml's `environment:` (none when it says none).
 

@@ -18,7 +18,7 @@ telemetry:
 | Layer | What it sends | Where |
 |---|---|---|
 | hosts | each Debian host (`debian`, `proxmox`): Debian's `prometheus-node-exporter` on `<target_ip>:9100`, `systemd-journal-upload` (`/etc/systemd/journal-upload.conf.d/cim.conf`) | VictoriaMetrics scrapes node_exporter; the journal to VictoriaLogs' `/insert/journald` (9428) |
-| cluster | Proxmox's metric server `cim-otlp` (OpenTelemetry, OTLP/HTTP JSON, gzip; `cim.site`, `deployment.environment`); notification webhook `cim-events` and its matcher (backups, fencing, replication, updates) | the collector's 4318; VictoriaLogs' `/insert/jsonline` (one line per notification, stream `source=proxmox`, `fields.hostname`) |
+| cluster | Proxmox's metric server `cim-otlp` (OpenTelemetry, OTLP/HTTP JSON, gzip; `cim.site`, `deployment.environment`); notification webhook `cim-events` and its matcher `cim-events-all` (backups, fencing, replication, updates) | the collector's 4318; VictoriaLogs' `/insert/jsonline` (one line per notification, stream `source=proxmox`, `fields.hostname`) |
 | services | the NAS's Graphite exporter `cim` (truenas kind) | VictoriaMetrics' Graphite listener, 2003 |
 
 **On the host**, as the account cim reaches it as (the site's `automation_user`; on the backplane,

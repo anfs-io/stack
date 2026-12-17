@@ -30,12 +30,29 @@
   changed_when: false
   check_mode: false
 
+# PVE tests an OpenTelemetry metric server's connection on create and set, disabled or not; the
+# collector listens on the site host's address only once the services layer applies telemetry,
+# after this layer: the filter makes or sets it only when the collector answers from here (failed_when
+# false clears the result's failed; wait_for returns state only when the port answered)
+- name: Whether the site's collector answers
+  ansible.builtin.wait_for:
+    host: "{{ cim_telemetry.address }}"
+    port: "{{ cim_telemetry.otlp_http_port | default(4318) | int }}"
+    timeout: 3
+  register: cluster_t_reach
+  failed_when: false
+  check_mode: false
+  when:
+    - (cim_telemetry | default({})).kind | default('') == 'pcm-telemetry'
+    - (cim_telemetry | default({})).address | default('') | length > 0
+
 - name: Against the site's telemetry
   ansible.builtin.set_fact:
     cluster_telemetry_plan: >-
       {{ cim_telemetry | default({}) | cluster_telemetry(cluster_t_servers.stdout | from_json,
            (cluster_t_server.stdout | default('{}', true) | from_json) if cluster_t_server.rc | default(1) == 0 else {},
-           cluster_t_hooks.stdout | from_json, cluster_t_matchers.stdout | from_json) }}
+           cluster_t_hooks.stdout | from_json, cluster_t_matchers.stdout | from_json,
+           cluster_t_reach.state is defined) }}
 
 - name: Leave it for cim cluster plan
   ansible.builtin.copy:
@@ -76,5 +93,6 @@
     fail_msg: "{{ cluster_telemetry_plan.problems | join('; ') }}"
     success_msg: >-
       {{ ('metric server cim-otlp to ' ~ cim_telemetry.address ~ ':' ~ cim_telemetry.otlp_http_port ~ ', webhook cim-events to VictoriaLogs')
-         if cim_telemetry.kind | default('') == 'pcm-telemetry' else 'no telemetry of the cluster\'s to set' }}
+         if cim_telemetry.kind | default('') == 'pcm-telemetry' else 'no telemetry of the cluster\'s to set' }}{{
+      ('; ' ~ cluster_telemetry_plan.notes | join('; ')) if cluster_telemetry_plan.notes else '' }}
   when: cluster_telemetry_verify | default(false) | bool

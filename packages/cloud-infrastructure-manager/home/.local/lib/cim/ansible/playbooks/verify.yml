@@ -75,7 +75,7 @@
         tasks_from: guests_verify
       when:
         - not ansible_check_mode
-        - cluster_declared.replication or cluster_declared.ha
+        - (cluster_declared.replication | default(false)) is truthy or (cluster_declared.ha | default(false)) is truthy
 
     - name: The metric server and the webhook, as services.yml's telemetry declares them
       ansible.builtin.include_role:
