@@ -1,0 +1,8 @@
+# debian-13 with Docker Engine: a production-like host for Kamal to deploy to over ssh (cnfs D7,
+# anfs-40le, anfs-ytez's staging host). The person chose Docker Engine inside it (anfs-whxu,
+# question 4): Kamal drives dockerd and does not support podman as the remote runtime. anfs-470l.
+version: 0.1.0
+description: debian-13 with Docker Engine (Docker's apt repo), the user in docker; a Kamal target
+from: debian-13
+build: {cpus: 2, memory: 2048, disk: 20G}
+machine: {size: medium}
