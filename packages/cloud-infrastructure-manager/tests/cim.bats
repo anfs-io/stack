@@ -5058,7 +5058,7 @@ YML
   # plan: what it would do, nothing done
   run "${PLAY[@]}" --check --diff </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $(id -un): OpenBao starts at boot|~ local.env: OPENBAO_LISTEN=127.0.0.1|~ local.env: OPENBAO_PORT=$port|~ local.env: OPENBAO_TLS_SANS=127.0.0.1,node2|~ local.env: OPENBAO_SNAPSHOT_DIR=$SNAPS|~ pcm up openbao on node2: server, snapshots not running" ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $(id -un): OpenBao starts at boot|~ local.env: OPENBAO_LISTEN=127.0.0.1|~ local.env: OPENBAO_PORT=$port|~ local.env: OPENBAO_TLS_SANS=127.0.0.1,node2|~ local.env: OPENBAO_SNAPSHOT_DIR=$SNAPS|~ pcm up openbao on node2: server, snapshots not running; its settings changed; its definition changed (none recorded -> unversioned)" ]
   [ "$(cat "$env")" = MY_OWN=kept ] && [ ! -f "$FAKE/restart-enabled" ]
   ! grep -qx 'up openbao' "$FAKE/pcm-calls"
   # apply: the settings (the person's line kept), podman-restart enabled, pcm up, health over TLS

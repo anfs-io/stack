@@ -21,7 +21,8 @@
 #   2. the snapshots directory: there, a directory, on NFS (findmnt); the hosts layer mounts it
 #   3. ~/.config/pcm/containers/openbao/local.env (0600): OPENBAO_LISTEN, OPENBAO_PORT,
 #      OPENBAO_TLS_SANS, OPENBAO_SNAPSHOT_DIR; a line of the person's is kept
-#   4. pcm up openbao, when local.env changed or a compose service is not running
+#   4. pcm up openbao, when local.env changed, a compose service is not running, or the
+#      definition is not the one last brought up (roles/pcm_definition, shared by every pcm-* kind)
 #   5. /v1/sys/health over TLS at listen:port, trusting the container's CA: 200 (unsealed, active)
 # verify: the same looked at, then a snapshot younger than OPENBAO_SNAPSHOT_HOURS + 2 in the
 # snapshots directory, and the restore drill (pcm run openbao -s snapshots -- drill: the newest
@@ -129,6 +130,13 @@
           or anfs src update stack)
         quiet: true
 
+    - name: The definition against the one last brought up (anfs-fmeta)
+      ansible.builtin.include_role:
+        name: pcm_definition
+      vars:
+        pcm_definition_name: openbao
+        pcm_definition_dir: "{{ obo_def.stdout | trim }}"
+
     - name: Lingering for {{ ansible_facts.user_id }}
       ansible.builtin.stat:
         path: "{{ obo_linger_dir | default('/var/lib/systemd/linger') }}/{{ ansible_facts.user_id }}"
@@ -220,7 +228,15 @@
       ansible.builtin.command:
         argv: ["{{ obo_pcm }}", up, openbao]
       environment: {PATH: "{{ obo_path }}"}
-      when: obo.mode == 'apply' and (obo_settings_changed or obo_down | length > 0)
+      when: obo.mode == 'apply' and (obo_settings_changed or obo_down | length > 0 or pcm_definition.changed)
+
+    - name: What was brought up, recorded
+      ansible.builtin.include_role:
+        name: pcm_definition
+        tasks_from: record
+      vars:
+        pcm_definition_name: openbao
+      when: obo.mode == 'apply'
 
     - name: OpenBao answers over TLS, unsealed (its own CA)
       ansible.builtin.uri:
@@ -248,8 +264,11 @@
           {%- for r in obo_env_set.results if r is changed -%}
           {%- set _ = l.append(['~', 'local.env: ' ~ r.item.key ~ '=' ~ r.item.value]) -%}
           {%- endfor -%}
-          {%- if obo_settings_changed or obo_down | length > 0 -%}
-          {%- set _ = l.append(['~', 'pcm up openbao on ' ~ inventory_hostname ~ (': ' ~ obo_down | join(', ') ~ ' not running' if obo_down else ': its settings changed')]) -%}
+          {%- set why = ([obo_down | join(', ') ~ ' not running'] if obo_down else [])
+                        + (['its settings changed'] if obo_settings_changed else [])
+                        + ([pcm_definition.what] if pcm_definition.changed else []) -%}
+          {%- if why -%}
+          {%- set _ = l.append(['~', 'pcm up openbao on ' ~ inventory_hostname ~ ': ' ~ why | join('; ')]) -%}
           {%- endif -%}
           {{- l -}}
         obo_problems: >-

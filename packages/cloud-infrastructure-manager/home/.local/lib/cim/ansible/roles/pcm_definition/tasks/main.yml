@@ -30,7 +30,7 @@
 - name: Against it
   ansible.builtin.set_fact:
     pcm_definition: >-
-      {%- set now_v = ((pcm_definition_manifest.content | default('') | b64decode | from_yaml) or {}).version | default('?') | string -%}
+      {%- set now_v = ((pcm_definition_manifest.content | default('') | b64decode | from_yaml) or {}).version | default('unversioned') | string -%}
       {%- set was = (pcm_definition_was.content | b64decode | from_json) if pcm_definition_was.content is defined else {} -%}
       {%- set changed = was.hash | default('') != pcm_definition_hash.stdout | trim -%}
       {{- {'version': now_v, 'hash': pcm_definition_hash.stdout | trim,
