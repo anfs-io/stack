@@ -4757,6 +4757,164 @@ YML
   [[ "$output" == *"has no pcm"* ]]
 }
 
+@test "pcm-openbao: a playbook kind; plan, apply and verify through it; destroy refused" {
+  telemetry_site
+  printf 'openbao: {kind: pcm-openbao, host: node2, snapshots: /mnt/nas/snapshots/openbao}\n' > "$SITES/sg/services.yml"
+  ok_record cluster cluster
+  printf '%s\n' '{"lines": [["~", "local.env: OPENBAO_LISTEN=172.31.1.102"], ["~", "pcm up openbao on node2: server, snapshots not running"]], "notes": []}' > "$BATS_TEST_TMPDIR/plan.json"
+  export STUB_PLAY_PLAN="$BATS_TEST_TMPDIR/plan.json"
+  run "$CIM" kinds
+  [[ "$output" == *$'pcm-openbao\tpcm\'s OpenBao on a host of the site'* ]]
+  run "$CIM" service plan openbao
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [[ "${PL[0]}" == "~ service openbao"*"local.env: OPENBAO_LISTEN=172.31.1.102" ]]
+  grep -q "kinds/pcm-openbao/playbook.yml" "$HOME/ansible-run"
+  run "$CIM" service apply openbao -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run "$CIM" service verify openbao
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
+  run "$CIM" service destroy openbao
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"service openbao is a pcm-openbao: cim does not destroy what it made"* ]]
+}
+
+# The pcm-openbao kind's playbook, run by Ansible for real against this machine as the site host:
+# a fake pcm, systemctl and findmnt in the test's HOME, the fake OpenBao's TLS health
+# (tests/fake-openbao.py, its CA where the container keeps it). FAKE its directory, SNAPS the
+# snapshots directory, PLAY the ansible-playbook command line, ENTRY the run directory
+pcm_openbao_play() {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  FAKE="$BATS_TEST_TMPDIR/fake" ENTRY="$BATS_TEST_TMPDIR/entry" SNAPS="$BATS_TEST_TMPDIR/nas/snapshots"
+  mkdir -p "$FAKE/def" "$ENTRY" "$SNAPS" "$HOME/.local/bin" "$BATS_TEST_TMPDIR/linger" "$BATS_TEST_TMPDIR/secrets" \
+    "$HOME/.local/share/pcm/volumes/openbao/state/tls"
+  chmod 700 "$BATS_TEST_TMPDIR/secrets"
+  touch "$BATS_TEST_TMPDIR/linger/$(id -un)"
+  cp "$BATS_TEST_DIRNAME/fixtures/openbao-tls/ca.pem" "$HOME/.local/share/pcm/volumes/openbao/state/tls/ca.pem"
+  python3 -B "$BATS_TEST_DIRNAME/fake-openbao.py" "$FAKE" >/dev/null 2>&1 3>&- &
+  FAKE_PID=$!
+  local i
+  for i in $(seq 100); do [ -f "$FAKE/port" ] && break; sleep 0.1; done
+  [ -f "$FAKE/port" ] || { echo "the fake openbao did not start"; false; }
+  # pcm: path, ps --json (both once up), up, run (the drill: $FAKE/drill-rc)
+  cat > "$HOME/.local/bin/pcm" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/pcm-calls"
+case "\$1" in
+  path) echo "$FAKE/def" ;;
+  ps) if [ -f "$FAKE/up" ]; then echo '[{"service":"server"},{"service":"snapshots"}]'; else echo '[]'; fi ;;
+  up) touch "$FAKE/up" ;;
+  run) rc=\$(cat "$FAKE/drill-rc" 2>/dev/null || echo 0)
+       if [ "\$rc" = 0 ]; then echo "drill: openbao-x.snap restored into a fresh OpenBao"; else echo "openbao-pcm: the restore failed" >&2; fi
+       exit "\$rc" ;;
+esac
+SH
+  # systemctl --user is-enabled|enable podman-restart.service; findmnt -n -o FSTYPE --target <dir>
+  cat > "$HOME/.local/bin/systemctl" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/systemctl-calls"
+case "\$2" in
+  is-enabled) if [ -f "$FAKE/restart-enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+  enable) touch "$FAKE/restart-enabled" ;;
+esac
+SH
+  cat > "$HOME/.local/bin/findmnt" <<SH
+#!/usr/bin/env bash
+cat "$FAKE/fstype" 2>/dev/null || echo nfs4
+SH
+  chmod +x "$HOME/.local/bin/pcm" "$HOME/.local/bin/systemctl" "$HOME/.local/bin/findmnt"
+  cat > "$BATS_TEST_TMPDIR/hosts.yml" <<YML
+all:
+  hosts:
+    node2: {target_ip: 127.0.0.1, os: debian, ansible_connection: local}
+    pve1: {target_ip: 10.40.0.11, os: proxmox}
+  children:
+    debian: {hosts: {node2: {}}}
+    proxmox: {hosts: {pve1: {}}}
+YML
+  printf '{"name": "openbao", "kind": "pcm-openbao", "host": "node2", "port": %s, "names": ["node2"], "snapshots": "%s"}\n' \
+    "$(cat "$FAKE/port")" "$SNAPS" > "$ENTRY/entry.json"
+  printf '{"name": "sg", "hosts": {"node2": "127.0.0.1", "pve1": "10.40.0.11"}}\n' > "$ENTRY/site.json"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  PLAY=("$venv/bin/ansible-playbook" -i "$BATS_TEST_TMPDIR/hosts.yml"
+    "$CIM_LIB/kinds/pcm-openbao/playbook.yml" -e "entry_dir=$ENTRY" -e "secrets_dir=$BATS_TEST_TMPDIR/secrets"
+    -e "obo_linger_dir=$BATS_TEST_TMPDIR/linger" -e "ansible_python_interpreter=$venv/bin/python")
+}
+
+@test "pcm-openbao's play runs: local.env, podman-restart, pcm up, TLS health; idempotent; verify wants NFS, a fresh snapshot and the drill" {
+  pcm_openbao_play
+  local env="$HOME/.config/pcm/containers/openbao/local.env" port
+  port="$(cat "$FAKE/port")"
+  mkdir -p "${env%/*}" && printf 'MY_OWN=kept\n' > "$env"
+  # plan: what it would do, nothing done
+  run "${PLAY[@]}" --check --diff </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $(id -un): OpenBao starts at boot|~ local.env: OPENBAO_LISTEN=127.0.0.1|~ local.env: OPENBAO_PORT=$port|~ local.env: OPENBAO_TLS_SANS=127.0.0.1,node2|~ local.env: OPENBAO_SNAPSHOT_DIR=$SNAPS|~ pcm up openbao on node2: server, snapshots not running" ]
+  [ "$(cat "$env")" = MY_OWN=kept ] && [ ! -f "$FAKE/restart-enabled" ]
+  ! grep -qx 'up openbao' "$FAKE/pcm-calls"
+  # apply: the settings (the person's line kept), podman-restart enabled, pcm up, health over TLS
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'MY_OWN=kept' "$env" && grep -qx "OPENBAO_SNAPSHOT_DIR=$SNAPS" "$env" && grep -qx 'OPENBAO_TLS_SANS=127.0.0.1,node2' "$env"
+  [ "$(file_mode "$env")" = 600 ]
+  grep -qx 'up openbao' "$FAKE/pcm-calls" && [ -f "$FAKE/restart-enabled" ]
+  grep -qx 'GET /v1/sys/health' "$FAKE/calls"
+  [ "$(yq -p=json -r '.address + " " + .snapshots' "$ENTRY/outputs.json")" = "https://127.0.0.1:$port $SNAPS" ]
+  [[ "$(yq -p=json -r '.ca_cert' "$ENTRY/outputs.json")" == */pcm/volumes/openbao/state/tls/ca.pem ]]
+  # again: nothing to do
+  : > "$FAKE/pcm-calls"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ]
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] && ! grep -qx 'up openbao' "$FAKE/pcm-calls"
+  # verify: no snapshot yet; then a fresh one and the drill passes
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"no snapshot in $SNAPS"* ]]
+  touch "$SNAPS/openbao-20261218T000000Z.snap"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"unsealed; 1 snapshots in $SNAPS (nfs4); drill: openbao-x.snap restored into a fresh OpenBao"* ]]
+  grep -qx 'run openbao -s snapshots -- drill' "$FAKE/pcm-calls"
+  # an old snapshot, a failed drill, a local directory, a sealed OpenBao: each said
+  touch -d '3 days ago' "$SNAPS/openbao-20261218T000000Z.snap"
+  echo 1 > "$FAKE/drill-rc" && echo ext4 > "$FAKE/fstype" && echo 503 > "$FAKE/health"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"is on ext4, not NFS"*"answers 503, not 200"*"h old (every 24 h"*"the restore drill failed: openbao-pcm: the restore failed"* ]]
+}
+
+@test "pcm-openbao's play refuses: a host that is not Debian, no snapshots path, a snapshots path that is not there, no pcm" {
+  pcm_openbao_play
+  printf '{"name": "openbao", "kind": "pcm-openbao", "host": "pve1", "snapshots": "/x"}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"host: pve1 is not a host in hosts.yml with os debian"* ]]
+  printf '{"name": "openbao", "kind": "pcm-openbao", "host": "node2"}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"snapshots: the absolute path of the host's NFS mount"* ]]
+  printf '{"name": "openbao", "kind": "pcm-openbao", "host": "node2", "snapshots": "%s/none"}\n' "$SNAPS" > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"$SNAPS/none is not a directory"*"can write"* ]]
+  rm "$HOME/.local/bin/pcm"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no pcm"* ]]
+}
+
 @test "the cluster's telemetry tasks run: made through fake pvesh, the metric server once the collector answers, then no change; verify passes; a moved receiver set; none taken away" {
   local venv cols ans p1 p2 closed
   test_venv

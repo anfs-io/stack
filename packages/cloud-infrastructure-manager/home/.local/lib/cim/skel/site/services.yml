@@ -12,6 +12,13 @@
 #   (or kind: telemetry, receiver: <host or address>: a collector elsewhere, Proxmox's metric
 #   server alone, through the API; one of the two)
 #
+#   openbao:                      # pcm's OpenBao on the site host (kinds/pcm-openbao/README.md):
+#     kind: pcm-openbao           # the machine-secrets store, unsealed at boot (the static seal)
+#     host: node2
+#     listen: 10.40.0.1           # default: the host's target_ip
+#     names: [node2]              # more names its certificate carries
+#     snapshots: /mnt/nas/snapshots/openbao   # the host's NFS mount of the NAS: daily Raft snapshots
+#
 #   nas:                          # a TrueNAS, adopted through its API (kinds/truenas/README.md)
 #     kind: truenas
 #     address: 10.40.0.20

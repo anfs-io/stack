@@ -1,0 +1,353 @@
+# pcm-openbao: pcm's OpenBao on a host of the site (the machine-secrets store), its snapshots on the NAS
+#
+# A kind that is a playbook (cim's play.sh), run by cim service plan (--check), apply and verify
+# (cim_verify=true) with entry_dir (entry.json, site.json) and secrets_dir (unused: OpenBao's seal
+# key and tokens are the container's own state, made by its first start; cim never reads them).
+# The entry, in services.yml:
+#
+#   openbao:
+#     kind: pcm-openbao
+#     host: node2                  # a host in hosts.yml (os debian) that runs pcm: the site host
+#     listen: 10.40.0.1            # what its TLS port binds; default: the host's target_ip
+#     port: 8200                   # the default
+#     names: [node2]               # more names its certificate carries (listen always does)
+#     snapshots: /mnt/nas/snapshots/openbao   # required: on the host's NFS mount of the NAS
+#
+# On the host, as the account cim reaches it as (the site's ansible user; the backplane: the
+# account cim runs as, here), with that account's pcm and its stack source (openbao 0.1.0 or
+# later):
+#   1. lingering on for the account, and its podman-restart.service enabled: its `restart: always`
+#      containers start at boot, so a reboot comes back unsealed (the static seal)
+#   2. the snapshots directory: there, a directory, on NFS (findmnt); the hosts layer mounts it
+#   3. ~/.config/pcm/containers/openbao/local.env (0600): OPENBAO_LISTEN, OPENBAO_PORT,
+#      OPENBAO_TLS_SANS, OPENBAO_SNAPSHOT_DIR; a line of the person's is kept
+#   4. pcm up openbao, when local.env changed or a compose service is not running
+#   5. /v1/sys/health over TLS at listen:port, trusting the container's CA: 200 (unsealed, active)
+# verify: the same looked at, then a snapshot younger than OPENBAO_SNAPSHOT_HOURS + 2 in the
+# snapshots directory, and the restore drill (pcm run openbao -s snapshots -- drill: the newest
+# restored into a fresh container, unsealed, pcm-root valid, the canary read).
+
+- name: The entry
+  hosts: localhost
+  gather_facts: false
+  vars:
+    obo_entry: "{{ lookup('ansible.builtin.file', entry_dir ~ '/entry.json') | from_json }}"
+    obo_site: "{{ lookup('ansible.builtin.file', entry_dir ~ '/site.json') | from_json }}"
+    obo_mode: "{{ 'verify' if (cim_verify | default(false) | bool) else ('plan' if ansible_check_mode else 'apply') }}"
+  tasks:
+    - name: The host is one of the site's Debian hosts
+      ansible.builtin.assert:
+        that:
+          - obo_entry.host | default('', true) | length > 0
+          - obo_entry.host in groups['all']
+          - hostvars[obo_entry.host].os | default('') == 'debian'
+        fail_msg: >-
+          {{ obo_entry.name }}: host: {{ obo_entry.host | default('(none)', true) }} is not a host in hosts.yml
+          with os debian (pcm runs there: the site host, node2 in the lab)
+        quiet: true
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        obo: >-
+          {{ {'entry': obo_entry, 'site': obo_site, 'mode': obo_mode,
+              'listen': obo_entry.listen | default(hostvars[obo_entry.host].target_ip | default(''), true) | string,
+              'port': obo_entry.port | default(8200, true) | int,
+              'names': obo_entry.names | default([], true),
+              'snapshots': obo_entry.snapshots | default('', true) | string} }}
+
+    - name: It listens on an IPv4 address, its snapshots in an absolute path
+      ansible.builtin.assert:
+        that:
+          - obo.listen is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$') and obo.listen != '0.0.0.0'
+          - obo.port > 0 and obo.port < 65536
+          - obo.names is sequence and obo.names is not string
+          - obo.names | select('match', '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$') | list | length == obo.names | length
+          - obo.snapshots is match('^/[^,]*$') and '..' not in obo.snapshots
+        fail_msg: >-
+          {{ obo_entry.name }}: listen: {{ obo.listen or '(none)' }} must be an address of the host's (never 0.0.0.0),
+          port 1-65535, names: a list of host names, and snapshots: the absolute path of the host's NFS mount of
+          the NAS's snapshots dataset (required: the snapshots go to the NAS)
+        quiet: true
+
+    - name: The host
+      ansible.builtin.add_host:
+        name: "{{ obo_entry.host }}"
+        groups: cim_openbao_host
+      changed_when: false
+
+- name: pcm's OpenBao on the host
+  hosts: cim_openbao_host
+  gather_facts: false
+  vars:
+    obo: "{{ hostvars['localhost'].obo }}"
+    obo_home: "{{ ansible_facts.env.HOME }}"
+    obo_config: "{{ ansible_facts.env.XDG_CONFIG_HOME | default(obo_home ~ '/.config', true) }}/pcm/containers/openbao"
+    obo_volumes: "{{ ansible_facts.env.XDG_DATA_HOME | default(obo_home ~ '/.local/share', true) }}/pcm/volumes"
+    obo_ca: "{{ obo_volumes }}/openbao/state/tls/ca.pem"
+    obo_pcm: "{{ obo_home }}/.local/bin/pcm"
+    obo_path: "{{ obo_home }}/.local/bin:{{ obo_home }}/.local/share/mise/shims:{{ ansible_facts.env.PATH }}"
+    obo_services: [server, snapshots]
+    obo_look: "{{ obo.mode != 'apply' }}"
+    obo_env:
+      - {key: OPENBAO_LISTEN, value: "{{ obo.listen }}"}
+      - {key: OPENBAO_PORT, value: "{{ obo.port }}"}
+      - {key: OPENBAO_TLS_SANS, value: "{{ ([obo.listen] + obo.names) | unique | join(',') }}"}
+      - {key: OPENBAO_SNAPSHOT_DIR, value: "{{ obo.snapshots }}"}
+  tasks:
+    - name: Its account and paths
+      ansible.builtin.setup:
+        gather_subset: [min]
+
+    - name: pcm, for this account
+      ansible.builtin.stat:
+        path: "{{ obo_pcm }}"
+        get_checksum: false
+      register: obo_pcm_stat
+
+    - name: pcm is installed for {{ ansible_facts.user_id }}
+      ansible.builtin.assert:
+        that: obo_pcm_stat.stat.exists
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ obo_pcm }}): install core's pcm
+          and add stack's source for that account (anfs src add stack), then plan again
+        quiet: true
+
+    - name: The openbao definition
+      ansible.builtin.command:
+        argv: ["{{ obo_pcm }}", path, openbao]
+      environment: {PATH: "{{ obo_path }}"}
+      register: obo_def
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: pcm has openbao (stack/containers/openbao)
+      ansible.builtin.assert:
+        that: obo_def.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: pcm's openbao is not defined (stack/containers/openbao: anfs src add stack,
+          or anfs src update stack)
+        quiet: true
+
+    - name: Lingering for {{ ansible_facts.user_id }}
+      ansible.builtin.stat:
+        path: "{{ obo_linger_dir | default('/var/lib/systemd/linger') }}/{{ ansible_facts.user_id }}"
+        get_checksum: false
+      register: obo_linger
+
+    - name: Its containers outlive its sessions (loginctl enable-linger)
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ ansible_facts.user_id }}"]
+      become: true
+      when: not obo_linger.stat.exists and obo.mode == 'apply'
+
+    - name: podman-restart.service, the account's (starts its `restart always` containers at boot)
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-enabled, podman-restart.service]
+      environment: {PATH: "{{ obo_path }}", XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"}
+      register: obo_restart
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Enable it
+      ansible.builtin.command:
+        argv: [systemctl, --user, enable, podman-restart.service]
+      environment: {PATH: "{{ obo_path }}", XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"}
+      when: obo_restart.stdout | trim != 'enabled' and obo.mode == 'apply'
+
+    - name: The snapshots directory
+      ansible.builtin.stat:
+        path: "{{ obo.snapshots }}"
+        get_checksum: false
+      register: obo_snaps
+
+    - name: It is there (the hosts layer mounts the NAS's snapshots dataset)
+      ansible.builtin.assert:
+        that: obo_snaps.stat.isdir | default(false) and obo_snaps.stat.writeable | default(false)
+        fail_msg: >-
+          {{ inventory_hostname }}: snapshots: {{ obo.snapshots }} is not a directory {{ ansible_facts.user_id }} can write:
+          mount the NAS's snapshots dataset there and make the directory (pcm-openbao's README, "The snapshots share")
+        quiet: true
+
+    - name: Its filesystem
+      ansible.builtin.command:
+        argv: [findmnt, -n, -o, FSTYPE, --target, "{{ obo.snapshots }}"]
+      environment: {PATH: "{{ obo_path }}"}
+      register: obo_snaps_fs
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: The settings' directory
+      ansible.builtin.file:
+        path: "{{ obo_config }}"
+        state: directory
+        mode: "0700"
+      check_mode: "{{ obo_look }}"
+
+    - name: local.env, the site's settings
+      ansible.builtin.lineinfile:
+        path: "{{ obo_config }}/local.env"
+        regexp: "^{{ item.key }}="
+        line: "{{ item.key }}={{ item.value }}"
+        create: true
+        mode: "0600"
+      loop: "{{ obo_env }}"
+      loop_control: {label: "{{ item.key }}={{ item.value }}"}
+      register: obo_env_set
+      check_mode: "{{ obo_look }}"
+
+    - name: What runs
+      ansible.builtin.command:
+        argv: ["{{ obo_pcm }}", ps, openbao, --json]
+      environment: {PATH: "{{ obo_path }}"}
+      register: obo_ps
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        obo_down: >-
+          {{ obo_services | reject('in', (obo_ps.stdout | default('[]', true) | from_json) | map(attribute='service') | list
+             if obo_ps.rc == 0 else []) | list }}
+        obo_settings_changed: "{{ obo_env_set is changed }}"
+        obo_nfs: "{{ obo_snaps_fs.stdout | default('') | trim in ['nfs', 'nfs4'] }}"
+        obo_published: {ca_cert: "{{ obo_ca }}", root_token_file: "{{ obo_volumes }}/openbao/state/root-token"}
+
+    - name: pcm up openbao
+      ansible.builtin.command:
+        argv: ["{{ obo_pcm }}", up, openbao]
+      environment: {PATH: "{{ obo_path }}"}
+      when: obo.mode == 'apply' and (obo_settings_changed or obo_down | length > 0)
+
+    - name: OpenBao answers over TLS, unsealed (its own CA)
+      ansible.builtin.uri:
+        url: https://{{ obo.listen }}:{{ obo.port }}/v1/sys/health
+        ca_path: "{{ obo_ca }}"
+        status_code: [200, 429, 472, 473, 501, 503]
+        timeout: 5
+      register: obo_health
+      until: obo_health.status | default(0) == 200
+      retries: "{{ 60 if obo.mode == 'apply' else 1 }}"
+      delay: 2
+      failed_when: false
+      check_mode: false
+
+    - name: What it found to do
+      ansible.builtin.set_fact:
+        obo_lines: >-
+          {%- set l = [] -%}
+          {%- if not obo_linger.stat.exists -%}
+          {%- set _ = l.append(['+', 'loginctl enable-linger ' ~ ansible_facts.user_id ~ ' on ' ~ inventory_hostname ~ ': its containers outlive its sessions']) -%}
+          {%- endif -%}
+          {%- if obo_restart.stdout | trim != 'enabled' -%}
+          {%- set _ = l.append(['+', 'podman-restart.service enabled for ' ~ ansible_facts.user_id ~ ': OpenBao starts at boot']) -%}
+          {%- endif -%}
+          {%- for r in obo_env_set.results if r is changed -%}
+          {%- set _ = l.append(['~', 'local.env: ' ~ r.item.key ~ '=' ~ r.item.value]) -%}
+          {%- endfor -%}
+          {%- if obo_settings_changed or obo_down | length > 0 -%}
+          {%- set _ = l.append(['~', 'pcm up openbao on ' ~ inventory_hostname ~ (': ' ~ obo_down | join(', ') ~ ' not running' if obo_down else ': its settings changed')]) -%}
+          {%- endif -%}
+          {{- l -}}
+        obo_problems: >-
+          {%- set p = [] -%}
+          {%- if not obo_nfs -%}
+          {%- set _ = p.append('snapshots: ' ~ obo.snapshots ~ ' is on ' ~ (obo_snaps_fs.stdout | default('', true) | trim or 'no mount') ~ ', not NFS: the snapshots would stay on ' ~ inventory_hostname ~ " (the hosts layer mounts the NAS's dataset)") -%}
+          {%- endif -%}
+          {%- if obo_health.status | default(0) != 200 -%}
+          {%- set _ = p.append('OpenBao at https://' ~ obo.listen ~ ':' ~ obo.port ~ ' answers ' ~ (obo_health.status | default('nothing', true)) ~ ((' (' ~ obo_health.msg ~ ')') if obo_health.status | default(-1) <= 0 else '') ~ ', not 200 (unsealed and active)') -%}
+          {%- endif -%}
+          {{- p -}}
+
+    - name: The snapshots and the drill (verify)
+      when: obo.mode == 'verify'
+      block:
+        - name: The snapshot interval (OPENBAO_SNAPSHOT_HOURS, local.env or the default)
+          ansible.builtin.slurp:
+            src: "{{ obo_config }}/local.env"
+          register: obo_localenv
+          failed_when: false
+
+        - name: The snapshots there
+          ansible.builtin.find:
+            paths: "{{ obo.snapshots }}"
+            patterns: "openbao-*.snap"
+          register: obo_found
+
+        - name: The restore drill (the newest restored into a fresh container)
+          ansible.builtin.command:
+            argv: ["{{ obo_pcm }}", run, openbao, -s, snapshots, --, drill]
+          environment: {PATH: "{{ obo_path }}"}
+          register: obo_drill
+          changed_when: false
+          failed_when: false
+          when: obo_found.files | length > 0
+
+        - name: Note what each says
+          ansible.builtin.set_fact:
+            obo_hours: >-
+              {{ (obo_localenv.content | default('') | b64decode | regex_findall('(?m)^OPENBAO_SNAPSHOT_HOURS=([0-9]+)') | first | default(24)) | int }}
+            obo_newest: "{{ (obo_found.files | map(attribute='mtime') | list + [0]) | max }}"
+
+        - name: What is missing
+          ansible.builtin.set_fact:
+            obo_problems: >-
+              {%- set p = obo_problems -%}
+              {%- set age = ((now(utc=true).timestamp() - obo_newest | float) / 3600) | round(1) -%}
+              {%- if obo_found.files | length == 0 -%}
+              {%- set _ = p.append('no snapshot in ' ~ obo.snapshots ~ ' (the snapshots sidecar: pcm logs openbao -s snapshots)') -%}
+              {%- elif age > obo_hours | int + 2 -%}
+              {%- set _ = p.append('the newest snapshot in ' ~ obo.snapshots ~ ' is ' ~ age ~ ' h old (every ' ~ obo_hours ~ ' h: pcm logs openbao -s snapshots)') -%}
+              {%- endif -%}
+              {%- if obo_found.files | length > 0 and obo_drill.rc | default(1) != 0 -%}
+              {%- set _ = p.append('the restore drill failed: ' ~ ((obo_drill.stderr | default('') | trim).splitlines() | last | default('no output'))) -%}
+              {%- endif -%}
+              {{- p -}}
+
+        - name: pcm's OpenBao as declared, unsealed, its snapshots on the NAS and restorable
+          ansible.builtin.assert:
+            that: (obo_lines + obo_problems) | length == 0
+            fail_msg: "{{ ((obo_lines | map(attribute=1) | list) + obo_problems) | join('; ') }}"
+            success_msg: >-
+              {{ inventory_hostname }} (https://{{ obo.listen }}:{{ obo.port }}): unsealed; {{ obo_found.files | length }}
+              snapshots in {{ obo.snapshots }} ({{ obo_snaps_fs.stdout | trim }}); {{ obo_drill.stdout | default('') | trim }}
+
+    - name: OpenBao answers (apply)
+      ansible.builtin.assert:
+        that: obo_health.status | default(0) == 200
+        fail_msg: "{{ obo_problems | join('; ') }}"
+        quiet: true
+      when: obo.mode == 'apply'
+
+- name: What was found, for cim
+  hosts: localhost
+  gather_facts: false
+  vars:
+    obo_on: "{{ hostvars[obo.entry.host] }}"
+  tasks:
+    - name: The plan (plan.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/plan.json"
+        content: >-
+          {{ {'lines': obo_on.obo_lines,
+              'notes': (obo_on.obo_problems | reject('match', '^OpenBao at ') | list)
+                       + (["OpenBao's seal key and tokens are made by its first start, in pcm's volume on " ~ obo.entry.host ~ ' (0600); cim never reads them']
+                          if obo_on.obo_down | length == 2 else [])}
+             | to_nice_json }}
+        mode: "0644"
+      check_mode: false
+      changed_when: false
+      when: obo.mode == 'plan'
+
+    - name: What it publishes (outputs.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/outputs.json"
+        content: >-
+          {{ {'host': obo.entry.host, 'address': 'https://' ~ obo.listen ~ ':' ~ obo.port,
+              'snapshots': obo.snapshots} | combine(obo_on.obo_published) | to_nice_json }}
+        mode: "0644"
+      changed_when: false
+      when: obo.mode == 'apply'

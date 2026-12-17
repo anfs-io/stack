@@ -25,7 +25,7 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
 | `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, the guests' replication and HA | `cluster` (`cim cluster`) |
 | `network.yml` | one entry per top-level key, naming its kind (`router: {kind: router, ...}`) | `network` (`cim network`) |
-| `services.yml` | the same, for the services (`telemetry: {kind: pcm-telemetry, host: node2}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
+| `services.yml` | the same, for the services (`telemetry: {kind: pcm-telemetry, host: node2}`, `openbao: {kind: pcm-openbao, ...}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
 
 **The IP plan** is `ip_blocks` in `inventory/group_vars/all.yml`: per role, the LAN's last
@@ -158,7 +158,7 @@ What each layer runs:
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests', the telemetry's and cim's API token's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key), and cim's API token authenticates |
 | network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
-| a kind that is a playbook (truenas, pcm-telemetry) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
+| a kind that is a playbook (truenas, pcm-telemetry, pcm-openbao) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
 member at a time, in `members:` order (the backup before the master), then the rest. Each step is
