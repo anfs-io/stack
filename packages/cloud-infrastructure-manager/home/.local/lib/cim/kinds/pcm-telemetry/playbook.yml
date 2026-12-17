@@ -24,8 +24,9 @@
 #   4. pcm up telemetry, when local.env changed or a compose service is not running
 #   5. Grafana's admin logs in with cim's password; else it is reset to it (grafana cli)
 # verify: the same looked at, then recent data from each host: proxmox_node_* from every
-# Proxmox node (its push, set by the cluster layer), node_* from every Debian host (the scrape),
-# and journald logs from every Debian host in VictoriaLogs (the hosts layer's journal-upload).
+# Proxmox node (its push, set by the cluster layer), node_* from every Debian host and every
+# lan_agent (a router's members: the scrape), and journald logs from each of them in
+# VictoriaLogs (the hosts layer's journal-upload; the router's own, from its first boot).
 
 - name: The entry and cim's secret
   hosts: localhost
@@ -82,6 +83,7 @@
               'retention': {'traces': '168h', 'metrics': '90d', 'logs': '30d'} | combine(tel_entry.retention | default({}, true)),
               'anonymous': tel_entry.grafana_anonymous | default(false) | bool,
               'agents': ((groups['debian'] | default([])) + (groups['proxmox'] | default([]))) | unique | sort,
+              'lan': tel_site.lan_agents | default([], true) | map(attribute='name') | unique | sort | list,
               'proxmox': groups['proxmox'] | default([]) | sort} }}
         tel_password: "{{ lookup('ansible.builtin.file', tel_password_file) if tel_password_stat.stat.exists else 'not-made-yet-in-a-check-run' }}"
       no_log: true
@@ -310,7 +312,7 @@
           {%- set _ = l.append(['~', "local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)"]) -%}
           {%- endif -%}
           {%- if tel_scrape_set is changed -%}
-          {%- set _ = l.append(['~', 'scrape.d/cim-' ~ tel.site.name ~ '.yml: node_exporter on ' ~ tel.agents | join(', ')]) -%}
+          {%- set _ = l.append(['~', 'scrape.d/cim-' ~ tel.site.name ~ '.yml: node_exporter on ' ~ (tel.agents + tel.lan) | join(', ')]) -%}
           {%- endif -%}
           {%- if tel_settings_changed or tel_down | length > 0 -%}
           {%- set _ = l.append(['~', 'pcm up telemetry on ' ~ inventory_hostname ~ (': ' ~ tel_down | join(', ') ~ ' not running' if tel_down else ': its settings changed')]) -%}
@@ -376,9 +378,9 @@
               {%- if tel_q_logs.status | default(0) != 200 -%}{%- set _ = p.append('VictoriaLogs does not answer at ' ~ tel_vl) -%}{%- endif -%}
               {%- set np = tel.proxmox | reject('in', tel_seen.proxmox) | list -%}
               {%- if np and tel_q_proxmox.status | default(0) == 200 -%}{%- set _ = p.append('no proxmox_node_* in the last 5 minutes from ' ~ np | join(', ') ~ " (the cluster's metric server: cim cluster verify)") -%}{%- endif -%}
-              {%- set nn = tel.agents | reject('in', tel_seen.node) | list -%}
+              {%- set nn = (tel.agents + tel.lan) | reject('in', tel_seen.node) | list -%}
               {%- if nn and tel_q_node.status | default(0) == 200 -%}{%- set _ = p.append('no node_* in the last 5 minutes from ' ~ nn | join(', ') ~ ' (node_exporter: cim host verify)') -%}{%- endif -%}
-              {%- set nl = tel.agents | reject('in', tel_seen.logs) | list -%}
+              {%- set nl = (tel.agents + tel.lan) | reject('in', tel_seen.logs) | list -%}
               {%- if nl and tel_q_logs.status | default(0) == 200 -%}{%- set _ = p.append('no logs in the last 15 minutes from ' ~ nl | join(', ') ~ ' (systemd-journal-upload: cim host verify)') -%}{%- endif -%}
               {{- p -}}
 
@@ -388,7 +390,7 @@
             fail_msg: "{{ ((tel_lines | map(attribute=1) | list) + tel_data_problems) | join('; ') }}"
             success_msg: >-
               {{ inventory_hostname }} ({{ tel.listen }}): proxmox_node_* from {{ tel.proxmox | join(', ') or 'no Proxmox node' }};
-              node_* from {{ tel.agents | join(', ') }}; logs from {{ tel.agents | join(', ') }}
+              node_* from {{ (tel.agents + tel.lan) | join(', ') }}; logs from {{ (tel.agents + tel.lan) | join(', ') }}
 
 - name: What was found, for cim
   hosts: localhost

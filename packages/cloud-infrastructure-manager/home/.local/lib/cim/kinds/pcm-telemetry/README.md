@@ -38,8 +38,13 @@ which cim configures locally, the account cim runs as), with that account's pcm 
 
 `cim service plan telemetry` is the check run (a line per step); `apply` takes them; `verify`
 fails on any step not so, and on missing data: `proxmox_node_*` from every Proxmox node and
-`node_uname_info{job="cim-node"}` from every Debian host in the last 5 minutes (VictoriaMetrics),
-journald logs from every Debian host in the last 15 (VictoriaLogs, by `_HOSTNAME`).
+`node_uname_info{job="cim-node"}` from every Debian host and every VM a network entry put on the
+LAN with node_exporter (a router's members, `lan_agents`) in the last 5 minutes (VictoriaMetrics),
+journald logs from each of them in the last 15 (VictoriaLogs, by `_HOSTNAME`).
+
+**Dashboards**: telemetry 0.5.0 ships the site's in Grafana's Site folder (Site overview, Proxmox
+VE, TrueNAS, Node Exporter Full) and its own in Telemetry; `dashboards/check` in the definition
+asks Grafana's API whether their panels return data (the container's README, Dashboards).
 `cim service show telemetry --json` publishes the endpoints. Destroy is refused (it holds data).
 
 **The telemetry kind** (OpenTofu) is the other receiver: a collector elsewhere, at an address

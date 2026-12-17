@@ -4715,6 +4715,29 @@ YML
   grep -qx 'GRAFANA_ANONYMOUS=false' "$env" && grep -qx 'up telemetry' "$FAKE/pcm-calls"
 }
 
+@test "pcm-telemetry's play: a router's members (lan_agents) are scraped, and verify wants their node_* and logs" {
+  pcm_telemetry_play
+  local scrape="$HOME/.local/share/pcm/volumes/telemetry/scrape.d/cim-sg.yml"
+  printf '{"name": "sg", "hosts": {"node2": "127.0.0.1", "pve1": "10.40.0.11"}, "lan_agents": [{"name": "router1", "address": "172.31.1.41", "port": 9100, "entry": "network/router"}]}\n' > "$ENTRY/site.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  yq -p=json -r '.lines[] | .[1]' "$ENTRY/plan.json" | grep -qx 'scrape.d/cim-sg.yml: node_exporter on node2, pve1, router1'
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq '.[0].static_configs | map(.targets[0] + "=" + .labels.host + "/" + (.labels.cim_entry // "")) | join(",")' "$scrape")" = "127.0.0.1:9100=node2/,10.40.0.11:9100=pve1/,172.31.1.41:9100=router1/network/router" ]
+  # the hosts' data, not the router's: verify names it, for node_* and for logs
+  printf '{"proxmox": ["pve1"], "node": ["node2", "pve1"], "logs": ["node2", "pve1"]}\n' > "$FAKE/seen.json"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"no node_* in the last 5 minutes from router1 "*"no logs in the last 15 minutes from router1 "* ]]
+  printf '{"proxmox": ["pve1"], "node": ["node2", "pve1", "router1"], "logs": ["node2", "pve1", "router1"]}\n' > "$FAKE/seen.json"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"node_* from node2, pve1, router1; logs from node2, pve1, router1"* ]]
+}
+
 @test "pcm-telemetry's play refuses: a host that is not Debian, no pcm, telemetry older than 0.4.0" {
   pcm_telemetry_play
   printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "pve1"}\n' > "$ENTRY/entry.json"
