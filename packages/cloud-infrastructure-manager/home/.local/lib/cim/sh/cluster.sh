@@ -1,6 +1,6 @@
 # cim: the cluster, the cluster layer's one entry (cim cluster), declared in
 # cluster.yml: its name, its members (hosts), its corosync links (the site's networks), its
-# qdevice, its storage. Its fingerprint is cluster.yml and each member's entry in hosts.yml; its
+# qdevice, the guests' storage replication and HA. Its fingerprint is cluster.yml and each member's entry in hosts.yml; its
 # record (layers.sh) keeps the members its last apply made, so taking one out is a plan line,
 # never a side effect. The plan's check run of cluster.yml looks at the members and leaves what
 # runs in $SITE_STATE/cluster/observed.json (the cluster role's compare): with it, the plan is
@@ -48,12 +48,75 @@ cim_cluster_problem() {
     [[ "$seen" != *" $link "* ]] || { REPLY="links: $link twice (each network is one link)"; return 0; }
     seen+="$link "
   done < <(cim_cluster_links)
-  (( n <= 8 )) || REPLY="links: $n of them, corosync takes 8"
+  (( n <= 8 )) || { REPLY="links: $n of them, corosync takes 8"; return 0; }
+  cim_cluster_guests_problem
+}
+
+# What is wrong with cluster.yml's replication and ha, into REPLY ("" when nothing):
+#   replication: {schedule: "*/15", rate: <MB/s>, guests: [tag:cim, tag:ctm]}  (each key optional)
+#   ha: true  (HA for the replicated guests: on local ZFS a guest restarts only where its replica is)
+cim_cluster_guests_problem() {
+  local t g
+  REPLY=""
+  t="$(yq '.replication | tag' "$SITE_CLUSTER")"
+  case "$t" in
+    '!!null') ;;
+    '!!map')
+      t="$(yq '.replication.schedule | tag' "$SITE_CLUSTER")"
+      [[ "$t" == '!!null' || "$t" == '!!str' ]] \
+        || { REPLY='replication.schedule: a calendar event of pvesr'"'"'s, quoted, e.g. schedule: "*/15" (every 15 minutes)'; return 0; }
+      [[ "$(yq '.replication.schedule // "x" | length' "$SITE_CLUSTER")" -gt 0 ]] || { REPLY="replication.schedule: empty"; return 0; }
+      t="$(yq '.replication.rate | tag' "$SITE_CLUSTER")"
+      [[ "$t" == '!!null' || "$t" == '!!int' || "$t" == '!!float' ]] || { REPLY="replication.rate: MB/s, a number"; return 0; }
+      t="$(yq '.replication.guests | tag' "$SITE_CLUSTER")"
+      case "$t" in
+        '!!null') ;;
+        '!!str') [[ "$(yq -r '.replication.guests' "$SITE_CLUSTER")" == all ]] \
+                   || { REPLY="replication.guests: all, or a list of tag:<tag>, VM IDs and names"; return 0; } ;;
+        '!!seq')
+          while IFS= read -r g; do
+            [[ "$g" =~ ^(all|tag:[A-Za-z0-9_.+-]+|[0-9]+|[A-Za-z0-9][A-Za-z0-9.-]*)$ ]] \
+              || { REPLY="replication.guests: $g is not all, tag:<tag>, a VM ID or a guest's name"; return 0; }
+          done < <(yq -r '.replication.guests[]' "$SITE_CLUSTER") ;;
+        *) REPLY="replication.guests: all, or a list of tag:<tag>, VM IDs and names (default [tag:cim, tag:ctm])"; return 0 ;;
+      esac ;;
+    *) REPLY='replication: a map, e.g. replication: {schedule: "*/15"} (each guest cim or ctm makes, to every other member)'; return 0 ;;
+  esac
+  t="$(yq '.ha | tag' "$SITE_CLUSTER")"
+  [[ "$t" == '!!null' || "$t" == '!!bool' ]] || { REPLY="ha: true or false (HA for the replicated guests)"; return 0; }
+  if [[ "$(yq '.ha' "$SITE_CLUSTER")" == true && "$(yq '.replication | tag' "$SITE_CLUSTER")" == '!!null' ]]; then
+    REPLY="ha: true needs replication: on local ZFS a guest can only be restarted where a replica of its disks is"
+  fi
 }
 
 # What the last check run found on the members (the cluster role's compare), "" when none
 cim_cluster_observed_file() {
   printf '%s\n' "$SITE_STATE/cluster/observed.json"
+}
+
+# What the last check run found to do for the guests' replication and HA (the cluster role's
+# guests.yml): {lines: [[sign, what]...], notes: [...]}; none when the cluster does not run yet
+cim_cluster_guests_file() {
+  printf '%s\n' "$SITE_STATE/cluster/guests.json"
+}
+
+# The guests' lines (cim_cluster_guests_file), added to PLAN_LINES, the counts and PLAN_NOTES
+cim_cluster_plan_guests() {
+  local f sign what
+  f="$(cim_cluster_guests_file)"
+  [[ -f "$f" ]] || return 0
+  while IFS=$'\t' read -r sign what; do
+    [[ -n "$sign" ]] || continue
+    PLAN_LINES+=("$sign cluster cluster $what")
+    case "$sign" in
+      +) PLAN_ADD=$((PLAN_ADD + 1)) ;;
+      -) PLAN_DESTROY=$((PLAN_DESTROY + 1)) ;;
+      *) PLAN_CHANGE=$((PLAN_CHANGE + 1)) ;;
+    esac
+  done < <(yq -p=json -r '(.lines // [])[] | .[0] + "\t" + .[1]' "$f")
+  while IFS= read -r what; do
+    [[ -z "$what" ]] || PLAN_NOTES+=("$what")
+  done < <(yq -p=json -r '(.notes // [])[]' "$f")
 }
 
 # The plan from what runs (cim_cluster_observed_file): PLAN_LINES and the counts, as
@@ -94,6 +157,7 @@ cim_cluster_plan_observed() {
       fi ;;
     *) anfs_die "$(anfs_display "$f") does not say what runs (state: ${state:-none}): cim cluster plan again" ;;
   esac
+  cim_cluster_plan_guests
 }
 
 # The cluster's fingerprint: cluster.yml as data (not its comments), and each member's entry

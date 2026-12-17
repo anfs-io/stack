@@ -48,6 +48,8 @@
       members: "{{ cluster_members }}"
       links: "{{ cluster_links }}"
       addrs: "{{ cluster_addrs }}"
+      replication: "{{ cluster.replication | default(none) }}"
+      ha: "{{ cluster.ha | default(false) | bool }}"
 
 - name: The members, for the plays after this one
   ansible.builtin.add_host:

@@ -1,0 +1,77 @@
+# On one member of the running cluster (the plan's via): the guests' replication jobs and HA
+# resources, as cluster.yml declares them (replication, ha; the guests filter's header has which
+# guests). Read, compared (cluster_guests), left for cim cluster plan (guests.json beside
+# observed.json); then, not in a check run, made: the jobs, then the HA resources; what cim made
+# and no longer declares taken away (only what carries the comment cim). Needs cluster_declared.
+- name: The guests
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: cluster_g_resources
+  changed_when: false
+  check_mode: false
+
+- name: The replication jobs
+  ansible.builtin.command: pvesh get /cluster/replication --output-format json
+  register: cluster_g_jobs
+  changed_when: false
+  check_mode: false
+
+- name: The HA resources
+  ansible.builtin.command: pvesh get /cluster/ha/resources --output-format json
+  register: cluster_g_ha
+  changed_when: false
+  check_mode: false
+
+- name: Against cluster.yml
+  ansible.builtin.set_fact:
+    cluster_guests_plan: >-
+      {{ cluster_declared | cluster_guests(cluster_g_resources.stdout | from_json, cluster_g_jobs.stdout | from_json,
+                                           cluster_g_ha.stdout | from_json) }}
+
+- name: Leave it for cim cluster plan
+  ansible.builtin.copy:
+    dest: "{{ cluster_guests_file }}"
+    content: "{{ cluster_guests_plan | to_nice_json }}\n"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  when: lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
+
+- name: Say it
+  ansible.builtin.debug:
+    msg: "{{ (cluster_guests_plan.lines | map('join', ' ') | list + cluster_guests_plan.notes) or ['the guests are replicated as declared'] }}"
+
+- name: Take away HA what cim made and no longer declares
+  ansible.builtin.command:
+    argv: [pvesh, delete, "/cluster/ha/resources/{{ item }}"]
+  loop: "{{ cluster_guests_plan.ha_remove }}"
+  when: not ansible_check_mode
+
+- name: Take away the replication jobs cim made and no longer declares
+  ansible.builtin.command:
+    argv: [pvesh, delete, "/cluster/replication/{{ item }}"]
+  loop: "{{ cluster_guests_plan.remove }}"
+  when: not ansible_check_mode
+
+- name: Replicate each guest to every other member
+  ansible.builtin.command:
+    argv: "{{ ['pvesh', 'create', '/cluster/replication', '--id', item.id, '--type', 'local', '--target', item.target,
+               '--schedule', item.schedule, '--comment', 'cim'] + (['--rate', item.rate | string] if item.rate is not none else []) }}"
+  loop: "{{ cluster_guests_plan.create }}"
+  loop_control: {label: "{{ item.id }} to {{ item.target }}"}
+  when: not ansible_check_mode
+
+- name: Its schedule, on the jobs cim made
+  ansible.builtin.command:
+    argv: "{{ ['pvesh', 'set', '/cluster/replication/' ~ item.id, '--schedule', item.schedule]
+               + (['--rate', item.rate | string] if item.rate is not none else []) }}"
+  loop: "{{ cluster_guests_plan.reschedule }}"
+  loop_control: {label: "{{ item.id }}"}
+  when: not ansible_check_mode
+
+- name: HA for each replicated guest
+  ansible.builtin.command:
+    argv: [pvesh, create, /cluster/ha/resources, --sid, "{{ item }}", --state, started, --comment, cim]
+  loop: "{{ cluster_guests_plan.ha_add }}"
+  when: not ansible_check_mode

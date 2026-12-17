@@ -4,5 +4,7 @@
 # Where the play leaves what it found on the members, for cim cluster plan (cim sets CIM_STATE,
 # the site's state directory); nothing is written when it is not set (a run by hand)
 cluster_observed_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/cluster/observed.json"
+# Where the play leaves the guests' replication and HA it found to do (guests.yml), beside it
+cluster_guests_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/cluster/guests.json"
 # How long a member has to be quorate after a create or a join: tries, 2 s apart
 cluster_wait_tries: 60

@@ -11,11 +11,15 @@
 #   4. no member in a cluster: pvecm create on the first; then each member not in it joins, one
 #      at a time (pvecm add --use_ssh): both skipped by a check run, and never over a member
 #      that has a corosync configuration
-#   5. the site's checks (verify.yml): quorum, the members, the links up
+#   5. on one member (the first in the cluster): the guests' storage replication (pvesr, to every
+#      other member) and HA (ha-manager), as cluster.yml's replication and ha declare them; a
+#      check run reads and compares only (left for cim cluster plan: CIM_STATE/cluster/guests.json)
+#   6. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
+#      HA running
 #
-# To come, in this order: Debian -> Proxmox on the members, the QDevice, the NAS's pool and shared
-# datasets, storage attached to Proxmox, SDN's packages, the API tokens for cim and ctm
-# (backplane/docs/cim-plan.md §1, round 2).
+# The NAS is a service (services.yml, kind truenas): its pool, shares and the cluster's storage
+# from them. To come, in this order: Debian -> Proxmox on the members, the QDevice, SDN's
+# packages, the API tokens for cim and ctm (backplane/docs/cim-plan.md §1, round 2).
 
 - name: The cluster's prerequisites
   hosts: localhost
@@ -125,6 +129,22 @@
       when:
         - not ansible_check_mode
         - inventory_hostname in cluster_plan.join
+
+- name: Replication and HA for the guests, through one member
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  vars:
+    cluster_declared: "{{ hostvars['localhost'].cluster_declared }}"
+    cluster_plan: "{{ hostvars['localhost'].cluster_plan }}"
+  tasks:
+    - name: The guests' jobs and HA resources, as cluster.yml declares them
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: guests
+      when:
+        - inventory_hostname == cluster_plan.via
+        - not ansible_check_mode or cluster_plan.state in ['matches', 'join']
 
 - name: The site's checks
   ansible.builtin.import_playbook: verify.yml

@@ -432,8 +432,10 @@ A check run of cluster.yml, which looks at the members (pvecm's corosync configu
 no member in a cluster is + create (then the joins); the declared cluster running, with members
 not in it, a ~ join line each; running as declared, no change (never applied: apply adopts it);
 running otherwise (its name, its members, a link's addresses), a ~ line per difference, which
-apply refuses. Without a check run, the members against the last apply's. Says so when the
-hosts below are not all ok. Changes nothing." "${_site[@]}" \
+apply refuses. Then, the cluster running, the guests' replication and HA (cluster.yml's
+replication and ha): + a job or an HA resource to make, ~ a schedule, - one of cim's no longer
+declared. Without a check run, the members against the last apply's. Says so when the hosts
+below are not all ok. Changes nothing." "${_site[@]}" \
 --example "cim cluster plan"
 cli_cmd "cluster apply" "Make the cluster so: cluster.yml, behind the gate
 
@@ -441,7 +443,8 @@ Only while every host is ok by its record, else 75 with the hosts that block it 
 NEXT. The plan first unless -y; with no terminal, a plan with a - line is refused (64) without
 -y. A cluster that runs already and matches cluster.yml is recorded as it is (adopted); one
 that differs is refused. None yet: pvecm create on the first member, then each other joins,
-one at a time. Recorded with its members." \
+one at a time. Then, through the first member, each replicated guest's jobs to every other
+member (pvesr) and its HA resource (ha-manager). Recorded with its members." \
   --opt "-y --yes: Do not ask" "${_site[@]}" \
   --example "cim cluster apply"
 cli_cmd "cluster verify" "The site's checks, here and read-only: verify.yml
@@ -449,8 +452,9 @@ cli_cmd "cluster verify" "The site's checks, here and read-only: verify.yml
 Every declared host on the LAN, at its target, with its own MAC (here, no key needed, so it
 runs on a site not bootstrapped yet too); and when cluster.yml names members, on each of them
 through the site's key: quorate, the cluster's name, every member in it and no other, each
-declared link up to every other member (corosync-cfgtool -s). Recorded when the site declares a
-cluster." "${_site[@]}" \
+declared link up to every other member (corosync-cfgtool -s); with replication or ha declared,
+no replication job failing, every declared guest replicated, HA quorate with its manager
+active. Recorded when the site declares a cluster." "${_site[@]}" \
   --example "cim cluster verify"
 
 cli_group network "The network: network.yml's entries, standing on the cluster

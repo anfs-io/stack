@@ -5,7 +5,8 @@
 # Checks so far: every declared host is on the network, at its target address, with its own
 # MAC; and with a cluster (cluster_file: cim passes it when cluster.yml names members), on each
 # member: quorate, the cluster's name, every declared member in it and no other, each declared
-# link up to every other member (corosync-cfgtool -s). A check run (cim cluster plan) skips the
+# link up to every other member (corosync-cfgtool -s); with replication or ha declared, each
+# member's replication jobs not failing, every declared guest replicated, HA running. A check run (cim cluster plan) skips the
 # members' checks: a cluster to be created is not there yet. To come: NAS storage on every node,
 # jumbo frames on the storage network, the API token, the KVMs and the boot media.
 
@@ -66,3 +67,11 @@
         name: cluster
         tasks_from: verify
       when: not ansible_check_mode
+
+    - name: Replication healthy, HA running
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: guests_verify
+      when:
+        - not ansible_check_mode
+        - cluster_declared.replication or cluster_declared.ha

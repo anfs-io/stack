@@ -114,7 +114,7 @@ cim_plan_cluster() {
   local -a lines=("${PLAN_LINES[@]+"${PLAN_LINES[@]}"}") notes=("${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}")
   local a=$PLAN_ADD c=$PLAN_CHANGE d=$PLAN_DESTROY
   observed="$(cim_cluster_observed_file)"
-  rm -f "$observed"
+  rm -f "$observed" "$(cim_cluster_guests_file)"
   if ${CIM_PLAN_RUN:-true}; then
     log="$(cim_log_new plan-cluster)"
     CIM_LOG="$log" CIM_QUIET=true CIM_CHECK=true cim_playbook cluster plan-cluster -e "cluster_file=$SITE_CLUSTER" || rc=$?
@@ -229,8 +229,10 @@ cim_apply_cluster() {
   cim_ansible_ready
   cim_discover_ensure
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
+  # the plan's check run, terminal or not: what it finds (a guest's job cim made and no longer
+  # declares) can be a - line, which needs a terminal or -y
   if ! ${CLI_OPT[yes]:-false}; then
-    CIM_PLAN_RUN="$([[ -t 0 ]] && echo true || echo false)" cim_plan_cluster
+    cim_plan_cluster
     cim_plan_print
     cim_plan_confirm cluster false
   fi

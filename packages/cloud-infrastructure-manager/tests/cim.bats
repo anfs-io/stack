@@ -208,7 +208,8 @@ discover() {
 
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
 # and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
-# leaves $STUB_OBSERVED as what runs on the members, when it is set.
+# leaves $STUB_OBSERVED as what runs on the members and $STUB_GUESTS as the guests' plan, when they
+# are set.
 stub_venv() {
   local bin="$XDG_DATA_HOME/cim/venv/bin"
   mkdir -p "$bin"
@@ -227,6 +228,10 @@ cat "$out" >> "$HOME/ansible-runs"
 # the cluster's check run leaves what runs on the members (the cluster role's compare): STUB_OBSERVED
 if [ -n "${STUB_OBSERVED:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
   mkdir -p "$CIM_STATE/cluster" && cp "$STUB_OBSERVED" "$CIM_STATE/cluster/observed.json"
+fi
+# and what it found to do for the guests: STUB_GUESTS
+if [ -n "${STUB_GUESTS:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
+  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_GUESTS" "$CIM_STATE/cluster/guests.json"
 fi
 # a whole run's output, as Ansible prints it (tests/fixtures/ansible-*.txt)
 [ -z "${STUB_OUTPUT:-}" ] || { cat "$STUB_OUTPUT"; exit "${STUB_RC:-0}"; }
@@ -2805,7 +2810,8 @@ EOF
   run "$CIM" cluster apply </dev/null
   [ "$status" -eq 64 ]
   [[ "$output" == *"takes something away"* ]]
-  [ ! -e "$HOME/ansible-run" ]
+  # only the plan's check run (terminal or not: a guest's job can be a - line), nothing applied
+  grep -qx 'ARG --check' "$HOME/ansible-run"
   # the cluster's own STATUS: changed
   run "$CIM" cluster show
   [[ "$output" == *"Status: changed"* && "$output" == *"Next: cim cluster plan ("* ]]
@@ -3522,6 +3528,146 @@ observed() {
 }
 
 # --- Last: the guard ---------------------------------------------------------------------------
+
+# --- Storage: the guests' replication and HA --------------------------------------------
+
+# The cluster role's guests filter, run by python3 alone: <python statements>, with g the module;
+# R the guests (pvesh's /cluster/resources), J the jobs, H the HA resources, D the cluster declared
+guests_py() {
+  run python3 -B -c "
+import sys, json
+sys.path.insert(0, '$CIM_LIB/ansible/roles/cluster/filter_plugins')
+import guests as g
+R = [{'vmid': 100, 'name': 'vyos1', 'node': 'pve1', 'type': 'qemu', 'tags': 'cim;router'},
+     {'vmid': 101, 'name': 'tenant', 'node': 'pve2', 'type': 'qemu', 'tags': 'ctm'},
+     {'vmid': 102, 'name': 'mine', 'node': 'pve3', 'type': 'qemu', 'tags': ''},
+     {'vmid': 103, 'name': 'scratch', 'node': 'pve1', 'type': 'qemu', 'tags': 'cim;cim-local'},
+     {'vmid': 9000, 'name': 'tpl', 'node': 'pve1', 'type': 'qemu', 'tags': 'cim', 'template': 1}]
+J = [{'id': '100-0', 'guest': 100, 'target': 'pve2', 'schedule': '*/15', 'comment': 'cim'},
+     {'id': '102-0', 'guest': 102, 'target': 'pve1', 'schedule': '*/15', 'comment': 'cim'},
+     {'id': '101-0', 'guest': 101, 'target': 'pve3', 'schedule': '*/30', 'comment': 'by hand'}]
+H = [{'sid': 'vm:102', 'comment': 'cim'}, {'sid': 'vm:100'}]
+D = {'members': ['pve1', 'pve2', 'pve3'], 'replication': {'schedule': '*/5'}, 'ha': True}
+$1"
+}
+
+@test "the guests filter: those cim and ctm make, to every other member; HA for them; only cim's taken away" {
+  guests_py 'p = g.cluster_guests(D, R, J, H); print(p["guests"], [(c["id"], c["target"]) for c in p["create"]], p["reschedule"], p["remove"], p["ha_add"], p["ha_remove"])'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # 100 to pve3 (pve2 has cim's job, its schedule updated); 101 to pve1 (pve3 by hand, kept as it
+  # is); 102 not picked, its cim job and HA taken away; 103 cim-local, 9000 a template: left out
+  [ "$output" = "[100, 101] [('100-1', 'pve3'), ('101-1', 'pve1')] [{'id': '100-0', 'schedule': '*/5', 'rate': None}] ['102-0'] ['vm:101'] ['vm:102']" ]
+  guests_py 'p = g.cluster_guests(D, R, J, H); print("\n".join(" ".join(l) for l in p["lines"]))'
+  [ "${lines[0]}" = "~ replication 100-0 (vm 100 (vyos1) to pve2): every */5, was */15" ]
+  [ "${lines[1]}" = "+ replicate vm 100 (vyos1) from pve1 to pve3, every */5 (job 100-1)" ]
+  [[ "$output" == *"- replication 102-0 (guest 102 to pve1): no longer declared"* ]]
+  [[ "$output" == *"+ ha vm:101 (tenant): restarted on another member from its replica"* && "$output" == *"- ha vm:102: no longer declared"* ]]
+  # no replication: what cim made goes, what was made by hand stays; all picks every guest but the cim-local and the template
+  guests_py 'p = g.cluster_guests(dict(D, replication=None, ha=False), R, J, H); print(p["guests"], p["create"], p["remove"], p["ha_remove"])'
+  [ "$output" = "[] [] ['100-0', '102-0'] ['vm:102']" ]
+  guests_py 'print([r["vmid"] for r in g.guests_selected(R, "all")], [r["vmid"] for r in g.guests_selected(R, ["mine", 101])])'
+  [ "$output" = "[100, 101, 102] [101, 102]" ]
+  # a guest on a node that is not a member: said, not replicated
+  guests_py 'p = g.cluster_guests(dict(D, members=["pve1", "pve2"]), R, [], []); print(p["guests"], p["notes"])'
+  [ "$output" = "[100, 101] []" ]
+  guests_py 'p = g.cluster_guests(dict(D, members=["pve2", "pve3"]), R, [], []); print(p["guests"], p["notes"])'
+  [ "$output" = "[101] ['vm 100 (vyos1) is on pve1, not a member of the cluster: not replicated']" ]
+}
+
+@test "the guests filter's verify: nothing left to do, no failed job, HA quorate with an active manager" {
+  guests_py 'p = g.cluster_guests(D, R, J + [{"id": "100-1", "guest": 100, "target": "pve3", "comment": "cim"}, {"id": "101-1", "guest": 101, "target": "pve1", "comment": "cim"}], H + [{"sid": "vm:101"}])
+p["lines"] = [l for l in p["lines"] if l[0] != "~" and l[0] != "-"]
+ok = [{"type": "quorum", "status": "OK"}, {"type": "master", "node": "pve1", "status": "pve1 (active, Wed)"}, {"type": "lrm", "node": "pve1", "status": "pve1 (active, Wed)"}, {"type": "service", "sid": "vm:100", "state": "started"}]
+print(g.cluster_guests_verify(p, {"pve1": [{"id": "100-1", "guest": 100, "target": "pve3", "fail_count": 0}]}, ok, True))
+print("\n".join(g.cluster_guests_verify(dict(p, lines=[["+", "replicate x"]]), {"pve1": [{"id": "100-1", "guest": 100, "target": "pve3", "fail_count": 2, "error": "command zfs send failed\nexit 1"}]},
+      [{"type": "quorum", "status": "No quorum"}, {"type": "master", "status": "pve1 (idle)"}, {"type": "lrm", "node": "pve2", "status": "pve2 (old timestamp - dead?)"}, {"type": "service", "sid": "vm:100", "state": "error"}], True)))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = "[]" ]
+  [ "${lines[1]}" = "not as declared: replicate x" ]
+  [ "${lines[2]}" = "pve1: replication 100-1 to pve3 failed 2 time(s): exit 1" ]
+  [ "${lines[3]}" = "HA: no quorum (ha-manager status)" ]
+  [ "${lines[4]}" = "HA: no active manager (ha-manager status: master pve1 (idle))" ]
+  [ "${lines[5]}" = "HA: pve2's local resource manager is pve2 (old timestamp - dead?)" ]
+  [ "${lines[6]}" = "HA: vm:100 is error" ]
+}
+
+@test "the cluster's play: replication and HA through one member of the running cluster, changed never in a check run; verified" {
+  local p="$CIM_LIB/ansible/playbooks/cluster.yml" r="$CIM_LIB/ansible/roles/cluster/tasks"
+  [ "$(yq '.[5].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = guests ]
+  [ "$(yq '.[5].tasks[0].when | contains(["inventory_hostname == cluster_plan.via"])' "$p")" = true ]
+  [ "$(yq '.[5].tasks[0].when[1]' "$p")" = "not ansible_check_mode or cluster_plan.state in ['matches', 'join']" ]
+  # every task that changes a thing is pvesh create, set or delete, and never in a check run
+  [ "$(yq '[.[] | select(.["ansible.builtin.command"].argv) | select(.when != "not ansible_check_mode")] | length' "$r/guests.yml")" -eq 0 ]
+  [ "$(yq '[.[] | select(.["ansible.builtin.command"].argv)] | length' "$r/guests.yml")" -eq 5 ]
+  # only what cim made is changed: the comment it writes, the filter's MARK
+  grep -q -- "'--comment', 'cim'" "$r/guests.yml" && grep -q -- '--comment, cim' "$r/guests.yml"
+  grep -qx 'MARK = "cim"' "$CIM_LIB/ansible/roles/cluster/filter_plugins/guests.py"
+  [ "$(yq '.[] | select(has("block")) | .block[] | select(.name == "Replication and HA as cluster.yml declares them") | has("ansible.builtin.assert")' "$r/guests_verify.yml")" = true ]
+  [ "$(yq '.[-1].tasks[1]["ansible.builtin.include_role"].tasks_from' "$CIM_LIB/ansible/playbooks/verify.yml")" = guests_verify ]
+  [ "$(yq '.[] | select(.name == "The cluster declared") | .["ansible.builtin.set_fact"].cluster_declared | (has("replication") and has("ha"))' "$r/declare.yml")" = true ]
+}
+
+@test "cluster plan: the guests' replication and HA from the check run; a job no longer declared is a - line apply asks for" {
+  rws_site
+  printf 'name: rws-lab\nmembers: [node2, node3]\nlinks: [storage, compute]\nreplication: {schedule: "*/5"}\nha: true\n' > "$SITES/sg/cluster.yml"
+  observed '{"state": "matches", "name": "rws-lab", "create": false, "join": [], "via": "node2", "differences": []}'
+  printf '%s\n' '{"lines": [["+", "replicate vm 100 (vyos1) from node2 to node3, every */5 (job 100-0)"], ["+", "ha vm:100 (vyos1): restarted on another member from its replica"]], "notes": ["vm 120 (x) is on pve9, not a member of the cluster: not replicated"]}' > "$BATS_TEST_TMPDIR/guests.json"
+  export STUB_GUESTS="$BATS_TEST_TMPDIR/guests.json"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [ "${#PL[@]}" -eq 2 ]
+  [[ "${PL[0]}" == "+ cluster"*"replicate vm 100 (vyos1) from node2 to node3, every */5 (job 100-0)" ]]
+  [[ "${PL[1]}" == "+ cluster"*"ha vm:100 (vyos1): restarted on another member from its replica" ]]
+  [[ "$output" == *"Plan: 2 to create, 0 to change, 0 to destroy."* && "$output" == *"vm 120 (x) is on pve9"* ]]
+  [ -f "$(STATE_SG)/cluster/guests.json" ]
+  # a job cim made and no longer declares: a - line; apply with no terminal and no -y is 64
+  printf '%s\n' '{"lines": [["-", "replication 100-0 (guest 100 to node3): no longer declared"]], "notes": []}' > "$BATS_TEST_TMPDIR/guests.json"
+  run "$CIM" cluster plan
+  plan_lines
+  [[ "${PL[0]}" == "- cluster"*"replication 100-0 (guest 100 to node3): no longer declared" ]]
+  [[ "$output" == *"0 to create, 0 to change, 1 to destroy"* ]]
+  run "$CIM" cluster apply
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"takes something away"* ]]
+  # a check run that leaves none (no cluster yet) says nothing of the guests
+  unset STUB_GUESTS
+  run "$CIM" cluster plan
+  [[ "$output" != *replicat* ]]
+  [ ! -e "$(STATE_SG)/cluster/guests.json" ]
+}
+
+@test "cluster.yml's replication and ha are checked first: a map, a quoted schedule, the guests' selectors; ha needs replication" {
+  rws_site
+  rm -f "$HOME/ansible-run"
+  local base='name: rws-lab\nmembers: [node2, node3]\nlinks: [storage, compute]\n'
+  printf "$base"'replication: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"replication: a map, e.g. replication: {schedule: \"*/15\"}"* ]]
+  printf "$base"'replication: {schedule: 5}\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"replication.schedule: a calendar event of pvesr's, quoted"* ]]
+  printf "$base"'replication: {guests: [tag:cim, "two words"]}\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"replication.guests: two words is not all, tag:<tag>, a VM ID or a guest's name"* ]]
+  printf "$base"'replication: {rate: fast}\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"replication.rate: MB/s, a number"* ]]
+  printf "$base"'ha: true\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"ha: true needs replication"* ]]
+  printf "$base"'ha: yes please\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"ha: true or false"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  printf "$base"'replication: {schedule: "*/5", rate: 50, guests: [tag:cim, 101, vyos1]}\nha: true\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q 'playbooks/cluster.yml' "$HOME/ansible-run"
+  # the default skeleton says how
+  grep -q 'replication' "$CIM_LIB/skel/site/cluster.yml" && grep -q 'ha       true' "$CIM_LIB/skel/site/cluster.yml"
+}
 
 @test "guard: no ssh-agent started by this run is left (every test's teardown stopped its own)" {
   local left

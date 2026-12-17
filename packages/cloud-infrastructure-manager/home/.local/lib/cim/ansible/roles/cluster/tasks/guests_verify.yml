@@ -1,0 +1,41 @@
+# On each member, read-only: its replication jobs (those it is the source of) have not failed;
+# then, on the first, the guests as declared (cluster_guests: nothing left to do) and HA running
+# (quorum, an active manager while there are HA resources, no dead local manager). Needs
+# cluster_declared; every problem is said, the run fails if there is one.
+- name: Its replication jobs
+  ansible.builtin.command: pvesh get /nodes/{{ inventory_hostname }}/replication --output-format json
+  register: cluster_gv_repl
+  changed_when: false
+  check_mode: false
+
+- name: The guests, their jobs and HA, on the first member
+  when: inventory_hostname == cluster_declared.members[0]
+  block:
+    - name: Read them (guests.yml's reads)
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - pvesh get /cluster/resources --type vm --output-format json
+        - pvesh get /cluster/replication --output-format json
+        - pvesh get /cluster/ha/resources --output-format json
+        - pvesh get /cluster/ha/status/current --output-format json
+      register: cluster_gv_reads
+      changed_when: false
+      check_mode: false
+
+    - name: What is wrong, if anything
+      ansible.builtin.set_fact:
+        cluster_gv_problems: >-
+          {{ (cluster_declared | cluster_guests(cluster_gv_reads.results[0].stdout | from_json,
+                                                cluster_gv_reads.results[1].stdout | from_json,
+                                                cluster_gv_reads.results[2].stdout | from_json))
+             | cluster_guests_verify(dict(ansible_play_hosts | zip(ansible_play_hosts | map('extract', hostvars, ['cluster_gv_repl', 'stdout'])
+                                                                     | map('from_json'))),
+                                     cluster_gv_reads.results[3].stdout | from_json, cluster_declared.ha | bool) }}
+
+    - name: Replication and HA as cluster.yml declares them
+      ansible.builtin.assert:
+        that: cluster_gv_problems | length == 0
+        fail_msg: "{{ cluster_gv_problems | join('; ') }}"
+        success_msg: >-
+          replication every {{ cluster_declared.replication.schedule | default('*/15', true) if cluster_declared.replication else '-' }}
+          to every other member, healthy; HA {{ 'running' if cluster_declared.ha else 'not declared' }}

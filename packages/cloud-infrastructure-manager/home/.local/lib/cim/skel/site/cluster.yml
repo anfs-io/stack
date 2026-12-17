@@ -9,6 +9,16 @@
 #            compute (lan_cidr: a member's target_ip) or storage (storage_cidr: its .N there);
 #            default [compute]. E.g. links: [storage, compute]
 #   qdevice  a third vote while there are two members (a host); omit it to have none
-#   storage  the NAS's pool, the shared datasets and what Proxmox mounts from them
+#   replication
+#            Proxmox storage replication (pvesr) of the guests' ZFS disks to every other member,
+#            over the members' storage network: {schedule: "*/15" (pvesr's calendar event, quoted),
+#            rate: <MB/s> (none: no limit), guests: [tag:cim, tag:ctm] (the default: every guest
+#            cim or ctm makes; `all`, a VM ID or a name too)}. A guest tagged cim-local never is.
+#            Omit it to have none: the jobs cim made are then taken away (a - plan line)
+#   ha       true: HA (ha-manager) for every replicated guest, restarted on another member from
+#            its last replica when its node is lost (the writes since that replica are lost)
+#
+# The NAS is a service (services.yml, kind truenas): its pool, its shares, the cluster's storage.
+# E.g. replication: {schedule: "*/5"} and ha: true
 name: ""
 members: []

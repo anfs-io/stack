@@ -23,7 +23,7 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 |---|---|---|
 | `site.yml` | the site: its name, cim's version, discovery's max age, the tofu backend, the API endpoint | |
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
-| `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, storage | `cluster` (`cim cluster`) |
+| `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, the guests' replication and HA | `cluster` (`cim cluster`) |
 | `network.yml` | one entry per top-level key, naming its kind (`router: {kind: vyos, ...}`) | `network` (`cim network`) |
 | `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
@@ -135,6 +135,38 @@ declared link up to every other member at its declared address (`pvecm status`,
 `corosync-cfgtool -s`). Adopting the lab's `rws-lab` (pve1-3 on `mgmt` 10.40.0.0/24 and `ring`
 10.41.0.0/24, link0 on ring): `name: rws-lab`, `members: [pve1, pve2, pve3]`, `links: [storage,
 compute]`.
+
+**The guests' storage** (anfs-k1ur, round 2: local ZFS on each node, Proxmox's replication and HA;
+no Ceph, no guest disk on the NAS). Each node's root is ZFS already (`local-zfs`), so there is no
+pool to make. `cluster.yml`:
+
+```yaml
+replication:
+  schedule: "*/5"            # pvesr's calendar event, quoted; default "*/15"
+  rate: 50                   # MB/s; none: no limit
+  guests: [tag:cim, tag:ctm] # the default: every guest cim's kinds (each VM tagged cim) or ctm make
+ha: true                     # HA for every replicated guest
+```
+
+A guest is replicated to **every other member** (one pvesr job per target, over the storage
+network corosync's link0 is on), so HA can restart it on any of them from its last replica (the
+writes since are lost: minutes at most, the schedule's). Which guests: `replication.guests`, a
+list of `tag:<tag>`, VM IDs and names, or `all`; a guest **tagged `cim-local`** never is (the
+per-guest mark: a scratch VM, one that must not move); templates are left out. `ha: true` puts
+each replicated guest under ha-manager (`state started`); it needs replication (a guest on local
+ZFS restarts only where its replica is). Proxmox VE 9 has no HA groups (its rules replace them):
+none is made.
+
+Through the first member of the running cluster (the cluster role's `guests.yml`): what cim makes
+carries the comment `cim`, and only that is changed or taken away; a job or HA resource made by
+hand is kept, and counts (a guest replicated by hand to a member needs no job of cim's there).
+`cim cluster plan` shows each `+ replicate vm 100 (vyos1) from pve1 to pve2, every */5 (job
+100-0)`, `+ ha vm:100`, `~` a schedule, and `-` a job or resource of cim's no longer declared (apply
+asks, as for any `-`: the plan's check run runs with no terminal too). `cim cluster verify` adds:
+no member's replication job failing (`pvesh get /nodes/<m>/replication`), every declared guest
+replicated, HA quorate with an active manager and no dead local manager. A guest made after the
+cluster's apply (a network or service entry's VM) is replicated by the next `cim cluster apply`;
+verify fails until then.
 
 **The backplane** is the machine cim runs on, a host like the others (`role: backplane`):
 configured here (`ansible_connection: local`, sudo when it needs it), never by ssh. A Raspberry
