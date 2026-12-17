@@ -3,7 +3,9 @@
     name: prometheus-node-exporter
     state: restarted
 
+# journal-upload fails until the site's telemetry listens (applied after the hosts layer): clear
+# systemd's failed state and restart, never failing the play (its drop-in retries every 30 s)
 - name: Restart journal-upload
-  ansible.builtin.systemd_service:
-    name: systemd-journal-upload
-    state: restarted
+  ansible.builtin.shell: systemctl daemon-reload; systemctl reset-failed systemd-journal-upload; systemctl restart systemd-journal-upload
+  changed_when: true
+  failed_when: false

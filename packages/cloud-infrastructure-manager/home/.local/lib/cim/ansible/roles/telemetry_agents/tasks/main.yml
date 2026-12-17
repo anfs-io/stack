@@ -36,11 +36,14 @@
         enabled: true
         state: started
 
-    - name: journal-upload's drop-in directory
+    - name: journal-upload's drop-in directories
       ansible.builtin.file:
-        path: /etc/systemd/journal-upload.conf.d
+        path: "{{ item }}"
         state: directory
         mode: "0755"
+      loop:
+        - /etc/systemd/journal-upload.conf.d
+        - /etc/systemd/system/systemd-journal-upload.service.d
 
     - name: journal-upload to VictoriaLogs, plain HTTP (the management network only)
       ansible.builtin.copy:
@@ -52,8 +55,30 @@
           URL=http://{{ cim_telemetry.address }}:{{ cim_telemetry.vl_http_port }}/insert/journald
       notify: Restart journal-upload
 
-    - name: journal-upload runs, at boot too
+    - name: journal-upload retries forever (the site's telemetry may not listen yet)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/systemd-journal-upload.service.d/cim.conf
+        mode: "0644"
+        content: |
+          # cim (the hosts layer): keep retrying until the site's VictoriaLogs answers (the
+          # telemetry service is applied after the hosts), never stopped by the start limit
+          [Unit]
+          StartLimitIntervalSec=0
+          [Service]
+          Restart=always
+          RestartSec=30
+      notify: Restart journal-upload
+
+    - name: journal-upload runs, at boot too (retrying while the telemetry service is not up)
       ansible.builtin.systemd_service:
         name: systemd-journal-upload
         enabled: true
         state: started
+        daemon_reload: true
+      register: telemetry_ju_started
+      failed_when: false
+
+    - name: journal-upload not running yet (it retries every 30 s)
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: systemd-journal-upload: {{ telemetry_ju_started.msg | default('not started') }}"
+      when: telemetry_ju_started is failed
