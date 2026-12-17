@@ -730,6 +730,11 @@ kvm_stubs() {
   [ "$(yq .cim "$SITES/roc/site.yml")" = ">=$(sed -n 's/^version: *//p' "$BATS_TEST_DIRNAME/../package.yml")" ]
   [ "$(yq .discover.max_age_minutes "$SITES/roc/site.yml")" = 10 ]
   [ "$(yq .tofu.backend "$SITES/roc/site.yml")" = local ]
+  # proxmox: is a key, so a yq edit lands in it, not after the file's last comment
+  [ "$(yq '.proxmox.endpoint' "$SITES/roc/site.yml")" = "" ]
+  yq -i '.proxmox.endpoint = "https://10.0.0.10:8006/"' "$SITES/roc/site.yml"
+  [ "$(grep -c '^proxmox:' "$SITES/roc/site.yml")" = 1 ]
+  [ "$(tail -1 "$SITES/roc/site.yml" | sed 's/ *#.*//')" = "  insecure: true" ]
   [ ! -e "$SITES/roc/cm.yml" ]
   [ "$(yq '. | length' "$SITES/roc/services.yml")" = 0 ]
   [ "$(yq '. | length' "$SITES/roc/network.yml")" = 0 ]
@@ -2679,7 +2684,7 @@ EOF
   grep -q 'playbooks/verify.yml' "$HOME/ansible-runs"
   run "$CIM" plan
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cluster is blocked"* && "$output" == *"network is blocked"* ]]
+  [[ "$output" == *"cluster is blocked: hosts, below it,"* && "$output" == *"network is blocked: cluster, below it,"* ]]
 }
 
 # --- Plan and apply --------------------------------------------------------------------------
@@ -2859,6 +2864,14 @@ EOF
   [ "$(yq -r '.entry.name' "$wd/entry.auto.tfvars.json")" = router ]
   [ "$(yq -r '.entry.kind' "$wd/entry.auto.tfvars.json")" = vyos ]
   [ "$(yq -r '.proxmox.ssh_user' "$wd/proxmox.auto.tfvars.json")" = ansible ]
+  # site.yml's proxmox: "" is the default (null: tofu's coalesce), insecure until it says false
+  [ "$(yq -r '.proxmox.endpoint' "$wd/proxmox.auto.tfvars.json")" = null ]
+  [ "$(yq -r '.proxmox.insecure' "$wd/proxmox.auto.tfvars.json")" = true ]
+  yq -i '.proxmox.endpoint = "https://10.0.0.10:8006/" | .proxmox.insecure = false' "$SITES/sg/site.yml"
+  "$CIM" network show router >/dev/null
+  [ "$(yq -r '.proxmox.endpoint' "$wd/proxmox.auto.tfvars.json")" = https://10.0.0.10:8006/ ]
+  [ "$(yq -r '.proxmox.insecure' "$wd/proxmox.auto.tfvars.json")" = false ]
+  run "$CIM" network show router
   [[ "$output" == *"Definition: ~/sites/sg/network.yml (router)"* ]]
   [[ "$output" == *"PROXMOX_VE_API_TOKEN=\$CIM_PROXMOX_API_TOKEN mise x opentofu@"*"-chdir=~/.local/state/cim/sites/sg/tofu/network/router plan"* ]]
   run env -u ANFS_TABLE "$CIM" service show telemetry --json

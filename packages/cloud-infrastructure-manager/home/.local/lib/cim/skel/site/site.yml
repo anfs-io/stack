@@ -15,6 +15,8 @@ discover:
 tofu:
   backend: local
 
-# The cluster's API, for the network and the services (default: the node block's .x0)
-# proxmox:
-#   endpoint: https://172.31.1.100:8006/
+# The cluster's API, for the network and the services. "" is the default, the node block's first
+# address (https://<it>:8006/); insecure: false once its certificate is one this machine trusts
+proxmox:
+  endpoint: ""                  # e.g. https://172.31.1.10:8006/
+  insecure: true

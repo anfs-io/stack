@@ -161,9 +161,11 @@ cim_plan_layer() {
   local layer="$1" name
   shift
   (( $# > 0 )) || return 0
-  cim_layer_below "$layer"
-  if [[ -n "$REPLY" ]] && ! cim_layer_ok "$REPLY"; then
-    PLAN_NOTES+=("$layer is blocked: $REPLY, below it, is not all ok; apply would stop there (cim status)")
+  # below is kept: cim_layer_ok sets REPLY too (the note named no layer)
+  local below
+  cim_layer_below "$layer"; below="$REPLY"
+  if [[ -n "$below" ]] && ! cim_layer_ok "$below"; then
+    PLAN_NOTES+=("$layer is blocked: $below, below it, is not all ok; apply would stop there (cim status)")
   fi
   case "$layer" in
     hosts) cim_plan_hosts "$@" ;;

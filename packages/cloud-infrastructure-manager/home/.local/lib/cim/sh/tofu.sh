@@ -108,8 +108,8 @@ TF
   cim_site_json | yq -o=json -I=2 '{"site": .}' > "$WD/site.auto.tfvars.json"
   N="$name" yq -o=json -I=2 '{"entry": (.[strenv(N)] + {"name": strenv(N)})}' "$(cim_layer_file "$layer")" > "$WD/entry.auto.tfvars.json"
   USER_="$(cim_yq '.automation_user' "$SITE_INV/group_vars/all.yml")" yq -o=json -I=2 '{"proxmox": {
-      "endpoint": (.proxmox.endpoint // null),
-      "insecure": (.proxmox.insecure // true),
+      "endpoint": ((.proxmox.endpoint | select(. != "")) // null),
+      "insecure": ((.proxmox.insecure | tostring) != "false"),
       "ssh_user": (.proxmox.ssh_user // (strenv(USER_) | select(. != "")) // "ansible")}}' "$SITE_CONF" > "$WD/proxmox.auto.tfvars.json"
   FP="$( { cat "$WD"/*.auto.tfvars.json "$WD/main.tf" "$WD/backend.hcl"
            find "$(cim_kind_dir "$KIND")" "$CIM_LIB_DIR/kinds/modules" -type f \( -name '*.tf' -o -name '*.tftpl' -o -name verify.sh \) \
