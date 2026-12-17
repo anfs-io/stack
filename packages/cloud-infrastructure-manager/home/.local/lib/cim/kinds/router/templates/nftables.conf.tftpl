@@ -1,0 +1,80 @@
+#!/usr/sbin/nft -f
+# Made by cim (${site}/${entry}, ${member}): the router's whole ruleset, replacing the image's.
+# Input and forward policy drop (the image's baseline); NAT out the uplink to the shared address.
+# A change is a new user-data, so a new VM: never edited here.
+flush ruleset
+
+table inet filter {
+%{ if length(snat) > 0 ~}
+  set out {
+    type ipv4_addr
+    flags interval
+    elements = { ${join(", ", snat)} }
+  }
+
+%{ endif ~}
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state invalid drop
+    ct state established,related accept
+    iif lo accept
+    meta l4proto icmp accept
+    meta l4proto ipv6-icmp accept
+    iifname "lan" tcp dport 22 accept
+%{ if length(peers) > 0 ~}
+    ip protocol 112 ip saddr { ${join(", ", peers)} } accept
+%{ endif ~}
+%{ if telemetry != "" ~}
+    iifname "lan" ip saddr ${telemetry} tcp dport 9100 accept
+%{ endif ~}
+%{ if dnsmasq && length(legs) > 0 ~}
+    iifname { ${join(", ", [for l in legs : "\"${l}\""])} } meta l4proto { tcp, udp } th dport 53 accept
+%{ endif ~}
+%{ if wg_port != null ~}
+    iifname "lan" udp dport ${wg_port} accept
+    iifname "wg0" tcp dport 22 accept
+%{ endif ~}
+%{ for r in input ~}
+    ${r}
+%{ endfor ~}
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state invalid drop
+    ct state established,related accept
+    ct status dnat accept
+%{ if length(snat) > 0 ~}
+    ip saddr @out oifname "lan" accept
+%{ endif ~}
+%{ if wg_port != null ~}
+    iifname "wg0" accept
+%{ endif ~}
+%{ for r in forward ~}
+    ${r}
+%{ endfor ~}
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+  }
+}
+
+table ip nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+%{ for d in dnat ~}
+    iifname "lan" ip daddr ${d.address}%{ if d.port != null } ${d.protocol} dport ${d.port}%{ else }%{ if d.to_port != null } meta l4proto ${d.protocol}%{ endif }%{ endif } dnat to ${d.to}%{ if d.to_port != null }:${d.to_port}%{ endif }
+%{ endfor ~}
+  }
+
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+%{ if length(snat) > 0 ~}
+    oifname "lan" ip saddr { ${join(", ", snat)} } snat to ${vip}
+%{ endif ~}
+  }
+}
+%{ for r in extra ~}
+${r}
+%{ endfor ~}

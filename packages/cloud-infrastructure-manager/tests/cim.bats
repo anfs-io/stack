@@ -53,7 +53,7 @@ SH
   # a VM per member and a shared file, any other entry's one resource; with -target, only those
   # under it, and STUB_TARGET_EXTRA's lines ("<actions> <address>") too (a change the whole plan
   # did not have). output -json gives a router its pair's addresses and lan_hosts, any other
-  # entry an object without lan_hosts (telemetry's)
+  # entry an object without lan_hosts (telemetry's); STUB_OUTPUT, when set, is every output
   cat > "$STUBS/tofu" <<'SH'
 #!/usr/bin/env bash
 args=("$@"); wd=""; [[ "${args[0]}" == -chdir=* ]] && { wd="${args[0]#-chdir=}"; args=("${args[@]:1}"); }
@@ -88,6 +88,7 @@ case "${args[0]}" in
     f="${args[-1]}"
     [[ "$f" == -* || ! -f "$wd/$f" ]] || yq -p=json -o=yaml -r '.resource_changes[] | (.change.actions | join(",")) + " " + .address' "$wd/$f" >> "$wd/applied" ;;
   output)
+    [[ -z "${STUB_OUTPUT:-}" ]] || { echo "$STUB_OUTPUT"; exit 0; }
     if [[ "$wd" == */router ]]; then
       echo '{"members":{"vyos1":{"address":"127.0.0.1","vm_id":1041},"vyos2":{"address":"127.0.0.1","vm_id":1042}},"lan_hosts":{"vyos1":{"address":"172.31.1.41","mac":"02:AA:BB:CC:DD:01"},"vyos2":{"address":"172.31.1.42","mac":"02:AA:BB:CC:DD:02"}}}'
     else
@@ -2845,7 +2846,170 @@ EOF
   run "$CIM" kinds
   [ "$status" -eq 0 ]
   [[ "$output" == *$'telemetry\tProxmox'* && "$output" == *$'vyos\tthe site'* ]]
+  [[ "$output" == *$'router\tthe site\'s router, Debian 13'* ]]
   [[ "$output" != *modules* ]]
+}
+
+# --- The router kind (kinds/router): its run directory, its verify.sh, its telemetry -----------
+
+# SG's router as a router kind: router1 on node2 alone (the lab's shape), or a pair with node1
+router_site() {
+  layered_site
+  yq -i '.router = {"kind": "router", "image": {"path": "~/r.qcow2"}, "members": {"router1": {"node": "node2"}}}' "$SITES/sg/network.yml"
+}
+
+# ssh, as a Proxmox node answering qm for its VMs: `sudo -n qm status|agent|guest exec <id>`, and
+# ping. Logs each call (STUB_SSH_LOG). STUB_QM_DOWN: VM IDs not running; STUB_AGENT_DOWN: whose
+# agent does not answer; STUB_MASTERS: the VM IDs holding the shared address (STUB_GATEWAY);
+# STUB_NO_NFT: the VM IDs with the image's ruleset still (no nat table)
+stub_qm_ssh() {
+  cat > "$STUBS/ssh" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "${STUB_SSH_LOG:-/dev/null}"
+cmd="${*: -1}"
+read -ra w <<< "$cmd"
+has() { [[ " $2 " == *" $1 "* ]]; }
+case "${w[0]}" in
+  ping) exit 0 ;;
+  sudo) ;;
+  *) exit 127 ;;
+esac
+id="${w[4]}"
+[[ "${w[3]}" != guest ]] || id="${w[5]}"
+case "${w[3]}" in
+  status) has "$id" "${STUB_QM_DOWN:-}" && echo "status: stopped" || echo "status: running" ;;
+  agent) ! has "$id" "${STUB_AGENT_DOWN:-}" ;;
+  guest)
+    g="${cmd#*-- }" g="${g% }" rc=0 o=""
+    case "$g" in
+      "cloud-init status") o="status: done" ;;
+      "nft list chain inet filter forward") o="table inet filter { chain forward { type filter hook forward priority filter; policy drop; } }" ;;
+      "nft list table ip nat") has "$id" "${STUB_NO_NFT:-}" && rc=1 || o="table ip nat {}" ;;
+      "sysctl -n net.ipv4.ip_forward") o="1" ;;
+      "systemctl is-active keepalived") o="active" ;;
+      "ip -4 -o addr show dev lan") o="2: lan inet 10.40.0.$((id - 1000))/24"; has "$id" "${STUB_MASTERS:-}" && o+=$'\n'"2: lan inet ${STUB_GATEWAY}/24" ;;
+      *) rc=1 ;;
+    esac
+    O="$o" RC="$rc" yq -n -o=json -I=0 '{"exitcode": (strenv(RC) | tonumber), "exited": 1, "out-data": strenv(O)}' ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod +x "$STUBS/ssh"
+  export STUB_SSH_LOG="$BATS_TEST_TMPDIR/ssh.log" STUB_GATEWAY=10.40.0.40
+}
+
+# A router's run directory, as verify.sh reads it: <pair: true|false>
+router_wd() {
+  RWD="$BATS_TEST_TMPDIR/wd"
+  mkdir -p "$RWD"
+  echo '{"site": {"automation_user": "ansible", "hosts": {"pve1": "10.40.0.11", "pve2": "10.40.0.12"}}}' > "$RWD/site.auto.tfvars.json"
+  if [[ "$1" == true ]]; then
+    echo '{"gateway": "10.40.0.40", "pair": true, "members": {"router1": {"address": "10.40.0.41", "node": "pve1", "vm_id": 1041}, "router2": {"address": "10.40.0.42", "node": "pve2", "vm_id": 1042}}}' > "$RWD/outputs.json"
+  else
+    echo '{"gateway": "10.40.0.40", "pair": false, "members": {"router1": {"address": "10.40.0.41", "node": "pve1", "vm_id": 1041}}}' > "$RWD/outputs.json"
+  fi
+}
+
+@test "router: the run directory carries the site's telemetry and its guests' datastore" {
+  router_site
+  yq -i '.guest_datastore = "tank-vm"' "$SITES/sg/inventory/group_vars/all.yml"
+  run "$CIM" network show router
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  local wd="$(STATE_SG)/tofu/network/router"
+  grep -q 'source = ".*lib/cim/kinds/router"' "$wd/main.tf"
+  [ "$(yq -r '.site.datastore' "$wd/site.auto.tfvars.json")" = tank-vm ]
+  # what a VM of the network sends to, alone: the receiver's other ports are not the router's
+  [ "$(yq -o=json -I0 '.site.telemetry' "$wd/site.auto.tfvars.json")" = '{"address":"bp1","vl_http_port":9428}' ]
+  [ "$(yq -r '.entry.image.path' "$wd/entry.auto.tfvars.json")" = "~/r.qcow2" ]
+  # none declared: the kind's default; no telemetry: {}
+  yq -i 'del(.guest_datastore)' "$SITES/sg/inventory/group_vars/all.yml"
+  printf '{}\n' > "$SITES/sg/services.yml"
+  "$CIM" network show router >/dev/null
+  [ "$(yq -r '.site.datastore' "$wd/site.auto.tfvars.json")" = "" ]
+  [ "$(yq -o=json -I0 '.site.telemetry' "$wd/site.auto.tfvars.json")" = '{}' ]
+}
+
+@test "router: verify.sh checks a router alone through its node's qm and guest agent" {
+  stub_qm_ssh
+  router_wd false
+  run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  for l in "ok    router1: VM 1041 running on pve1" "ok    router1: guest agent answers" "ok    router1: cloud-init done" \
+      "ok    router1: the ruleset is loaded (forward policy drop)" "ok    router1: the nat table is loaded" \
+      "ok    router1: forwarding on" "ok    router1: 10.40.0.41 answers from pve1" "ok    the shared address 10.40.0.40 answers from pve1"; do
+    [[ "$output" == *"$l"* ]] || { echo "missing: $l"; echo "$output"; false; }
+  done
+  [[ "$output" != *keepalived* && "$output" != *VRRP* ]]
+  # the node by its address in hosts.yml, as the automation account; inside the VM by qm
+  grep -q 'ansible@10.40.0.11 sudo -n qm guest exec 1041 --timeout 30 -- nft list table ip nat' "$STUB_SSH_LOG"
+  # the image's ruleset still: failed, said
+  STUB_NO_NFT=1041 run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  router1: no nat table (nft list table ip nat)"* ]]
+  # no agent: the checks inside it are not run
+  STUB_AGENT_DOWN=1041 run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  router1: its guest agent does not answer (qm agent 1041 ping)"* && "$output" != *"cloud-init"* ]]
+  # not running
+  STUB_QM_DOWN=1041 run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  router1: VM 1041 on pve1 is not running (qm status 1041)"* ]]
+  # never applied: no outputs
+  rm "$RWD/outputs.json"
+  run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  no outputs"* ]]
+}
+
+@test "router: verify.sh checks a pair's keepalived and that one member holds the shared address" {
+  stub_qm_ssh
+  router_wd true
+  STUB_MASTERS=1041 run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"ok    router1: keepalived active"* && "$output" == *"ok    router2: keepalived active"* ]]
+  [[ "$output" == *"ok    VRRP: router1 is the master, holding 10.40.0.40"* ]]
+  grep -q 'ansible@10.40.0.12 sudo -n qm status 1042' "$STUB_SSH_LOG"
+  STUB_MASTERS="1041 1042" run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  VRRP: 10.40.0.40 on router1 router2 at once (split brain"* ]]
+  STUB_MASTERS="" run "$CIM_LIB/kinds/router/verify.sh" "$RWD"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  VRRP: no member holds 10.40.0.40"* ]]
+}
+
+@test "router: cim network verify runs the kind's verify.sh with the entry's outputs and the site's agent" {
+  router_site
+  stub_qm_ssh
+  export STUB_OUTPUT='{"gateway": "172.31.1.40", "pair": false, "members": {"router1": {"address": "172.31.1.41", "node": "node2", "vm_id": 1041}}}'
+  run "$CIM" network verify router
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"ok    router1: VM 1041 running on node2"* && "$output" == *"network router  verified"* ]]
+  [ "$(yq -p=json -r '.members.router1.vm_id' "$(STATE_SG)/tofu/network/router/outputs.json")" = 1041 ]
+  # node2 by its target_ip, the site's agent and key alone
+  grep -q "IdentityAgent=.*/sites/sg/agent.sock .*ansible@$(yq -r '.all.hosts.node2.target_ip' "$SITES/sg/inventory/hosts.yml") sudo -n qm status 1041" "$STUB_SSH_LOG" \
+    || { cat "$STUB_SSH_LOG"; false; }
+  STUB_QM_DOWN=1041 run "$CIM" network verify router
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"FAIL  router1: VM 1041 on node2 is not running"* && "$output" == *"network router  failed"* ]]
+}
+
+@test "router: its members' node_exporter is kept with its lan_hosts and scraped by the site's telemetry" {
+  telemetry_site
+  lib "cim_site sg; WD=\$SITE_STATE/tofu/network/router; mkdir -p \$WD
+    cim_lan_hosts_record '{\"lan_hosts\": {\"router1\": {\"address\": \"172.31.1.41\", \"mac\": \"02:AA:BB:CC:DD:01\", \"node_exporter\": 9100}}}'
+    WD=\$SITE_STATE/tofu/network/edge; mkdir -p \$WD
+    cim_lan_hosts_record '{\"lan_hosts\": {\"vyos1\": {\"address\": \"172.31.1.43\", \"mac\": \"02:AA:BB:CC:DD:03\"}}}'
+    cim_lan_agents_json"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = '[{"name":"router1","address":"172.31.1.41","port":9100,"entry":"network/router"}]' ]
+  [ "$(yq -o=json -I0 '.hosts.vyos1' "$(STATE_SG)/tofu/network/edge/lan_hosts.yml")" = '{"address":"172.31.1.43","mac":"02:AA:BB:CC:DD:03"}' ]
+  # discovery still reads both
+  lib 'cim_site sg; cim_lan_hosts'
+  [[ "$output" == *"router1 172.31.1.41 02:AA:BB:CC:DD:01 network/router"* && "$output" == *"vyos1 172.31.1.43 02:AA:BB:CC:DD:03 network/edge"* ]]
+  # the telemetry's playbook gets them in site.json (its scrape.d)
+  lib 'cim_site sg; cim_play_render services telemetry; cat "$WD/site.json"'
+  [ "$(yq -p=json -o=json -I0 '.lan_agents | map(.address + ":" + (.port | tostring))' <<< "$output")" = '["172.31.1.41:9100"]' ]
+  grep -q 'tel.site.lan_agents' "$CIM_LIB/kinds/pcm-telemetry/playbook.yml"
 }
 
 @test "network list: its entries, pending until applied; an entry naming no known kind is invalid" {

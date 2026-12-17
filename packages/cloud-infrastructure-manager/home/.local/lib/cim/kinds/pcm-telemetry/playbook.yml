@@ -18,8 +18,9 @@
 #   2. ~/.config/pcm/containers/telemetry/local.env (0600): TELEMETRY_LISTEN, GRAFANA_ANONYMOUS
 #      false, GRAFANA_ADMIN_PASSWORD (cim's), the retentions; a line of the person's is kept
 #   3. $PCM_VOLUMES_HOME/telemetry/scrape.d/cim-<site>.yml: node_exporter (:9100) on every
-#      Debian host of the site (debian, proxmox), labelled host=<name>; VictoriaMetrics reads
-#      it within 30 s
+#      Debian host of the site (debian, proxmox), labelled host=<name>, and on every VM a network
+#      entry put on the LAN with it (a router's members: site.json's lan_agents, from their
+#      lan_hosts); VictoriaMetrics reads it within 30 s
 #   4. pcm up telemetry, when local.env changed or a compose service is not running
 #   5. Grafana's admin logs in with cim's password; else it is reset to it (grafana cli)
 # verify: the same looked at, then recent data from each host: proxmox_node_* from every
@@ -218,6 +219,10 @@
           {% for h in tel.agents %}
               - targets: ["{{ hostvars[h].target_ip }}:9100"]
                 labels: {host: "{{ h }}", cim_site: "{{ tel.site.name }}"}
+          {% endfor %}
+          {% for a in tel.site.lan_agents | default([]) %}
+              - targets: ["{{ a.address }}:{{ a.port }}"]
+                labels: {host: "{{ a.name }}", cim_site: "{{ tel.site.name }}", cim_entry: "{{ a.entry }}"}
           {% endfor %}
       register: tel_scrape_set
       check_mode: "{{ tel_look }}"

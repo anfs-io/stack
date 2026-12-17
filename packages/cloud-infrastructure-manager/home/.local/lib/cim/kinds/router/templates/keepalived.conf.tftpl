@@ -1,0 +1,35 @@
+# Made by cim (${site}/${entry}, ${member}): VRRP for the pair, unicast to the peer. The
+# instances fail over together: the master holds every shared address.
+global_defs {
+  router_id ${member}
+  enable_script_security
+}
+%{ if length(instances) > 1 ~}
+
+vrrp_sync_group SITE {
+  group {
+%{ for i in instances ~}
+    ${i.name}
+%{ endfor ~}
+  }
+}
+%{ endif ~}
+%{ for i in instances ~}
+
+vrrp_instance ${i.name} {
+  state BACKUP
+  interface ${i.interface}
+  virtual_router_id ${i.vrid}
+  priority ${priority}
+  advert_int 1
+  unicast_src_ip ${i.src}
+  unicast_peer {
+    ${i.peer}
+  }
+  virtual_ipaddress {
+%{ for a in i.addresses ~}
+    ${a} dev ${i.interface}
+%{ endfor ~}
+  }
+}
+%{ endfor ~}

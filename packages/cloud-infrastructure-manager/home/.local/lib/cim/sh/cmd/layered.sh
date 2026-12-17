@@ -391,8 +391,9 @@ cmd_apply() {
 
 # --- Verify ----------------------------------------------------------------------------------
 
-# Verify a network or service entry: its kind's verify.sh (given the run directory), recorded;
-# a kind with none has no checks of its own: its last apply is the answer
+# Verify a network or service entry: its kind's verify.sh (given the run directory, with the
+# entry's outputs in it as outputs.json, and the site's agent: CIM_SSH_OPTS), recorded; a kind
+# with none has no checks of its own: its last apply is the answer
 cim_verify_entry() {
   local layer="$1" name="$2" check rc=0 log label
   label="$(cim_entry_label "$layer" "$name")"
@@ -402,6 +403,9 @@ cim_verify_entry() {
   if [[ "$ENGINE" == ansible ]]; then cim_play_verify "$layer" "$name"; return; fi
   check="$(cim_kind_dir "$KIND")/verify.sh"
   if [[ -x "$check" ]]; then
+    cim_agent_start
+    export CIM_SSH_OPTS
+    cim_tofu_outputs > "$WD/outputs.json"
     log="$(cim_log_new "verify-$layer-$name")"
     printf '$ %s %s\n' "$(anfs_display "$check")" "$(anfs_display "$WD")" >&2
     "$check" "$WD" 2>&1 | tee "$log" >&"$(cim_out_fd)" || rc=$?

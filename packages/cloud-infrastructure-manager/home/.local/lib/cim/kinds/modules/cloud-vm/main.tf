@@ -1,5 +1,6 @@
 # cloud-vm: one VM on a Proxmox node from a cloud image (qcow2), configured at first boot by
-# cloud-init from a user-data snippet. The building block of cim's kinds: VyOS, later the
+# cloud-init from a user-data snippet (and a network-config one, when the kind gives it). The
+# building block of cim's kinds: VyOS, the Debian router, later the
 # Tailscale routers and service VMs.
 #
 # Its configuration is its user-data: a change to it replaces the VM (cloud-init runs once, at
@@ -65,6 +66,10 @@ variable "cloud_init" {
     datastore          = string # the cloud-init drive
     snippets_datastore = string # the user-data (a datastore with content type snippets)
     user_data          = string
+    # cloud-init's network-config (v2), instead of Proxmox's own from the NICs' ipv4: given when
+    # the image names its NICs (match by MAC, set-name) or needs more than one address on one.
+    # A kind that gives one puts its hash in the user-data, so a change to it rebuilds the VM too.
+    network_data = optional(string)
   })
 }
 
@@ -102,6 +107,18 @@ resource "proxmox_virtual_environment_file" "user_data" {
   source_raw {
     data      = var.cloud_init.user_data
     file_name = "${var.name}-user-data.yaml"
+  }
+}
+
+resource "proxmox_virtual_environment_file" "network_data" {
+  count        = var.cloud_init.network_data == null ? 0 : 1
+  content_type = "snippets"
+  datastore_id = var.cloud_init.snippets_datastore
+  node_name    = var.node
+
+  source_raw {
+    data      = var.cloud_init.network_data
+    file_name = "${var.name}-network-config.yaml"
   }
 }
 
@@ -161,10 +178,11 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   initialization {
     datastore_id      = var.cloud_init.datastore
-    user_data_file_id = proxmox_virtual_environment_file.user_data.id
+    user_data_file_id    = proxmox_virtual_environment_file.user_data.id
+    network_data_file_id = var.cloud_init.network_data == null ? null : proxmox_virtual_environment_file.network_data[0].id
 
     dynamic "ip_config" {
-      for_each = var.networks
+      for_each = var.cloud_init.network_data == null ? var.networks : []
       content {
         ipv4 {
           address = coalesce(ip_config.value.ipv4, "dhcp")

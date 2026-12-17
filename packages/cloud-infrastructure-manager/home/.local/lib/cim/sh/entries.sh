@@ -124,8 +124,10 @@ cim_entry_problem() {
 }
 
 # The site's facts every entry gets, as JSON (the kinds' var.site): from its group_vars,
-# hosts.yml (each host's target address, so an entry can name a host), authorized_keys and
+# hosts.yml (each host's target address, so an entry can name a host), authorized_keys,
 # site.yml's environment (lab, staging, production: telemetry's deployment.environment; "" none)
+# and the guests' datastore (all.yml's guest_datastore: where a kind's VM disks go; "" is the
+# kind's default, local-zfs)
 cim_site_json() {
   local keys=""
   [[ -f "$SITE_INV/group_vars/all.yml" ]] || anfs_die "$SITE_NAME has no inventory/group_vars/all.yml"
@@ -138,6 +140,7 @@ cim_site_json() {
     "ip_blocks": (.ip_blocks // {}),
     "tenant_supernet": (.tenant_supernet // ""),
     "tenant_mtu": (.tenant_mtu // 1450),
+    "datastore": (.guest_datastore // ""),
     "automation_user": (.automation_user // "ansible"),
     "authorized_keys": (strenv(KEYS) | split("\n") | map(select(. != ""))),
     "hosts": ((load(strenv(HOSTS)).all.hosts // {}) | with_entries(select(.value.target_ip != null)) | map_values(.target_ip))
@@ -163,11 +166,28 @@ cim_lan_hosts() {
   done
 }
 
+# The VMs network entries put on the LAN that run node_exporter (a router with the site's
+# telemetry: its lan_hosts' node_exporter port), for the telemetry's scrape: a JSON list of
+# {name, address, port, entry} ([] when none)
+cim_lan_agents_json() {
+  local f rel
+  {
+    for f in "$SITE_STATE"/tofu/*/*/lan_hosts.yml; do
+      [[ -f "$f" ]] || continue
+      rel="${f%/lan_hosts.yml}" rel="${rel#"$SITE_STATE/tofu/"}"
+      E="$rel" yq -o=json -I=0 '[(.hosts // {}) | to_entries | .[] | select((.value.node_exporter // 0) > 0)]
+        | map({"name": .key, "address": .value.address, "port": .value.node_exporter, "entry": strenv(E)})' "$f" 2>/dev/null || echo '[]'
+    done
+    echo '[]'
+  } | yq -p=json -o=json -I=0 ea '[.[]]'
+}
+
 # Keep an entry's lan_hosts from its outputs (`tofu output -json entry`, <json>)
 cim_lan_hosts_record() {
   local json="${1:-}"
   [[ -n "$json" ]] || json="{}"
-  if ! yq -p=json -o=yaml '{"hosts": ((.lan_hosts // {}) | map_values({"address": (.address // ""), "mac": (.mac // "")}))}' \
+  if ! yq -p=json -o=yaml '{"hosts": ((.lan_hosts // {}) | map_values({"address": (.address // ""), "mac": (.mac // "")}
+      + (select((.node_exporter // 0) > 0) | {"node_exporter": .node_exporter} // {})))}' \
       <<< "$json" > "$WD/lan_hosts.yml.new" 2>/dev/null; then
     rm -f "$WD/lan_hosts.yml.new"
     anfs_warn "the outputs do not read: what it put on the LAN is not known to discovery (cim network show <entry> --json)"

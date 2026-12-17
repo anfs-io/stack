@@ -179,6 +179,10 @@ $([[ -n "$S_STORAGE" ]] && printf 'storage_cidr: %s         # no gateway, no DHC
 
 tenant_supernet: 10.$S_INDEX.0.0/16
 tenant_mtu: 1450                    # VXLAN overhead on a 1500 underlay
+
+# Where cim's VMs (a router's members) put their disks: a ZFS storage, which replication and HA
+# need. Unset: local-zfs (a Proxmox node installed on ZFS)
+# guest_datastore: local-zfs
 EOF
 }
 

@@ -3,8 +3,9 @@
 # run directory, $SITE_STATE/runs/<layer>/<entry>/, is made again before every run:
 #
 #   entry.json     the entry, with its name
-#   site.json      the site's facts (cim_site_json), with the storage network's (storage.cidr)
-#                  and the site's telemetry (telemetry: cim_telemetry_json)
+#   site.json      the site's facts (cim_site_json), with the storage network's (storage.cidr),
+#                  the site's telemetry (telemetry: cim_telemetry_json) and the network entries'
+#                  VMs that run node_exporter (lan_agents: cim_lan_agents_json)
 #   plan.json      what the last run found to do, {"lines": [[<sign>, <what>], ...], "notes":
 #                  [...]} (+ make, ~ change, - take away; a note for a person): the kind's
 #                  playbook writes it, a check run's (plan) and a real one's (apply)
@@ -29,7 +30,8 @@ cim_play_render() {
   mkdir -p "$WD"
   N="$name" yq -o=json -I=2 '.[strenv(N)] + {"name": strenv(N)}' "$(cim_layer_file "$layer")" > "$WD/entry.json"
   cim_site_json | STORAGE="$(cim_yq .storage_cidr "$SITE_INV/group_vars/all.yml")" TELEMETRY="$(cim_telemetry_json)" \
-    yq -p=json -o=json -I=2 '. + {"storage": {"cidr": strenv(STORAGE)}, "telemetry": (strenv(TELEMETRY) | from_json)}' > "$WD/site.json"
+    AGENTS="$(cim_lan_agents_json)" yq -p=json -o=json -I=2 '. + {"storage": {"cidr": strenv(STORAGE)},
+      "telemetry": (strenv(TELEMETRY) | from_json), "lan_agents": (strenv(AGENTS) | from_json)}' > "$WD/site.json"
   FP="$( { cat "$WD/entry.json" "$WD/site.json"
            cim_cluster_members
            find "$(cim_kind_dir "$KIND")" -type f -not -path '*/tests/*' -not -path '*/__pycache__/*' -not -name '*.md' | sort | xargs cat

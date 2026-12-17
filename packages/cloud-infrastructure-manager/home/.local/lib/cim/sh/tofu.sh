@@ -3,7 +3,10 @@
 # of:
 #
 #   main.tf                  the root module: the provider, the backend type, the kind's module
-#   site.auto.tfvars.json    the site's facts (cim_site_json)
+#   site.auto.tfvars.json    the site's facts (cim_site_json); a network entry's with where
+#                            its VMs' agents send (telemetry: the receiver's address and
+#                            VictoriaLogs' port, as a Debian host's fingerprint has them); the
+#                            services, which hold the receiver, do not
 #   entry.auto.tfvars.json   the entry, with its name
 #   proxmox.auto.tfvars.json the cluster's API endpoint (site.yml's proxmox:)
 #   backend.hcl              the backend's settings (site.yml's tofu.backend; never a secret)
@@ -105,7 +108,13 @@ output "entry" {
   value = module.entry
 }
 TF
-  cim_site_json | yq -o=json -I=2 '{"site": .}' > "$WD/site.auto.tfvars.json"
+  if [[ "$layer" == network ]]; then
+    cim_site_json | TELEMETRY="$(cim_telemetry_json)" yq -p=json -o=json -I=2 \
+      '{"site": (. + {"telemetry": (strenv(TELEMETRY) | from_json | with_entries(select(.key == "address" or .key == "vl_http_port"))
+        | select(.address != null and .address != "") // {})})}' > "$WD/site.auto.tfvars.json"
+  else
+    cim_site_json | yq -o=json -I=2 '{"site": .}' > "$WD/site.auto.tfvars.json"
+  fi
   N="$name" yq -o=json -I=2 '{"entry": (.[strenv(N)] + {"name": strenv(N)})}' "$(cim_layer_file "$layer")" > "$WD/entry.auto.tfvars.json"
   USER_="$(cim_yq '.automation_user' "$SITE_INV/group_vars/all.yml")" yq -o=json -I=2 '{"proxmox": {
       "endpoint": ((.proxmox.endpoint | select(. != "")) // null),

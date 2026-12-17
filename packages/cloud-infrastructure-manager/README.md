@@ -24,7 +24,7 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 | `site.yml` | the site: its name, cim's version, its environment (lab, staging, production), discovery's max age, the tofu backend, the API endpoint | |
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
 | `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, the guests' replication and HA | `cluster` (`cim cluster`) |
-| `network.yml` | one entry per top-level key, naming its kind (`router: {kind: vyos, ...}`) | `network` (`cim network`) |
+| `network.yml` | one entry per top-level key, naming its kind (`router: {kind: router, ...}`) | `network` (`cim network`) |
 | `services.yml` | the same, for the services (`telemetry: {kind: pcm-telemetry, host: node2}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
 
@@ -42,6 +42,24 @@ for what has no provider (the NAS's API). Its run directory is `runs/<layer>/<en
 `site.json`, `plan.json`, `outputs.json`) and its secrets `secrets/<layer>/<entry>/` (0700), both in
 the site's state; it needs no `CIM_PROXMOX_API_TOKEN` (it reaches the cluster through the site's
 key), and `destroy` refuses it. `truenas`: `lib/cim/kinds/truenas/README.md`.
+
+**The router** is network.yml's `kind: router` (`lib/cim/kinds/router/`, anfs-p6yf): stack's
+`router` image (Debian 13: nftables, keepalived, FRR, dnsmasq, WireGuard; `pmm image export -c
+router`) as one VM or a VRRP pair on the LAN's routing block (`.41`, `.42`, the shared `.40`), the
+guests' gateway. vyos's entry shape: `members`, `nat`, `legs`, plus `firewall`, `dnsmasq`,
+`wireguard`. Each member's config is rendered into cloud-init: a network-config naming the NICs by
+their fixed MACs (`lan`, the uplink on the compute network; `leg1`… the guests' side), and a
+user-data writing nftables.conf (input and forward policy drop, ssh from the LAN, SNAT of the
+tenant supernet to `.40`, DNAT of the exposed block), the pair's keepalived.conf (unicast VRRP),
+the members' upgrade timers two hours apart, and, with the site's telemetry, node_exporter (on the
+LAN address) and journal-upload, which pcm-telemetry then scrapes. A change rebuilds the VM. The
+image is `image.path` (a qcow2 on the site host, uploaded to each member's node through the API,
+content type import), `url` or `file_id`; the disks go on the site's `guest_datastore`, else
+`local-zfs`; every VM is tagged `cim` (replication, HA). `cim network verify` runs its
+`verify.sh`: through each node's `qm` and the guest agent, the VM running, cloud-init done, the
+ruleset and forwarding, the addresses answering, a pair's keepalived and one master. FRR stays off
+(EVPN later); legs are the entry's list (`cim network leg`, anfs-vkl9, later); WireGuard peers
+and keys are anfs-llj7.
 
 **The site's telemetry** is one entry of services.yml, the receiver every layer sends to
 (`sh/telemetry.sh`; every play gets it as `cim_telemetry`, `-e @<state>/telemetry.json`):

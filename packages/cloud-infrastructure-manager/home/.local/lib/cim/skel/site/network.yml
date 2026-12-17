@@ -3,7 +3,9 @@
 # Each entry is fingerprinted on its own: editing one changes only its STATUS. For example:
 #
 #   router:
-#     kind: vyos
-#     image: {file_id: "local:import/vyos.qcow2"}
-#     members: {vyos1: {node: node2}, vyos2: {node: node3}}
+#     kind: router                 # stack's router image, Debian 13 (cim kinds)
+#     image: {path: ~/.local/share/pmm/exports/router-amd64-<key>.qcow2}   # or url:, file_id:
+#     members: {router1: {node: pve1}, router2: {node: pve2}}             # two: a VRRP pair
+#     nat: {destination: [{address: 172.31.1.150, to: 10.42.1.10, port: 443}]}
+#     legs: [{name: lgat, bridge: lgat, cidr: 10.42.1.0/24, vip: 1, first: 2}]
 {}
