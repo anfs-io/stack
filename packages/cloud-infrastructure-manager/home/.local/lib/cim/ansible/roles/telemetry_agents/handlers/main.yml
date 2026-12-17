@@ -1,11 +1,12 @@
-# a start-limited failure (a boot race before 0.9.4's drop-in) is cleared first
+# a start-limited failure (a boot race before 0.9.4's drop-in) is cleared first. Not counted a
+# change of its own: the change that notified it is (a host apply's changed= is what changed)
 - name: Restart node_exporter
   ansible.builtin.shell: systemctl daemon-reload && systemctl reset-failed prometheus-node-exporter; systemctl restart prometheus-node-exporter
-  changed_when: true
+  changed_when: false
 
 # journal-upload fails until the site's telemetry listens (applied after the hosts layer): clear
 # systemd's failed state and restart, never failing the play (its drop-in retries every 30 s)
 - name: Restart journal-upload
   ansible.builtin.shell: systemctl daemon-reload; systemctl reset-failed systemd-journal-upload; systemctl restart systemd-journal-upload
-  changed_when: true
+  changed_when: false
   failed_when: false

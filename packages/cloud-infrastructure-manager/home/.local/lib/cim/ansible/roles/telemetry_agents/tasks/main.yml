@@ -93,11 +93,20 @@
           RestartSec=30
       notify: Restart journal-upload
 
+    # retrying (activating: auto-restart, while the telemetry service is not up) is running as
+    # far as cim is concerned: started again, it would be a change at every apply
+    - name: journal-upload's state
+      ansible.builtin.command: systemctl show -p ActiveState --value systemd-journal-upload
+      register: telemetry_ju_state
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
     - name: journal-upload runs, at boot too (retrying while the telemetry service is not up)
       ansible.builtin.systemd_service:
         name: systemd-journal-upload
         enabled: true
-        state: started
+        state: "{{ omit if telemetry_ju_state.stdout | default('') | trim in ['active', 'activating', 'reloading'] else 'started' }}"
         daemon_reload: true
       register: telemetry_ju_started
       failed_when: false
