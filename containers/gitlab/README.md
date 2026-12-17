@@ -37,9 +37,11 @@ Checked against GitLab's docs for 19.x (2026-12-17; the pinned tag is 19.6.4):
   shared valkey's `noeviction` is what Sidekiq needs.
 - **Monitoring**: GitLab's bundled Prometheus, Alertmanager and exporters are off (the memory
   profile); nothing is sent to `telemetry`.
-- **Ingress**: the bundled nginx stays: it is GitLab's own front for Workhorse and Puma, plain
-  HTTP on the host port, with its Let's Encrypt off. Routing through traefik
-  (`x-pcm.ingress`) is not declared yet (below, "HTTPS").
+- **Ingress**: the web goes through the pcm proxy (`x-pcm.ingress`, stack's traefik), which
+  `pcm up gitlab` starts first; no host port for HTTP. The bundled nginx stays as GitLab's own
+  front for Workhorse and Puma, plain HTTP on 80 in the container, its Let's Encrypt off. Git
+  over SSH is not HTTP: it stays a host port, 2222 (the person, 2026-12-17: option B of
+  anfs-tt0e; a traefik TCP entrypoint for SSH was not chosen).
 
 The data in the shared postgres is GitLab's like the rest: `pcm remove gitlab` drops the
 `gitlab` database (postgres's unbind) with the volumes.
@@ -78,7 +80,8 @@ says so (`pcm ps`: unhealthy), not silently.
 
 ## First login
 
-Web UI: <http://localhost:8929> (`GITLAB_HTTP_PORT`). Sign in as `root` with
+Web UI: <http://gitlab.localhost:8088>, through the proxy (traefik's `PROXY_HTTP_PORT`, 8088;
+the host from `GITLAB_HOSTS`, `gitlab.localhost` when empty). Sign in as `root` with
 `GITLAB_ROOT_PASSWORD`, which GitLab reads on the first start only (an empty database). Set
 your own in a `.env` beside the schema (or fnox) before the first `pcm up`; the default is
 insecure. If GitLab rejected it (too weak or a common one), root has none: the image writes a
@@ -93,21 +96,39 @@ Then: turn off sign-ups (Admin > Settings > General > Sign-up restrictions), and
 > Metrics and profiling > Prometheus metrics off (GitLab's constrained guide; Prometheus itself
 is already off).
 
-Git over SSH: port 2222 (`GITLAB_SSH_PORT`), and GitLab's clone URLs say so
-(`ssh://git@localhost:2222/<group>/<project>.git`).
+Git over SSH: port 2222 (`GITLAB_SSH_PORT`), published on the host, and GitLab's clone URLs
+say so, on `GITLAB_EXTERNAL_URL`'s host:
+
+```sh
+git clone ssh://git@gitlab.localhost:2222/<group>/<project>.git
+git clone http://gitlab.localhost:8088/<group>/<project>.git
+```
+
+Git and ssh must resolve `gitlab.localhost`. On macOS the system resolver answers any
+`*.localhost` with the loopback (`getaddrinfo`, so ssh and git do too: checked on macOS 27,
+`::1` then `127.0.0.1`; ssh falls back to the second when the first refuses); browsers and curl
+resolve it themselves. On Linux, systemd-resolved and nss-myhostname answer it too; with
+neither (a plain glibc `/etc/hosts`), add `127.0.0.1 gitlab.localhost` to `/etc/hosts`.
 
 ## On a server
 
-Set `GITLAB_EXTERNAL_URL` to the URL users reach it by (`http://sapphire:8929`, or the proxy's
-`https://...`): GitLab writes it into every link, clone URL and email. Changing it later takes
-`pcm up gitlab` (omnibus reconfigures on start).
+`*.localhost` is this machine's alone. For other machines: `GITLAB_HOSTS` a name they resolve
+(`gitlab.sapphire.lan`: a DNS record, at a cim site its dnsmasq's host records, or their
+`/etc/hosts`), and traefik's `PROXY_BIND=0.0.0.0` (its `local.env`; it binds 127.0.0.1 by
+default). `GITLAB_EXTERNAL_URL` follows the proxy's URL for the first host; GitLab writes it
+into every link, clone URL and email, and SSH clone URLs take its host with port 2222.
+Changing it later takes `pcm up gitlab` (omnibus reconfigures on start). Remote access
+(a Cloudflare tunnel, tailscale serve) is later.
 
 ## HTTPS
 
-Omnibus' own Let's Encrypt is off and nginx serves plain HTTP on 80 in the container. For HTTPS,
-put a proxy in front (stack's traefik) and set `GITLAB_EXTERNAL_URL=https://...`; nginx keeps
-listening on 80 (`nginx['listen_https'] = false`). `x-pcm.ingress` is not declared yet: it
-would make traefik a dependency of every `pcm up gitlab`.
+Omnibus' own Let's Encrypt is off and nginx serves plain HTTP on 80 in the container, behind
+the proxy. GitLab trusts the proxy's `X-Forwarded-For` from the private ranges the shared
+network is in (`gitlab_rails['trusted_proxies']`, nginx's `real_ip_*`), so its logs and rate
+limits see the client, and `X-Forwarded-Proto` follows `GITLAB_EXTERNAL_URL`'s scheme. TLS ends
+at traefik when it serves the host on its `websecure` entrypoint: set
+`GITLAB_EXTERNAL_URL=https://...` then; nginx keeps listening on 80. Traefik's labels hook
+routes the `web` entrypoint only today.
 
 ## Settings
 
@@ -117,7 +138,7 @@ Tunables in `.env.schema`: `GITLAB_PUMA_WORKERS` (0 is single mode), `GITLAB_SID
 and `GITLAB_EXTRA_CONFIG` for more gitlab.rb lines, e.g. the container registry:
 
 ```sh
-GITLAB_EXTRA_CONFIG="registry_external_url 'http://localhost:5050'"
+GITLAB_EXTRA_CONFIG="registry_external_url 'http://gitlab.localhost:5050'"
 ```
 
 (plus a `5050:5050` port, which compose.yml doesn't publish yet).
