@@ -3979,6 +3979,79 @@ truenas_run() {
   kill "$FAKE_PID"
 }
 
+# The lines of a truenas.py run's output about the interfaces and the network, joined by |
+nas_net_lines() {
+  yq -p=json -r '.lines[] | select(.[1] | test("^(port|network)")) | .[0] + " " + .[1]' <<< "$output" | paste -sd'|' -
+}
+
+@test "the truenas kind's interfaces (anfs-pj692): by MAC; the lab's (mgmt DHCP at its address, storage static) no change; mgmt static, storage static alias, route and DNS; commit, checkin; idempotent" {
+  fake_nas
+  truenas_run plan   # the fake's state made
+  # the lab's, as node2 left it: enp0s3 DHCP at the address, enp0s4 static on the storage network,
+  # the lease's route and DNS the site's; the MACs from hosts.yml
+  yq -i -p=json -o=json '.interfaces[1].aliases = [{"type": "INET", "address": "10.41.0.20", "netmask": 24}]
+    | .network.state = {"ipv4gateway": "127.0.0.254", "nameserver1": "127.0.0.53", "nameserver2": "", "nameserver3": ""}' "$FAKE/state.json"
+  echo '{"name": "lab", "hosts": {"nas1": "127.0.0.1"}, "storage": {"cidr": "10.41.0.0/24"}, "lan": {"cidr": "127.0.0.0/8", "gateway": "127.0.0.254", "dns": ["127.0.0.53"]}}' > "$ENTRY/site.json"
+  export CIM_TRUENAS_HOST='{"mac": "52:54:00:00:00:01", "storage_mac": "52:54:00:00:00:02"}'
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ -z "$(nas_net_lines)" ]
+  ! grep -q 'interface.update\|interface.commit\|network.configuration.update' "$FAKE/calls"
+  truenas_run plan
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  # a lease whose route is not the site's: a note, not a change (mgmt: static sets it)
+  yq -i -p=json -o=json '.network.state.ipv4gateway = "127.0.0.9"' "$FAKE/state.json"
+  truenas_run plan
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  [[ "$(yq -p=json -r '.notes[]' <<< "$output")" == *"default route: the DHCP lease's is 127.0.0.9, the site's 127.0.0.254 (mgmt: static sets it)"* ]]
+  # mgmt: static; the storage port on DHCP (as an install leaves a second NIC): both staged, one
+  # commit with a rollback, a checkin; then the route and DNS set
+  yq -i -p=json -o=json '.interfaces[1].ipv4_dhcp = true | .interfaces[1].aliases = []' "$FAKE/state.json"
+  yq -i -p=json -o=json '.mgmt = "static"' "$ENTRY/entry.json"
+  : > "$FAKE/calls"
+  truenas_run plan
+  [ "$(nas_net_lines)" = "~ port enp0s3 (52:54:00:00:00:01): mgmt, 127.0.0.1/8 static; port enp0s4 (52:54:00:00:00:02): 10.41.0.20/24 static on the storage network (DHCP off) (interface.update, commit with a 60 s rollback, checkin)|~ network: nameserver1 - -> 127.0.0.53, ipv4gateway - -> 127.0.0.254" ]
+  ! grep -q 'interface.update\|network.configuration.update' "$FAKE/calls"
+  : > "$FAKE/calls"
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(grep -o '^interface\.[a-z_]*\|^network\.configuration\.update' "$FAKE/calls" | paste -sd' ' -)" = "interface.query interface.has_pending_changes interface.update interface.update interface.commit interface.checkin network.configuration.update" ]
+  grep -qF 'interface.commit [{"rollback": true, "checkin_timeout": 60}]' "$FAKE/calls"
+  [ "$(yq -p=json -o=json -I0 '[.interfaces[] | {"dhcp": .ipv4_dhcp, "aliases": [.aliases[] | .address + "/" + (.netmask | tostring)]}]' "$FAKE/state.json")" = '[{"dhcp":false,"aliases":["127.0.0.1/8"]},{"dhcp":false,"aliases":["10.41.0.20/24"]}]' ]
+  [ "$(yq -p=json -o=json -I0 '.network | [.ipv4gateway, .nameserver1, .nameserver2]' "$FAKE/state.json")" = '["127.0.0.254","127.0.0.53",""]' ]
+  truenas_run plan
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  truenas_run verify
+  [ "$(yq -p=json -o=json -I0 '.problems' <<< "$output")" = '[]' ]
+  # changes pending from the web UI: refused, nothing staged
+  yq -i -p=json -o=json '.interfaces[1].aliases = [] | .pending = true' "$FAKE/state.json"
+  truenas_run apply
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"has network changes pending (its web UI): commit or roll them back first"* ]]
+  yq -i -p=json -o=json '.pending = false | .interfaces[1].aliases = [{"type": "INET", "address": "10.41.0.20", "netmask": 24}]' "$FAKE/state.json"
+  # a MAC the NAS has no port with; both MACs one port
+  CIM_TRUENAS_HOST='{"mac": "52:54:00:00:00:09"}' truenas_run plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == "truenas: no port with mac 52:54:00:00:00:09 (the NAS's in hosts.yml, or the entry's mac): enp0s3 52:54:00:00:00:01, enp0s4 52:54:00:00:00:02" ]]
+  CIM_TRUENAS_HOST='{"mac": "52:54:00:00:00:01", "storage_mac": "52:54:00:00:00:01"}' truenas_run plan
+  [[ "$stderr" == *"port enp0s3 is both mgmt and the storage network's"* ]]
+  # the entry's own mac comes before hosts.yml's
+  yq -i -p=json -o=json '.mac = "52:54:00:00:00:01" | .storage_mac = "52:54:00:00:00:02"' "$ENTRY/entry.json"
+  CIM_TRUENAS_HOST='{"mac": "52:54:00:00:00:09"}' truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$stderr"; kill "$FAKE_PID"; false; }
+  # mgmt: something else
+  yq -i -p=json -o=json '.mgmt = "bootp"' "$ENTRY/entry.json"
+  truenas_run plan
+  [[ "$stderr" == "truenas: nas: mgmt: static or dhcp (unset: either, as long as it is at 127.0.0.1)" ]]
+  kill "$FAKE_PID"
+}
+
+@test "the truenas kind's playbook passes the NAS's MACs from hosts.yml (CIM_TRUENAS_HOST)" {
+  local p="$CIM_LIB/kinds/truenas/playbook.yml"
+  [ "$(yq '.[0].tasks[] | select(.name | test("The NAS")) | .environment.CIM_TRUENAS_HOST' "$p" | grep -c "hostvars\[nas_host\].mac_address")" -eq 1 ]
+  grep -q "hostvars\[nas_host\].storage_mac" "$p"
+}
+
 @test "the truenas kind refuses: a password file others can read, no pool and no disks, a disk in use, a certificate not the pinned one, no storage network" {
   fake_nas
   chmod 644 "$PW"

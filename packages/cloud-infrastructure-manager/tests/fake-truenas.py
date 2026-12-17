@@ -32,6 +32,8 @@ DEFAULT = {
     "nfs": {"bindip": []}, "service": {"id": 7, "service": "nfs", "enable": False, "state": "STOPPED"},
     "jobs": {}, "next_job": 1,
     "exporters": [], "next_exporter": 1,
+    "network": {"ipv4gateway": "", "nameserver1": "", "nameserver2": "", "nameserver3": "",
+                "state": {"ipv4gateway": "", "nameserver1": "", "nameserver2": "", "nameserver3": ""}},
 }
 
 
@@ -118,6 +120,11 @@ def call(session, method, params):
     elif method == "interface.checkin":
         s["pending"] = False
         r = None
+    elif method == "network.configuration.config":
+        r = s["network"]
+    elif method == "network.configuration.update":
+        s["network"].update(p[0])
+        r = s["network"]
     elif method == "disk.query":
         r = s["disks"]
     elif method == "boot.get_disks":

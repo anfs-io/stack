@@ -24,9 +24,17 @@ The steps, each looked at first and done only when it is not so already:
      named cim-<site>-<entry> for that user, keeping it. From then on the password is not read.
      The NAS's certificate is pinned at that first login (secrets_dir/cert-sha256): another one
      later is refused.
-  2. the storage network: storage_address, static, on the port storage_mac names, else on the
-     one physical port that is not the API's (interface.update, then commit with a rollback and
-     checkin: a change that cuts the NAS off undoes itself)
+  2. the interfaces (anfs-pj692), each port matched by its MAC (the entry's mac and storage_mac,
+     else the NAS's in hosts.yml, which the playbook passes in CIM_TRUENAS_HOST; else the port the
+     API answers on, and the one other physical port): mgmt as declared (mgmt: static, its address
+     on the LAN's prefix; mgmt: dhcp; unset, either, as long as it is at its address: a DHCP
+     reservation is as declared); the storage network's storage_address a static alias (TrueNAS
+     takes DHCP on one interface only), DHCP off. Each port that differs is staged
+     (interface.update), then committed with a rollback (interface.commit) and checked in
+     (interface.checkin; from the address again when the change cut the connection): a change
+     that cuts the NAS off undoes itself. Then the default route and DNS, the site's lan.gateway
+     and lan.dns (network.configuration.update); with DHCP on mgmt, the lease's are compared
+     (its state): DNS set when they differ, a gateway that differs a note (mgmt: static sets it)
   3. the pool: made when missing (pool.create, a job), from the disks named (by serial or name),
      never from a disk another pool or the boot pool uses
   4. a dataset per share (<pool>/<share>) and its NFS share, open to the storage network alone
@@ -254,16 +262,36 @@ def declared(entry, site):
                     "networks": sorted(nets), "content": sorted(content), "storage": f"{name}-{share}"})
     sa = str(entry.get("storage_address") or "")
     prefix = storage.split("/")[1] if "/" in storage else "24"
+    host = host_facts(entry, site)
+    mgmt = str(entry.get("mgmt") or "").lower()
+    if mgmt not in ("", "static", "dhcp"):
+        raise Fail(f"{name}: mgmt: static or dhcp (unset: either, as long as it is at {addr})")
+    lan = site.get("lan") or {}
+    lan_cidr = str(lan.get("cidr") or "")
     return {
         "name": name, "site": site.get("name", ""), "address": addr,
         "user": admin.get("user") or "truenas_admin",
         "password_file": os.path.expanduser(str(admin.get("password_file") or "")),
-        "storage_address": sa, "storage_prefix": int(prefix), "storage_mac": str(entry.get("storage_mac") or "").lower(),
+        "storage_address": sa, "storage_prefix": int(prefix),
+        "storage_mac": str(entry.get("storage_mac") or host.get("storage_mac") or "").lower(),
+        "mac": str(entry.get("mac") or host.get("mac") or "").lower(), "mgmt": mgmt,
+        "lan_prefix": int(lan_cidr.split("/")[1]) if "/" in lan_cidr else None,
+        "gateway": str(lan.get("gateway") or ""), "dns": [str(x) for x in (lan.get("dns") or [])][:3],
         "pool": pool["name"], "layout": layout, "disks": [str(d) for d in pool.get("disks") or []],
         "shares": out, "key_name": f"cim-{site.get('name', '')}-{name}",
         "port": int(entry.get("port") or 443),
         "graphite": graphite(site),
     }
+
+
+def host_facts(entry, site):
+    """The NAS's MACs in hosts.yml ({mac, storage_mac}), as the playbook passes them
+    (CIM_TRUENAS_HOST, JSON); {} when it does not."""
+    try:
+        h = json.loads(os.environ.get("CIM_TRUENAS_HOST") or "{}")
+    except ValueError:
+        return {}
+    return h if isinstance(h, dict) else {}
 
 
 def graphite(site):
@@ -368,45 +396,122 @@ class Run:
         self.todo("+", f"api key {d['key_name']} for {d['user']}, kept in {self.key_file} (0600); "
                        f"the admin's password not read again", make_key)
 
-    # 2. the storage network
-    def storage_port(self):
+    # 2. the interfaces: mgmt and the storage network's port, then the default route and DNS
+    @staticmethod
+    def port_mac(p):
+        return str((p.get("state") or {}).get("link_address") or "").lower()
+
+    @staticmethod
+    def port_addrs(p, key):
+        src = (p.get("state") or {}).get("aliases") if key == "state" else p.get("aliases")
+        return [f"{a.get('address')}/{a.get('netmask')}" for a in src or [] if a.get("type") == "INET"]
+
+    def interfaces(self):
         d = self.d
-        if not d["storage_address"]:
-            return
+        mac, addrs = self.port_mac, self.port_addrs
         ports = [p for p in self.rpc.call("interface.query") or [] if p.get("type") == "PHYSICAL"]
 
-        def mac(p):
-            return str((p.get("state") or {}).get("link_address") or "").lower()
+        def listing(ps):
+            return ", ".join(f"{p['name']} {mac(p)}" for p in ps) or "none"
 
-        def addrs(p, key):
-            src = (p.get("state") or {}).get("aliases") if key == "state" else p.get("aliases")
-            return [f"{a.get('address')}/{a.get('netmask')}" for a in src or [] if a.get("type") == "INET"]
-
-        want = f"{d['storage_address']}/{d['storage_prefix']}"
-        if d["storage_mac"]:
-            cands = [p for p in ports if mac(p) == d["storage_mac"]]
-            if not cands:
-                raise Fail(f"no port with storage_mac {d['storage_mac']}: "
-                           + ", ".join(f"{p['name']} {mac(p)}" for p in ports))
+        # mgmt: by its MAC, else the port the API answers on
+        if d["mac"]:
+            hit = [p for p in ports if mac(p) == d["mac"]]
+            if not hit:
+                raise Fail(f"no port with mac {d['mac']} (the NAS's in hosts.yml, or the entry's mac): {listing(ports)}")
         else:
-            cands = [p for p in ports if not any(a.split("/")[0] == d["address"] for a in addrs(p, "state"))]
-            if len(cands) != 1:
-                raise Fail(f"which port is the storage network's? {', '.join(p['name'] + ' ' + mac(p) for p in cands) or 'none but the API one'}"
-                           f": set storage_mac to it (the NAS needs a second NIC on the storage network)")
-        port = cands[0]
-        if not port.get("ipv4_dhcp") and addrs(port, "config") == [want]:
-            return
+            hit = [p for p in ports if any(a.split("/")[0] == d["address"] for a in addrs(p, "state"))]
+        mgmt = hit[0] if hit else None
+        stage = []  # (port, payload, what)
+        if mgmt is not None:
+            at = any(a.split("/")[0] == d["address"] for a in addrs(mgmt, "state"))
+            static = f"{d['address']}/{d['lan_prefix']}" if d["lan_prefix"] else ""
+            is_static = not mgmt.get("ipv4_dhcp") and static and addrs(mgmt, "config") == [static]
+            if d["mgmt"] == "dhcp":
+                ok = bool(mgmt.get("ipv4_dhcp"))
+                payload, what = {"ipv4_dhcp": True, "aliases": []}, "DHCP"
+            else:
+                ok = is_static or (d["mgmt"] == "" and bool(mgmt.get("ipv4_dhcp")) and at)
+                payload = {"ipv4_dhcp": False, "aliases": [{"type": "INET", "address": d["address"], "netmask": d["lan_prefix"]}]}
+                what = f"{static} static"
+                if not ok and not d["lan_prefix"]:
+                    raise Fail(f"port {mgmt['name']} (mgmt) is not at {d['address']}, and the site has no lan cidr to make it static on")
+            if not ok:
+                stage.append((mgmt, payload, f"port {mgmt['name']} ({mac(mgmt)}): mgmt, {what}"))
+        # the storage network's port: by storage_mac, else the one physical port that is not mgmt
+        if d["storage_address"]:
+            if d["storage_mac"]:
+                cands = [p for p in ports if mac(p) == d["storage_mac"]]
+                if not cands:
+                    raise Fail(f"no port with storage_mac {d['storage_mac']}: {listing(ports)}")
+            else:
+                cands = [p for p in ports if p is not mgmt
+                         and not any(a.split("/")[0] == d["address"] for a in addrs(p, "state"))]
+                if len(cands) != 1:
+                    raise Fail(f"which port is the storage network's? {listing(cands) if cands else 'none but the API one'}"
+                               f": set storage_mac to it (the NAS needs a second NIC on the storage network)")
+            port = cands[0]
+            if mgmt is not None and port["id"] == mgmt["id"]:
+                raise Fail(f"port {port['name']} is both mgmt and the storage network's: their MACs are the same")
+            want = f"{d['storage_address']}/{d['storage_prefix']}"
+            if port.get("ipv4_dhcp") or addrs(port, "config") != [want]:
+                stage.append((port, {"ipv4_dhcp": False, "aliases": [{"type": "INET", "address": d["storage_address"],
+                                                                      "netmask": d["storage_prefix"]}]},
+                              f"port {port['name']} ({mac(port)}): {want} static on the storage network (DHCP off)"))
+        if stage:
+            self.todo("~", "; ".join(w for _, _, w in stage)
+                      + " (interface.update, commit with a 60 s rollback, checkin)", lambda: self.commit(stage))
+        self.network(mgmt)
 
-        def change():
-            if self.rpc.call("interface.has_pending_changes"):
-                raise Fail(f"{d['address']} has network changes pending (its web UI): commit or roll them back first")
-            self.rpc.call("interface.update", port["id"], {
-                "ipv4_dhcp": False,
-                "aliases": [{"type": "INET", "address": d["storage_address"], "netmask": d["storage_prefix"]}]})
+    def commit(self, stage):
+        """Stage each port, commit with a rollback, check in: from the address again when the
+        commit cut the connection (TrueNAS puts the old configuration back unless checked in)."""
+        d = self.d
+        if self.rpc.call("interface.has_pending_changes"):
+            raise Fail(f"{d['address']} has network changes pending (its web UI): commit or roll them back first")
+        for port, payload, _ in stage:
+            self.rpc.call("interface.update", port["id"], payload)
+        try:
             self.rpc.call("interface.commit", {"rollback": True, "checkin_timeout": 60})
             self.rpc.call("interface.checkin")
+            return
+        except (OSError, ConnectionError, ssl.SSLError):
+            pass
+        deadline = time.time() + 50
+        while True:
+            try:
+                self.connect()
+                self.login("API_KEY_PLAIN", read_secret(self.key_file, "cim's API key"))
+                self.rpc.call("interface.checkin")
+                return
+            except (OSError, ConnectionError, ssl.SSLError) as e:
+                if time.time() > deadline:
+                    raise Fail(f"{d['address']} did not answer after its network change ({e}): TrueNAS puts the "
+                               f"old configuration back by itself within 60 s; look at its console before trying again")
+                time.sleep(3)
 
-        self.todo("~", f"port {port['name']} ({mac(port)}): {want} on the storage network", change)
+    def network(self, mgmt):
+        """The default route and DNS: the site's lan.gateway and lan.dns."""
+        d = self.d
+        if not d["gateway"] and not d["dns"]:
+            return
+        cfg = self.rpc.call("network.configuration.config") or {}
+        dhcp = mgmt is not None and bool(mgmt.get("ipv4_dhcp")) and d["mgmt"] != "static"
+        # with DHCP on mgmt, what runs (the lease's, its state) counts; the settings otherwise
+        now = cfg.get("state") or cfg if dhcp else cfg
+        want = {}
+        if d["dns"]:
+            want.update({f"nameserver{i + 1}": (d["dns"][i] if i < len(d["dns"]) else "") for i in range(3)})
+        diff = {k: v for k, v in want.items() if str(now.get(k) or "") != v}
+        if d["gateway"] and str(now.get("ipv4gateway") or "") != d["gateway"]:
+            if dhcp:
+                self.notes.append(f"default route: the DHCP lease's is {now.get('ipv4gateway') or 'none'}, the site's "
+                                  f"{d['gateway']} (mgmt: static sets it)")
+            else:
+                diff["ipv4gateway"] = d["gateway"]
+        if diff:
+            self.todo("~", "network: " + ", ".join(f"{k} {now.get(k) or '-'} -> {v or '-'}" for k, v in diff.items()),
+                      lambda: self.rpc.call("network.configuration.update", diff))
 
     # 3. the pool
     def pool(self):
@@ -533,7 +638,7 @@ class Run:
         self.connect()
         self.authenticate()
         version = self.rpc.call("system.version")
-        self.storage_port()
+        self.interfaces()
         self.pool()
         self.shares()
         self.nfs()

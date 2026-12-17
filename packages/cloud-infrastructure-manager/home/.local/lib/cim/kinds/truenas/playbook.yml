@@ -10,14 +10,17 @@
 #     admin:                       # first contact only: then cim's own API key (secrets_dir)
 #       user: truenas_admin
 #       password_file: ~/.local/state/pmm/installs/truenas/admin-password   # 0600 (the lab's)
-#     storage_address: 10.41.0.20  # its address on the storage network; storage_mac: its port
+#     storage_address: 10.41.0.20  # its address on the storage network, a static alias
+#     # mgmt: static | dhcp        # unset: either, while it is at address (a DHCP reservation)
+#     # mac, storage_mac: its ports' MACs; default: hosts.yml's mac_address and storage_mac
 #     pool: {name: tank, layout: mirror, disks: [tank1, tank2]}   # by serial or name
 #     shares:                      # default: backups (content backup) and iso (content iso)
 #       backups: {content: [backup]}
 #       iso: {content: [iso]}
 #
-# 1. the NAS (localhost, truenas.py: the standard library, cim's venv): the API key, the storage
-#    port, the pool, a dataset and NFS share per share (open to storage_cidr alone), the NFS
+# 1. the NAS (localhost, truenas.py: the standard library, cim's venv): the API key, the
+#    interfaces (mgmt, the storage port, by MAC; the default route and DNS), the pool, a dataset
+#    and NFS share per share (open to storage_cidr alone), the NFS
 #    service; a check run looks only, verify says what is not so
 # 2. the cluster (its first member, cluster.yml's): each share a Proxmox NFS storage, <entry>-<share>
 #    (pvesm add nfs; storage.cfg is the cluster's, so once); verify: active on every member
@@ -39,6 +42,19 @@
     - name: The NAS ({{ nas_mode }})
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/truenas.py", "{{ nas_mode }}", "{{ entry_dir }}", "{{ secrets_dir }}"]
+      # the NAS's MACs in hosts.yml (its entry named by address: its name, or its target_ip), so
+      # truenas.py matches its ports by them (the entry's mac and storage_mac come first)
+      environment:
+        CIM_TRUENAS_HOST: >-
+          {{ {'mac': hostvars[nas_host].mac_address | default(''), 'storage_mac': hostvars[nas_host].storage_mac | default('')}
+             | to_json if nas_host else '{}' }}
+      vars:
+        nas_entry: "{{ lookup('ansible.builtin.file', entry_dir ~ '/entry.json') | from_json }}"
+        nas_host: >-
+          {{ (nas_entry.address | string) if (nas_entry.address | string) in hostvars
+             else (groups['all'] | map('extract', hostvars) | selectattr('target_ip', 'defined')
+                   | selectattr('target_ip', 'equalto', nas_entry.address | string)
+                   | map(attribute='inventory_hostname') | first | default('')) }}
       register: nas_run
       check_mode: false
       changed_when: nas_run.rc == 0 and (nas_run.stdout | from_json).changed > 0

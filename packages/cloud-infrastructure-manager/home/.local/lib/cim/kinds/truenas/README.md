@@ -16,7 +16,9 @@ nas:
   admin:
     user: truenas_admin
     password_file: ~/.local/state/pmm/installs/truenas/admin-password
-  storage_address: 10.41.0.20      # its leg on the storage network; storage_mac: that port's MAC
+  storage_address: 10.41.0.20      # its leg on the storage network, a static alias
+  # mgmt: static | dhcp            # unset: either, while it is at address (a DHCP reservation)
+  # mac, storage_mac: its ports' MACs (default: hosts.yml's mac_address and storage_mac)
   pool: {name: tank, layout: mirror, disks: [tank1, tank2]}   # by serial (pmm's: the disk's name) or name
   shares:                          # the default: these two
     backups: {content: [backup]}
@@ -26,7 +28,7 @@ nas:
 | Step | What | Once it is so |
 |---|---|---|
 | the key | first contact logs in as `admin.user` with the password in `admin.password_file` (0600 or 0400, else refused), makes the API key `cim-<site>-<entry>` and keeps it in `~/.local/state/cim/sites/<site>/secrets/services/<entry>/api-key` (0600, the directory 0700); the NAS's certificate is pinned beside it (`cert-sha256`) | every run logs in with the key alone; the password file is not read again (it may go). A key the NAS no longer takes: the next apply makes one through the password |
-| the storage port | `storage_address/<storage_cidr's prefix>`, static, on the port `storage_mac` names, else the one physical port that is not the API's (`interface.update`, `commit` with a 60 s rollback, `checkin`) | |
+| the interfaces | each port by its MAC: the entry's `mac` and `storage_mac`, else the NAS's `mac_address` and `storage_mac` in hosts.yml (else mgmt is the port the API answers on, storage the one other physical port). mgmt as `mgmt:` declares it: `static` (`address/<lan_cidr's prefix>`), `dhcp`, or unset: either, while it is at `address` (a DHCP reservation is as declared). Storage: `storage_address/<storage_cidr's prefix>`, a static alias, DHCP off (TrueNAS takes DHCP on one interface only). Ports that differ: `interface.update` each, `interface.commit` with a 60 s rollback, `interface.checkin` (from the address again when the commit cut the connection). Then the default route and DNS, the site's `lan_gateway` and `lan_dns` (`network.configuration.update`); with DHCP on mgmt the lease's are compared: DNS set when they differ, a gateway that differs a note | |
 | the pool | `pool.create` (a job), `layout` of `disks`, only when the pool is missing and never from a disk another pool or the boot pool has | never changed or destroyed |
 | the shares | `<pool>/<share>` (`pool.dataset.create`), its NFS share: `networks: [storage_cidr]` (or the share's `networks:`), root mapped to root (Proxmox writes as root), enabled | a difference is put back; a share no longer declared is kept, and said |
 | NFS | bound to `storage_address`, started at boot, running (`service.control START`, else `service.start`) | |
@@ -47,4 +49,5 @@ the entry.
 
 **Not proven on a real TrueNAS yet** (tests: a fake middleware, `tests/fake-truenas.py`): the
 method names and shapes are 27.0's documented API (api.truenas.com/v27.0); the first lab run is
-the proof, the storage port's `interface.update` payload above all.
+the proof, the interfaces' `interface.update` payloads above all. The lab's NAS as node2 left it
+(enp0s3 DHCP at 10.40.0.20, enp0s4 static 10.41.0.20) is as declared: no change.
