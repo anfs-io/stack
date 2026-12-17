@@ -3062,6 +3062,9 @@ router_wd() {
   [ "$(yq -r '.entry.name' "$wd/entry.auto.tfvars.json")" = router ]
   [ "$(yq -r '.entry.kind' "$wd/entry.auto.tfvars.json")" = vyos ]
   [ "$(yq -r '.proxmox.ssh_user' "$wd/proxmox.auto.tfvars.json")" = ansible ]
+  # each node's address from hosts.yml: the provider's ssh node blocks (a DHCP bridge names none)
+  [ "$(yq -r '.proxmox.nodes | length' "$wd/proxmox.auto.tfvars.json")" -gt 0 ]
+  grep -q 'dynamic "node"' "$wd/main.tf"
   # site.yml's proxmox: "" is the default (null: tofu's coalesce), insecure until it says false
   [ "$(yq -r '.proxmox.endpoint' "$wd/proxmox.auto.tfvars.json")" = null ]
   [ "$(yq -r '.proxmox.insecure' "$wd/proxmox.auto.tfvars.json")" = true ]
@@ -4949,7 +4952,7 @@ print(r["notes"][0])'
 r = k.cluster_token(USERS, [ADMIN9, role], ACLS[:1], TOK, True)
 print(json.dumps([" ".join(l)[:40] for l in r["lines"]]))
 print(r["pre"][0][:4], len(r["post"]))'
-  [[ "${lines[0]}" == '["~ role cim: +Datastore.AllocateSpace'*'", "+ acl / cim@pve!cim: role cim"]' ]]
+  [[ "${lines[0]}" == '["~ role cim: +Datastore.Allocate'*'", "+ acl / cim@pve!cim: role cim"]' ]]
   [ "${lines[1]}" = "['pveum', 'role', 'modify', 'cim'] 1" ]
   apitoken_py 'r = k.cluster_token(USERS, [ADMIN9, {"roleid": "cim", "privs": "VM.Audit,Sys.PowerMgmt"}], [], TOK, True)
 print([l for l in r["lines"] if l[0] == "~"][0][1])'

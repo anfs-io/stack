@@ -83,7 +83,7 @@ terraform {
 variable "site" { type = any }
 variable "entry" { type = any }
 variable "proxmox" {
-  type = object({ endpoint = string, insecure = bool, ssh_user = string })
+  type = object({ endpoint = string, insecure = bool, ssh_user = string, nodes = map(string) })
 }
 
 provider "proxmox" {
@@ -93,9 +93,18 @@ provider "proxmox" {
   # The API token is PROXMOX_VE_API_TOKEN, which cim sets for the run: CIM_PROXMOX_API_TOKEN, else
   # the cluster layer's own (secrets/cluster/proxmox-api-token).
   # Uploads (the members' cloud-init) go over ssh, through the site's agent: the site key alone.
+  # Each node's address from hosts.yml (target_ip): without it the provider asks the node's
+  # network config, which names no address on a node whose bridge takes DHCP (found on node2)
   ssh {
     agent    = true
     username = var.proxmox.ssh_user
+    dynamic "node" {
+      for_each = var.proxmox.nodes
+      content {
+        name    = node.key
+        address = node.value
+      }
+    }
   }
 }
 
@@ -117,7 +126,10 @@ TF
     cim_site_json | yq -o=json -I=2 '{"site": .}' > "$WD/site.auto.tfvars.json"
   fi
   N="$name" yq -o=json -I=2 '{"entry": (.[strenv(N)] + {"name": strenv(N)})}' "$(cim_layer_file "$layer")" > "$WD/entry.auto.tfvars.json"
-  USER_="$(cim_yq '.automation_user' "$SITE_INV/group_vars/all.yml")" yq -o=json -I=2 '{"proxmox": {
+  USER_="$(cim_yq '.automation_user' "$SITE_INV/group_vars/all.yml")" \
+  NODES="$(yq -o=json -I=0 '(.all.hosts // {}) | with_entries(select(.value.target_ip != null and .value.target_ip != "")) | map_values(.target_ip)' "$SITE_INV/hosts.yml" 2>/dev/null || echo '{}')" \
+    yq -o=json -I=2 '{"proxmox": {
+      "nodes": (strenv(NODES) | from_json // {}),
       "endpoint": ((.proxmox.endpoint | select(. != "")) // null),
       "insecure": ((.proxmox.insecure | tostring) != "false"),
       "ssh_user": (.proxmox.ssh_user // (strenv(USER_) | select(. != "")) // "ansible")}}' "$SITE_CONF" > "$WD/proxmox.auto.tfvars.json"
