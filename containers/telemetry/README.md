@@ -12,8 +12,9 @@ with a site's settings ("A site", below; anfs-9rxb). Signals flow:
     hosts --journald upload--> victorialogs  (systemd-journal-upload)
     devices --syslog 1514-->   victorialogs
 
-Any process that speaks OTLP can export to it. The stack is app-independent: it ships no
-dashboards and no project paths. Images, ports, data and env names: `pcm show telemetry`.
+Any process that speaks OTLP can export to it. It ships the site's dashboards and its own
+("Dashboards", below), no project's and no project paths. Images, ports, data and env names:
+`pcm show telemetry`.
 
 ## Run
 
@@ -25,7 +26,7 @@ pcm down telemetry
 ```
 
 Grafana (<http://localhost:8080>) has the Tempo, VictoriaMetrics and VictoriaLogs datasources
-pre-wired.
+pre-wired, and the dashboards below in its Site and Telemetry folders.
 
 ## Ports
 
@@ -177,15 +178,56 @@ is a per-tenant override default, `TEMPO_RETENTION`.
 Defaults live in [`.env.schema`](./.env.schema); this machine's values go in
 `~/.config/pcm/containers/telemetry/local.env` (none is shipped).
 
-## Dashboards (the coupling boundary)
+## Dashboards
 
-A generic Grafana provider loads any dashboard JSON (folders from the directory structure) in
-`GRAFANA_DASHBOARDS_DIR`, the single seam. It defaults to
-`$PCM_VOLUMES_HOME/telemetry/dashboards`, which pcm creates empty. To load a project's
-dashboards, set it to that project's store as an absolute path in `local.env`, e.g.
-`GRAFANA_DASHBOARDS_DIR=/Users/you/spikes/chorus/storage/telemetry/dashboards`. The directory
-must exist before `pcm up` (pcm only creates dirs under its own volumes); it is in
-`x-pcm.allow_mounts`.
+Two Grafana file providers (`grafana-dashboards.yaml`):
+
+- **site**: the dashboards this definition ships, in `dashboards/`, mounted file by file (one
+  `compose.yml` line each), read-only in the UI and put back on every start. Folder **Site**:
+
+  | Dashboard | uid | Source, version | For |
+  |---|---|---|---|
+  | Site overview | `anfs-site-overview` | ours | hosts and the router (node_exporter, `job="cim-node"`; the router's members carry `cim_entry`), Proxmox nodes pushing, TrueNAS series, journald by host and its errors, Proxmox's notifications |
+  | Proxmox VE (OpenTelemetry) | `anfs-proxmox-ve` | ours | PVE 9's metric server through the collector (`proxmox_node_*`, `proxmox_vm_*`, `proxmox_storage_*`, by `proxmox_node`); the notification webhook (`{source="proxmox"}`) and the PVE services' journal |
+  | TrueNAS (Graphite) | `anfs-truenas` | ours | the NAS's Graphite exporter (`truenas.<namespace>.<chart>.<dimension>`), a panel per chart |
+  | Node Exporter Full | `rYdddlPWk` | [rfmoz/grafana-dashboards](https://github.com/rfmoz/grafana-dashboards) `974cb9e` (version 105; grafana.com 1860), Apache-2.0 | one host or router in detail |
+
+  Folder **Telemetry**: VictoriaMetrics' and VictoriaLogs' own (`wNf0q_kZk`, `OqPIZTX4z`), from
+  their repos at `VM_TAG` and `VL_TAG` (v1.158.0, v1.56.0; grafana.com 10229, 22084), Apache-2.0,
+  on the stack's own scrape jobs.
+
+- **dashboards**: a project's, any JSON (folders from the directory structure) in
+  `GRAFANA_DASHBOARDS_DIR`, the seam for an app. It defaults to
+  `$PCM_VOLUMES_HOME/telemetry/dashboards`, which pcm creates empty. To load a project's, set it
+  to that project's store as an absolute path in `local.env`, e.g.
+  `GRAFANA_DASHBOARDS_DIR=/Users/you/spikes/chorus/storage/telemetry/dashboards`. The directory
+  must exist before `pcm up` (pcm only creates dirs under its own volumes); it is in
+  `x-pcm.allow_mounts`.
+
+Every dashboard names its datasource by the provisioned uid (`victoriametrics`,
+`victorialogs`): no `__inputs`, no datasource variable, no prompt on load.
+
+**Vendored, pinned**: `dashboards/sources.json` holds each upstream file's URL at a commit or tag,
+its sha256 and licence. `dashboards/vendor` (a maintainer's, never at provision time) fetches
+each, refuses one whose sha256 differs, makes its datasource references the provisioned uid and
+writes it. Moving a pin: change `url`, `ref`, `version` and `sha256` together, run it, review
+the diff; VictoriaMetrics' and VictoriaLogs' follow `VM_TAG` and `VL_TAG` (`pcm upgrade`
+moves those: move the pins with them). grafana.com's Proxmox dashboards (23855 and others) state
+no licence: not vendored (anfs-9rxb). Ours is written from the push's names (23855 a reference),
+by `proxmox_node`, the resource attribute's label that cim's verify reads (23855 filters a `node`).
+
+**Checking without a browser**: `dashboards/check` asks Grafana's API whether each shipped
+dashboard is there (provisioned, in its folder) and runs every panel's queries through
+`/api/ds/query`, with the dashboard's variables resolved, a line per panel (`ok`, `empty`,
+`FAIL`) and a total per dashboard:
+
+```sh
+GRAFANA_PASSWORD=... "$(pcm path telemetry)/dashboards/check" --url http://10.40.0.1:8080 --quiet
+```
+
+`FAIL` is a query Grafana or a store refused (exit 1); `empty` is no data in the range
+(`--since`, default 1h): a source not sending yet, or a name the source does not use (exit 1
+with `--strict`). Its tests and the static checks: `bats containers/telemetry/tests </dev/null`.
 
 ## Verifying ingest without an app
 
@@ -242,11 +284,12 @@ and the syslog listener.
 | `tempo.yaml` | Monolithic Tempo 3.0: filesystem storage, `TEMPO_RETENTION`, live-store metrics. |
 | `vm-scrape.yml` | VictoriaMetrics' scrape config: its own jobs, `scrape.d/*.yml` added. |
 | `grafana-datasource-{tempo,victoriametrics,victorialogs}.yaml` | The datasources, wired on boot. |
-| `grafana-dashboards.yaml` | Generic provider loading `GRAFANA_DASHBOARDS_DIR`. |
+| `grafana-dashboards.yaml` | The providers: site (`dashboards/`) and a project's (`GRAFANA_DASHBOARDS_DIR`). |
+| `dashboards/` | The shipped dashboards (`site/`, `telemetry/`), `sources.json` (the pins), `vendor`, `check`; `tests/dashboards.bats`. |
 | `bind`, `unbind`, `tests/bind.bats` | The endpoints for a dependent; its scrape job. |
 
 Config is mounted file by file: ppm stows files as relative symlinks, and a directory mount
 would pass those into the container unresolved.
 
 Not yet: TLS and auth on ingest (a site keeps it on the management network), alerts (vmalert
-and Alertmanager, deferred: anfs-9rxb), shipped dashboards.
+and Alertmanager, deferred: anfs-9rxb), Ceph's dashboards (ceph-mixin, with Ceph: anfs-7rg7).

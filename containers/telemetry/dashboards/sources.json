@@ -1,0 +1,38 @@
+{
+  "about": "The vendored dashboards: each pinned to an upstream file at a commit or tag, its sha256 checked by ./vendor, which writes the file here with its datasource fixed (README.md, Dashboards). The others in site/ are ours.",
+  "dashboards": [
+    {
+      "file": "site/node-exporter-full.json",
+      "title": "Node Exporter Full",
+      "upstream": "https://github.com/rfmoz/grafana-dashboards",
+      "url": "https://raw.githubusercontent.com/rfmoz/grafana-dashboards/974cb9ef80d97ca45e084de717bb42b9307b347f/prometheus/node-exporter-full.json",
+      "ref": "974cb9ef80d97ca45e084de717bb42b9307b347f",
+      "version": "dashboard version 105 (2026-11-05; grafana.com 1860 rev 46 is the same version, an earlier commit)",
+      "grafana_com": 1860,
+      "sha256": "c2e79a5ead15537e0ebe276a2878c95d6286ca1ab8db2cd7f69d4ba8c079de7e",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "telemetry/victoriametrics.json",
+      "title": "VictoriaMetrics - single-node",
+      "upstream": "https://github.com/VictoriaMetrics/VictoriaMetrics/tree/master/dashboards",
+      "url": "https://raw.githubusercontent.com/VictoriaMetrics/VictoriaMetrics/v1.158.0/dashboards/victoriametrics.json",
+      "ref": "v1.158.0",
+      "version": "v1.158.0 (VM_TAG's)",
+      "grafana_com": 10229,
+      "sha256": "1747ac1f17b41cd1b72e70d03f47b8711a76c9f8b12e12515322f9458ec7d745",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "telemetry/victorialogs.json",
+      "title": "VictoriaLogs - single-node",
+      "upstream": "https://github.com/VictoriaMetrics/VictoriaLogs/tree/master/dashboards",
+      "url": "https://raw.githubusercontent.com/VictoriaMetrics/VictoriaLogs/v1.56.0/dashboards/victorialogs.json",
+      "ref": "v1.56.0",
+      "version": "v1.56.0 (VL_TAG's)",
+      "grafana_com": 22084,
+      "sha256": "c8a6cd53a7f84c197cb51285b521759864a3ed0d292483389fe08b9dedf54291",
+      "license": "Apache-2.0"
+    }
+  ]
+}

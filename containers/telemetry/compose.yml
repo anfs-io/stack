@@ -7,7 +7,8 @@
 #   syslog (1514), journald upload (systemd-journal-upload)      --> victorialogs
 #
 # pcm service: `pcm up telemetry`. Every variable, with its default, lives in .env.schema.
-# App-independent: ships no dashboards; GRAFANA_DASHBOARDS_DIR points at a project's.
+# Ships the site's and its own dashboards (dashboards/: provider site); GRAFANA_DASHBOARDS_DIR
+# points at a project's (provider dashboards).
 # Every published port binds TELEMETRY_LISTEN (dev: 127.0.0.1; a site: its management address).
 
 x-pcm:
@@ -101,7 +102,8 @@ services:
       - "${TELEMETRY_LISTEN}:${OTLP_HTTP_PORT}:4318"
     depends_on: [tempo, victoriametrics, victorialogs]
 
-  # Viewer. Tempo, VictoriaMetrics and VictoriaLogs datasources are provisioned on boot (no
+  # Viewer. Tempo, VictoriaMetrics and VictoriaLogs datasources (fixed uids: tempo,
+  # victoriametrics, victorialogs, which the dashboards name) are provisioned on boot (no
   # click-ops); the VictoriaLogs plugin is installed, pinned, before provisioning runs.
   # GRAFANA_ANONYMOUS=true (dev): anonymous Viewers who can also use Explore (viewers_can_edit),
   # never admins; dashboards and settings need the admin login (GRAFANA_ADMIN_*). A site sets
@@ -127,6 +129,13 @@ services:
       - ./grafana-datasource-victorialogs.yaml:/etc/grafana/provisioning/datasources/victorialogs.yaml:ro
       - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
       - ${GRAFANA_DASHBOARDS_DIR}:/var/lib/grafana/dashboards:ro
+      # The shipped dashboards (provider site), a folder each: dashboards/sources.json, README.md
+      - ./dashboards/site/site-overview.json:/var/lib/grafana/anfs-dashboards/Site/site-overview.json:ro
+      - ./dashboards/site/proxmox-ve.json:/var/lib/grafana/anfs-dashboards/Site/proxmox-ve.json:ro
+      - ./dashboards/site/truenas.json:/var/lib/grafana/anfs-dashboards/Site/truenas.json:ro
+      - ./dashboards/site/node-exporter-full.json:/var/lib/grafana/anfs-dashboards/Site/node-exporter-full.json:ro
+      - ./dashboards/telemetry/victoriametrics.json:/var/lib/grafana/anfs-dashboards/Telemetry/victoriametrics.json:ro
+      - ./dashboards/telemetry/victorialogs.json:/var/lib/grafana/anfs-dashboards/Telemetry/victorialogs.json:ro
       # Installed plugins survive a recreate (no download on every up); :U for uid 472
       - ${PCM_VOLUMES_HOME}/telemetry/grafana-plugins:/var/lib/grafana/plugins:U
     ports:

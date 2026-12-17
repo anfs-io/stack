@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Ask Grafana, through its HTTP API, whether the shipped dashboards are there and their panels
+return data. For a host with no browser (a site host). The standard library only.
+
+  dashboards/check [--url URL] [--user USER] [--since 1h] [--strict] [--quiet]
+
+  --url     Grafana (default $GRAFANA_URL, else http://127.0.0.1:8080)
+  --user    its admin (default $GRAFANA_USER, else admin); the password from $GRAFANA_PASSWORD
+            (unset: anonymous)
+  --since   the time range asked (default 1h)
+  --strict  exit 1 when a panel returns no data, not only when one fails
+  --quiet   print only the dashboards' totals and what is wrong
+
+Every dashboard the definition ships (dashboards/sources.json's and ours: their uids are read
+from the files here) must be in Grafana, provisioned. For each panel it sends every query to
+/api/ds/query as Grafana would, with the dashboard's variables resolved: a query variable of
+VictoriaMetrics to all its values (label_values, through the datasource), any other to its
+current value or all ('*' for VictoriaLogs). A line per panel:
+  ok      <dashboard> / <panel>: <n> series
+  empty   <dashboard> / <panel>      (no data in the range: a source not there yet, or a name)
+  FAIL    <dashboard> / <panel>: <the error>   (a query Grafana or the store refused)
+Exit 0 when every dashboard is there and no query failed (and, with --strict, none is empty),
+1 otherwise, 2 when Grafana does not answer.
+"""
+import argparse
+import base64
+import glob
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VAR = re.compile(r"\$\{(\w+)(?::(\w+))?\}|\$(\w+)|\[\[(\w+)\]\]")
+BUILTIN = {"__interval": "1m", "__rate_interval": "2m", "__range": "1h", "__auto": "1m", "__interval_ms": "60000",
+           "__range_s": "3600", "__range_ms": "3600000"}
+
+
+class Grafana:
+    def __init__(self, url, user, password):
+        self.url = url.rstrip("/")
+        self.auth = None
+        if password:
+            self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
+    def call(self, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.url + path, data=data, method="POST" if data else "GET")
+        req.add_header("Accept", "application/json")
+        if data:
+            req.add_header("Content-Type", "application/json")
+        if self.auth:
+            req.add_header("Authorization", self.auth)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, json.loads(r.read() or b"null")
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read() or b"null")
+            except ValueError:
+                return e.code, None
+
+
+def shipped():
+    out = []
+    for f in sorted(glob.glob(os.path.join(HERE, "*", "*.json"))):
+        with open(f) as fh:
+            d = json.load(fh)
+        out.append((d["uid"], d["title"]))
+    return out
+
+
+def panels(ps):
+    for p in ps or []:
+        if p.get("type") == "row":
+            yield from panels(p.get("panels"))
+        else:
+            yield p
+
+
+def label_values(g, ds_uid, query):
+    """label_values(<selector>, <label>) or label_values(<label>), through Grafana's proxy"""
+    m = re.match(r"^\s*label_values\((?:(.*),\s*)?(\w+)\)\s*$", query, re.S)
+    if not m:
+        return None
+    sel, label = m.group(1), m.group(2)
+    q = {}
+    if sel:
+        q["match[]"] = sel
+    path = f"/api/datasources/proxy/uid/{ds_uid}/api/v1/label/{urllib.parse.quote(label)}/values"
+    if q:
+        path += "?" + urllib.parse.urlencode(q)
+    st, body = g.call(path)
+    if st != 200 or not isinstance(body, dict):
+        return None
+    return body.get("data") or []
+
+
+def interpolate(s, values, logs):
+    def one(m):
+        name = m.group(1) or m.group(3) or m.group(4)
+        fmt = m.group(2)
+        if name in BUILTIN:
+            return BUILTIN[name]
+        if name not in values:
+            return m.group(0)
+        v = values[name]
+        if isinstance(v, list):
+            if logs:
+                return "*"
+            if fmt in (None, "regex", "pipe"):
+                vs = [re.escape(x) for x in v] if fmt == "regex" else v
+                return vs[0] if len(vs) == 1 else "(" + "|".join(vs) + ")"
+            return ",".join(v)
+        return v
+    return VAR.sub(one, s)
+
+
+def resolve(g, dash, since):
+    values = {}
+    for v in dash.get("templating", {}).get("list", []):
+        name, typ = v["name"], v.get("type")
+        cur = (v.get("current") or {}).get("value")
+        ds = v.get("datasource") or {}
+        if typ == "query" and ds.get("type") == "prometheus":
+            q = v.get("query")
+            q = q.get("query") if isinstance(q, dict) else q
+            got = label_values(g, ds.get("uid", "victoriametrics"), interpolate(q or "", values, False))
+            if got is None:
+                values[name] = v.get("allValue") or ".*"
+                continue
+            rx = v.get("regex") or ""
+            if rx.startswith("/") and rx.rstrip("gimsuy").endswith("/"):
+                pat = re.compile(interpolate(rx[1:rx.rstrip("gimsuy").rfind("/")], values, False))
+                got = sorted({(m.group(1) if m.groups() else m.group(0)) for m in map(pat.search, got) if m})
+            if not got:
+                got = ["__none__"]
+            # single-select: Grafana's first value; multi or All: every value
+            values[name] = got if (v.get("multi") or v.get("includeAll")) else got[0]
+        elif typ == "query":
+            values[name] = v.get("allValue") or "*"
+        elif typ in ("custom", "interval", "constant", "textbox"):
+            if cur in (None, "", "$__all", ["$__all"]):
+                opts = [o.get("value") for o in v.get("options", []) if o.get("value") not in (None, "$__all")]
+                cur = opts or v.get("query", "")
+            if cur == "$__auto":
+                cur = "1m"
+            values[name] = cur
+    return values
+
+
+def run_panel(g, p, values, since):
+    targets = [t for t in p.get("targets") or [] if not t.get("hide")]
+    if not targets:
+        return None, None
+    pds = p.get("datasource") or {}
+    queries = []
+    for t in targets:
+        ds = t.get("datasource") or pds
+        if not isinstance(ds, dict) or not ds.get("uid") or ds.get("uid") in ("-- Mixed --", "-- Dashboard --", "grafana", "-- Grafana --"):
+            continue
+        logs = ds.get("type") == "victoriametrics-logs-datasource"
+        q = dict(t)
+        q["datasource"] = ds
+        for k in ("expr", "legendFormat"):
+            if isinstance(q.get(k), str):
+                q[k] = interpolate(q[k], values, logs)
+        q.setdefault("intervalMs", 60000)
+        q.setdefault("maxDataPoints", 300)
+        queries.append(q)
+    if not queries:
+        return None, None
+    st, body = g.call("/api/ds/query", {"queries": queries, "from": f"now-{since}", "to": "now"})
+    results = (body or {}).get("results") if isinstance(body, dict) else None
+    if results is None:
+        msg = (body or {}).get("message") if isinstance(body, dict) else None
+        return "fail", f"HTTP {st}: {msg or body}"
+    errors, series = [], 0
+    for ref, r in results.items():
+        if r.get("error"):
+            errors.append(f"{ref}: {r['error']}")
+        for fr in r.get("frames") or []:
+            vals = (fr.get("data") or {}).get("values") or []
+            if vals and any(len(c or []) for c in vals[1:] or vals):
+                series += 1
+    if errors:
+        return "fail", "; ".join(errors)
+    return ("ok", series) if series else ("empty", 0)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Do the shipped dashboards' panels return data (Grafana's API)?")
+    ap.add_argument("--url", default=os.environ.get("GRAFANA_URL", "http://127.0.0.1:8080"))
+    ap.add_argument("--user", default=os.environ.get("GRAFANA_USER", "admin"))
+    ap.add_argument("--since", default="1h")
+    ap.add_argument("--strict", action="store_true")
+    ap.add_argument("--quiet", action="store_true")
+    a = ap.parse_args()
+    g = Grafana(a.url, a.user, os.environ.get("GRAFANA_PASSWORD", ""))
+    try:
+        st, health = g.call("/api/health")
+    except (urllib.error.URLError, OSError) as e:
+        print(f"Grafana does not answer at {a.url}: {e}", file=sys.stderr)
+        return 2
+    if st != 200:
+        print(f"Grafana at {a.url}: /api/health {st}", file=sys.stderr)
+        return 2
+    bad = 0
+    for uid, title in shipped():
+        st, d = g.call(f"/api/dashboards/uid/{uid}")
+        if st != 200:
+            print(f"MISSING {title} (uid {uid}): HTTP {st}{' (the password: GRAFANA_PASSWORD)' if st == 401 else ''}")
+            bad = 1
+            continue
+        meta, dash = d.get("meta", {}), d.get("dashboard", {})
+        where = f"folder {meta.get('folderTitle', '?')}, {'provisioned' if meta.get('provisioned') else 'NOT provisioned'}"
+        if not meta.get("provisioned"):
+            bad = 1
+        values = resolve(g, dash, a.since)
+        n = {"ok": 0, "empty": 0, "fail": 0}
+        for p in panels(dash.get("panels")):
+            state, what = run_panel(g, p, values, a.since)
+            if state is None:
+                continue
+            n[state] += 1
+            name = f"{title} / {p.get('title') or '(untitled)'}"
+            if state == "ok" and not a.quiet:
+                print(f"ok      {name}: {what} series")
+            elif state == "empty" and (not a.quiet or a.strict):
+                print(f"empty   {name}")
+            elif state == "fail":
+                print(f"FAIL    {name}: {what}")
+        print(f"== {title} ({where}): {n['ok']} with data, {n['empty']} empty, {n['fail']} failed")
+        if n["fail"] or (a.strict and n["empty"]):
+            bad = 1
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main())
