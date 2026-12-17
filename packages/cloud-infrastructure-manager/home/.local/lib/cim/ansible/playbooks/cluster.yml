@@ -3,10 +3,19 @@
 # cim applies it only while every host is ok by its record (the gate), so every member is an
 # applied, verified host already; this play checks what it stands on before anything changes.
 #
-# So far: its prerequisites, as asserts, then the site's checks (verify.yml). To come, in this
-# order: Debian -> Proxmox on the members, corosync on two links, the members create and join,
-# the QDevice, the NAS's pool and shared datasets, storage attached to Proxmox, SDN's packages,
-# the API tokens for cim and ctm (backplane/docs/cim-plan.md §1, round 2).
+#   1. its prerequisites, as asserts: the members, the qdevice, the storage's NAS; its name and
+#      links (the site's networks), each member's address on each (the cluster role's declare)
+#   2. on the members, read-only: the cluster each is in, from its corosync configuration
+#   3. that against cluster.yml (compare): left for cim cluster plan (CIM_STATE/cluster/
+#      observed.json); a cluster that differs is refused, never re-created, renamed or shrunk
+#   4. no member in a cluster: pvecm create on the first; then each member not in it joins, one
+#      at a time (pvecm add --use_ssh): both skipped by a check run, and never over a member
+#      that has a corosync configuration
+#   5. the site's checks (verify.yml): quorum, the members, the links up
+#
+# To come, in this order: Debian -> Proxmox on the members, the QDevice, the NAS's pool and shared
+# datasets, storage attached to Proxmox, SDN's packages, the API tokens for cim and ctm
+# (backplane/docs/cim-plan.md §1, round 2).
 
 - name: The cluster's prerequisites
   hosts: localhost
@@ -14,6 +23,7 @@
   vars:
     cluster: "{{ lookup('ansible.builtin.file', cluster_file) | from_yaml | default({}, true) }}"
     cluster_members: "{{ cluster.members | default([], true) }}"
+    cluster_links: "{{ cluster.links | default(['compute'], true) }}"
     declared: "{{ groups['all'] | difference(groups['unknown'] | default([])) }}"
   tasks:
     - name: cluster.yml names its members
@@ -57,6 +67,64 @@
         fail_msg: "storage.nas {{ cluster.storage.nas }} is not a nas in hosts.yml"
         quiet: true
       when: (cluster.storage.nas | default('', true) | string | length) > 0
+
+    - name: The cluster declared, its name and links checked; its members a group (cim_cluster)
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: declare
+
+- name: The cluster each member is in
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Its corosync configuration
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: detect
+
+- name: The cluster that runs against cluster.yml
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Compare, leave it for cim cluster plan, refuse a difference
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: compare
+
+- name: Create the cluster, when no member is in one
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  vars:
+    cluster_declared: "{{ hostvars['localhost'].cluster_declared }}"
+    cluster_plan: "{{ hostvars['localhost'].cluster_plan }}"
+  tasks:
+    - name: pvecm create, on the first member
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: create
+      when:
+        - not ansible_check_mode
+        - cluster_plan.create
+        - inventory_hostname == cluster_plan.via
+
+- name: Join the members not in it, one at a time
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  serial: 1
+  vars:
+    cluster_declared: "{{ hostvars['localhost'].cluster_declared }}"
+    cluster_plan: "{{ hostvars['localhost'].cluster_plan }}"
+  tasks:
+    - name: pvecm add, through the first member in it
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: join
+      when:
+        - not ansible_check_mode
+        - inventory_hostname in cluster_plan.join
 
 - name: The site's checks
   ansible.builtin.import_playbook: verify.yml

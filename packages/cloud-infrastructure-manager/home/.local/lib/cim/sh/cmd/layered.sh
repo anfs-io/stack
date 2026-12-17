@@ -100,17 +100,21 @@ cim_plan_hosts() {
   return 0
 }
 
-# The cluster's plan: the members against the last apply's (cim_cluster_plan), then a check run
-# of cluster.yml; a task it says would change, with no line yet, is a ~ line
+# The cluster's plan: a check run of cluster.yml, which looks at the members and leaves what runs
+# (cim_cluster_plan_observed: an existing cluster that matches is no change, one that differs a
+# ~ line per difference); without one (no check run, or a play that left nothing), the members
+# against the last apply's (cim_cluster_plan), and a task the run says would change, with no line
+# yet, a ~ line
 cim_plan_cluster() {
-  local log rc=0 changed=0
+  local log rc=0 changed=0 observed
+  cim_cluster_problem
+  [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$SITE_CLUSTER"): $REPLY"
   cim_ansible_ready
   cim_discover_ensure
-  local -a lines=("${PLAN_LINES[@]+"${PLAN_LINES[@]}"}")
+  local -a lines=("${PLAN_LINES[@]+"${PLAN_LINES[@]}"}") notes=("${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}")
   local a=$PLAN_ADD c=$PLAN_CHANGE d=$PLAN_DESTROY
-  cim_cluster_plan
-  PLAN_LINES=("${lines[@]+"${lines[@]}"}" "${PLAN_LINES[@]+"${PLAN_LINES[@]}"}")
-  PLAN_ADD=$((PLAN_ADD + a)) PLAN_CHANGE=$((PLAN_CHANGE + c)) PLAN_DESTROY=$((PLAN_DESTROY + d))
+  observed="$(cim_cluster_observed_file)"
+  rm -f "$observed"
   if ${CIM_PLAN_RUN:-true}; then
     log="$(cim_log_new plan-cluster)"
     CIM_LOG="$log" CIM_QUIET=true CIM_CHECK=true cim_playbook cluster plan-cluster -e "cluster_file=$SITE_CLUSTER" || rc=$?
@@ -119,11 +123,20 @@ cim_plan_cluster() {
       cim_show_failure "$log"
       anfs_die "the cluster's check run failed: cim cluster verify says what is missing"
     fi
+  fi
+  PLAN_NOTES=()
+  if [[ -f "$observed" ]]; then
+    cim_cluster_plan_observed
+  else
+    cim_cluster_plan
     if (( changed > 0 )) && ! printf '%s\n' "${PLAN_LINES[@]+"${PLAN_LINES[@]}"}" | grep -q '^. cluster cluster '; then
       PLAN_LINES+=("~ cluster cluster $changed task(s) would change")
       PLAN_CHANGE=$((PLAN_CHANGE + 1))
     fi
   fi
+  PLAN_LINES=("${lines[@]+"${lines[@]}"}" "${PLAN_LINES[@]+"${PLAN_LINES[@]}"}")
+  PLAN_NOTES=("${notes[@]+"${notes[@]}"}" "${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}")
+  PLAN_ADD=$((PLAN_ADD + a)) PLAN_CHANGE=$((PLAN_CHANGE + c)) PLAN_DESTROY=$((PLAN_DESTROY + d))
   APPROXIMATE=true
 }
 
@@ -205,9 +218,12 @@ cim_apply_hosts() {
   (( rc == 0 )) || anfs_fail "$rc" "the apply of the hosts failed (cim host list says which; cim host log <host> --failed, what)"
 }
 
-# Apply the cluster: cluster.yml, recorded with its members
+# Apply the cluster: cluster.yml, recorded with its members. The play refuses a cluster that
+# differs from cluster.yml (and never re-creates one), plan or no plan.
 cim_apply_cluster() {
   local rc=0
+  cim_cluster_problem
+  [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$SITE_CLUSTER"): $REPLY"
   cim_ansible_ready
   cim_discover_ensure
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
@@ -402,10 +418,19 @@ cim_verify_layer() {
       cim_discover_ensure
       CIM_RECORD=verify CIM_BECOME="$become" cim_playbook host-verify "verify-hosts-$(cim_limit "$@" | tr , -)" -l "$(cim_limit "$@")" || r=$? ;;
     cluster)
-      # read-only and here: no key needed, so it runs on a site not bootstrapped yet too
-      cim_ansible_require
-      cim_discover_ensure
-      CIM_LOCAL=true cim_playbook verify verify-cluster || r=$?
+      if [[ -n "$(cim_cluster_members)" ]]; then
+        # a cluster: its members' checks too (quorum, the members, the links), through the key
+        cim_cluster_problem
+        [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$SITE_CLUSTER"): $REPLY"
+        cim_ansible_ready
+        cim_discover_ensure
+        cim_playbook verify verify-cluster -e "cluster_file=$SITE_CLUSTER" || r=$?
+      else
+        # read-only and here: no key needed, so it runs on a site not bootstrapped yet too
+        cim_ansible_require
+        cim_discover_ensure
+        CIM_LOCAL=true cim_playbook verify verify-cluster || r=$?
+      fi
       if [[ -f "$SITE_CLUSTER" ]]; then
         if (( r == 0 )); then cim_record_verify cluster cluster passed; else cim_record_verify cluster cluster failed; fi
       fi ;;
@@ -502,6 +527,9 @@ cmd_cluster_show() {
   applied="$REPLY"
   anfs_field cluster cluster
   anfs_field site "$SITE_NAME"
+  anfs_field name "$(cim_yq .name "$SITE_CLUSTER")"
+  # shellcheck disable=SC2046 # one link a word
+  anfs_items links $(cim_cluster_links)
   anfs_field status "$STATUS" "$DETAIL"
   anfs_field detail "$DETAIL"
   cim_detail_next "$NEXT" "$NEXT_WHY"

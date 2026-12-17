@@ -1,0 +1,27 @@
+# On the member the cluster is created on (cluster_plan.via), only when no member is in a cluster
+# (cluster_plan.create): pvecm create with the declared links. Never over an existing one: the
+# command is skipped when the member has a corosync configuration.
+- name: Create the cluster {{ cluster_declared.name }}
+  ansible.builtin.command:
+    argv: "{{ ['pvecm', 'create', cluster_declared.name] + cluster_link_args }}"
+    creates: /etc/corosync/corosync.conf
+  vars:
+    cluster_link_args: >-
+      {{ range(cluster_declared.addrs[inventory_hostname] | length) | map('string') | map('regex_replace', '^', '--link')
+         | zip(cluster_declared.addrs[inventory_hostname]) | flatten }}
+
+# pmxcfs restarts after create (/root/.ssh is read-only until it is back)
+- name: Wait for it to be quorate
+  ansible.builtin.command: pvecm status
+  register: cluster_create_status
+  until: (cluster_create_status.stdout | pvecm_status).quorate
+  retries: "{{ cluster_wait_tries }}"
+  delay: 2
+  changed_when: false
+  failed_when: false
+
+- name: It is
+  ansible.builtin.assert:
+    that: (cluster_create_status.stdout | pvecm_status).name == cluster_declared.name
+    fail_msg: "pvecm create {{ cluster_declared.name }} on {{ inventory_hostname }} did not make it (pvecm status above)"
+    quiet: true

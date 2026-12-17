@@ -1,0 +1,33 @@
+# On each member, read-only: quorate, its name, every declared member in it and no other, each
+# declared link up (corosync-cfgtool -s) to every other member at the declared address (the
+# cluster_verify filter). Every problem is said; the run fails if there is one.
+- name: The cluster's state here
+  ansible.builtin.command: pvecm status
+  register: cluster_v_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Its links
+  ansible.builtin.command: corosync-cfgtool -s
+  register: cluster_v_links
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: The cluster's configuration
+  ansible.builtin.include_tasks: detect.yml
+
+- name: What is wrong, if anything
+  ansible.builtin.set_fact:
+    cluster_v_problems: >-
+      {{ inventory_hostname | cluster_verify(cluster_declared, cluster_v_status.stdout | default(''),
+                                             cluster_v_links.stdout | default(''), cluster_conf) }}
+
+- name: The cluster as {{ inventory_hostname }} sees it
+  ansible.builtin.assert:
+    that: cluster_v_problems | length == 0
+    fail_msg: "{{ cluster_v_problems | join('; ') }}"
+    success_msg: >-
+      {{ inventory_hostname }}: {{ cluster_declared.name }} quorate, {{ cluster_declared.members | length }}
+      member(s), link(s) {{ cluster_declared.links | join(', ') }} up

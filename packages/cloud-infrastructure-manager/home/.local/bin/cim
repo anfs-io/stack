@@ -413,32 +413,42 @@ failure is its STATUS until an apply or a verify passes." \
 
 cli_group cluster "The cluster: one entry, cluster.yml, standing on the hosts
 
-Its members, corosync links, qdevice and storage. Applied only while every host is ok by its
-record (the gate). Taking a member out of cluster.yml is a - plan line, and apply asks."
+Its name, members, corosync links (the site's networks, link0 first: compute, storage), qdevice
+and storage. Applied only while every host is ok by its record (the gate). A cluster that runs
+already is adopted: one that matches cluster.yml is no change, one that differs is shown and
+refused; cim never re-creates, renames or shrinks a cluster by itself."
 cli_cmd "cluster show" "The cluster: its STATUS and NEXT, members, record, playbook
 
 What its fingerprint is made from (cluster.yml, each member's entry in hosts.yml), the members
 its last apply made, its record and the command to run its play by hand." "${_site[@]}" \
-  --detail "cluster:Name site status detail:- next reason:- definition fingerprint members[] applied_members[] record:Record_file facts[fact,at,detail]:Record playbook:By_hand" \
+  --detail "cluster:Name site name:Cluster_name status detail:- next reason:- definition fingerprint members[] links[] applied_members[] record:Record_file facts[fact,at,detail]:Record playbook:By_hand" \
   --example "cim cluster show" \
   --example "cim cluster show --json"
 cli_cmd "cluster plan" "What cluster apply would change
 
-The members against the ones the last apply made (a member taken out is a - line), then a
-check run of cluster.yml (approximate). Says so when the hosts below are not all ok. Changes
-nothing." "${_site[@]}" \
+A check run of cluster.yml, which looks at the members (pvecm's corosync configuration):
+no member in a cluster is + create (then the joins); the declared cluster running, with members
+not in it, a ~ join line each; running as declared, no change (never applied: apply adopts it);
+running otherwise (its name, its members, a link's addresses), a ~ line per difference, which
+apply refuses. Without a check run, the members against the last apply's. Says so when the
+hosts below are not all ok. Changes nothing." "${_site[@]}" \
 --example "cim cluster plan"
 cli_cmd "cluster apply" "Make the cluster so: cluster.yml, behind the gate
 
 Only while every host is ok by its record, else 75 with the hosts that block it and their
 NEXT. The plan first unless -y; with no terminal, a plan with a - line is refused (64) without
--y. Recorded with its members." \
+-y. A cluster that runs already and matches cluster.yml is recorded as it is (adopted); one
+that differs is refused. None yet: pvecm create on the first member, then each other joins,
+one at a time. Recorded with its members." \
   --opt "-y --yes: Do not ask" "${_site[@]}" \
   --example "cim cluster apply"
 cli_cmd "cluster verify" "The site's checks, here and read-only: verify.yml
 
-Every declared host on the LAN, at its target, with its own MAC; no key needed, so it runs on
-a site not bootstrapped yet too. Recorded when the site declares a cluster." "${_site[@]}" \
+Every declared host on the LAN, at its target, with its own MAC (here, no key needed, so it
+runs on a site not bootstrapped yet too); and when cluster.yml names members, on each of them
+through the site's key: quorate, the cluster's name, every member in it and no other, each
+declared link up to every other member (corosync-cfgtool -s). Recorded when the site declares a
+cluster." "${_site[@]}" \
   --example "cim cluster verify"
 
 cli_group network "The network: network.yml's entries, standing on the cluster

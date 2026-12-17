@@ -1,0 +1,57 @@
+# The cluster cluster.yml declares, checked against the site, on localhost: its name, its
+# members (each a node in hosts.yml), its links (the site's networks, in corosync's order: link0
+# first) and each member's address on each link (compute: its target_ip; storage: its storage_ip,
+# the storage network's address with the same last octet, group_vars/storage_network.yml's). Then the members as a group of the
+# run's (cim_cluster), for the plays after it. Needs cluster (cluster.yml as data).
+- name: The cluster's name is one pvecm takes
+  ansible.builtin.assert:
+    that: cluster.name | default('', true) | string is match('^[A-Za-z0-9][A-Za-z0-9-]{0,14}$')
+    fail_msg: >-
+      {{ cluster_file }}: name: {{ cluster.name | default('(none)', true) }} is not a cluster's name:
+      up to 15 letters, digits and -, e.g. name: rws-lab (an existing cluster's, to adopt it)
+    quiet: true
+
+- name: The links are the site's networks, each once
+  ansible.builtin.assert:
+    that:
+      - cluster_links | length > 0 and cluster_links | length <= 8
+      - cluster_links | unique | length == cluster_links | length
+      - cluster_links | difference(['compute', 'storage']) | length == 0
+      - "'storage' not in cluster_links or (hostvars[cluster_members[0]].storage_cidr | default('', true) | length > 0)"
+    fail_msg: >-
+      {{ cluster_file }}: links: {{ cluster_links }}: corosync's links, in order (link0 first), each
+      one of the site's networks once: compute (lan_cidr), storage (storage_cidr, which
+      group_vars/all.yml has to declare)
+    quiet: true
+
+- name: Each member's address on each link
+  ansible.builtin.set_fact:
+    cluster_addrs: >-
+      {{ cluster_addrs | default({}) | combine({item: cluster_links | map('extract', {
+           'compute': hostvars[item].target_ip | default(''),
+           'storage': (hostvars[item].storage_ip | default(hostvars[item].storage_cidr | ansible.utils.ipaddr('network')
+                       | ansible.utils.ipmath(hostvars[item].target_ip | default('0.0.0.0') | split('.') | last | int))
+                       if 'storage' in cluster_links else '')}) | list}) }}
+  loop: "{{ cluster_members }}"
+
+- name: Every member has an address on every link
+  ansible.builtin.assert:
+    that: cluster_addrs[item] | select('match', '^[0-9.]+$') | list | length == cluster_links | length
+    fail_msg: "{{ item }} has no address on every link {{ cluster_links }}: {{ cluster_addrs[item] }} (its target_ip, storage_cidr)"
+    quiet: true
+  loop: "{{ cluster_members }}"
+
+- name: The cluster declared
+  ansible.builtin.set_fact:
+    cluster_declared:
+      name: "{{ cluster.name | string }}"
+      members: "{{ cluster_members }}"
+      links: "{{ cluster_links }}"
+      addrs: "{{ cluster_addrs }}"
+
+- name: The members, for the plays after this one
+  ansible.builtin.add_host:
+    name: "{{ item }}"
+    groups: cim_cluster
+  loop: "{{ cluster_members }}"
+  changed_when: false

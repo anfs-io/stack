@@ -3,8 +3,11 @@
 # `cim device discover` first; cim does when the discovery is old.
 #
 # Checks so far: every declared host is on the network, at its target address, with its own
-# MAC. To come: the cluster quorate on both corosync links, NAS storage on every node, jumbo
-# frames on the storage network, the API token, the KVMs and the boot media.
+# MAC; and with a cluster (cluster_file: cim passes it when cluster.yml names members), on each
+# member: quorate, the cluster's name, every declared member in it and no other, each declared
+# link up to every other member (corosync-cfgtool -s). A check run (cim cluster plan) skips the
+# members' checks: a cluster to be created is not there yet. To come: NAS storage on every node,
+# jumbo frames on the storage network, the API token, the KVMs and the boot media.
 
 - name: Every declared host is where the site says
   hosts: localhost
@@ -33,3 +36,33 @@
         fail_msg: >-
           not at target: {{ verify_rows | rejectattr('ok') | map(attribute='host') | join(', ') }}
         success_msg: every declared host is at its target address, with its own MAC
+
+- name: The cluster cluster.yml declares, when it names members
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster: "{{ lookup('ansible.builtin.file', cluster_file) | from_yaml | default({}, true) }}"
+    cluster_members: "{{ cluster.members | default([], true) }}"
+    cluster_links: "{{ cluster.links | default(['compute'], true) }}"
+  tasks:
+    - name: Its name, links and members' addresses; its members a group (cim_cluster)
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: declare
+      when:
+        - cluster_file is defined
+        - cluster_members | length > 0
+        - hostvars['localhost'].cluster_declared is not defined
+
+- name: The cluster, as each member sees it
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  vars:
+    cluster_declared: "{{ hostvars['localhost'].cluster_declared }}"
+  tasks:
+    - name: Quorum, the members, the links
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: verify
+      when: not ansible_check_mode

@@ -23,7 +23,7 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 |---|---|---|
 | `site.yml` | the site: its name, cim's version, discovery's max age, the tofu backend, the API endpoint | |
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
-| `cluster.yml` | members, corosync links, qdevice, storage | `cluster` (`cim cluster`) |
+| `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, storage | `cluster` (`cim cluster`) |
 | `network.yml` | one entry per top-level key, naming its kind (`router: {kind: vyos, ...}`) | `network` (`cim network`) |
 | `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
@@ -85,7 +85,7 @@ What each layer runs:
 | Layer | plan | apply | verify |
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
-| cluster | the members against the last apply's, `cluster.yml --check --diff` | `cluster.yml` | `verify.yml` |
+| cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's) | `cluster.yml` | `verify.yml` (with members: on each, through the key) |
 | network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
@@ -113,6 +113,28 @@ first, once:
   /root/.ssh/authorized_keys"`.
 
 `cim device adopt` prints both, with the key, and exits 75 for a node that does not take it yet.
+
+**The cluster** is `cluster.yml`: `name` (pvecm's), `members` (nodes in `hosts.yml`) and
+`links`, corosync's links in order (link0 first), each one of the site's networks: `compute` (a
+member's `target_ip`) or `storage` (its `.N` on `storage_cidr`); default `[compute]`. cim checks
+both before any play. The plan's check run reads each member's corosync configuration
+(`/etc/pve/corosync.conf`: the cluster's name, its members, each link's addresses) and compares
+it with `cluster.yml` (left in `~/.local/state/cim/sites/<site>/cluster/observed.json`):
+
+| What runs | `cim cluster plan` | `cim cluster apply` |
+|---|---|---|
+| no member in a cluster | `+ create <name> on <first>, then join <rest>` | `pvecm create` on the first, then `pvecm add --use_ssh` on each other, one at a time |
+| the declared cluster, members not in it | `~ join <member> to <name>` each | those joins |
+| the declared cluster, as declared | no change (never applied: a note that apply adopts it) | records it, changes nothing |
+| anything else: another name, a member it lists that `cluster.yml` does not, a link's address | `~ differs: …` per difference | refused |
+
+cim never re-creates, renames or takes a member out of a running cluster by itself; create and
+join never run on a member that has a corosync configuration. `cim cluster verify` (and the end of
+apply) checks on each member: quorate, the name, every declared member in it and no other, each
+declared link up to every other member at its declared address (`pvecm status`,
+`corosync-cfgtool -s`). Adopting the lab's `rws-lab` (pve1-3 on `mgmt` 10.40.0.0/24 and `ring`
+10.41.0.0/24, link0 on ring): `name: rws-lab`, `members: [pve1, pve2, pve3]`, `links: [storage,
+compute]`.
 
 `cim host update H…` runs `update.yml` (PiKVMs: `pikvm-update`), recorded: a pass is the host's
 UPDATED, a failure its STATUS (NEXT `cim host update H`) until one passes.

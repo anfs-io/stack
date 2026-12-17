@@ -1,0 +1,62 @@
+# On a member that joins (cluster_plan.join), one at a time, through cluster_plan.via, as node2
+# ran the lab's joins (stack/images/proxmox): root's key on it, that key in the via member's root
+# authorized_keys (on Proxmox /etc/pve/priv/authorized_keys, through its link: follow), the via
+# member's host key known, then pvecm add --use_ssh with the declared links. pvecm add can exit 0
+# having failed: the member's corosync configuration listing it is the check.
+- name: The member the others join through
+  ansible.builtin.set_fact:
+    cluster_via: "{{ cluster_plan.via }}"
+    cluster_via_addr: "{{ hostvars[cluster_plan.via].target_ip }}"
+
+- name: Root's key here, for pvecm add's ssh
+  ansible.builtin.command: ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519
+  args:
+    creates: /root/.ssh/id_ed25519
+
+- name: Read it
+  ansible.builtin.slurp:
+    src: /root/.ssh/id_ed25519.pub
+  register: cluster_root_pub
+
+- name: It is root's on {{ cluster_via }}
+  ansible.posix.authorized_key:
+    user: root
+    key: "{{ cluster_root_pub.content | b64decode }}"
+    follow: true
+  delegate_to: "{{ cluster_via }}"
+
+- name: "{{ cluster_via }}'s host key known (pvecm add's ssh-copy-id refuses an unknown one)"
+  ansible.builtin.command: ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@{{ cluster_via_addr }} true
+  changed_when: false
+
+- name: Join {{ cluster_declared.name }} through {{ cluster_via }}
+  ansible.builtin.command:
+    argv: "{{ ['pvecm', 'add', cluster_via_addr] + cluster_link_args + ['--use_ssh'] }}"
+    creates: /etc/corosync/corosync.conf
+  vars:
+    cluster_link_args: >-
+      {{ range(cluster_declared.addrs[inventory_hostname] | length) | map('string') | map('regex_replace', '^', '--link')
+         | zip(cluster_declared.addrs[inventory_hostname]) | flatten }}
+
+- name: Wait for it to be quorate here
+  ansible.builtin.command: pvecm status
+  register: cluster_join_status
+  until: (cluster_join_status.stdout | pvecm_status).quorate
+  retries: "{{ cluster_wait_tries }}"
+  delay: 2
+  changed_when: false
+  failed_when: false
+
+- name: Read the cluster's configuration now
+  ansible.builtin.slurp:
+    src: /etc/pve/corosync.conf
+  register: cluster_joined_conf
+  failed_when: false
+
+- name: It lists this member
+  ansible.builtin.assert:
+    that: >-
+      inventory_hostname in ((cluster_joined_conf.content | default('') | b64decode | corosync_conf).nodes
+                             | default([]) | map(attribute='name') | list)
+    fail_msg: "pvecm add on {{ inventory_hostname }} did not join {{ cluster_declared.name }} (pvecm status above; it can exit 0 having failed)"
+    quiet: true

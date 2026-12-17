@@ -207,7 +207,8 @@ discover() {
 }
 
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
-# and the keys in the agent it sees, then exits with $STUB_RC (default 0)
+# and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
+# leaves $STUB_OBSERVED as what runs on the members, when it is set.
 stub_venv() {
   local bin="$XDG_DATA_HOME/cim/venv/bin"
   mkdir -p "$bin"
@@ -223,6 +224,10 @@ out="$HOME/ansible-run"
   ssh-add -l 2>&1 | sed 's/^/KEY /'
 } > "$out"
 cat "$out" >> "$HOME/ansible-runs"
+# the cluster's check run leaves what runs on the members (the cluster role's compare): STUB_OBSERVED
+if [ -n "${STUB_OBSERVED:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
+  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_OBSERVED" "$CIM_STATE/cluster/observed.json"
+fi
 # a whole run's output, as Ansible prints it (tests/fixtures/ansible-*.txt)
 [ -z "${STUB_OUTPUT:-}" ] || { cat "$STUB_OUTPUT"; exit "${STUB_RC:-0}"; }
 echo "PLAY RECAP stub"
@@ -280,7 +285,7 @@ lan_dns: [172.31.1.1]
 tenant_supernet: 10.0.0.0/16
 YAML
   yq -i '.ip_blocks.routing = [40, 49]' "$d/inventory/group_vars/all.yml"
-  printf 'members: [node2]\nqdevice: bp1\n' > "$d/cluster.yml"
+  printf 'name: sg\nmembers: [node2]\nqdevice: bp1\n' > "$d/cluster.yml"
   cat > "$d/network.yml" <<'YML'
 # the site's network
 router:
@@ -1639,13 +1644,13 @@ SH
 @test "device remove: out of hosts.yml, its record and host key; refused while it is in the cluster" {
   ready_site
   enrolled node3
-  printf 'members: [node2, node3]\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: [node2, node3]\n' > "$SITES/sg/cluster.yml"
   run "$CIM" device remove node3 -y
   [ "$status" -eq 1 ]
   [[ "$output" == *"node3 is a member of the cluster (cluster.yml)"* ]]
   # out of cluster.yml, but still in the cluster the last apply made
   lib 'cim_site sg; cim_record_apply cluster cluster passed x; cim_record_put cluster cluster members "node2 node3"'
-  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: [node2]\n' > "$SITES/sg/cluster.yml"
   run "$CIM" device remove node3 -y
   [ "$status" -eq 1 ]
   [[ "$output" == *"cim cluster apply takes it out first"* ]]
@@ -2703,13 +2708,13 @@ EOF
   stub_venv
   enrolled node2
   ok_record hosts node2
-  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: [node2]\n' > "$SITES/sg/cluster.yml"
   run "$CIM" cluster apply -y
   [ "$status" -eq 0 ]
   grep -q '^members [0-9]* node2$' "$(STATE_SG)/entries/cluster/cluster.state"
   run env -u ANFS_TABLE "$CIM" status --json
   [ "$(echo "$output" | yq -p json '.layers[] | select(.layer == "cluster") | .status')" = ok ]
-  printf 'members: []\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: []\n' > "$SITES/sg/cluster.yml"
   run "$CIM" cluster plan
   [ "$status" -eq 0 ]
   [[ "$output" == *"- cluster"*"remove node2 from the cluster"* && "$output" == *"1 to destroy"* ]]
@@ -3179,12 +3184,200 @@ test_venv() {
   ! grep -rqi 'old name' "$a"
 }
 
-@test "the cluster's play: its prerequisites as asserts, then the site's checks" {
-  local p="$CIM_LIB/ansible/playbooks/cluster.yml"
+@test "the cluster's play: its prerequisites as asserts, the members looked at, create and join guarded, then the site's checks" {
+  local p="$CIM_LIB/ansible/playbooks/cluster.yml" r="$CIM_LIB/ansible/roles/cluster/tasks"
   [ "$(yq '.[0].hosts' "$p")" = localhost ]
   [ "$(yq '[.[0].tasks[] | keys | .[] | select(. == "ansible.builtin.assert")] | length' "$p")" -eq 5 ]
-  [ "$(yq '.[1]["ansible.builtin.import_playbook"]' "$p")" = verify.yml ]
-  ! yq -e '.[0].tasks[] | select(has("ansible.builtin.assert") | not)' "$p" >/dev/null
+  [ "$(yq '.[0].tasks[-1]["ansible.builtin.include_role"].tasks_from' "$p")" = declare ]
+  [ "$(yq '.[-1]["ansible.builtin.import_playbook"]' "$p")" = verify.yml ]
+  [ "$(yq '.[1].hosts' "$p")" = cim_cluster ]
+  [ "$(yq '.[1].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = detect ]
+  [ "$(yq '.[2].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = compare ]
+  # create and join: never in a check run, create only when no member is in a cluster, join one at a time
+  [ "$(yq '.[3].tasks[0].when | contains(["not ansible_check_mode", "cluster_plan.create"])' "$p")" = true ]
+  [ "$(yq '.[4].serial' "$p")" = 1 ]
+  [ "$(yq '.[4].tasks[0].when | contains(["not ansible_check_mode"])' "$p")" = true ]
+  # never over an existing cluster: pvecm create and add only where there is no corosync configuration
+  [ "$(yq '.[] | select(.name == "Create the cluster {{ cluster_declared.name }}") | .["ansible.builtin.command"].creates' "$r/create.yml")" = /etc/corosync/corosync.conf ]
+  [ "$(yq '.[] | select(.["ansible.builtin.command"].argv // "" | test("pvecm.*add")) | .["ansible.builtin.command"].creates' "$r/join.yml")" = /etc/corosync/corosync.conf ]
+  # root's authorized_keys on Proxmox is a link into /etc/pve: followed, never replaced
+  [ "$(yq '.[] | select(has("ansible.posix.authorized_key")) | .["ansible.posix.authorized_key"].follow' "$r/join.yml")" = true ]
+  # a difference is refused for real, reported in a check run
+  [ "$(yq '.[] | select(.name == "Refuse a cluster that differs from cluster.yml") | .when' "$r/compare.yml")" = "not ansible_check_mode" ]
+  # verify.yml: the members' checks, skipped by a check run
+  [ "$(yq '.[-1].hosts' "$CIM_LIB/ansible/playbooks/verify.yml")" = cim_cluster ]
+  [ "$(yq '.[-1].tasks[0].when' "$CIM_LIB/ansible/playbooks/verify.yml")" = "not ansible_check_mode" ]
+}
+
+# The cluster role's filters, run by python3 alone (no Ansible): <python statements>, with c the
+# module and the fixtures read: CONF (corosync.conf), STATUS (pvecm status), LINKS (corosync-cfgtool -s),
+# D (rws-lab as declared: pve1-3, links [storage, compute])
+corosync_py() {
+  run python3 -B -c "
+import sys, json
+sys.path.insert(0, '$CIM_LIB/ansible/roles/cluster/filter_plugins')
+import corosync as c
+F = '$BATS_TEST_DIRNAME/fixtures/'
+CONF = open(F + 'corosync-rws-lab.conf').read()
+STATUS = open(F + 'quorum-status-rws-lab.txt').read()
+LINKS = open(F + 'corosync-cfgtool-rws-lab.txt').read()
+D = {'name': 'rws-lab', 'members': ['pve1', 'pve2', 'pve3'], 'links': ['storage', 'compute'],
+     'addrs': {'pve%d' % i: ['10.41.0.1%d' % i, '10.40.0.1%d' % i] for i in (1, 2, 3)}}
+P = c.corosync_conf(CONF)
+$1"
+}
+
+@test "the cluster role's filters read corosync.conf, pvecm status and corosync-cfgtool -s" {
+  corosync_py 'print(json.dumps(P))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p json -o json -I0 '.' <<< "$output")" = '{"name":"rws-lab","version":3,"nodes":[{"name":"pve1","nodeid":1,"addrs":["10.41.0.11","10.40.0.11"]},{"name":"pve2","nodeid":2,"addrs":["10.41.0.12","10.40.0.12"]},{"name":"pve3","nodeid":3,"addrs":["10.41.0.13","10.40.0.13"]}]}' ]
+  corosync_py 'print(json.dumps(c.pvecm_status(STATUS)), json.dumps(c.corosync_conf("")))'
+  [ "$output" = '{"name": "rws-lab", "quorate": true, "nodes": 3, "expected": 3} {}' ]
+  corosync_py 'print(json.dumps(c.corosync_links(LINKS), sort_keys=True))'
+  [ "$output" = '{"links": {"0": {"addr": "10.41.0.11", "nodes": {"2": "connected", "3": "connected"}}, "1": {"addr": "10.40.0.11", "nodes": {"2": "connected", "3": "connected"}}}, "nodeid": 1}' ]
+}
+
+@test "the cluster role's compare: rws-lab as declared matches; none is create; a new member joins; a difference is said" {
+  corosync_py 'r = c.cluster_compare({m: P for m in D["members"]}, D); print(r["state"], r["create"], r["join"], r["differences"])'
+  [ "$output" = "matches False [] []" ]
+  # no member in a cluster: create on the first, the rest join
+  corosync_py 'r = c.cluster_compare({}, D); print(r["state"], r["create"], r["via"], r["join"])'
+  [ "$output" = "none True pve1 ['pve2', 'pve3']" ]
+  # a fourth member, in no cluster yet: it joins, through the first in it
+  corosync_py 'd = dict(D, members=D["members"] + ["pve4"], addrs=dict(D["addrs"], pve4=["10.41.0.14", "10.40.0.14"]))
+r = c.cluster_compare({"pve2": P}, d); print(r["state"], r["join"], r["via"])'
+  [ "$output" = "join ['pve4'] pve1" ]
+  # another name, the links the other way round, a member not declared: each said
+  corosync_py 'd = dict(D, name="lab", members=["pve1", "pve2"], links=["compute", "storage"],
+                addrs={m: list(reversed(a)) for m, a in D["addrs"].items()})
+r = c.cluster_compare({m: P for m in d["members"]}, d); print(r["state"]); print("\n".join(r["differences"]))'
+  [ "${lines[0]}" = differs ]
+  [ "${lines[1]}" = "the cluster that runs is named rws-lab, cluster.yml says lab (cim never re-creates or renames a cluster)" ]
+  [[ "$output" == *"pve3 is in the cluster, and not in cluster.yml's members (cim never takes one out by itself)"* ]]
+  [[ "$output" == *"pve1's link0 (compute) is 10.41.0.11, cluster.yml says 10.40.0.11"* ]]
+  # members in two clusters
+  corosync_py 'q = dict(P, name="other"); r = c.cluster_compare({"pve1": P, "pve2": q}, D); print(r["state"], r["differences"][0])'
+  [ "$output" = "differs the members are in different clusters: pve1 in rws-lab, pve2 in other" ]
+}
+
+@test "the cluster role's verify: quorate, its members, each link up to every other member at its address" {
+  corosync_py 'print(c.cluster_verify("pve1", D, STATUS, LINKS, P))'
+  [ "$output" = "[]" ]
+  corosync_py 'print("\n".join(c.cluster_verify("pve1", D, STATUS.replace("Quorate:          Yes", "Quorate:          No").replace("Nodes:            3", "Nodes:            2"),
+                                       LINKS.replace("3:	connected", "3:	disconnected", 1), P)))'
+  [ "${lines[0]}" = "pve1: the cluster is not quorate" ]
+  [ "${lines[1]}" = "pve1 sees 2 member(s) in it, cluster.yml declares 3" ]
+  [ "${lines[2]}" = "pve1: link0 (storage) to nodeid 3 is disconnected" ]
+  corosync_py 'print("\n".join(c.cluster_verify("pve1", dict(D, links=["storage", "compute", "compute"]), STATUS, LINKS.split("LINK ID 1")[0], P)))'
+  [ "${lines[0]}" = "pve1: link1 (compute) is not up (corosync-cfgtool -s)" ]
+  corosync_py 'print(c.cluster_verify("pve1", D, "", "", {}))'
+  [ "$output" = "['pve1 is in no cluster (pvecm status)']" ]
+}
+
+# cluster.yml's rws-lab on SG: name, members node2 and node3, links [storage, compute]; both hosts ok
+rws_site() {
+  layered_site
+  discover
+  stub_venv
+  enrolled node2 node3
+  ok_record hosts node2
+  ok_record hosts node3
+  printf 'name: rws-lab\nmembers: [node2, node3]\nlinks: [storage, compute]\n' > "$SITES/sg/cluster.yml"
+}
+
+# What the cluster's check run leaves: <json>
+observed() {
+  printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/observed.json"
+  export STUB_OBSERVED="$BATS_TEST_TMPDIR/observed.json"
+}
+
+@test "cluster plan from what runs: rws-lab as declared is no change, and apply adopts it; a difference is a ~ line apply refuses" {
+  rws_site
+  observed '{"state": "matches", "name": "rws-lab", "create": false, "join": [], "via": "node2", "differences": []}'
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"No changes."* && "$output" == *"Plan: 0 to create, 0 to change, 0 to destroy."* ]]
+  [[ "$output" == *"rws-lab runs as cluster.yml declares it: cim cluster apply adopts it (records it, changes nothing)"* ]]
+  grep -qx "ARG cluster_file=$SITES/sg/cluster.yml" "$HOME/ansible-run"
+  grep -qx 'ARG --check' "$HOME/ansible-run"
+  # apply: the play, recorded; then the plan is quiet
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^members [0-9]* node2 node3$' "$(STATE_SG)/entries/cluster/cluster.state"
+  run "$CIM" cluster plan
+  [[ "$output" == *"No changes."* && "$output" != *"adopts it"* ]]
+  # differs: a line per difference, a note that apply refuses it
+  observed '{"state": "differs", "name": "rws-lab", "create": false, "join": [], "via": "node2",
+             "differences": ["the cluster that runs is named lab, cluster.yml says rws-lab (cim never re-creates or renames a cluster)", "node3'"'"'s link0 (storage) is 172.31.2.99, cluster.yml says 172.31.2.103"]}'
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ]
+  plan_lines
+  [ "${#PL[@]}" -eq 2 ]
+  [[ "${PL[0]}" == "~ cluster"*"differs: the cluster that runs is named lab, cluster.yml says rws-lab"* ]]
+  [[ "${PL[1]}" == "~ cluster"*"differs: node3's link0 (storage) is 172.31.2.99"* ]]
+  [[ "$output" == *"0 to create, 2 to change, 0 to destroy"* && "$output" == *"apply refuses it, and cim never re-creates"* ]]
+  # none: create on the first, then the joins; join: a line per member
+  observed '{"state": "none", "name": "rws-lab", "create": true, "join": ["node3"], "via": "node2", "differences": []}'
+  run "$CIM" cluster plan
+  plan_lines
+  [[ "${PL[0]}" == "+ cluster"*"create rws-lab on node2, then join node3" ]]
+  observed '{"state": "join", "name": "rws-lab", "create": false, "join": ["node3"], "via": "node2", "differences": []}'
+  run "$CIM" cluster plan
+  plan_lines
+  [[ "${PL[0]}" == "~ cluster"*"join node3 to rws-lab (through node2)" ]]
+  # an old one is never read: a run that leaves none is the record's plan
+  unset STUB_OBSERVED
+  run "$CIM" cluster plan
+  [[ "$output" == *"No changes."* ]]
+  [ ! -e "$(STATE_SG)/cluster/observed.json" ]
+}
+
+@test "cluster.yml is checked first: its name, and its links the site's networks, each once" {
+  rws_site
+  rm -f "$HOME/ansible-run"
+  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"name: (none) is not a cluster's name"* ]]
+  printf 'name: rws-lab-is-much-too-long\nmembers: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster apply -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is not a cluster's name"* ]]
+  printf 'name: rws-lab\nmembers: [node2]\nlinks: [ring]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"links: ring is not one of the site's networks: compute (lan_cidr), storage (storage_cidr)"* ]]
+  printf 'name: rws-lab\nmembers: [node2]\nlinks: [compute, compute]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"links: compute twice"* ]]
+  printf 'name: rws-lab\nmembers: [node2]\nlinks: compute\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster plan
+  [[ "$output" == *"links: a list of the site's networks"* ]]
+  yq -i 'del(.storage_cidr)' "$SITES/sg/inventory/group_vars/all.yml"
+  printf 'name: rws-lab\nmembers: [node2]\nlinks: [storage, compute]\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"links: storage, and the site has no storage network"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  # no members yet: nothing to check
+  printf 'members: []\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster show
+  [ "$status" -eq 0 ]
+}
+
+@test "cluster verify: with members, through the key with cluster.yml; with none, here and keyless" {
+  rws_site
+  run "$CIM" cluster verify
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q 'playbooks/verify.yml' "$HOME/ansible-run"
+  grep -qx "ARG cluster_file=$SITES/sg/cluster.yml" "$HOME/ansible-run"
+  grep -q '^KEY 256 SHA256:' "$HOME/ansible-run"
+  run "$CIM" cluster show
+  [[ "$output" == *"Cluster name:"*"rws-lab"* && "$output" == *"storage"*"compute"* ]]
+  printf 'members: []\n' > "$SITES/sg/cluster.yml"
+  run "$CIM" cluster verify
+  [ "$status" -eq 0 ]
+  ! grep -q 'cluster_file=' "$HOME/ansible-run"
+  ! grep -q '^KEY 256 SHA256:' "$HOME/ansible-run"
 }
 
 @test "the cluster's play runs: its asserts pass for members at their targets, and say which is not" {
@@ -3197,25 +3390,41 @@ test_venv() {
   discover
   yq -i '.all.hosts.node2.target_ip = "172.31.1.41" | .all.hosts.nas1.target_ip = "172.31.1.161" | .all.hosts.node3.target_ip = "172.31.1.14" | .all.hosts.node1.target_ip = "172.31.1.47" | .all.hosts.node1.mac_address = "6A:00:11:22:33:44"' "$SITES/sg/inventory/hosts.yml"
   discover
-  printf 'members: [node2, node3]\nqdevice: kvm1\nstorage: {nas: nas1}\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: [node2, node3]\nqdevice: kvm1\nstorage: {nas: nas1}\n' > "$SITES/sg/cluster.yml"
   export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1
   local -a argv=("$venv/bin/ansible-playbook" -i "$SITES/sg/inventory" -i "$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
     "$ans/playbooks/cluster.yml" -e "cluster_file=$SITES/sg/cluster.yml")
-  run "${argv[@]}"
+  # the members here, as this machine (no ssh, no sudo), in a check run: none is in a cluster, so
+  # the compare says create, and leaves it for the plan; the members' checks are skipped
+  export CIM_STATE="$XDG_STATE_HOME/cim/sites/sg"
+  run "${argv[@]}" --check --diff -e ansible_connection=local -e ansible_become=false -e "ansible_python_interpreter=$(command -v python3)"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"every declared host is at its target address"* ]]
-  run "${argv[@]}" --check --diff
-  [ "$status" -eq 0 ]
-  printf 'members: [node2, nas1]\n' > "$SITES/sg/cluster.yml"
+  [[ "$output" == *"no member is in a cluster: sg is to be created on node2, then node3 join it"* ]]
+  [ "$(yq -p json -o json -I0 '[.state, .create, .via, .join]' "$CIM_STATE/cluster/observed.json")" = '["none",true,"node2",["node3"]]' ]
+  # the links, and each member's address on them (storage: its .N on storage_cidr)
+  printf 'name: sg\nmembers: [node2, node3]\nlinks: [storage, compute]\n' > "$SITES/sg/cluster.yml"
+  run "${argv[@]}" --check -e ansible_connection=local -e ansible_become=false -e "ansible_python_interpreter=$(command -v python3)" -v
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"172.31.2.41"*"172.31.1.41"* ]]
+  printf 'name: sg\nmembers: [node2]\nlinks: [ring]\n' > "$SITES/sg/cluster.yml"
+  run "${argv[@]}" --check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"each one of the site's networks once"* ]]
+  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  run "${argv[@]}" --check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"is not a cluster's name"* ]]
+  printf 'name: sg\nmembers: [node2, nas1]\n' > "$SITES/sg/cluster.yml"
   run "${argv[@]}"
   [ "$status" -ne 0 ]
   [[ "$output" == *"nas1 is not a node in hosts.yml"* ]]
-  printf 'members: [node2]\nqdevice: node2\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: [node2]\nqdevice: node2\n' > "$SITES/sg/cluster.yml"
   run "${argv[@]}"
   [ "$status" -ne 0 ]
   [[ "$output" == *"qdevice node2 is not a host in hosts.yml, or is a member"* ]]
   yq -i '.all.hosts.node2.target_ip = "172.31.1.102"' "$SITES/sg/inventory/hosts.yml"
-  printf 'members: [node2]\n' > "$SITES/sg/cluster.yml"
+  printf 'name: sg\nmembers: [node2]\n' > "$SITES/sg/cluster.yml"
   run "${argv[@]}"
   [ "$status" -ne 0 ]
   [[ "$output" == *"node2 is at 172.31.1.41"* ]]

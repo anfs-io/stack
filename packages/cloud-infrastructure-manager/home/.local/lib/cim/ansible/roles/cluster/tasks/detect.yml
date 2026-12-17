@@ -1,0 +1,21 @@
+# On each member: the cluster it is in, if any, from its corosync configuration (the cluster's
+# copy in /etc/pve, else the local one when pmxcfs is not up). Read-only; check runs read it too.
+- name: The cluster's configuration on this member
+  ansible.builtin.slurp:
+    src: /etc/pve/corosync.conf
+  register: cluster_conf_pve
+  failed_when: false
+
+- name: Else the local copy
+  ansible.builtin.slurp:
+    src: /etc/corosync/corosync.conf
+  register: cluster_conf_local
+  failed_when: false
+  when: cluster_conf_pve.content is not defined
+
+- name: Note it
+  ansible.builtin.set_fact:
+    cluster_conf: >-
+      {{ (cluster_conf_pve.content | b64decode | corosync_conf) if cluster_conf_pve.content is defined
+         else ((cluster_conf_local.content | b64decode | corosync_conf) if cluster_conf_local.content | default('') | length > 0
+         else {}) }}

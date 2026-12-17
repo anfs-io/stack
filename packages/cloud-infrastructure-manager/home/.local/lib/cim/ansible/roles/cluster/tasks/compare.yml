@@ -1,0 +1,45 @@
+# On localhost, after detect.yml on the members: the cluster that runs against the one declared
+# (the cluster_compare filter), left for cim cluster plan in cluster_observed_file, said, and
+# refused when they differ: cim never re-creates, renames or takes a member out of a cluster by
+# itself. A check run (cim cluster plan) reports and passes.
+- name: The cluster that runs against cluster.yml
+  ansible.builtin.set_fact:
+    cluster_plan: >-
+      {{ dict(cluster_declared.members | zip(cluster_declared.members | map('extract', hostvars, 'cluster_conf')))
+         | cluster_compare(cluster_declared) }}
+
+- name: Leave it for cim cluster plan
+  when: lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
+  check_mode: false
+  block:
+    - name: Its directory
+      ansible.builtin.file:
+        path: "{{ cluster_observed_file | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: What was found
+      ansible.builtin.copy:
+        dest: "{{ cluster_observed_file }}"
+        content: "{{ cluster_plan | to_nice_json }}\n"
+        mode: "0644"
+      changed_when: false
+
+- name: Say it
+  ansible.builtin.debug:
+    msg: >-
+      {{ {'none': 'no member is in a cluster: ' ~ cluster_plan.name ~ ' is to be created on ' ~ cluster_plan.via
+                  ~ (', then ' ~ cluster_plan.join | join(', ') ~ ' join it' if cluster_plan.join else ''),
+          'join': cluster_plan.name ~ ' runs as declared; to join it: ' ~ cluster_plan.join | join(', '),
+          'matches': cluster_plan.name ~ ' runs as cluster.yml declares it',
+          'differs': 'the cluster that runs differs from cluster.yml: ' ~ cluster_plan.differences | join('; ')}[cluster_plan.state] }}
+
+- name: Refuse a cluster that differs from cluster.yml
+  ansible.builtin.assert:
+    that: cluster_plan.state != 'differs'
+    fail_msg: >-
+      the cluster that runs differs from {{ cluster_file }}: {{ cluster_plan.differences | join('; ') }}.
+      cim never re-creates, renames or takes a member out of a cluster by itself: make cluster.yml
+      say what runs, or change the cluster by hand (pvecm), then cim cluster plan
+    quiet: true
+  when: not ansible_check_mode

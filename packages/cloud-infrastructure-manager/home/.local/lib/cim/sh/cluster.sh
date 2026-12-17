@@ -1,14 +1,99 @@
 # cim: the cluster, the cluster layer's one entry (cim cluster), declared in
-# cluster.yml: its members (hosts), its corosync links, its qdevice, its storage. Its fingerprint
-# is cluster.yml and each member's entry in hosts.yml; its record (layers.sh) keeps the members
-# its last apply made, so taking one out is a plan line, never a side effect. Sourced by cim.sh;
-# functions only.
+# cluster.yml: its name, its members (hosts), its corosync links (the site's networks), its
+# qdevice, its storage. Its fingerprint is cluster.yml and each member's entry in hosts.yml; its
+# record (layers.sh) keeps the members its last apply made, so taking one out is a plan line,
+# never a side effect. The plan's check run of cluster.yml looks at the members and leaves what
+# runs in $SITE_STATE/cluster/observed.json (the cluster role's compare): with it, the plan is
+# the cluster that runs against cluster.yml (an existing cluster that matches is no change: apply
+# adopts it); without it (no check run), the members against the last apply's. Sourced by
+# cim.sh; functions only.
 
 # The members cluster.yml declares, one per line
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_cluster_members() {
   [[ -f "$SITE_CLUSTER" ]] || return 0
   yq -r '(.members // [])[]' "$SITE_CLUSTER" 2>/dev/null || true
+}
+
+# cluster.yml's links, in corosync's order (link0 first), one per line: compute when it names none
+cim_cluster_links() {
+  [[ -f "$SITE_CLUSTER" ]] || return 0
+  yq -r '(.links // ["compute"])[]' "$SITE_CLUSTER" 2>/dev/null || true
+}
+
+# What is wrong with cluster.yml, into REPLY ("" when nothing): it reads, and once it names
+# members, its name is one pvecm takes and its links are the site's networks, each once (storage
+# only where group_vars/all.yml has a storage_cidr). The play checks the same before it runs.
+cim_cluster_problem() {
+  local name link n=0 seen=" "
+  REPLY=""
+  [[ -f "$SITE_CLUSTER" ]] || return 0
+  yq '.' "$SITE_CLUSTER" >/dev/null 2>&1 || { REPLY="it does not read as YAML"; return 0; }
+  [[ -n "$(cim_cluster_members)" ]] || return 0
+  name="$(cim_yq .name "$SITE_CLUSTER")"
+  if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,14}$ ]]; then
+    REPLY="name: ${name:-(none)} is not a cluster's name: up to 15 letters, digits and -, e.g. name: rws-lab (an existing cluster's, to adopt it)"
+    return 0
+  fi
+  [[ "$(yq '.links // [] | tag' "$SITE_CLUSTER")" == '!!seq' ]] || { REPLY="links: a list of the site's networks, e.g. links: [storage, compute]"; return 0; }
+  while IFS= read -r link; do
+    n=$((n + 1))
+    case "$link" in
+      compute) ;;
+      storage)
+        [[ -n "$(cim_yq .storage_cidr "$SITE_INV/group_vars/all.yml")" ]] \
+          || { REPLY="links: storage, and the site has no storage network (storage_cidr in group_vars/all.yml)"; return 0; } ;;
+      *) REPLY="links: $link is not one of the site's networks: compute (lan_cidr), storage (storage_cidr)"; return 0 ;;
+    esac
+    [[ "$seen" != *" $link "* ]] || { REPLY="links: $link twice (each network is one link)"; return 0; }
+    seen+="$link "
+  done < <(cim_cluster_links)
+  (( n <= 8 )) || REPLY="links: $n of them, corosync takes 8"
+}
+
+# What the last check run found on the members (the cluster role's compare), "" when none
+cim_cluster_observed_file() {
+  printf '%s\n' "$SITE_STATE/cluster/observed.json"
+}
+
+# The plan from what runs (cim_cluster_observed_file): PLAN_LINES and the counts, as
+# cim_cluster_plan's, and PLAN_NOTES. none: + create (then the joins); join: ~ a line per member
+# to join; differs: ~ a line per difference, which apply refuses; matches: nothing (a cluster
+# that runs as declared, never applied: apply adopts it, recording it)
+cim_cluster_plan_observed() {
+  local f state name via m d joins
+  f="$(cim_cluster_observed_file)"
+  PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
+  state="$(yq -p=json -r '.state // ""' "$f")"
+  name="$(yq -p=json -r '.name // ""' "$f")"
+  via="$(yq -p=json -r '.via // ""' "$f")"
+  joins="$(yq -p=json -r '(.join // [])[]' "$f" | paste -sd, - | sed 's/,/, /g')"
+  case "$state" in
+    none)
+      PLAN_LINES+=("+ cluster cluster create $name on $via${joins:+, then join $joins}")
+      PLAN_ADD=1 ;;
+    join)
+      while IFS= read -r m; do
+        [[ -n "$m" ]] || continue
+        PLAN_LINES+=("~ cluster cluster join $m to $name (through $via)")
+        PLAN_CHANGE=$((PLAN_CHANGE + 1))
+      done < <(yq -p=json -r '(.join // [])[]' "$f") ;;
+    differs)
+      while IFS= read -r d; do
+        [[ -n "$d" ]] || continue
+        PLAN_LINES+=("~ cluster cluster differs: $d")
+        PLAN_CHANGE=$((PLAN_CHANGE + 1))
+      done < <(yq -p=json -r '(.differences // [])[]' "$f")
+      PLAN_NOTES+=("the cluster that runs differs from cluster.yml: apply refuses it, and cim never re-creates, renames or takes a member out of a cluster by itself; make cluster.yml say what runs, or change the cluster by hand (pvecm)") ;;
+    matches)
+      cim_record_get cluster cluster applied
+      if [[ -z "$REPLY" ]]; then
+        PLAN_NOTES+=("$name runs as cluster.yml declares it: cim cluster apply adopts it (records it, changes nothing)")
+      elif [[ "${REPLY#* }" != "$(cim_cluster_fp)" ]]; then
+        PLAN_NOTES+=("$name runs as cluster.yml declares it; cluster.yml or a member's entry changed since its last apply: cim cluster apply records it")
+      fi ;;
+    *) anfs_die "$(anfs_display "$f") does not say what runs (state: ${state:-none}): cim cluster plan again" ;;
+  esac
 }
 
 # The cluster's fingerprint: cluster.yml as data (not its comments), and each member's entry
