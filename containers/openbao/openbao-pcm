@@ -1,0 +1,265 @@
+#!/bin/sh
+# openbao-pcm — what the openbao definition's containers run (busybox sh, OpenBao's image):
+#
+#   openbao-pcm server          the server: the state made on the first start, the listener's
+#                               certificate, then `bao server` with the audit log rotated daily
+#                               and the certificate reissued before it expires (SIGHUP)
+#   openbao-pcm snapshots       the sidecar: a Raft snapshot into /openbao/snapshots when the
+#                               newest is OPENBAO_SNAPSHOT_HOURS old, the newest
+#                               OPENBAO_SNAPSHOT_KEEP kept
+#   openbao-pcm snapshot        one snapshot now (the sidecar's token)
+#   openbao-pcm drill [<file>]  the restore drill: a fresh OpenBao (storage in /tmp) restores the
+#                               snapshot (default: the newest), unseals with the seal key, and the
+#                               pcm-root token reads the canary self-init wrote. Run it in a new
+#                               container: pcm run openbao -s snapshots -- drill
+#
+# The state, made once on the first start into /openbao/state (0700, each file 0600):
+#   seal.key        the static seal's key, 32 random bytes in hex
+#   root-token      the ID of pcm-root (policy root), which self-init creates
+#   snapshot-token  the ID of pcm-snapshots (policy snapshot), the sidecar's
+#   tls/            ca.pem (OpenBao's PKI root, 0644), server.pem, server-key.pem, sans, expires
+# No value is ever printed: tokens go to bao through BAO_TOKEN, never an argument.
+set -eu
+
+# OPENBAO_PCM_ROOT: a prefix for every path, for the tests alone (tests/openbao-pcm.bats)
+R="${OPENBAO_PCM_ROOT:-}"
+STATE=$R/openbao/state
+TLS=$STATE/tls
+RAFT=$R/openbao/raft
+AUDIT=$R/openbao/audit
+SNAPS=$R/openbao/snapshots
+RUN=$R/openbao/run
+CONFIG=$R/openbao/config
+export BAO_ADDR="${BAO_ADDR:-unix://$RUN/bao.sock}"
+
+log() { echo "openbao-pcm: $*" >&2; }
+die() { log "$*"; exit 1; }
+
+# 32 random bytes in hex, into $1 (0600), unless it has a value
+make_secret() {
+  [ -s "$1" ] && return 0
+  head -c 32 /dev/urandom | od -An -vtx1 | tr -d ' \n' > "$1.part"
+  mv "$1.part" "$1"
+  log "made $1 (0600)"
+}
+
+# Whether the Raft storage holds data
+initialized() {
+  [ -n "$(ls -A "$RAFT" 2>/dev/null)" ]
+}
+
+# Wait until the server at BAO_ADDR is unsealed and token $1 is valid (self-init done), up to $2 s
+wait_ready() {
+  i=0
+  while [ "$i" -lt "$2" ]; do
+    if bao status >/dev/null 2>&1 && BAO_TOKEN="$1" bao token lookup >/dev/null 2>&1; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  return 1
+}
+
+# The listener's names: localhost, 127.0.0.1 and OPENBAO_TLS_SANS, comma-separated
+tls_sans() {
+  echo "localhost,127.0.0.1${OPENBAO_TLS_SANS:+,$OPENBAO_TLS_SANS}" | tr -d ' '
+}
+
+# Whether the certificate is missing, names other SANs, or expires within 30 days
+cert_due() {
+  [ -s "$TLS/server.pem" ] && [ -s "$TLS/server-key.pem" ] && [ -s "$TLS/expires" ] || return 0
+  [ "$(cat "$TLS/sans" 2>/dev/null)" = "$(tls_sans)" ] || return 0
+  [ $(( $(cat "$TLS/expires") - $(date +%s) )) -lt 2592000 ]
+}
+
+# A JSON string field of bao's pretty output on stdin, its \n made newlines (PEM and tokens hold
+# no other escapes)
+json_str() {
+  printf '%b\n' "$(sed -n "s/^ *\"$1\": \"\(.*\)\",\{0,1\}\$/\1/p" | head -n 1)"
+}
+
+# Issue the listener's certificate from OpenBao's PKI (pki/roles/listener, a year), as pcm-root
+issue_cert() {
+  names="" ips=""
+  for s in $(tls_sans | tr ',' ' '); do
+    if echo "$s" | grep -qE '^[0-9.]+$|:'; then ips="${ips:+$ips,}$s"; else names="${names:+$names,}$s"; fi
+  done
+  out=$(BAO_TOKEN="$(cat "$STATE/root-token")" bao write -format=json pki/issue/listener \
+    common_name=openbao alt_names="$names" ip_sans="$ips" ttl=8760h) || { log "issuing the listener's certificate failed"; return 1; }
+  printf '%s\n' "$out" | json_str certificate > "$TLS/server.pem.part"
+  printf '%s\n' "$out" | json_str private_key > "$TLS/server-key.pem.part"
+  printf '%s\n' "$out" | json_str issuing_ca > "$TLS/ca.pem.part"
+  expires=$(printf '%s\n' "$out" | sed -n 's/^ *"expiration": \([0-9]*\).*/\1/p' | head -n 1)
+  unset out
+  grep -q 'BEGIN CERTIFICATE' "$TLS/server.pem.part" && grep -q 'PRIVATE KEY' "$TLS/server-key.pem.part" && [ -n "$expires" ] ||
+    { rm -f "$TLS"/*.part; log "the PKI's answer had no certificate"; return 1; }
+  chmod 644 "$TLS/ca.pem.part"
+  mv "$TLS/server-key.pem.part" "$TLS/server-key.pem"
+  mv "$TLS/server.pem.part" "$TLS/server.pem"
+  mv "$TLS/ca.pem.part" "$TLS/ca.pem"
+  echo "$expires" > "$TLS/expires"
+  tls_sans > "$TLS/sans"
+  log "the listener's certificate issued for $(tls_sans), until $(date -u -d "@$expires" +%Y-%m-%d 2>/dev/null || echo "$expires")"
+}
+
+# The server's housekeeping while server $1 runs: the certificate reissued when due (at the
+# start too: OPENBAO_TLS_SANS changed) and reloaded (SIGHUP); every 5 minutes after, that and
+# the audit log rotated at midnight UTC (renamed, then SIGHUP reopens it;
+# OPENBAO_AUDIT_KEEP_DAYS kept)
+housekeeping() {
+  day=$(date -u +%Y-%m-%d)
+  wait_ready "$(cat "$STATE/root-token" 2>/dev/null)" 180 || log "not ready after 180 s: the certificate is checked again in 5 minutes"
+  while :; do
+    kill -0 "$1" 2>/dev/null || return 0
+    today=$(date -u +%Y-%m-%d)
+    if [ "$today" != "$day" ]; then
+      if [ -s "$AUDIT/audit.log" ]; then
+        mv "$AUDIT/audit.log" "$AUDIT/audit-$day.log"
+        kill -HUP "$1"
+      fi
+      find "$AUDIT" -name 'audit-*.log' -mtime +"${OPENBAO_AUDIT_KEEP_DAYS:-30}" -exec rm -f {} \;
+      day=$today
+    fi
+    if cert_due && issue_cert; then kill -HUP "$1"; fi
+    sleep 300
+  done
+}
+
+server() {
+  umask 077
+  mkdir -p "$STATE" "$TLS" "$AUDIT" "$RUN" "$RAFT"
+  chmod 700 "$STATE" "$TLS" "$AUDIT" "$RUN" "$RAFT"
+  if initialized; then
+    [ -s "$STATE/seal.key" ] || die "$RAFT holds data but $STATE/seal.key is missing: put the key's copy back (README.md, \"The seal key\"); a new key cannot unseal it"
+    [ -s "$STATE/root-token" ] || log "$STATE/root-token is missing: pcm-root's ID is lost (README.md, \"A lost token\")"
+    [ -s "$STATE/snapshot-token" ] || log "$STATE/snapshot-token is missing: the sidecar cannot snapshot (README.md, \"A lost token\")"
+  else
+    make_secret "$STATE/seal.key"
+    make_secret "$STATE/root-token"
+    make_secret "$STATE/snapshot-token"
+  fi
+  rm -f "$RUN/bao.sock"
+
+  # No certificate yet (the first start): OpenBao on its socket and loopback alone
+  # (bootstrap.hcl), self-init done, the
+  # certificate issued from its PKI, stopped; then with the TLS listener
+  if [ ! -s "$TLS/server.pem" ] || [ ! -s "$TLS/server-key.pem" ]; then
+    log "no listener certificate: starting on loopback alone to issue one"
+    bao server -config="$CONFIG/bao.hcl" -config="$CONFIG/bootstrap.hcl" &
+    pid=$!
+    if ! wait_ready "$(cat "$STATE/root-token")" 180; then
+      kill "$pid" 2>/dev/null || true
+      die "OpenBao did not come up unsealed with pcm-root valid within 180 s (its log, above)"
+    fi
+    issue_cert || { kill "$pid"; die "no listener certificate"; }
+    kill "$pid"
+    wait "$pid" || true
+    rm -f "$RUN/bao.sock"
+  fi
+
+  bao server -config="$CONFIG/bao.hcl" -config="$CONFIG/tls.hcl" &
+  pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid"; exit 0' TERM INT
+  housekeeping "$pid" &
+  wait "$pid"
+}
+
+# The snapshot sidecar's token, from the state (read-only here)
+snap_token() {
+  [ -s "$STATE/snapshot-token" ] || die "$STATE/snapshot-token is missing (README.md, \"A lost token\")"
+  cat "$STATE/snapshot-token"
+}
+
+snapshot() {
+  token=$(snap_token)
+  [ -d "$SNAPS" ] && [ -w "$SNAPS" ] || die "$SNAPS is not a writable directory (OPENBAO_SNAPSHOT_DIR)"
+  ts=$(date -u +%Y%m%dT%H%M%SZ)
+  f="$SNAPS/openbao-$ts.snap"
+  BAO_TOKEN="$token" bao operator raft snapshot save "$f.part" || { rm -f "$f.part"; die "the snapshot failed"; }
+  mv "$f.part" "$f"
+  log "saved $f ($(wc -c < "$f") bytes)"
+  # The newest OPENBAO_SNAPSHOT_KEEP kept
+  ls -1 "$SNAPS"/openbao-*.snap 2>/dev/null | sort -r | tail -n +"$(( ${OPENBAO_SNAPSHOT_KEEP:-14} + 1 ))" |
+    while read -r old; do rm -f "$old" && log "removed $old"; done
+}
+
+snapshots() {
+  token=$(snap_token)
+  log "waiting for the server"
+  until bao status >/dev/null 2>&1; do sleep 5; done
+  hours=${OPENBAO_SNAPSHOT_HOURS:-24}
+  while :; do
+    BAO_TOKEN="$token" bao token renew >/dev/null 2>&1 ||
+      log "the snapshot token was not renewed (expired or revoked? README.md, \"A lost token\")"
+    newest=$(ls -1 "$SNAPS"/openbao-*.snap 2>/dev/null | sort | tail -n 1)
+    if [ -z "$newest" ] || [ $(( $(date +%s) - $(stat -c %Y "$newest") )) -ge $(( hours * 3600 )) ]; then
+      (snapshot) || log "will try again in 10 minutes"
+    fi
+    sleep 600
+  done
+}
+
+# Restore snapshot $1 (default the newest) into a fresh OpenBao, in this container's /tmp
+drill() {
+  f="${1:-$(ls -1 "$SNAPS"/openbao-*.snap 2>/dev/null | sort | tail -n 1)}"
+  case "$f" in /*) ;; ?*) f="$SNAPS/$f" ;; esac
+  [ -n "$f" ] && [ -s "$f" ] || die "no snapshot to restore (${1:-none in $SNAPS})"
+  [ -s "$STATE/seal.key" ] && [ -s "$STATE/root-token" ] || die "the drill needs $STATE/seal.key and root-token"
+  # The restored store's audit device writes /openbao/audit/audit.log: here, the container's
+  # own, never the server's (the sidecar does not mount it)
+  if grep -q " $AUDIT " /proc/mounts 2>/dev/null; then die "/openbao/audit is mounted here: run the drill in the snapshots service (pcm run openbao -s snapshots -- drill)"; fi
+  mkdir -p "$AUDIT"
+  work=$(mktemp -d /tmp/drill.XXXXXX)
+  mkdir -p "$work/raft" "$work/run"
+  cat > "$work/drill.hcl" <<EOF
+api_addr     = "https://127.0.0.1:8300"
+cluster_addr = "https://127.0.0.1:8301"
+storage "raft" {
+  path    = "$work/raft"
+  node_id = "openbao"
+}
+seal "static" {
+  current_key_id = "pcm-1"
+  current_key    = "file://$STATE/seal.key"
+}
+listener "unix" {
+  address     = "$work/run/bao.sock"
+  tls_disable = true
+}
+listener "tcp" {
+  address         = "127.0.0.1:8302"
+  cluster_address = "127.0.0.1:8301"
+  tls_disable     = true
+}
+EOF
+  export BAO_ADDR="unix://$work/run/bao.sock"
+  bao server -config="$work/drill.hcl" > "$work/server.log" 2>&1 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -rf "$work"' EXIT
+  i=0
+  until bao status >/dev/null 2>&1 || [ $? -eq 2 ]; do
+    i=$((i + 1)); [ "$i" -lt 60 ] || { cat "$work/server.log" >&2; die "the fresh OpenBao did not answer"; }
+    sleep 1
+  done
+  init=$(bao operator init -format=json -recovery-shares=1 -recovery-threshold=1) || die "initializing the fresh OpenBao failed"
+  fresh=$(printf '%s\n' "$init" | json_str root_token)
+  unset init
+  wait_ready "$fresh" 60 || die "the fresh OpenBao did not unseal"
+  log "a fresh OpenBao, unsealed by the seal key; restoring $f"
+  BAO_TOKEN="$fresh" bao operator raft snapshot restore -force "$f" || die "the restore failed"
+  wait_ready "$(cat "$STATE/root-token")" 60 || die "after the restore: not unsealed, or pcm-root not valid"
+  canary=$(BAO_TOKEN="$(cat "$STATE/root-token")" bao kv get -field=written_by machine/pcm/canary) || die "after the restore: the canary does not read"
+  [ "$canary" = self-init ] || die "after the restore: the canary reads '$canary'"
+  mounts=$(BAO_TOKEN="$(cat "$STATE/root-token")" bao secrets list -format=json | grep -c '"type"' || true)
+  echo "drill: $(basename "$f") restored into a fresh OpenBao: unsealed by the seal key, pcm-root valid, the canary read, $mounts secrets engines"
+}
+
+[ -z "${OPENBAO_PCM_SOURCED:-}" ] || return 0
+case "${1:-server}" in
+  server) server ;;
+  snapshots) snapshots ;;
+  snapshot) snapshot ;;
+  drill) shift; drill "${1:-}" ;;
+  *) die "usage: openbao-pcm server|snapshots|snapshot|drill [<file>]" ;;
+esac

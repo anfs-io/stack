@@ -1,0 +1,67 @@
+# OpenBao — the site's machine-secrets store (https://openbao.org): KV v2, transit, AppRole,
+# audit. Single-node Raft, the static seal (unseals itself), self-initialized, TLS from its own
+# PKI, a daily Raft snapshot by a sidecar.
+#
+#   clients --TLS 8200--> server (bao.hcl + tls.hcl)   raft/ audit/ state/
+#                           ^ unix socket (run/)
+#   snapshots (sidecar) ----+--> OPENBAO_SNAPSHOT_DIR  (a site: an NFS dataset on the NAS)
+#
+# pcm service: `pcm up openbao`. Every variable, with its default, lives in .env.schema. Both
+# run openbao-pcm (mounted from here), as the container's root: rootless podman maps it to the
+# account pcm runs as, so the state is that account's own 0600 files and the snapshots it writes
+# on the NAS are that account's. restart: always, not unless-stopped: podman-restart.service (the
+# account's, with lingering) starts `always` containers at boot, so a reboot comes back unsealed.
+
+x-pcm:
+  allow_mounts:
+    # Where the snapshots go: an NFS mount on a site host, pcm's volume by default
+    - ${OPENBAO_SNAPSHOT_DIR}
+
+services:
+  server:
+    image: ${OPENBAO_IMAGE}:${OPENBAO_TAG}
+    user: "0:0"
+    entrypoint: ["/usr/bin/dumb-init", "--", "/openbao/pcm/openbao-pcm"]
+    restart: always
+    command: ["server"]
+    environment:
+      BAO_ADDR: unix:///openbao/run/bao.sock
+      OPENBAO_TLS_SANS: ${OPENBAO_TLS_SANS}
+      OPENBAO_AUDIT_KEEP_DAYS: ${OPENBAO_AUDIT_KEEP_DAYS}
+    volumes:
+      - ./openbao-pcm:/openbao/pcm/openbao-pcm:ro
+      - ./bao.hcl:/openbao/config/bao.hcl:ro
+      - ./tls.hcl:/openbao/config/tls.hcl:ro
+      - ./bootstrap.hcl:/openbao/config/bootstrap.hcl:ro
+      - ${PCM_VOLUMES_HOME}/openbao/raft:/openbao/raft
+      - ${PCM_VOLUMES_HOME}/openbao/state:/openbao/state
+      - ${PCM_VOLUMES_HOME}/openbao/audit:/openbao/audit
+      - ${PCM_VOLUMES_HOME}/openbao/run:/openbao/run
+    ports:
+      - "${OPENBAO_LISTEN}:${OPENBAO_PORT}:8200"
+    # Unsealed (exit 0); sealed or uninitialized is 2, so a sealed Bao is unhealthy. The first
+    # start self-initializes and issues the certificate: a minute at most
+    healthcheck:
+      test: ["CMD", "bao", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+
+  snapshots:
+    image: ${OPENBAO_IMAGE}:${OPENBAO_TAG}
+    user: "0:0"
+    entrypoint: ["/usr/bin/dumb-init", "--", "/openbao/pcm/openbao-pcm"]
+    restart: always
+    command: ["snapshots"]
+    environment:
+      BAO_ADDR: unix:///openbao/run/bao.sock
+      OPENBAO_SNAPSHOT_HOURS: ${OPENBAO_SNAPSHOT_HOURS}
+      OPENBAO_SNAPSHOT_KEEP: ${OPENBAO_SNAPSHOT_KEEP}
+    volumes:
+      - ./openbao-pcm:/openbao/pcm/openbao-pcm:ro
+      # The seal key and pcm-root for the restore drill; the sidecar's own token for snapshots
+      - ${PCM_VOLUMES_HOME}/openbao/state:/openbao/state:ro
+      - ${PCM_VOLUMES_HOME}/openbao/run:/openbao/run
+      - ${OPENBAO_SNAPSHOT_DIR}:/openbao/snapshots
+    depends_on: [server]
