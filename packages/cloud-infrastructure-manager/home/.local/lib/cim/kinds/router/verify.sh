@@ -57,8 +57,16 @@ while IFS=$'\t' read -r m node id addr; do
     continue
   fi
   ok "$m: guest agent answers"
-  # done, with or without warnings (cloud-init status exits 2 for a degraded done)
-  in_vm "$nip" "$id" cloud-init status || true
+  # done, with or without warnings (cloud-init status exits 2 for a degraded done); a VM just
+  # made is still running it, so wait for it (CIM_ROUTER_CLOUDINIT_WAIT seconds, 300)
+  waited=0
+  while :; do
+    in_vm "$nip" "$id" cloud-init status || true
+    [[ "$GUEST_OUT" == *"status: running"* || "$GUEST_OUT" == *"status: not started"* ]] || break
+    (( waited < ${CIM_ROUTER_CLOUDINIT_WAIT:-300} )) || break
+    sleep 10
+    waited=$((waited + 10))
+  done
   if [[ "$GUEST_OUT" == *"status: done"* ]]; then
     ok "$m: cloud-init done"
   else

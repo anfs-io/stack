@@ -1,7 +1,7 @@
+# a start-limited failure (a boot race before 0.9.4's drop-in) is cleared first
 - name: Restart node_exporter
-  ansible.builtin.systemd_service:
-    name: prometheus-node-exporter
-    state: restarted
+  ansible.builtin.shell: systemctl daemon-reload && systemctl reset-failed prometheus-node-exporter; systemctl restart prometheus-node-exporter
+  changed_when: true
 
 # journal-upload fails until the site's telemetry listens (applied after the hosts layer): clear
 # systemd's failed state and restart, never failing the play (its drop-in retries every 30 s)

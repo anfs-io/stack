@@ -30,10 +30,34 @@
         mode: "0644"
       notify: Restart node_exporter
 
+    # it binds the host's target address alone, which a DHCP bridge has only once its lease
+    # arrives: keep retrying, never stopped by the start limit (found on node2: pve1 lost the race)
+    - name: node_exporter's drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/prometheus-node-exporter.service.d
+        state: directory
+        mode: "0755"
+
+    - name: node_exporter retries until its address is there
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus-node-exporter.service.d/cim.conf
+        mode: "0644"
+        content: |
+          # cim (the hosts layer): it listens on the host's target address alone
+          [Unit]
+          Wants=network-online.target
+          After=network-online.target
+          StartLimitIntervalSec=0
+          [Service]
+          Restart=always
+          RestartSec=5
+      notify: Restart node_exporter
+
     - name: node_exporter runs, at boot too
       ansible.builtin.systemd_service:
         name: prometheus-node-exporter
         enabled: true
+        daemon_reload: true
         state: started
 
     - name: journal-upload's drop-in directories
