@@ -40,10 +40,14 @@ if [[ -z "$container" ]]; then
   exit 1
 fi
 
+# The volume's files go through volume.sh (rootless podman on Linux owns them through subuids)
+. "$(dirname "$0")/volume.sh"
 file="pcm-${slug}.yaml"
 dir="${volumes}/authentik/blueprints"
-mkdir -p "$dir"
-cat > "${dir}/${file}" <<EOF
+as_owner mkdir -p "$dir"
+tmp=$(mktemp "${TMPDIR:-/tmp}/pcm-authentik-unbind.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp" <<EOF
 # Written by pcm's authentik unbind hook for ${PCM_DEPENDENT:-unknown}; removed once applied.
 version: 1
 metadata:
@@ -60,7 +64,7 @@ entries:
     identifiers:
       client_id: ${slug}
 EOF
-chmod 644 "${dir}/${file}"
+vol_place "$tmp" "${dir}/${file}"
 
 # ak logs every app it loads; show them only if the apply fails
 if ! log=$(podman exec "$container" ak apply_blueprint "custom/${file}" 2>&1); then
@@ -78,5 +82,5 @@ if ! podman exec "$container" ak shell -c "$check" 2>/dev/null | grep -q '^PCM_G
   echo "unbind: applied ${file}, but application or provider '${slug}' is still there; left the file in place" >&2
   exit 1
 fi
-rm -f "${dir}/${file}"
+as_owner rm -f "${dir}/${file}"
 echo "unbind: removed application and OAuth2 provider '${slug}' for ${PCM_DEPENDENT:-unknown}" >&2

@@ -109,7 +109,8 @@ discovery and in the tokens' `iss`) from the request's `Host`, on 2026.11 too (t
 does not fix it: checked 2026-12-18, discovery on `127.0.0.1` says `http://127.0.0.1:9000/...`), so the browser (authorize)
 and the app's back channel (discovery, token, JWKS) must reach authentik on the same
 host, the one in `ISSUER`. For a browser on another machine, give the server's address:
-`host=172.31.16.185` and redirect URIs on `http://172.31.16.185:<port>/...`; discovery
+`host=172.31.16.185` and redirect URIs on `http://172.31.16.185:<port>/...` (and
+`AUTHENTIK_LISTEN` set to an address that machine reaches: the ports bind 127.0.0.1 by default); discovery
 at that host then says `"issuer": "http://172.31.16.185:9000/application/o/<slug>/"`.
 
 An app that isn't a pcm definition calls the same hooks through pcm:
@@ -145,7 +146,12 @@ by username, else by its one user with that email, else created; a password set 
 `check_password` says it differs (on 2026.11 a password is a `PasswordDevice`; before, a field
 of the user: the hook does either); a group `get_or_create`d and the missing members added.
 Re-running changes nothing. The blueprint holds a confidential client's secret: it is in
-`${PCM_VOLUMES_HOME}/authentik/blueprints/`, this host's pcm data. Tests (podman stubbed,
+`${PCM_VOLUMES_HOME}/authentik/blueprints/`, this host's pcm data. The hooks reach that directory
+through [`volume.sh`](./volume.sh): with rootless podman on Linux, `:U` gives it to the container's
+user, a subuid on the host (uid 1000 inside is 100999 outside), so the host user cannot create a
+file there; they read and write it through `podman unshare` (as postgres's `upgrade` and pcm's
+`remove` do), and give the file the directory's owner and mode 0600. On macOS (podman machine)
+the volume is the user's: plain commands, 0644. Tests (podman stubbed,
 nothing started): `bats containers/authentik/tests/bind.bats </dev/null`.
 
 ### By hand
@@ -188,6 +194,7 @@ on first run. To override, put the lines in `~/.config/pcm/containers/authentik/
 | Setting | Dev default | On a site |
 |---|---|---|
 | `AUTHENTIK_WEB__BASE_URL` | `http://localhost:${AUTHENTIK_HTTP_PORT}` | `https://id.<provider domain>` |
+| `AUTHENTIK_LISTEN` | `127.0.0.1` (this machine only) | the address its proxy reaches; never `0.0.0.0` on a public interface |
 | `AUTHENTIK_MFA` | `off` | `required` |
 | `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_BOOTSTRAP_PASSWORD` | generated (below) | set by cim |
 

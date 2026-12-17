@@ -13,7 +13,7 @@ setup() {
   mkdir -p "$T/bin" "$T/vol"
   export AUTHENTIK_HTTP_PORT=9000 PCM_VOLUMES_HOME="$T/vol" PCM_PROJECT=authentik
   export PCM_DEPENDENT=test PCM_AUTHENTIK_WAIT=0 STUB_DIR="$T"
-  unset STUB_NO_WORKER STUB_SEED_ERROR AUTHENTIK_BOOTSTRAP_PASSWORD
+  unset STUB_NO_WORKER STUB_SEED_ERROR STUB_LINUX AUTHENTIK_BOOTSTRAP_PASSWORD
   BP="$T/vol/authentik/blueprints/pcm-shop.yaml"
   cat > "$T/bin/podman" <<'STUB'
 #!/usr/bin/env bash
@@ -21,6 +21,9 @@ setup() {
 printf '%s ' "$@" >> "$STUB_DIR/calls"; echo >> "$STUB_DIR/calls"
 case "$1" in
   ps) [[ -n "${STUB_NO_WORKER:-}" ]] || echo authentik-worker-1; exit 0 ;;
+  # Rootless Linux: the blueprints dir is writable only inside the user namespace
+  unshare) shift; d="$STUB_DIR/vol/authentik/blueprints"; [[ -d "$d" ]] && chmod u+w "$d"
+    rc=0; "$@" || rc=$?; [[ -d "$d" ]] && chmod u-w "$d"; exit $rc ;;
   exec) ;;
   *) exit 0 ;;
 esac
@@ -53,6 +56,10 @@ case "$code" in
 esac
 STUB
   chmod +x "$T/bin/podman"
+  # uname says Linux when STUB_LINUX is set; chown records its arguments (BSD has no --reference)
+  printf '#!/usr/bin/env bash\nif [[ -n "${STUB_LINUX:-}" ]]; then echo Linux; else /usr/bin/uname "$@"; fi\n' > "$T/bin/uname"
+  printf '#!/usr/bin/env bash\necho "$*" >> "$STUB_DIR/chown"\n' > "$T/bin/chown"
+  chmod +x "$T/bin/uname" "$T/bin/chown"
   export PATH="$T/bin:$PATH"
 }
 
@@ -176,6 +183,34 @@ bind() { "$DEF/bind" "$@"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"CLIENT_TYPE=public"* && "$output" != *CLIENT_SECRET* ]]
   ! grep -q client_secret "$BP"
+}
+
+@test "rootless Linux: the blueprint is read and written only through podman unshare, 0600" {
+  mkdir -p "$T/vol/authentik/blueprints"
+  chmod 555 "$T/vol/authentik/blueprints"   # a subuid's directory: the host user can't write
+  export STUB_LINUX=1
+  run --separate-stderr bind slug=shop redirect=http://localhost:3000/cb client_type=confidential
+  [ "$status" -eq 0 ]
+  secret=$(sed -n 's/^CLIENT_SECRET=//p' <<< "$output")
+  [[ "$secret" =~ ^[0-9a-f]{128}$ ]]
+  [ "$(stat -f %Lp "$BP" 2>/dev/null || stat -c %a "$BP")" = 600 ]
+  grep -q -- "--reference=$T/vol/authentik/blueprints" "$T/chown"
+  grep -q '^unshare sh -c' "$T/calls"
+  # Again: read back through the namespace, the same secret, the file left as it is
+  run --separate-stderr bind slug=shop redirect=http://localhost:3000/cb client_type=confidential
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 's/^CLIENT_SECRET=//p' <<< "$output")" = "$secret" ]
+  [[ "$stderr" == *"blueprint pcm-shop.yaml unchanged"* ]]
+  # cnfs's directory-only call adds sub_mode the same way
+  run bind slug=shop user=a@x.test
+  [ "$status" -eq 0 ]
+  grep -qx '      sub_mode: user_email' "$BP"
+  # unbind writes its removal blueprint and deletes it through the namespace too
+  printf '#!/usr/bin/env bash\nprintf "%%s " "$@" >> "$STUB_DIR/calls"; echo >> "$STUB_DIR/calls"\ncase "$1" in ps) echo w ;; unshare) shift; d="$STUB_DIR/vol/authentik/blueprints"; chmod u+w "$d"; "$@"; rc=$?; chmod u-w "$d"; exit $rc ;; exec) [[ "$*" == *PCM_GONE* ]] && echo PCM_GONE ;; esac; exit 0\n' > "$T/bin/podman"
+  run "$DEF/unbind" slug=shop
+  [ "$status" -eq 0 ]
+  [ ! -e "$BP" ]
+  chmod 755 "$T/vol/authentik/blueprints"
 }
 
 @test "settings are checked" {

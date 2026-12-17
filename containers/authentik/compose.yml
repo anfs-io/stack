@@ -42,8 +42,9 @@ services:
     environment:
       <<: *authentik-env
     ports:
-      - "${AUTHENTIK_HTTP_PORT}:9000"
-      - "${AUTHENTIK_HTTPS_PORT}:9443"
+      # AUTHENTIK_LISTEN: 127.0.0.1 on a dev host; a site sets the address its proxy reaches
+      - "${AUTHENTIK_LISTEN}:${AUTHENTIK_HTTP_PORT}:9000"
+      - "${AUTHENTIK_LISTEN}:${AUTHENTIK_HTTPS_PORT}:9443"
     restart: unless-stopped
     shm_size: 512mb
     volumes:

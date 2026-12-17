@@ -209,16 +209,22 @@ yq_str() {
   printf '"%s"' "${s//\"/\\\"}"
 }
 
+# The volume's files go through volume.sh (rootless podman on Linux owns them through subuids)
+. "$(dirname "$0")/volume.sh"
 file="pcm-${slug}.yaml"
 dir="${volumes}/authentik/blueprints"
-mkdir -p "$dir"
-tmp=$(mktemp "${dir}/.${file}.XXXXXX")
-trap 'rm -f "$tmp"' EXIT
+as_owner mkdir -p "$dir"
+# Written on the host's temp dir, then placed in the volume; cur: the blueprint as it is
+tmp=$(mktemp "${TMPDIR:-/tmp}/pcm-authentik-bind.XXXXXX")
+cur=$(mktemp "${TMPDIR:-/tmp}/pcm-authentik-bind.XXXXXX")
+trap 'rm -f "$tmp" "$cur"' EXIT
+have=false
+if vol_read "${dir}/${file}" > "$cur" 2>/dev/null; then have=true; fi
 
 # The email as the subject: asked for by user=, and kept once a client's blueprint has it
 sub_line='      sub_mode: user_email'
 email_sub=false
-if (( ${#users[@]} > 0 )) || grep -qxF "$sub_line" "${dir}/${file}" 2>/dev/null; then
+if (( ${#users[@]} > 0 )) || grep -qxF "$sub_line" "$cur"; then
   email_sub=true
 fi
 
@@ -226,11 +232,9 @@ fi
 secret_re='^      client_secret: "([0-9a-f]{128})"$'
 client_secret=""
 if [[ "$client_type" == confidential ]]; then
-  if [[ -f "${dir}/${file}" ]]; then
-    while IFS= read -r line; do
-      if [[ "$line" =~ $secret_re ]]; then client_secret="${BASH_REMATCH[1]}"; fi
-    done < "${dir}/${file}"
-  fi
+  while IFS= read -r line; do
+    if [[ "$line" =~ $secret_re ]]; then client_secret="${BASH_REMATCH[1]}"; fi
+  done < "$cur"
   if [[ -z "$client_secret" ]]; then
     client_secret=$(od -An -N64 -tx1 /dev/urandom | tr -d ' \n')
     echo "bind: generated a client secret for '${slug}'" >&2
@@ -239,11 +243,10 @@ fi
 
 # Moves $tmp into place unless it says what the file says already
 install_blueprint() {
-  chmod 644 "$tmp"
-  if cmp -s "$tmp" "${dir}/${file}"; then
+  if $have && cmp -s "$tmp" "$cur"; then
     echo "bind: blueprint ${file} unchanged" >&2
   else
-    mv "$tmp" "${dir}/${file}"
+    vol_place "$tmp" "${dir}/${file}"
     echo "bind: wrote blueprint ${file} for ${PCM_DEPENDENT:-unknown}" >&2
   fi
 }
@@ -329,12 +332,12 @@ EOF
   apply_blueprint
 elif (( ${#users[@]} > 0 )); then
   # Directory-only: the client keeps its redirects; only sub_mode is added to its blueprint
-  if [[ ! -f "${dir}/${file}" ]]; then
+  if ! $have; then
     echo "bind: no client '${slug}' bound yet; its provider gets sub_mode user_email when bound with user=" >&2
   else
-    if ! grep -qxF "$sub_line" "${dir}/${file}"; then
+    if ! grep -qxF "$sub_line" "$cur"; then
       awk -v line="$sub_line" '{ print } /^      client_type: / && !done { print line; done = 1 }' \
-        "${dir}/${file}" > "$tmp"
+        "$cur" > "$tmp"
       grep -qxF "$sub_line" "$tmp" || { echo "bind: ${file} has no client_type line to put sub_mode after" >&2; exit 1; }
       install_blueprint
     fi
