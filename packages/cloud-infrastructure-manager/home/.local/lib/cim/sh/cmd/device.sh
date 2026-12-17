@@ -1,6 +1,7 @@
-# cim's device commands: discover, list, show, define, prepare, enroll, remove. The metal on its
-# way to being a host: on the LAN (discover), into hosts.yml (define), its OS (prepare, a node),
-# first contact (enroll); and out again (remove). Sourced by bin/cim only (not cim.sh); functions
+# cim's device commands: discover, list, show, define, prepare, adopt, enroll, remove. The metal
+# on its way to being a host: on the LAN (discover), into hosts.yml (define), its OS (prepare, a
+# node) or the OS it has (adopt, a node installed already), first contact (enroll); and out
+# again (remove). Sourced by bin/cim only (not cim.sh); functions
 # only.
 
 # Completion: the kinds whose values are fixed (fast: no files read)
@@ -249,6 +250,69 @@ cmd_device_prepare() {
   cim_node_prepare "$host" "$erase"
 }
 
+# A node installed already (by hand, by pmm, by another tool), taken as it is: nothing erased,
+# nothing reinstalled, no install_disk needed. It has to be at its target, and to take the site's
+# key as bootstrap_user (root) there: first contact is by the key, never a password, so a node
+# that does not yet is 75 with how to put it there (by hand, once; in the lab, pmm exec). Then
+# enroll, as for a prepared node.
+cmd_device_adopt() {
+  local host target ip user
+  local -a nokey=()
+  cim_require_yq
+  cim_site
+  cim_site_lock
+  CIM_RUN_WHAT="adopt" cim_hosts_check "node" "$@"
+  cim_ansible_ready
+  cim_discover_ensure
+  cim_current_load
+  user="$(cim_bootstrap_user)"
+  for host in "$@"; do
+    [[ -n "$(HOST="$host" cim_yq '.all.hosts[strenv(HOST)].mac_address' "$SITE_INV/hosts.yml")" ]] \
+      || anfs_die "$host has no MAC yet: cim device define <its MAC> $host"
+    ! cim_is_host "$host" || anfs_fail 73 "$host is a host already (cim host show $host): adopt is for an installed node cim has not enrolled"
+    target="$(HOST="$host" cim_yq '.all.hosts[strenv(HOST)].target_ip' "$SITE_INV/hosts.yml")"
+    ip="${CURRENT[$host]:-}"
+    [[ -n "$ip" ]] || anfs_die "$host is not on the network (cim device discover; off? power it on)"
+    [[ "$ip" == "$target" ]] \
+      || anfs_die "$host is at $ip, not its target $target: adopt takes a node as it is, so its target_ip in hosts.yml is where it is ($ip), or it is moved there by hand first"
+    cim_key_works "$user" "$target" || nokey+=("$host")
+  done
+  ((${#nokey[@]} == 0)) || cim_adopt_first_contact "$user" "${nokey[@]}"
+  for host in "$@"; do
+    cim_host_log_event "$host" "adopted: installed already, at its target, taking the site's key as $user; taken as it is (nothing erased), enroll next"
+  done
+  anfs_note "adopting $*: installed already, taken as it is (nothing erased or reinstalled); enroll next"
+  cmd_device_enroll "$@"
+}
+
+# The steps for nodes to adopt that do not take the site's key yet: by hand, once, or the lab's
+# pmm exec; then 75. Usage: cim_adopt_first_contact <user> <host>...
+cim_adopt_first_contact() {
+  local user="$1" pub host home=/root
+  shift
+  [[ "$user" == root ]] || home="/home/$user"
+  cim_key_resolve
+  pub="$KEY_PUB cim@$SITE_NAME"
+  cat >&2 <<EOT
+$* $( (( $# == 1 )) && echo "does" || echo "do") not take the site's key as $user yet. cim never uses a password: put the
+site's public key (below) in $user's authorized_keys on each, once, from a console or an ssh you
+have already:
+
+  echo '$pub' >> $home/.ssh/authorized_keys
+
+On Proxmox VE, root's authorized_keys is /etc/pve/priv/authorized_keys, which the cluster
+shares: on a node that is in a cluster already, one append is every member's.
+
+In a pmm lab, from the machine pmm runs on (pmm exec runs it as the machine's own user, through
+its own key):
+
+$(for host in "$@"; do printf "  pmm exec %s -- sudo sh -c \"echo '%s' >> %s/.ssh/authorized_keys\"\n" "$host" "$pub" "$home"; done)
+
+Then: cim device adopt $*
+EOT
+  anfs_fail 75 "$*: the site's key first (above)"
+}
+
 cmd_device_enroll() {
   local host role os ip user become=false
   cim_require_yq
@@ -269,7 +333,7 @@ cmd_device_enroll() {
         # enroll never prepares: a node that is not prepared yet is cim device prepare's
         if ! cim_node_prepared "$host"; then
           cim_is_host "$host" && anfs_die "$host is a host, and the site key does not log in to it at its target: cim host show $host (cim device prepare $host --erase prepares it again, erasing it)"
-          anfs_fail 75 "$host is not prepared yet (not at its target with the site's key): cim device prepare $host first"
+          anfs_fail 75 "$host is not prepared yet (not at its target with the site's key): cim device prepare $host first (installed already? cim device adopt $host)"
         fi ;;
       nas)
         # a TrueNAS that does not take the key yet: the operator's first contact, in its UI

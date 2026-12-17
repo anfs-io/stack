@@ -8,10 +8,12 @@
 #                                                                         enroll, define (what is
 #                                                                         missing), discover
 #   present     in hosts.yml and seen on the LAN                     NEXT prepare, enroll
-#   prepared    a node seen at its target (device prepare)           NEXT cim device enroll <node>
+#   prepared    a node seen at its target (device prepare)           NEXT cim device enroll <node>;
+#                                                                         adopt, with no install disk
 #   enrolled    a host now: cim host list (device enroll)            NEXT -
 # A node that is seen at its target is taken to be prepared already (its preseed gives it its
-# address): prepared, its NEXT enroll; elsewhere, or not seen, prepare.
+# address): prepared, its NEXT enroll; elsewhere, or not seen, prepare. One at its target with no
+# install_disk is taken to be installed already (cim never installed it): its NEXT adopt.
 #
 # A host (cim host ...), once enroll passed, is an entry of the hosts layer (layers.sh): enrolled
 # until an apply passes, then ok, changed, failed; and two more from looking at it now:
@@ -186,8 +188,11 @@ cim_device_stage() {
   case "$role:$os" in
     node:*)
       disk="$(H="$name" cim_yq '.all.hosts[strenv(H)].install_disk' "$SITE_INV/hosts.yml")"
-      if [[ -z "$disk" ]]; then
-        NEXT="cim device define $name -i" NEXT_WHY="its install disk"
+      if [[ -z "$disk" ]] && $seen && [[ "${CURRENT[$name]}" == "$target" ]]; then
+        STATUS=prepared NEXT="cim device adopt $name"
+        NEXT_WHY="at its target with no install disk: installed already, adopt takes it as it is (to install it instead: cim device define $name -i)"
+      elif [[ -z "$disk" ]]; then
+        NEXT="cim device define $name -i" NEXT_WHY="its install disk (installed already? its target_ip is where it is, then cim device adopt $name)"
       elif $seen && [[ "${CURRENT[$name]}" == "$target" ]]; then
         STATUS=prepared NEXT="cim device enroll $name" NEXT_WHY="it is at its target: prepared"
       else

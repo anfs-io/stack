@@ -49,7 +49,7 @@ else the only site in `CIM_SITES_DIR`. Every list and `cim status` name it first
 | `cim status [--json]` | every layer's STATUS, a summary, its NEXT; the one next thing to do |
 | `cim plan`, `cim apply [-y]`, `cim verify` | the whole site: every layer in order (apply: behind the gate, stopping at the first blocked or failed) |
 | `cim site new\|list\|show\|use\|key\|agent` | the sites, the one cim uses, its key and agent |
-| `cim device list\|show\|discover\|define\|prepare\|enroll\|remove` | the metal, on its way to hosts |
+| `cim device list\|show\|discover\|define\|prepare\|adopt\|enroll\|remove` | the metal, on its way to hosts |
 | `cim host list\|show\|log\|ssh\|update` | the enrolled |
 | `cim host plan\|apply\|verify [HOST…]` | the hosts layer: the hosts named, else every host |
 | `cim cluster show\|plan\|apply\|verify` | the cluster |
@@ -94,6 +94,25 @@ its own saved plan (`-target` of that member), applied as saved, never `-auto-ap
 plan that holds anything the confirmed plan did not (the state moved since) stops the apply
 there, nothing of it applied, the entry `failed`, and says what (`cim network plan <entry>` shows
 the plan now). After each member, its address is waited for on ssh before the next is touched.
+
+**Adopting a node installed already** (by hand, by pmm, a cluster that runs already): `cim
+device adopt <node>…` takes it as it is. Nothing is erased or reinstalled and it needs no
+`install_disk` (`device list` offers `adopt` for a node at its target with none). It checks that
+each node is at its `target_ip` and takes the site's key as `bootstrap_user` (root) there, then
+runs enroll. Why a verb, not `prepare --adopt`: prepare is the command that erases a disk and
+installs Debian, confirmed by the node's name; adopt promises the opposite, and a flag that turns
+a destructive command into a harmless one is the wrong way round to read in a NEXT column or a
+history. First contact is by the site's key, never a password, so the key has to be on the node
+first, once:
+
+- by hand: append the site's public key (`cim site key` names it; `ssh/authorized_keys` in the
+  site holds it) to `/root/.ssh/authorized_keys`, from the node's console or an ssh you have. On
+  Proxmox VE that file is `/etc/pve/priv/authorized_keys`, which the cluster shares: one append on
+  a clustered node is every member's;
+- in a pmm lab, from the machine pmm runs on: `pmm exec <node> -- sudo sh -c "echo '<key>' >>
+  /root/.ssh/authorized_keys"`.
+
+`cim device adopt` prints both, with the key, and exits 75 for a node that does not take it yet.
 
 `cim host update H…` runs `update.yml` (PiKVMs: `pikvm-update`), recorded: a pass is the host's
 UPDATED, a failure its STATUS (NEXT `cim host update H`) until one passes.

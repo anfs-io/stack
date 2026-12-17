@@ -216,8 +216,9 @@ so run it where fnox sets that (the site's directory), or from the key file. Unt
 cli_group device "The devices: the metal, on its way to being hosts
 
 Add, in the order they are used: \`discover\` (what is on the LAN), \`define\` (into
-hosts.yml), \`prepare\` (a node's OS, from the boot media; nodes only), \`enroll\` (first
-contact, its address; then it is a host). Remove: \`remove\` (out of hosts.yml).
+hosts.yml), \`prepare\` (a node's OS, from the boot media; nodes only) or \`adopt\` (a node
+installed already, taken as it is), \`enroll\` (first contact, its address; then it is a host).
+Remove: \`remove\` (out of hosts.yml).
 
 STATUS is named for the command that reached it: discovered (on the LAN, not in hosts.yml),
 defined (in hosts.yml, not on the LAN), present (in hosts.yml and on the LAN), prepared (a
@@ -297,10 +298,22 @@ root; a PiKVM is managed as root), then the identity and static address (a PiKVM
 and its storage port; the backplane, here, with sudo). cim never handles a password: a PiKVM
 that does not take the key yet gets it from pikvm copy-id, you typing root's password into it;
 a TrueNAS's first contact is in its web UI, and enroll prints the steps (75). A node has to be
-prepared already (cim device prepare)." \
+prepared already (cim device prepare), or adopted (cim device adopt runs enroll)." \
   --opt "-y --yes: Do not ask" "${_site[@]}" --arg "device...: Devices in hosts.yml, on the LAN" \
   --example "cim device enroll node3" \
   --example "cim device enroll kvm1 nas1"
+cli_section "Installed already"
+cli_cmd "device adopt" "A node installed already, taken as it is; then enroll
+
+For a node cim did not install (by hand, by pmm, a cluster that runs already): nothing is
+erased or reinstalled, and it needs no install_disk. It has to be on the LAN at its target
+(target_ip in hosts.yml), and take the site's key as bootstrap_user (root) there: first contact
+is by the key, never a password. A node that does not take it yet is 75, with the site's
+public key and how to put it there once (by hand; in a pmm lab, pmm exec). Then enroll runs
+for them, as cim device enroll does." \
+  --opt "-y --yes: Do not ask" "${_site[@]}" --arg "device...: Nodes in hosts.yml, installed, at their targets" \
+  --example "cim device adopt pve1 pve2 pve3" \
+  --example "cim device adopt pve1 -y"
 cli_section Remove
 cli_cmd "device remove" "Out of hosts.yml (only once it is out of the cluster)
 

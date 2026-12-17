@@ -325,7 +325,7 @@ kvm_stubs() {
   [[ "$output" == *"Usage: cim device <COMMAND>"* && "$output" == *"Commands:"* ]]
   [[ "$output" == *"Global flags:"* ]]
   # Commands, then Add in the order they are used (numbered), then Remove
-  [[ "$output" == *"Commands:"*"list, ls"*"show"*"Add:"*"1. discover"*"2. define"*"3. prepare"*"A node's OS, unattended"*"4. enroll"*"Remove:"*"  remove "*"Out of hosts.yml"*"Global flags:"* ]]
+  [[ "$output" == *"Commands:"*"list, ls"*"show"*"Add:"*"1. discover"*"2. define"*"3. prepare"*"A node's OS, unattended"*"4. enroll"*"Installed already:"*"  adopt "*"Remove:"*"  remove "*"Out of hosts.yml"*"Global flags:"* ]]
   [[ "$output" != *"5."* ]]
   [[ "$output" != *"STATUS is named"* && "$output" == *"A command's help: cim device <command> -h"* ]]
   [[ "$output" != *$'\033'* ]]
@@ -386,7 +386,7 @@ kvm_stubs() {
 
 @test "every new or moved command has an example, and each argument its help; sections in device alone" {
   local c bad=""
-  for c in "site new" "site list" "site show" "site use" "site key" "site agent" "host list" "host show" "host log" \
+  for c in "site new" "site list" "site show" "site use" "site key" "site agent" "device adopt" "host list" "host show" "host log" \
       "host ssh" "host update" "host plan" "host apply" "host verify" "cluster show" "cluster plan" "cluster apply" \
       "cluster verify" "network list" "network show" "network plan" "network apply" "network verify" "network destroy" \
       "service list" "service show" "service plan" "service apply" "service verify" "service destroy" plan apply verify status; do
@@ -448,7 +448,7 @@ kvm_stubs() {
   done
   [[ "$(cut -f1 <<< "$output")" != *show* && "$(cut -f1 <<< "$output")" != *destroy* ]]
   run "$CIM" __complete device ""
-  [[ "$output" == *define* && "$output" == *prepare* && "$output" == *enroll* && "$output" == *discover* && "$output" == *remove* ]]
+  [[ "$output" == *define* && "$output" == *prepare* && "$output" == *adopt* && "$output" == *enroll* && "$output" == *discover* && "$output" == *remove* ]]
   run "$CIM" __complete host ""
   for c in list show log ssh update plan apply verify; do [[ "$output" == *"$c"* ]] || { echo "no host $c"; false; }; done
   [[ "$output" != *upgrade* ]]
@@ -1283,7 +1283,7 @@ SH
   discover
   run "$CIM" device show node2
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Status: present"* && "$output" == *"Next: cim device define node2 -i (its install disk)"* ]]
+  [[ "$output" == *"Status: present"* && "$output" == *"Next: cim device define node2 -i (its install disk (installed already? its target_ip is where it is, then cim device adopt node2))"* ]]
   [[ "$output" == *'mac_address: "70:70:FC:05:2D:69"'* ]]
   run "$CIM" device show 172.31.1.47
   [ "$status" -eq 0 ]
@@ -1553,6 +1553,52 @@ SH
   run "$CIM" device enroll node2 -y
   [ "$status" -eq 1 ]
   [[ "$output" == *"cim device prepare node2 --erase"* ]]
+}
+
+@test "device adopt: a node installed already, at its target, NEXT adopt with no install disk; refused otherwise" {
+  ready_site
+  # node2 is at .41; defined at .102 with no install disk: define -i, or adopt once its target is where it is
+  run "$CIM" device ls
+  [[ "$output" == *$'node2\tpresent\tcim device define node2 -i'* ]]
+  run "$CIM" device show node2
+  [[ "$output" == *"installed already? its target_ip is where it is, then cim device adopt node2"* ]]
+  run "$CIM" device adopt node2 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"node2 is at 172.31.1.41, not its target 172.31.1.102: adopt takes a node as it is"* ]]
+  yq -i '.all.hosts.node2.target_ip = "172.31.1.41"' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" device ls
+  [[ "$output" == *$'node2\tprepared\tcim device adopt node2'* ]]
+  # not a node; not declared; no MAC
+  run "$CIM" device adopt kvm1 -y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kvm1 is a kvm (pikvm): adopt is for node hosts only"* ]]
+  run "$CIM" device adopt node9 -y
+  [ "$status" -eq 1 ]
+  run "$CIM" device adopt node1 -y
+  [[ "$output" == *"node1 has no MAC yet"* ]]
+  # the key not on it yet: 75, the steps (by hand, pmm exec) and the site's key; no play
+  run "$CIM" device adopt node2 -y
+  [ "$status" -eq 75 ]
+  pub="$(grep -v '^#' "$SITES/sg/ssh/authorized_keys" | awk '{ print $1 " " $2 }')"
+  [[ "$output" == *"node2 does not take the site's key as root yet. cim never uses a password"* ]]
+  [[ "$output" == *"echo '$pub cim@sg' >> /root/.ssh/authorized_keys"* ]]
+  [[ "$output" == *"/etc/pve/priv/authorized_keys"* ]]
+  [[ "$output" == *"pmm exec node2 -- sudo sh -c \"echo '$pub cim@sg' >> /root/.ssh/authorized_keys\""* ]]
+  [[ "$output" == *"Then: cim device adopt node2"* ]]
+  [ ! -e "$HOME/ansible-run" ]
+  # it takes the key: enroll, nothing erased, no install disk asked for; the host's log says adopted
+  stub_recap "node2 : ok=4 changed=2 unreachable=0 failed=0"
+  STUB_SSH_OK=172.31.1.41 run "$CIM" device adopt node2 -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q 'playbooks/enroll.yml' "$HOME/ansible-run"
+  ! grep -q 'playbooks/media.yml' "$HOME/ansible-run"
+  [[ "$output" == *"host node2"*"enrolled"* && "$output" == *"next: cim host apply node2"* ]]
+  [ "$(yq '.all.hosts.node2.install_disk // "none"' "$SITES/sg/inventory/hosts.yml")" = none ]
+  grep -q "adopted: installed already" "$(STATE_SG)/logs/hosts/node2.log"
+  # a host already: 73
+  STUB_SSH_OK=172.31.1.41 run "$CIM" device adopt node2 -y
+  [ "$status" -eq 73 ]
+  [[ "$output" == *"node2 is a host already"* ]]
 }
 
 @test "device prepare: a node's, its disk first, the erase confirmed by name on a terminal; --erase for one prepared" {
@@ -2958,7 +3004,7 @@ EOF
   run "$CIM" status
   [[ "$output" == *$'devices\tpending\t0 enrolled · 1 unmanaged · 5 on their way · 1 unknown\tcim device define node3 -i'* ]]
   [[ "$output" == *$'hosts\tnone\tno hosts yet'* ]]
-  [[ "$output" == *"next: cim device define node3 -i (its install disk)"* ]]
+  [[ "$output" == *"next: cim device define node3 -i (its install disk (installed already?"* ]]
   enrolled kvm1
   STUB_SSH_OK=172.31.1.21 run "$CIM" status
   [[ "$output" == *$'hosts\tenrolled\t1 hosts: 1 enrolled (kvm1)\tcim host apply kvm1'* ]]
@@ -3042,7 +3088,7 @@ EOF
   discover
   run env -u ANFS_TABLE "$CIM" status --json
   [ "$(echo "$output" | yq -p json .next)" = "cim device define node3 -i" ]
-  [ "$(echo "$output" | yq -p json .reason)" = "its install disk" ]
+  [ "$(echo "$output" | yq -p json .reason)" = "its install disk (installed already? its target_ip is where it is, then cim device adopt node3)" ]
   [ "$(echo "$output" | yq -p json '.layers[0].next')" = "cim device define node3 -i" ]
   # node1 alone, with no MAC: its next has a placeholder, the command all the same
   yq -i 'del(.all.hosts.gw1) | del(.all.hosts.kvm1) | del(.all.hosts.nas1) | del(.all.hosts.node2) | del(.all.hosts.node3)' "$SITES/sg/inventory/hosts.yml"
