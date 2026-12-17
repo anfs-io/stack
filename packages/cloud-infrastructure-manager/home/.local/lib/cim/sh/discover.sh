@@ -5,7 +5,12 @@
 # Each MAC found on the wire is looked up in hosts.yml (mac_address). A known host is written
 # under its name with ansible_host = its current address; an unknown MAC goes into the `unknown`
 # group as host_<ip>. Ansible reads the file beside the site's inventory (-i both). Only nmap runs
-# as root (sudo); the file is written atomically.
+# as root (sudo, by its full path: sudo's secure_path need not hold it, e.g. Homebrew's on Linux);
+# a scan that fails leaves the discovery as it was, and the file is written atomically.
+#
+# This machine never answers its own ARP: a live scan adds it (its MAC from its interface on the
+# LAN), and saved output that lists its address without a MAC gets that MAC too, when this
+# machine has the address. Its entry says so (discovered_local).
 
 # cim_discover_hosts <hosts.yml> <discovered.yml> <network> [<saved nmap -sn -PR output>]
 # <network> is the site's LAN: this machine has to have an address in it (unless the output is
@@ -13,14 +18,17 @@
 # leaves cim's own traps alone.
 cim_discover_hosts() (
   local hosts="$1" output="$2" network="$3" from="${4:-}"
-  local iface="" current_ip="" local_mac="" tmp name mac dev cidr line
+  local iface="" current_ip="" local_mac="" tmp scan name mac dev cidr line nmap="" rc
   local ip="" hint="" vendor="" found=0 unknown=0 local_seen=false
   local -A name_by_mac=()
 
   [[ -r "$hosts" ]] || anfs_die "cannot read $(anfs_display "$hosts")"
   [[ -z "$from" || -r "$from" ]] || anfs_die "cannot read $(anfs_display "$from")"
   network="$(cim_cidr_network "$network")" || anfs_die "$network is not a CIDR"
-  [[ -n "$from" ]] || anfs_require nmap "stack/network-tools"
+  if [[ -z "$from" ]]; then
+    anfs_require nmap "stack/network-tools"
+    nmap="$(command -v nmap)"
+  fi
   anfs_require ip "iproute2"
 
   # 1. Known MACs from the site's hosts
@@ -29,15 +37,15 @@ cim_discover_hosts() (
   done < <(yq -r '.. | select(tag == "!!map" and has("mac_address") and .mac_address != "")
                  | (path | .[-1]) + " " + (.mac_address | upcase)' "$hosts")
 
-  # 2. This machine on the site's LAN: added to a live scan (ARP does not report its own MAC).
-  #    Saved output is read as it is.
-  if [[ -z "$from" ]]; then
-    while read -r _ dev _ cidr _; do
-      if cim_cidr_contains "${cidr%/*}" "$network"; then iface="$dev" current_ip="${cidr%/*}"; break; fi
-    done < <(ip -4 -o addr show)
-    [[ -n "$iface" ]] || anfs_die "this machine has no address in the site's LAN $network (run cim on a machine on it: the backplane)"
-    local_mac="$(<"/sys/class/net/$iface/address")"
-    local_mac="${local_mac^^}"
+  # 2. This machine on the site's LAN (ARP does not report its own MAC): a live scan needs it;
+  #    saved output uses it when it is there
+  while read -r _ dev _ cidr _; do
+    if cim_cidr_contains "${cidr%/*}" "$network"; then iface="$dev" current_ip="${cidr%/*}"; break; fi
+  done < <(ip -4 -o addr show 2>/dev/null || true)
+  if [[ -n "$iface" ]]; then
+    local_mac="$(cim_iface_mac "$iface")"
+  elif [[ -z "$from" ]]; then
+    anfs_die "this machine has no address in the site's LAN $network (run cim on a machine on it: the backplane)"
   fi
 
   # 3. The fragment, in a temp file moved into place at the end
@@ -52,10 +60,10 @@ cim_discover_hosts() (
 
   # One device: <ip> <name hint> <mac> <vendor>
   _cim_discover_add() {
-    local ip="$1" hint="$2" mac="${3^^}" vendor="$4" name="" group=".all.hosts"
+    local ip="$1" hint="$2" mac="${3^^}" vendor="$4" name="" group=".all.hosts" here=false
     if [[ -n "$current_ip" && "$ip" == "$current_ip" ]]; then
-      local_seen=true
-      mac="$local_mac"
+      local_seen=true here=true
+      [[ -n "$mac" ]] || mac="$local_mac"
       [[ -n "$hint" ]] || hint="$(hostname -s)"
     fi
     [[ -n "$hint" ]] || hint="$(getent hosts "$ip" | awk '{ print $2; exit }' || true)"
@@ -71,6 +79,7 @@ cim_discover_hosts() (
       "${group}[strenv(KEY)] = {\"ansible_host\": strenv(IP), \"discovered_mac\": strenv(MAC),
                                 \"discovered_name\": strenv(HINT), \"discovered_vendor\": strenv(VENDOR)}
        | ${group}[strenv(KEY)].discovered_mac style=\"double\"" "$tmp"
+    ! $here || KEY="$name" yq -i "${group}[strenv(KEY)].discovered_local = true" "$tmp"
   }
 
   if [[ -n "$from" ]]; then
@@ -83,8 +92,17 @@ cim_discover_hosts() (
       sudo -v || anfs_die "nmap's ARP scan needs root: sudo was refused"
     fi
     anfs_note "scanning $network on $iface"
-    printf '$ %s\n' "${sudo[*]:+${sudo[*]} }nmap -sn -PR $network" >&2
-    exec 3< <("${sudo[@]}" nmap -sn -PR "$network")
+    printf '$ %s\n' "${sudo[*]:+${sudo[*]} }$nmap -sn -PR $network" >&2
+    # into a file first: a scan that fails (its exit, or no end line) changes nothing
+    scan="$(mktemp "$output.scan.XXXXXX")"
+    trap 'rm -f "$tmp" "$scan"' EXIT
+    rc=0
+    "${sudo[@]}" "$nmap" -sn -PR "$network" > "$scan" || rc=$?
+    if (( rc != 0 )) || ! grep -q '^Nmap done' "$scan"; then
+      tail -n 5 "$scan" | sed 's/^/  | /' >&2
+      anfs_die "the scan failed (nmap exit $rc$( (( rc != 0 )) || echo ", no 'Nmap done' line")): $(anfs_display "$output") is left as it was"
+    fi
+    exec 3< "$scan"
   fi
   mac=""
   while IFS= read -r line <&3; do
@@ -101,10 +119,20 @@ cim_discover_hosts() (
   done
   exec 3<&-
   [[ -z "$ip" ]] || _cim_discover_add "$ip" "$hint" "$mac" "$vendor"
-  $local_seen || [[ -z "$current_ip" ]] || _cim_discover_add "$current_ip" "" "$local_mac" ""
+  # a live scan adds this machine; saved output is what it says (another machine's, maybe)
+  $local_seen || [[ -n "$from" || -z "$current_ip" ]] || _cim_discover_add "$current_ip" "" "$local_mac" ""
 
   chmod 644 "$tmp"   # mktemp makes it 0600
   mv "$tmp" "$output"
+  rm -f "${scan:-}"
   trap - EXIT
   anfs_info "Found $found known and $unknown unknown device(s); wrote $(anfs_display "$output")"
 )
+
+# The MAC of a network interface, upper case: ip's link line, else /sys
+cim_iface_mac() {
+  local mac
+  mac="$(ip -o link show dev "$1" 2>/dev/null | sed -n 's|.*link/ether \([0-9A-Fa-f:]*\).*|\1|p')"
+  [[ -n "$mac" || ! -r "/sys/class/net/$1/address" ]] || mac="$(<"/sys/class/net/$1/address")"
+  printf '%s\n' "${mac^^}"
+}

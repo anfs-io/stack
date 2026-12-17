@@ -1093,6 +1093,84 @@ kvm_stubs() {
   [ "$(yq '.all.hosts.nas1.discovered_vendor' "$f")" = "Shenzhen AZW Technology" ]
 }
 
+# This machine on SG's LAN, at 172.31.1.5 on br0 (MAC 52:54:00:AA:BB:01), and a live scan's tools:
+# sudo records what it runs and runs it; nmap prints the fixture's scan (STUB_NMAP_RC: its exit,
+# STUB_NMAP_OUT: what it prints instead)
+net_stubs() {
+  local b="$BATS_TEST_TMPDIR/netbin"
+  mkdir -p "$b"
+  cat > "$b/ip" <<'SH'
+#!/bin/sh
+case "$*" in
+  "-4 -o addr show") echo "2: br0    inet 172.31.1.5/24 brd 172.31.1.255 scope global br0\       valid_lft forever" ;;
+  "-o link show dev br0") echo "2: br0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT\    link/ether 52:54:00:aa:bb:01 brd ff:ff:ff:ff:ff:ff" ;;
+  *) exit 1 ;;
+esac
+SH
+  printf '#!/bin/sh\necho "sudo $*" >> "$HOME/sudo-run"\n[ "$1" = -v ] && exit 0\n[ "$1" = -n ] && exit 0\nexec "$@"\n' > "$b/sudo"
+  mkdir -p "$BATS_TEST_TMPDIR/brew/bin"
+  printf '#!/bin/sh\nif [ -n "${STUB_NMAP_OUT:-}" ]; then cat "$STUB_NMAP_OUT"; else cat "%s"; fi\nexit "${STUB_NMAP_RC:-0}"\n' \
+    "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt" > "$BATS_TEST_TMPDIR/brew/bin/nmap"
+  chmod +x "$b"/* "$BATS_TEST_TMPDIR/brew/bin/nmap"
+  export PATH="$b:$PATH:$BATS_TEST_TMPDIR/brew/bin"
+}
+
+@test "device discover: nmap under sudo by its full path; this machine added, its MAC its interface's" {
+  sg_site
+  net_stubs
+  run "$CIM" device discover --site sg
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx "sudo $BATS_TEST_TMPDIR/brew/bin/nmap -sn -PR 172.31.1.0/24" "$HOME/sudo-run"
+  [[ "$output" == *"\$ sudo $BATS_TEST_TMPDIR/brew/bin/nmap -sn -PR 172.31.1.0/24"* ]]
+  f="$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  [ "$(yq '.all.children.unknown.hosts.host_172_31_1_5.discovered_mac' "$f")" = "52:54:00:AA:BB:01" ]
+  [ "$(yq '.all.children.unknown.hosts.host_172_31_1_5.discovered_local' "$f")" = true ]
+  [ "$(yq '.all.hosts.node2.discovered_local // "none"' "$f")" = none ]
+  # no scan's file left beside it
+  [ -z "$(find "$(dirname "$f")" -name 'discovered.yml.*')" ]
+}
+
+@test "device discover: a scan that fails leaves discovered.yml as it was" {
+  sg_site
+  discover
+  f="$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  before="$(cat "$f")"
+  net_stubs
+  STUB_NMAP_RC=1 run "$CIM" device discover --site sg
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the scan failed (nmap exit 1)"*"left as it was"* ]]
+  [ "$(cat "$f")" = "$before" ]
+  # exit 0 but cut short (no "Nmap done"): the same
+  head -n 3 "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt" > "$BATS_TEST_TMPDIR/short.txt"
+  STUB_NMAP_OUT="$BATS_TEST_TMPDIR/short.txt" run "$CIM" device discover --site sg
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no 'Nmap done' line"* ]]
+  [ "$(cat "$f")" = "$before" ]
+  [ -z "$(find "$(dirname "$f")" -name 'discovered.yml.*')" ]
+}
+
+@test "device discover --from: this machine's address in saved output gets its MAC; absent, it is not added" {
+  sg_site
+  net_stubs
+  { sed '/^Nmap done/d' "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt"
+    printf 'Nmap scan report for node9 (172.31.1.5)\nHost is up.\nNmap done: 256 IP addresses (8 hosts up) scanned in 2 seconds\n'
+  } > "$BATS_TEST_TMPDIR/scan.txt"
+  run "$CIM" device discover --site sg --from "$BATS_TEST_TMPDIR/scan.txt"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  f="$XDG_STATE_HOME/cim/sites/sg/discovered.yml"
+  [ "$(yq '.all.children.unknown.hosts.host_172_31_1_5.discovered_mac' "$f")" = "52:54:00:AA:BB:01" ]
+  [ "$(yq '.all.children.unknown.hosts.host_172_31_1_5.discovered_name' "$f")" = node9 ]
+  # declared by that MAC, it is known by its name
+  yq -i '.all.hosts.bp9 = {"mac_address": "52:54:00:AA:BB:01", "target_ip": "172.31.1.5", "role": "backplane", "os": "debian"}' "$SITES/sg/inventory/hosts.yml"
+  run "$CIM" device discover --site sg --from "$BATS_TEST_TMPDIR/scan.txt"
+  [ "$status" -eq 0 ]
+  [ "$(yq '.all.hosts.bp9.ansible_host' "$f")" = 172.31.1.5 ]
+  # saved output without this machine's address: it is what it says, nothing added
+  run "$CIM" device discover --site sg --from "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt"
+  [ "$status" -eq 0 ]
+  [ "$(yq '.all.hosts.bp9 // "none"' "$f")" = none ]
+}
+
 @test "device ls: every device, defined or discovered, its STATUS and NEXT; the list flags take some" {
   sg_site
   # before any discovery: what hosts.yml defines
