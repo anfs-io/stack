@@ -1,4 +1,7 @@
-version: 0.1.2
+version: 0.2.0
 description: Workflow automation
 upstream: docker.io/n8nio/n8n, docker.io/n8nio/runners
 url: https://n8n.io
+# The shared services' versions it supports (pcm upgrade refuses a target outside them); the
+# evidence is README.md, "Shared services"
+requires: {postgres: "17-18"}

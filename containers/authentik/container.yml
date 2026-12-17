@@ -1,4 +1,7 @@
-version: 0.5.0
+version: 0.6.0
 description: Self-hosted identity provider (SSO, OAuth2, OIDC, SAML)
 upstream: ghcr.io/goauthentik/server
 url: https://goauthentik.io
+# The shared services' versions it supports (pcm upgrade refuses a target outside them); the
+# evidence is README.md, "Shared services"
+requires: {postgres: "14-18"}

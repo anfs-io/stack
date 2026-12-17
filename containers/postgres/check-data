@@ -24,8 +24,8 @@ Dev data is throwaway. Either:
   - start fresh, deleting every database in it:   pcm reset -y postgres
     (then pcm up each dependent: its database and role are made again, empty)
   - or keep it, moved aside out of pcm's way:     mv $host \$PCM_VOLUMES_HOME/postgres/pgdata-$found.old
-    (Linux, rootless podman: podman unshare mv ...). To carry data over, dump it first with a
-    $found container on that directory (pg_dumpall) and load it into $major.
+    (Linux, rootless podman: podman unshare mv ...). To carry its data over into $major:
+    pcm upgrade postgres --from <that directory> --from-tag $found-alpine (its tag)
 Then pcm up postgres. stack/containers/postgres/README.md has the detail.
 MSG
   exit 1

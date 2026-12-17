@@ -71,7 +71,9 @@ if [[ "$role" == "$user" || "$role" == postgres ]]; then
   exit 1
 fi
 
-container=$(podman ps \
+# PCM_POSTGRES_CONTAINER: another container to bind in (./upgrade's temporary new cluster)
+container="${PCM_POSTGRES_CONTAINER:-}"
+[ -n "$container" ] || container=$(podman ps \
   --filter "label=com.docker.compose.project=${PCM_PROJECT:-postgres}" \
   --filter "label=com.docker.compose.service=postgres" \
   --format '{{.Names}}' | head -n1)

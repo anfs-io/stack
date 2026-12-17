@@ -59,29 +59,44 @@ then prints the role's credentials: the dependent's next `up` recreates its cont
 them. Not `REASSIGN OWNED BY postgres`: that would also hand over every other database the
 superuser owns, and PostgreSQL refuses it for the bootstrap superuser.
 
-## Upgrading (a new major)
+## Upgrading
 
-A PostgreSQL major cannot read an older one's data directory. The image is `postgres:18-alpine`
-(`POSTGRES_TAG`); 18's image keeps its cluster at `/var/lib/postgresql/18/docker`, and pcm
-mounts `$PCM_VOLUMES_HOME/postgres` at `/var/lib/postgresql` (until 2026-12, 17 kept it at
-`$PCM_VOLUMES_HOME/postgres/pgdata`).
+`pcm outdated postgres` (or `pcm upgrade -n postgres`) says whether a newer image is out and what
+an upgrade would do; `pcm upgrade postgres` does it: the newest tag every dependent supports
+(their container.yml `requires: {postgres: "<range>"}`), the volume backed up to
+`~/.local/share/pcm/upgrades/postgres/<old>-<time>/`, the tag pinned in
+`~/.config/pcm/containers/postgres/local.env`, and on a failure the backup and the old tag put
+back. Stop the dependents first (`pcm down` them); `pcm up` them after. The default here,
+`POSTGRES_TAG` in `.env.schema`, is the source's pin: bump it when `pcm outdated` says it is
+behind, for every host.
+
+A PostgreSQL major cannot read an older one's cluster: the `upgrade` hook carries it over
+(`upgrade_check` is its read-only half, for `-n`). A minor (18 to 18.x) is the new image and a
+restart. For a new major it:
+
+1. finds the old cluster: in the volume at `<old>/docker` (18 on), `pgdata` (pcm's 17), `data/pgdata`
+   or `data`; or where `pcm upgrade --from <dir> --from-tag <tag>` says, for one moved aside;
+2. dumps it (`pg_dumpall`) from a temporary old-major container on a copy of it, kept in the
+   backup dir (`dumpall-<old>.sql`);
+3. initialises the new cluster where the new image keeps it (`18/docker` from 18 on) and restores
+   the dump (roles, passwords, databases);
+4. runs `bind`'s role and ownership step for each database (a role per database: databases from
+   before roles are handed to theirs);
+5. moves the old cluster, when it was in the volume, aside to `pgdata-<old>.old`. Nothing is
+   deleted: that and the backup are the person's to remove.
 
 The container's entrypoint (`check-data`) refuses to start beside a cluster of another major
 (it would otherwise make a fresh, empty one, and every dependent would find its database gone)
-and says what to do. Dev data is throwaway, so either:
+and says what to do. Dev data is throwaway, so `pcm reset -y postgres` (fresh, empty data) is the
+other way.
 
-```sh
-pcm reset -y postgres     # fresh data: every database in it is deleted; then pcm up each dependent
-# or keep the old cluster, out of pcm's way (Linux, rootless: podman unshare mv ...)
-mv ~/.local/share/pcm/volumes/postgres/pgdata ~/.local/share/pcm/volumes/postgres/pgdata-17.old
-pcm up postgres
-```
+The image is `postgres:18-alpine`; 18's image keeps its cluster at `/var/lib/postgresql/18/docker`,
+and pcm mounts `$PCM_VOLUMES_HOME/postgres` at `/var/lib/postgresql` (until 2026-12, 17 kept it at
+`$PCM_VOLUMES_HOME/postgres/pgdata`). The 17 to 18 upgrade of 2026-12-17 was by hand, the old
+cluster moved aside to `pgdata-17.old`; `pcm upgrade postgres --from <it> --from-tag 17-alpine`
+carries it over. A dependent that keeps state of its own tied to its database (GitLab's
+`/etc/gitlab` secrets, n8n's encryption key with its credentials) may want `pcm reset -y <it>`
+after a fresh start.
 
-A dependent that keeps state of its own tied to its database (GitLab's `/etc/gitlab` secrets,
-n8n's encryption key with its credentials) may want `pcm reset -y <it>` too. To carry data
-over instead, `pg_dumpall` from a 17 container on the old directory and load it into 18.
-
-Upgrades of shared services are to be `pcm upgrade`'s (anfs-hsf3): it checks every
-dependent's supported range and does the dump and restore. This one (17 to 18, 2026-12-17) was
-by hand. Every dependent supports 18: authentik 14-18, GlitchTip 14+, n8n 17-18, Penpot 15+ (no
-maximum stated), GitLab 17-18 (their READMEs, `## Shared services`).
+The hooks' tests start throwaway containers (17 and 18, in a temp dir; never pcm's volumes):
+`bats containers/postgres/tests/upgrade.bats </dev/null`.

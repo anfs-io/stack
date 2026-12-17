@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# upgrade_check — pcm's read-only check before an upgrade of postgres (pcm upgrade -n): what
+# ./upgrade would do, a line each; exit 1 when it cannot run as things are. ./upgrade has the detail.
+exec "$(dirname "$0")/upgrade" --check "$@"

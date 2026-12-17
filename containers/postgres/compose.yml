@@ -2,7 +2,7 @@
 #
 # pcm service: dependents declare it in x-pcm.depends_on and get a database and a login role of
 # their own from ./bind (never the superuser). Every variable, with its default, lives in
-# .env.schema; README.md has the 17 -> 18 upgrade.
+# .env.schema; README.md, "Upgrading", has pcm upgrade and its upgrade hook.
 
 services:
   postgres:

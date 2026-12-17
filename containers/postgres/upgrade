@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# upgrade — pcm's upgrade hook for postgres (pcm upgrade, anfs-hsf3)
+#
+#   upgrade [--check] <old-tag> <new-tag>
+#
+# pcm runs it from this directory under varlock (the POSTGRES_* of .env.schema and local.env)
+# with the service stopped, its volume backed up and <new-tag> already pinned, and with
+#   PCM_UPGRADE_DATA         the volume: $PCM_VOLUMES_HOME/postgres, mounted at /var/lib/postgresql
+#   PCM_UPGRADE_BACKUP       this run's backup dir: the dump and the restore's log are kept there
+#   PCM_UPGRADE_SOURCE       the old cluster, when it was moved aside (pcm upgrade --from); empty:
+#                            it is in the volume
+#   PCM_UPGRADE_FROM_IMAGE   the old image (<repo>:<old-tag>)
+#   PCM_UPGRADE_TO_IMAGE     the new one
+#
+# The same major (18-alpine to 18.7-alpine): nothing; the new image reads the cluster as it is.
+# A new major cannot read an older one's cluster, so:
+#   1. the old cluster is found: PCM_UPGRADE_SOURCE, else in the volume at <old>/docker (18 on),
+#      pgdata (pcm's 17), data/pgdata or data; its PG_VERSION must be the old major
+#   2. a temporary container of the old image (no network, unique name) runs on a copy of it in
+#      the backup dir (the cluster itself is never started, so never changed), and pg_dumpall
+#      dumps every role and database (PCM_UPGRADE_BACKUP/dumpall-<old>.sql)
+#   3. a temporary container of the new image on the volume, mounted as compose mounts it,
+#      initialises the new cluster where that image keeps it (<new>/docker from 18 on, data
+#      before) and the dump is restored into it ("already exists" is expected: the superuser,
+#      the admin database; any other error fails the hook)
+#   4. bind's role and ownership step for each database (./bind with PCM_POSTGRES_CONTAINER):
+#      a role named for it owns it and what is in it, with its password from pcm's state.env, as
+#      at every dependent's up
+#   5. the old cluster, when it was in the volume, is moved aside to pgdata-<old>.old (check-data
+#      refuses to start beside it); PCM_UPGRADE_SOURCE is left as it is. Nothing is deleted
+#      but the copy step 2 made
+# The temporary containers are removed on exit, whatever happens; a failure exits non-zero and
+# pcm puts the backup back.
+#
+# --check (upgrade_check): what it would do, a line each, and nothing else; exit 1 when it
+# cannot (no old cluster, or one of another major; a cluster where the new one goes).
+#
+# Bash 3.2 and 5: it runs under whatever bash the host has first.
+set -euo pipefail
+
+check=false
+if [ "${1:-}" = --check ]; then check=true; shift; fi
+[ $# -eq 2 ] || { echo "usage: upgrade [--check] <old-tag> <new-tag>" >&2; exit 64; }
+from="$1" to="$2"
+here=$(cd "$(dirname "$0")" && pwd)
+
+user="${POSTGRES_USER:?not set; run via pcm (varlock resolves it from .env.schema)}"
+admin_db="${POSTGRES_DB:?not set; run via pcm}"
+: "${POSTGRES_PASSWORD:?not set; run via pcm}"
+data="${PCM_UPGRADE_DATA:?not set; run via pcm upgrade}"
+from_image="${PCM_UPGRADE_FROM_IMAGE:?not set; run via pcm upgrade}"
+to_image="${PCM_UPGRADE_TO_IMAGE:?not set; run via pcm upgrade}"
+source_dir="${PCM_UPGRADE_SOURCE:-}"
+backup="${PCM_UPGRADE_BACKUP:-}"
+$check || [ -n "$backup" ] || { echo "upgrade: PCM_UPGRADE_BACKUP is not set; run via pcm upgrade" >&2; exit 1; }
+
+old_major="${from%%[!0-9]*}"
+new_major="${to%%[!0-9]*}"
+[ -n "$old_major" ] && [ -n "$new_major" ] || { echo "upgrade: '$from' and '$to' are not version tags" >&2; exit 1; }
+
+say() { echo "upgrade: $*" >&2; }
+
+if [ "$old_major" = "$new_major" ]; then
+  if $check; then echo "PostgreSQL $old_major to $old_major: the same major, the new image reads the cluster as it is"
+  else say "PostgreSQL $from to $to: the same major, nothing to migrate"
+  fi
+  exit 0
+fi
+[ "$new_major" -gt "$old_major" ] || { echo "upgrade: $from to $to goes back a major: PostgreSQL cannot" >&2; exit 1; }
+
+# A command on data the containers wrote: rootless podman on Linux owns it through a user
+# namespace (podman unshare), macOS's podman machine maps it to the user
+as_owner() {
+  if [ "$(uname -s)" = Linux ]; then podman unshare "$@"; else "$@"; fi
+}
+
+# Where an image of major $1 keeps its cluster, relative to /var/lib/postgresql (the volume)
+cluster_rel() {
+  if [ "$1" -ge 18 ]; then echo "$1/docker"; else echo data; fi
+}
+
+# 1. the old cluster
+in_volume=false
+if [ -n "$source_dir" ]; then
+  old="$source_dir"
+  [ -f "$old/PG_VERSION" ] || { echo "upgrade: no PostgreSQL cluster at $old (no PG_VERSION)" >&2; exit 1; }
+else
+  old=""
+  for rel in "$old_major/docker" pgdata data/pgdata data; do
+    if [ -f "$data/$rel/PG_VERSION" ]; then old="$data/$rel"; break; fi
+  done
+  [ -n "$old" ] || { echo "upgrade: no PostgreSQL $old_major cluster in $data (looked at $old_major/docker, pgdata, data/pgdata, data); if it was moved aside: pcm upgrade --from <dir> --from-tag $from" >&2; exit 1; }
+  in_volume=true
+fi
+found=$(cat "$old/PG_VERSION")
+[ "$found" = "$old_major" ] || { echo "upgrade: the cluster at $old is PostgreSQL $found, not $old_major ($from)" >&2; exit 1; }
+new_rel=$(cluster_rel "$new_major")
+new="$data/$new_rel"
+if [ -f "$new/PG_VERSION" ]; then
+  echo "upgrade: a PostgreSQL $(cat "$new/PG_VERSION") cluster is at $new already; move it aside (or pcm reset it) first" >&2
+  exit 1
+fi
+aside="$data/pgdata-$old_major.old"
+n=2
+while [ -e "$aside" ]; do aside="$data/pgdata-$old_major.old.$n"; n=$((n + 1)); done
+
+if $check; then
+  size=$(du -sh "$old" 2>/dev/null | awk '{print $1}') || size=""
+  echo "dump the PostgreSQL $old_major cluster at $old${size:+ ($size)} with pg_dumpall, from a $from container on a copy of it"
+  echo "initialise a PostgreSQL $new_major cluster at $new ($to) and restore the dump into it"
+  echo "give each database's role its database and what is in it again (bind)"
+  if $in_volume; then echo "move the old cluster aside to $aside"
+  else echo "leave $old as it is"
+  fi
+  exit 0
+fi
+
+tag="pcm-upgrade-${PCM_SERVICE:-postgres}-$$"
+c_old="$tag-old" c_new="$tag-new"
+work="$backup/work"
+cleanup() {
+  podman rm -f -t 10 "$c_old" "$c_new" >/dev/null 2>&1 || true
+  [ ! -e "$work" ] || as_owner rm -rf "$work" || true
+}
+trap cleanup EXIT
+
+# Wait (up to $2 s) until container $1 answers on its socket
+wait_ready() {
+  local i=0
+  while [ "$i" -lt "$2" ]; do
+    if podman exec "$1" pg_isready -U "$user" -q >/dev/null 2>&1 &&
+       podman exec "$1" psql -U "$user" -d postgres -tAXc 'SELECT 1' >/dev/null 2>&1; then
+      return 0
+    fi
+    podman container exists "$1" || { say "$1 exited"; return 1; }
+    sleep 1; i=$((i + 1))
+  done
+  say "$1 not ready after $2s"; podman logs --tail 20 "$1" >&2 || true
+  return 1
+}
+
+# 2. the dump, from a copy of the old cluster
+say "copying $old to $work/old"
+mkdir -p "$work"
+as_owner cp -a "$old" "$work/old"
+say "starting $from on the copy ($c_old)"
+podman run -d --name "$c_old" --network none -e PGDATA=/pcm/old -e POSTGRES_PASSWORD=unused \
+  -v "$work/old:/pcm/old" "$from_image" postgres -c listen_addresses='' >/dev/null
+wait_ready "$c_old" 120
+dump="$backup/dumpall-$old_major.sql"
+say "pg_dumpall to $dump"
+podman exec "$c_old" pg_dumpall -U "$user" > "$dump"
+podman stop -t 60 "$c_old" >/dev/null
+
+# 3. the new cluster, as compose mounts the volume, and the dump restored into it
+say "initialising PostgreSQL $new_major at $new ($c_new)"
+podman run -d --name "$c_new" --network none \
+  -e POSTGRES_USER="$user" -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" -e POSTGRES_DB="$admin_db" \
+  -v "$data:/var/lib/postgresql" "$to_image" postgres -c listen_addresses='' >/dev/null
+# the entrypoint's initdb runs a temporary server first: wait for the real one
+i=0
+# (the logs read whole, not grep -q in a pipe: under pipefail its early exit could fail podman logs)
+while :; do
+  case "$(podman logs "$c_new" 2>&1)" in *'init process complete'*) break ;; esac
+  podman container exists "$c_new" || { say "$c_new exited"; exit 1; }
+  [ "$i" -lt 180 ] || { say "$c_new did not finish initdb in 180s"; podman logs --tail 20 "$c_new" >&2 || true; exit 1; }
+  sleep 1; i=$((i + 1))
+done
+wait_ready "$c_new" 120
+say "restoring the dump"
+log="$backup/restore.log"
+podman exec -i "$c_new" psql -U "$user" -d "$admin_db" -X -q -v ON_ERROR_STOP=0 < "$dump" > "$log" 2>&1 || true
+errors=$(grep 'ERROR:' "$log" | grep -v 'already exists' || true)
+if [ -n "$errors" ]; then
+  say "the restore had errors ($log):"
+  printf '%s\n' "$errors" | head -n 20 >&2
+  exit 1
+fi
+
+# 4. each database's role, as bind gives it (and bind's password, from pcm's state.env)
+dbs=$(podman exec "$c_new" psql -U "$user" -d "$admin_db" -tAX -c \
+  "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> '$admin_db' ORDER BY 1")
+for db in $dbs; do
+  say "bind database=$db"
+  if ! PCM_POSTGRES_CONTAINER="$c_new" PCM_DEPENDENT="$db" "$here/bind" "database=$db" >/dev/null; then
+    say "bind refused database $db: it is restored as it was, its owner unchanged"
+  fi
+done
+podman stop -t 60 "$c_new" >/dev/null
+
+# 5. the old cluster out of check-data's way
+if $in_volume; then
+  say "moving $old aside to $aside"
+  as_owner mv "$old" "$aside"
+  parent=$(dirname "$old")
+  [ "$parent" = "$data" ] || as_owner rmdir "$parent" 2>/dev/null || true
+fi
+say "PostgreSQL $old_major to $new_major: done (the dump: $dump)"
