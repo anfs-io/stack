@@ -1,0 +1,10 @@
+version: 0.1.0
+description: GitLab CE, self-hosted git, merge requests and CI (omnibus, all in one container)
+upstream: docker.io/gitlab/gitlab-ce
+license: MIT
+url: https://about.gitlab.com
+# GitLab's memory-constrained guide: 2.5 GB RAM + 1 GB swap with the settings compose.yml sets
+# (2 GB the minimum). A container limit has no swap of its own to lean on, so 4g: the guide's
+# 2.5 GB plus room for a CI pipeline's Sidekiq burst and a big push. GitLab's requirements page
+# says 8 GB minimum, 16 GB the single-node baseline: those are for real users, not this profile.
+memory: 4g
