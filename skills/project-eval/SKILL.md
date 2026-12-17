@@ -30,8 +30,13 @@ its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**` marker
    - maturity: latest release and its date, release cadence, commit activity in the last 90 days,
      contributors (one maintainer or many), stars as a weak signal;
    - who is behind it: company, funding, pricing and plans, terms of service where hosted;
-   - `gh api repos/<o>/<r>` and `gh release list -R <o>/<r>` beat a page for numbers; a claim
-     taken from a secondary page or memory is marked *unsure*.
+   - GitHub's API beats a page for numbers (`gh api ...`, or without a `gh` login
+     `curl -s https://api.github.com/repos/<o>/<r>` and `.../releases?per_page=20`); counts from
+     the `Link` header's last page with `per_page=1`: contributors (`/contributors?anon=1`),
+     commits in 90 days (`/commits?since=<date>`). A claim taken from a secondary page or memory
+     is marked *unsure*; when a secondary figure disagrees, give the API's and say so.
+   - Docs often live in the repo (`docs/`, a docs site's `content/`): read them from a shallow
+     clone (`git clone --depth 1` into a new empty scratchpad directory) rather than page by page.
    - Nothing is installed or run unless the person asked; reading a scratch clone is fine (a new
      empty directory in the scratchpad).
 2. **Our side first, from the project's own docs**, before comparing (do not answer from memory):
@@ -41,8 +46,10 @@ its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**` marker
    - the units: `chorus units` (or `ls units/`) and their objectives; for each area X touches,
      `chorus list --unit <unit>` and `chorus show <id>` of the items that matter; feature
      catalogs where kept (`chorus features <unit>`);
-   - earlier evaluations: `grep -ril '<X>\|<its category>' items/ notes/` - an evaluation of X or
-     its peers already in the source is the baseline; say what changed since.
+   - earlier evaluations: `grep -ril '<X>\|<its category>' items/ notes/` (the category in a
+     few words: "orchestrat", "front end", "message bus") - an evaluation of X or its peers, or a
+     contract written for its kind (anfs: `notes/orchestrators-eval.md`), is the baseline; say
+     what changed since, and score X against that contract.
    - Map each of X's features onto our units and items (a unit, an item id, or "none").
 3. **Compare**: what they have that we lack; what we have that they lack; where we overlap; where
    the philosophy differs (hosted vs local-first, central server vs bus, database vs git, product
@@ -62,10 +69,11 @@ its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**` marker
 
 ## Output
 
-**One item** in the project's source: `chorus new item --kind plan --unit <best unit> "Evaluate:
-<X> vs <project> (<focus>)"` (FORMAT has no research kind: a plan whose Plan is the research;
-`--kind idea` for a one-paragraph look). State `draft`, `needs: person` while recommendations
-are open. Its body, in this order:
+**One item** in the project's source: `chorus new item --kind plan --needs person --unit <best
+unit> "Evaluate: <X> vs <project> (<focus>)"` (FORMAT has no research kind: a plan whose Plan is
+the research; `--kind idea` for a one-paragraph look). `--needs person` writes an empty
+`**Needs the person:**` line under the title: delete it, the marker belongs above the
+recommendations. State `draft`. Its body, in this order:
 
 - `## Spec`: the person's request, quoted and dated; the focus.
 - `## Plan`: the evaluation:
@@ -84,8 +92,10 @@ are open. Its body, in this order:
   - **Sources**: every primary link read, with the date read.
 - When the research runs past about 80 lines, put it in an attachment
   `items/<id>-<slug>.research.md` (no front matter; a heading naming the item, the date, the
-  sources and the baseline) and keep the item to the verdict, table, recommendations and links.
-- `chorus lint` clean; commit only your paths with `Chorus-Item: <id>`; never push.
+  sources and the baseline) and keep the item, at most about 130 lines, to the verdict, table,
+  ideas, recommendations and links.
+- `chorus units sync` (the unit's item list), then `chorus lint` clean; commit only your paths
+  (the item, its attachment, the unit) with `Chorus-Item: <id>`; never push.
 
 **Report to the caller in at most 12 lines**: the item id and path; the verdict; the table's
 verdict counts or its top rows; the numbered recommendations, one line each; the follow line if
