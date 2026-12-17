@@ -1,0 +1,39 @@
+# The definition now: its version (container.yml) and a hash of its files (compose.yml, what it
+# mounts from the source, the rest; a README aside), on the host
+- name: The {{ pcm_definition_name }} definition's files, hashed
+  ansible.builtin.shell: |
+    set -eu
+    cd "$DEF"
+    find . -type f ! -name '*.md' ! -path './.git/*' | LC_ALL=C sort | while IFS= read -r f; do
+      printf 'file %s\n' "$f"; cat "$f"
+    done | sha256sum | cut -c1-16
+  environment: {DEF: "{{ pcm_definition_dir }}"}
+  register: pcm_definition_hash
+  changed_when: false
+  check_mode: false
+
+- name: Its version
+  ansible.builtin.slurp:
+    src: "{{ pcm_definition_dir }}/container.yml"
+  register: pcm_definition_manifest
+  failed_when: false
+
+- name: What was last brought up (the site host's record)
+  ansible.builtin.slurp:
+    src: "{{ pcm_definition_record }}"
+  register: pcm_definition_was
+  delegate_to: localhost
+  become: false
+  failed_when: false
+  check_mode: false
+
+- name: Against it
+  ansible.builtin.set_fact:
+    pcm_definition: >-
+      {%- set now_v = ((pcm_definition_manifest.content | default('') | b64decode | from_yaml) or {}).version | default('?') | string -%}
+      {%- set was = (pcm_definition_was.content | b64decode | from_json) if pcm_definition_was.content is defined else {} -%}
+      {%- set changed = was.hash | default('') != pcm_definition_hash.stdout | trim -%}
+      {{- {'version': now_v, 'hash': pcm_definition_hash.stdout | trim,
+           'was_version': was.version | default(''), 'was_hash': was.hash | default(''), 'changed': changed,
+           'what': 'its definition changed (' ~ ((now_v ~ ': its files') if was.version | default('') == now_v
+                   else ((was.version | default('none recorded', true)) ~ ' -> ' ~ now_v)) ~ ')'} -}}

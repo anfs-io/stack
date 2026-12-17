@@ -1,0 +1,8 @@
+# After a passing apply: what was brought up, kept on the site host (0644: no secret in it)
+- name: Record the {{ pcm_definition_name }} definition brought up
+  ansible.builtin.copy:
+    dest: "{{ pcm_definition_record }}"
+    content: "{{ {'name': pcm_definition_name, 'version': pcm_definition.version, 'hash': pcm_definition.hash} | to_nice_json }}\n"
+    mode: "0644"
+  delegate_to: localhost
+  become: false

@@ -21,7 +21,9 @@
 #      Debian host of the site (debian, proxmox), labelled host=<name>, and on every VM a network
 #      entry put on the LAN with it (a router's members: site.json's lan_agents, from their
 #      lan_hosts); VictoriaMetrics reads it within 30 s
-#   4. pcm up telemetry, when local.env changed or a compose service is not running
+#   4. pcm up telemetry, when local.env changed, a compose service is not running, or the
+#      definition is not the one last brought up (its version, compose.yml, the files it mounts:
+#      roles/pcm_definition, shared by every pcm-* kind; kept in the entry's run directory)
 #   5. Grafana's admin logs in with cim's password; else it is reset to it (grafana cli)
 # verify: the same looked at, then recent data from each host: proxmox_node_* from every
 # Proxmox node (its push, set by the cluster layer), node_* from every Debian host and every
@@ -159,6 +161,13 @@
           if tel_def.rc != 0 else 'is ' ~ (tel_def_manifest.content | b64decode | from_yaml).version ~ ', and cim needs 0.4.0 or later (anfs src update stack)' }}
         quiet: true
 
+    - name: The definition against the one last brought up (anfs-fmeta)
+      ansible.builtin.include_role:
+        name: pcm_definition
+      vars:
+        pcm_definition_name: telemetry
+        pcm_definition_dir: "{{ tel_def.stdout | trim }}"
+
     - name: Lingering for {{ ansible_facts.user_id }}
       ansible.builtin.stat:
         path: "{{ tel_linger_dir | default('/var/lib/systemd/linger') }}/{{ ansible_facts.user_id }}"
@@ -251,7 +260,15 @@
       ansible.builtin.command:
         argv: ["{{ tel_pcm }}", up, telemetry]
       environment: {PATH: "{{ tel_path }}"}
-      when: tel.mode == 'apply' and (tel_settings_changed or tel_down | length > 0)
+      when: tel.mode == 'apply' and (tel_settings_changed or tel_down | length > 0 or pcm_definition.changed)
+
+    - name: What was brought up, recorded
+      ansible.builtin.include_role:
+        name: pcm_definition
+        tasks_from: record
+      vars:
+        pcm_definition_name: telemetry
+      when: tel.mode == 'apply'
 
     - name: VictoriaMetrics answers
       ansible.builtin.uri:
@@ -314,8 +331,11 @@
           {%- if tel_scrape_set is changed -%}
           {%- set _ = l.append(['~', 'scrape.d/cim-' ~ tel.site.name ~ '.yml: node_exporter on ' ~ (tel.agents + tel.lan) | join(', ')]) -%}
           {%- endif -%}
-          {%- if tel_settings_changed or tel_down | length > 0 -%}
-          {%- set _ = l.append(['~', 'pcm up telemetry on ' ~ inventory_hostname ~ (': ' ~ tel_down | join(', ') ~ ' not running' if tel_down else ': its settings changed')]) -%}
+          {%- set why = ([tel_down | join(', ') ~ ' not running'] if tel_down else [])
+                        + (['its settings changed'] if tel_settings_changed else [])
+                        + ([pcm_definition.what] if pcm_definition.changed else []) -%}
+          {%- if why -%}
+          {%- set _ = l.append(['~', 'pcm up telemetry on ' ~ inventory_hostname ~ ': ' ~ why | join('; ')]) -%}
           {%- endif -%}
           {%- if tel_grafana_login.status | default(0) == 401 -%}
           {%- set _ = l.append(['~', "grafana: the admin password set to cim's"]) -%}

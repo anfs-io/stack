@@ -4849,7 +4849,7 @@ YML
   # plan: what it would do, nothing done, no secret made
   run "${PLAY[@]}" --check --diff </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "~ local.env: TELEMETRY_LISTEN=127.0.0.1|~ local.env: GRAFANA_ANONYMOUS=false|~ local.env: TEMPO_RETENTION=168h|~ local.env: VM_RETENTION=90d|~ local.env: VL_RETENTION=30d|~ local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)|~ scrape.d/cim-sg.yml: node_exporter on node2, pve1|~ pcm up telemetry on node2: tempo, victoriametrics, victorialogs, otel-collector, grafana not running|~ grafana: the admin password set to cim's" ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "~ local.env: TELEMETRY_LISTEN=127.0.0.1|~ local.env: GRAFANA_ANONYMOUS=false|~ local.env: TEMPO_RETENTION=168h|~ local.env: VM_RETENTION=90d|~ local.env: VL_RETENTION=30d|~ local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)|~ scrape.d/cim-sg.yml: node_exporter on node2, pve1|~ pcm up telemetry on node2: tempo, victoriametrics, victorialogs, otel-collector, grafana not running; its settings changed; its definition changed (none recorded -> 0.4.1)|~ grafana: the admin password set to cim's" ]
   cmp "$BATS_TEST_TMPDIR/person.env" "$env"
   [ ! -e "$scrape" ] && [ ! -e "$BATS_TEST_TMPDIR/secrets/grafana-admin-password" ]
   ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
@@ -4872,6 +4872,26 @@ YML
   run "${PLAY[@]}" </dev/null
   [ "$status" -eq 0 ]
   ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
+  [ "$(yq -p=json -r '.version' "$ENTRY/pcm-definition.json")" = 0.4.1 ]
+  # a new definition (anfs-fmeta: telemetry 0.5.0, a new mount): a pcm up in the plan, made by apply, recorded
+  printf 'version: 0.5.0\n' > "$FAKE/def/container.yml"
+  printf 'services: {grafana: {volumes: [./grafana/dashboards:/d:ro]}}\n' > "$FAKE/def/compose.yml"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json")" = "~ pcm up telemetry on node2: its definition changed (0.4.1 -> 0.5.0)" ]
+  ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'up telemetry' "$FAKE/pcm-calls"
+  [ "$(yq -p=json -r '.version' "$ENTRY/pcm-definition.json")" = 0.5.0 ]
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ]
+  # a file it mounts, the version the same
+  mkdir -p "$FAKE/def/grafana" && echo x > "$FAKE/def/grafana/provider.yml"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -r '.lines[] | .[1]' "$ENTRY/plan.json")" = "pcm up telemetry on node2: its definition changed (0.5.0: its files)" ]
+  run "${PLAY[@]}" </dev/null
+  : > "$FAKE/pcm-calls"
   # verify: no data yet from anyone; then pve1's push and both hosts' node_exporter and logs
   run "${PLAY[@]}" -e cim_verify=true </dev/null
   [ "$status" -ne 0 ]
