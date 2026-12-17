@@ -85,11 +85,9 @@ services:
       - "${TELEMETRY_LISTEN}:${VL_HTTP_PORT}:9428"
       - "${TELEMETRY_LISTEN}:${SYSLOG_PORT}:1514/tcp"
       - "${TELEMETRY_LISTEN}:${SYSLOG_PORT}:1514/udp"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9428/health | grep -q OK"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
+    # No healthcheck: the victoria-logs image has no shell or wget (scratch), so a CMD check
+    # cannot run and podman reports it unhealthy forever (node2, 2026-12-17). Its /health
+    # answers from the host: curl 127.0.0.1:${VL_HTTP_PORT}/health
 
   # OTLP ingest: traces to Tempo, metrics to VictoriaMetrics (remote write), logs to VictoriaLogs.
   otel-collector:
