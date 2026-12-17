@@ -1,0 +1,8 @@
+// stack/router: the security suite only (anfs-p6yf rec. 6). Debian's 50unattended-upgrades
+// also takes the point-release updates; those come with a rebuilt image and a rolling replace.
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+};
+// a router reboots by cim's rolling replace, never by itself
+Unattended-Upgrade::Automatic-Reboot "false";

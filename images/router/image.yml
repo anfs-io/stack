@@ -1,0 +1,10 @@
+# debian-13 as a router (anfs-p6yf: a Debian 13 router instead of VyOS; anfs-fv7k). The static
+# part only: the packages, forwarding sysctls, a safe default firewall, unattended-upgrades for
+# the security suite, the services enabled. A site's config (NIC names, nftables NAT and filter,
+# keepalived, FRR, dnsmasq, wg0) is cim's kinds/router (anfs-ak26), rendered into cloud-init
+# write_files; a change is a new VM. The steps map one to one to the tasks of a later
+# roles/router role (anfs-xau0).
+version: 0.1.0
+description: debian-13 as a router (nftables, keepalived, FRR, dnsmasq, WireGuard), unconfigured
+from: debian-13
+machine: {size: small}
