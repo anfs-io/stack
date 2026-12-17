@@ -201,6 +201,8 @@
       when:
         - inventory_hostname == cluster_plan.via
         - lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
+        # a check run reads only from a cluster that runs (none yet: pveum has nothing to say)
+        - not ansible_check_mode or cluster_plan.state in ['matches', 'join']
 
 - name: The site's checks
   ansible.builtin.import_playbook: verify.yml
