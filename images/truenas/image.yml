@@ -1,0 +1,20 @@
+# TrueNAS Community Edition installed through its installer's own API (anfs-j00a; anfs-wvhe chose
+# the route, anfs-ug4q's node2 run proved it by hand): stack/pmm-installers' truenas kind adopts the
+# installer, installs on the one disk with truenas_admin and a generated password, DHCP on every
+# interface, and reboots, which ends the build's VM. No answer file and no pmm login: no provision
+# steps, nothing built on it, and test.sh runs on the host (README). amd64 only, built on an amd64
+# host with KVM.
+version: 0.1.0
+description: TrueNAS 27 installed through its installer's API; the lab's NAS, amd64
+installer: truenas
+distro: truenas
+arch: [amd64]
+# a release in the ISO catalog (this source's isos/isos.yml: truenas, its sum pinned)
+iso:
+  amd64: truenas@27.0.1
+# 8G is TrueNAS's minimum; the disk is the boot pool's (a machine's data pool is its disks:)
+build: {cpus: 2, memory: 8192, disk: 32G}
+machine: {cpus: 2, memory: 8G, disk: 32G}
+# install: the ISO's boot, the API, ~75 s of install (node2); ssh: how long test.sh waits for the
+# web API of a boot of the build (pmm has no ssh in it: ANFS_TEST_TIMEOUT)
+timeouts: {install: 1800, ssh: 900}

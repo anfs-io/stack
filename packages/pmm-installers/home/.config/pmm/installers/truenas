@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# truenas — pmm installer kind: TrueNAS installed through its installer's own API (anfs-j00a)
+#
+# TrueNAS's installer (truenas-installer, on the ISO since 24.10, started at boot from 25.10) runs
+# a JSON-RPC 2.0 server over a WebSocket, ws://<guest>:8080/ws, beside its text UI. No answer
+# file, no keys typed: the client (truenas.py, python3's standard library only) forwards a host
+# port to the guest's 8080 ($ANFS_INSTALL_FORWARD), adopts and authenticates, installs on the
+# system disk (set_pmbr when the firmware is BIOS, as the text UI's "Legacy Boot" yes; the
+# truenas_admin user with a generated password; DHCP on every interface), follows
+# installation_progress into the log, and reboots: the build's -no-reboot ends the VM there.
+#
+# Verbs (pmm's install.sh):
+#   check         python3 (3.8 or later) and the client are there
+#   fingerprint   this file and the client: a new version of either is another build
+#   run           the install (truenas.py)
+# The password is $ANFS_INSTALL_STATE/admin-password (0600), made at the first build and reused by
+# the next: never printed, never logged.
+set -euo pipefail
+# The bash floor: an installer kind is its own process, so it sources it (lib/anfs/bash.sh)
+# shellcheck source=/dev/null
+source "$HOME/.local/lib/anfs/bash.sh"
+
+lib="$HOME/.local/lib/pmm.d/pmm-installers"
+
+case "${1:-}" in
+  check)
+    command -v python3 >/dev/null || { echo "python3 is not installed (ppm install stack/python)"; exit 1; }
+    python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' ||
+      { echo "python3 is older than 3.8 ($(python3 --version 2>&1))"; exit 1; }
+    [[ -f "$lib/truenas.py" ]] || { echo "$lib/truenas.py is missing (ppm install stack/pmm-installers)"; exit 1; } ;;
+  fingerprint)
+    echo "$0"
+    echo "$lib/truenas.py" ;;
+  run)
+    # -I: nothing from the current directory or the environment reaches python's imports
+    exec python3 -I "$lib/truenas.py" ;;
+  *) echo "truenas: unknown verb '${1:-}' (check fingerprint run)" >&2; exit 1 ;;
+esac

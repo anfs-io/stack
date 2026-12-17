@@ -52,14 +52,20 @@
   checksum_url: https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/{arch}/{file}.sha256
 
 - id: truenas
-  name: TrueNAS Community Edition (Goldeye; a new codename each year is an edit of from)
+  name: "TrueNAS Community Edition 27 (annual since 27: a new year is an edit of from, file and url)"
   arch: [amd64]
   find:
-    - from: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/
-      match: '\./([0-9.]+)/'
-  file: TrueNAS-SCALE-{version}.iso
-  url: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/{version}/{file}
-  checksum_url: https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/{version}/{file}.sha256
+    - from: https://download.truenas.com/TrueNAS-27/
+      match: '\./(27\.[0-9.]+)/'
+  file: TrueNAS-{version}.iso
+  url: https://download.truenas.com/TrueNAS-27/{version}/{file}
+  checksum_url: https://download.truenas.com/TrueNAS-27/{version}/{file}.sha256
+  # pinned for stack's truenas image (iso.amd64: truenas@27.0.1): the sum is part of its build key
+  # (anfs-ug4q's log: node2's download; the .sha256 beside it says the same)
+  releases:
+    27.0.1:
+      sha256:
+        amd64: d12b027bd75e93bed0bd98b4f3d7baec2e23a5a7c1780430fe28c5dd58de4502
 
 - id: mint
   name: Linux Mint Cinnamon 64-bit
