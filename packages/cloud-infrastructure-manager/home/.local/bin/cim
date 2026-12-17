@@ -257,7 +257,9 @@ MAC a network or service entry put on the LAN is that entry's, not unknown." \
 cli_cmd "device define" "A device into hosts.yml, its address from the IP plan
 
 The device is a discovered address or MAC (a MAC alone for one that is off). --role is its
-kind: node (os debian, or --os proxmox), backplane, pikvm, jetkvm, truenas, unmanaged. The
+kind: node (os debian, or --os proxmox), backplane (raspios, or --os debian: a machine set up
+by hand, which keeps its address and network), pikvm, jetkvm, truenas, unmanaged. The machine
+cim runs on is offered as the backplane (device list's NEXT). The
 name defaults to the kind's next free one, the target to its role's block in ip_blocks
 (group_vars/all.yml) + the name's index; refused outside the LAN, in the DHCP pool, or
 another device's. A defined device, by its name: its MAC and install disk are filled in.
@@ -265,7 +267,7 @@ another device's. A defined device, by its name: its MAC and install disk are fi
 them when cim can log in; else ls -l /dev/disk/by-id in its installer's shell). Only the
 lines that change are written; the device's log says what (cim host log <device>)." \
   --opt "--role KIND: The kind of device (a new one needs it)" \
-  --opt "--os OS: A node's os: debian (default) or proxmox" \
+  --opt "--os OS: A node's os (debian, proxmox) or a backplane's (raspios, debian)" \
   --opt "--target-ip IP: Its address, instead of the IP plan's" \
   --opt "--install-disk DISK: A node's install disk: /dev/disk/by-id/..." \
   --opt "-n --dry-run: Show what would be defined, change nothing" \

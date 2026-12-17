@@ -472,7 +472,7 @@ kvm_stubs() {
   run "$CIM" __complete device define --role ""
   [[ "$output" == *node* && "$output" == *truenas* && "$output" == *unmanaged* ]]
   run "$CIM" __complete device define --os ""
-  [ "$output" = $'debian\nproxmox' ]
+  [ "$output" = $'debian\nproxmox\nraspios' ]
 }
 
 @test "package.yml is valid YAML that ppm can read: a description under 80, one link, its depends, no sshpass" {
@@ -1221,6 +1221,49 @@ SH
   run "$CIM" device discover --site sg --from "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt"
   [ "$status" -eq 0 ]
   [ "$(yq '.all.hosts.bp9 // "none"' "$f")" = none ]
+}
+
+@test "the backplane: this machine, discovered, is offered as one; a Debian one keeps its address; enroll it here" {
+  sg_site
+  net_stubs
+  yq -i 'del(.all.hosts.gw1)' "$SITES/sg/inventory/hosts.yml"
+  { sed '/^Nmap done/d' "$BATS_TEST_DIRNAME/fixtures/nmap-sg.txt"
+    printf 'Nmap scan report for node9 (172.31.1.5)\nHost is up.\nNmap done: 256 IP addresses (8 hosts up)\n'
+  } > "$BATS_TEST_TMPDIR/scan.txt"
+  run "$CIM" device discover --site sg --from "$BATS_TEST_TMPDIR/scan.txt"
+  [ "$status" -eq 0 ]
+  run "$CIM" device ls
+  [[ "$output" == *$'172.31.1.5\tdiscovered\tcim device define 172.31.1.5 node9 --role backplane --os debian --target-ip 172.31.1.5\t-\t-\t52:54:00:AA:BB:01'* ]]
+  [[ "$output" == *$'172.31.1.1\tdiscovered\tcim device define 172.31.1.1 --role <kind>'* ]]
+  run "$CIM" device show 172.31.1.5
+  [[ "$output" == *"this machine, the one cim runs on: the site's backplane"* ]]
+  # a Debian backplane's target is where it is, whatever its block says
+  run "$CIM" device define 172.31.1.5 node9 --role backplane --os debian -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -o json -I0 '.all.hosts.node9' "$SITES/sg/inventory/hosts.yml")" = '{"mac_address":"52:54:00:AA:BB:01","target_ip":"172.31.1.5","role":"backplane","os":"debian"}' ]
+  run "$CIM" device ls
+  [[ "$output" == *$'node9\tpresent\tcim device enroll node9\tbackplane\tdebian'* ]]
+  # --os: a node's or a backplane's, each its own
+  run "$CIM" device define 172.31.1.47 --role backplane --os proxmox -y
+  [ "$status" -eq 64 ]
+  [[ "$output" == *"--os for a backplane: raspios debian"* ]]
+  run "$CIM" __complete device define --role backplane --os ""
+  [[ "$output" == *raspios* && "$output" == *debian* && "$output" == *proxmox* ]]
+  # enroll: here, with sudo; the address play leaves a Debian host's network as it is
+  run "$CIM" site key --generate --site sg
+  stub_venv
+  kvm_stubs
+  stub_recap "node9 : ok=3 changed=0 unreachable=0 failed=0"
+  run "$CIM" device enroll node9 -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q 'playbooks/enroll.yml' "$HOME/ansible-run"
+  [[ "$output" == *"host node9"*"enrolled"* ]]
+  local a="$CIM_LIB/ansible"
+  [ "$(yq -o json -I0 '.address_supported_os' "$a/roles/address/defaults/main.yml")" = '["raspios","pikvm","truenas","debian"]' ]
+  [ "$(yq '.[0]["ansible.builtin.assert"].that' "$a/roles/address/tasks/debian.yml")" = "address_current == target_ip" ]
+  ! grep -q 'nmcli\|hostname:\|ip addr\|interfaces' "$a/roles/address/tasks/debian.yml"
+  # host-verify: a backplane with no boot media has none checked
+  [ "$(yq '.[] | select(.hosts == "backplane") | .tasks[] | select(.name == "The backplane'"'"'s side") | .when' "$a/playbooks/host-verify.yml")" = "media_isos | default([]) | length > 0" ]
 }
 
 @test "device ls: every device, defined or discovered, its STATUS and NEXT; the list flags take some" {

@@ -19,6 +19,15 @@ declare -A CIM_DEVICE_KINDS=(
 )
 CIM_DEVICE_KIND_ORDER="node backplane pikvm jetkvm truenas unmanaged"
 CIM_NODE_OSES="debian proxmox"
+# --os: the kinds that take one, and the oses each may be (the first is the kind's default). A
+# backplane is a Raspberry Pi (raspios), or a Debian machine set up by hand (debian: the lab's
+# node2, the machine pmm runs the lab on), whose network cim leaves as it is
+declare -A CIM_KIND_OSES=([node]="$CIM_NODE_OSES" [backplane]="raspios debian")
+
+# The os of the machine cim runs on, as a backplane's: raspios on a Raspberry Pi OS, else debian
+cim_local_os() {
+  if [[ -f /etc/rpi-issue ]]; then echo raspios; else echo debian; fi
+}
 
 # Read the site's settings the host commands need from group_vars/all.yml
 cim_site_vars() {

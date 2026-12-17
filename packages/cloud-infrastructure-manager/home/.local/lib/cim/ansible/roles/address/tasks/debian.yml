@@ -1,0 +1,11 @@
+# address on Debian: a backplane set up by hand (the lab's node2, the machine pmm runs the lab on,
+# its gateway): its network is the operator's (a bridge pmm or libvirt made, say), so cim changes
+# none of it. It checks that the host is where hosts.yml says, and that is its address.
+- name: It is at its target (cim does not move a Debian host's address)
+  ansible.builtin.assert:
+    that: address_current == target_ip
+    fail_msg: >-
+      {{ inventory_hostname }} is at {{ address_current }}, not its target {{ target_ip }}: cim leaves a
+      Debian host's network as it is, so its target_ip in hosts.yml is where it is
+    success_msg: "{{ inventory_hostname }} is at its target {{ target_ip }} (its network is its own)"
+    quiet: true

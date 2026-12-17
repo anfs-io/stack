@@ -6,7 +6,8 @@
 
 # Completion: the kinds whose values are fixed (fast: no files read)
 complete_kind() { local k; for k in $CIM_DEVICE_KIND_ORDER; do echo "$k"; done; }
-complete_os() { local o; for o in $CIM_NODE_OSES; do echo "$o"; done; }
+# Completion has no options parsed (--role is unknown then): every kind's OSes, once each
+complete_os() { printf '%s\n' ${CIM_KIND_OSES[node]} ${CIM_KIND_OSES[backplane]} | awk '!seen[$0]++'; }
 
 cmd_device_discover() {
   cim_site
@@ -133,14 +134,20 @@ cmd_device_define() {
     read -ra parts <<< "${CIM_DEVICE_KINDS[$kind]}"
     role="${parts[0]}" prefix="${parts[2]}"
     if [[ -n "$os" ]]; then
-      [[ "$kind" == node && " $CIM_NODE_OSES " == *" $os "* ]] || cli_usage_err "--os is a node's: $CIM_NODE_OSES"
+      [[ -n "${CIM_KIND_OSES[$kind]:-}" ]] \
+        || cli_usage_err "--os is a node's ($CIM_NODE_OSES) or a backplane's (${CIM_KIND_OSES[backplane]}); a $kind is ${parts[1]}"
+      [[ " ${CIM_KIND_OSES[$kind]} " == *" $os "* ]] || cli_usage_err "--os for a $kind: ${CIM_KIND_OSES[$kind]}"
     else
       os="${parts[1]}"
     fi
     [[ -z "$disk" || "$role" == node ]] || cli_usage_err "--install-disk is a node's (the disk its unattended install takes)"
     [[ -n "$name" ]] || name="$(cim_next_name "$prefix")"
     [[ "$name" =~ ^[a-z][a-z0-9-]*$ ]] || cli_usage_err "$name: a host name is lowercase letters, digits and - (a DNS label)"
-    if [[ -z "$target" ]]; then
+    if [[ -z "$target" && "$role" == backplane && "$os" == debian ]]; then
+      # a Debian backplane's network is its own (cim never moves it): its target is where it is
+      [[ -n "$current" ]] || cli_usage_err "a Debian backplane keeps the address it has, and this device is not on the network: give --target-ip"
+      target="$current"
+    elif [[ -z "$target" ]]; then
       if cim_has_block "$role"; then
         cim_target_for "$role" "$name"
         target="$REPLY"

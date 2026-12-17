@@ -136,6 +136,16 @@ declared link up to every other member at its declared address (`pvecm status`,
 10.41.0.0/24, link0 on ring): `name: rws-lab`, `members: [pve1, pve2, pve3]`, `links: [storage,
 compute]`.
 
+**The backplane** is the machine cim runs on, a host like the others (`role: backplane`):
+configured here (`ansible_connection: local`, sudo when it needs it), never by ssh. A Raspberry
+Pi is `os: raspios` (cim sets its address); a machine set up by hand, such as the lab's node2 (the
+gateway, `.1`, of the `mgmt` bridge pmm made), is `os: debian`, and cim leaves its network as it
+is: its target is where it is. Discovery adds it (ARP never reports this machine's own MAC: its
+interface's, marked `discovered_local`), and `cim device list` offers it: `cim device define
+10.40.0.1 node2 --role backplane --os debian --target-ip 10.40.0.1`, then `cim device enroll
+node2`. A backplane with no boot media (`media_isos` in `group_vars/backplane.yml`) has none
+checked.
+
 `cim host update H…` runs `update.yml` (PiKVMs: `pikvm-update`), recorded: a pass is the host's
 UPDATED, a failure its STATUS (NEXT `cim host update H`) until one passes.
 

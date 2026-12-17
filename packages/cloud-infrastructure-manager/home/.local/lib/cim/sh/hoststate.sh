@@ -251,10 +251,18 @@ cim_host_updated() {
 # The devices as rows: those hosts.yml defines and those the discovery found that it does not.
 # Fields: sort key, device status next role os mac ip target vendor entry why. Needs CURRENT. A
 # device a network or service entry put on the LAN (its lan_hosts) is that entry's: present,
-# NEXT -, its ROLE the entry ("network router"), its TARGET the address the entry gave it.
+# NEXT -, its ROLE the entry ("network router"), its TARGET the address the entry gave it. The
+# machine cim runs on (discovered_local), not declared yet, is offered as the backplane, at the
+# address it has.
 cim_device_rows() {
-  local name role os mac target ip st dmac vendor entry paddr
+  local name role os mac target ip st dmac vendor entry paddr DISCOVERED_LOCAL="" DISCOVERED_LOCAL_NAME=""
   local -A vendors=()
+  # the machine cim runs on, when the discovery saw it and nobody declares it yet
+  if [[ -f "$SITE_DISCOVERED" ]]; then
+    read -r DISCOVERED_LOCAL DISCOVERED_LOCAL_NAME < <(yq -r '[(.all.children.unknown.hosts // {})[] | select(.discovered_local == true)]
+      | .[0] | (.ansible_host // "") + " " + (.discovered_name // "")' "$SITE_DISCOVERED" 2>/dev/null) || true
+    [[ "$DISCOVERED_LOCAL_NAME" =~ ^[a-z][a-z0-9-]*$ ]] || DISCOVERED_LOCAL_NAME=""
+  fi
   while IFS="$ANFS_US" read -r name st dmac ip _ vendor entry paddr; do
     [[ -n "$name$ip" ]] || continue
     case "$st" in
@@ -263,7 +271,14 @@ cim_device_rows() {
         entry="$(cim_entry_label "${entry%%/*}" "${entry#*/}")"
         anfs_row "$ip" "$name" present "" "$entry" "" "$dmac" "$ip" "$paddr" "$vendor" "$entry" "" ;;
       *)
-        anfs_row "$ip" "$ip" discovered "cim device define $ip --role <kind>" "" "" "$dmac" "$ip" "" "$vendor" "" "on the LAN, not in hosts.yml" ;;
+        if [[ -n "$ip" && "$ip" == "${DISCOVERED_LOCAL:-}" ]]; then
+          # the machine cim runs on: the site's backplane, at the address it has
+          anfs_row "$ip" "$ip" discovered \
+            "cim device define $ip ${DISCOVERED_LOCAL_NAME:-bp1} --role backplane --os $(cim_local_os) --target-ip $ip" \
+            "" "" "$dmac" "$ip" "" "$vendor" "" "this machine, the one cim runs on: the site's backplane"
+        else
+          anfs_row "$ip" "$ip" discovered "cim device define $ip --role <kind>" "" "" "$dmac" "$ip" "" "$vendor" "" "on the LAN, not in hosts.yml"
+        fi ;;
     esac
   done < <(cim_network_rows)
   while IFS="$ANFS_US" read -r name role os mac target; do

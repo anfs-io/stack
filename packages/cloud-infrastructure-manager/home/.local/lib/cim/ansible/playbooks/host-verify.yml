@@ -76,10 +76,12 @@
   gather_facts: false
   tags: [media]
   tasks:
+    # a backplane with no boot media declared (group_vars/backplane.yml's media_isos) serves none
     - name: The backplane's side
       ansible.builtin.include_role:
         name: media
         tasks_from: verify-server
+      when: media_isos | default([]) | length > 0
 
 - name: The boot media, each PiKVM's side
   hosts: pikvm
