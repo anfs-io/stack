@@ -38,7 +38,11 @@ The steps, each looked at first and done only when it is not so already:
   3. the pool: made when missing (pool.create, a job), from the disks named (by serial or name),
      never from a disk another pool or the boot pool uses
   4. a dataset per share (<pool>/<share>) and its NFS share, open to the storage network alone
-     (networks: [storage_cidr], root mapped to root: Proxmox writes as root)
+     (networks: [storage_cidr], root mapped to root: Proxmox writes as root), or to the share's
+     networks:. A share that is not a Proxmox storage (storage: false) may name its writer,
+     mapall: {uid, gid, name}: the group and the user made when missing (no password, nologin),
+     the dataset theirs (filesystem.setperm, mode 0750), every client user mapped to them (a
+     rootless podman's container root is its account's uid on the client)
   5. the NFS service: bound to storage_address, enabled, running
   6. the Graphite exporter (Reporting, the only exporter TrueNAS 27 has): the NAS's metrics to
      the site's telemetry (site.json's telemetry: a pcm-telemetry entry's address, Graphite on
@@ -253,13 +257,18 @@ def declared(entry, site):
     out = []
     for share, spec in shares.items():
         spec = spec or {}
-        content = spec.get("content") or ["backup" if share == "backups" else share]
+        is_storage = spec.get("storage", True)
+        if not isinstance(is_storage, bool):
+            raise Fail(f"{name}: share {share}: storage: true (a Proxmox storage, the default) or false")
+        content = (spec.get("content") or ["backup" if share == "backups" else share]) if is_storage else []
         nets = spec.get("networks") or ([storage] if storage else [])
         if not nets:
             raise Fail(f"{name}: share {share}: the site has no storage network (storage_cidr in "
                        f"group_vars/all.yml) and the share names no networks: an NFS share is never open to all")
         out.append({"name": share, "dataset": f"{pool['name']}/{share}", "path": f"/mnt/{pool['name']}/{share}",
-                    "networks": sorted(nets), "content": sorted(content), "storage": f"{name}-{share}"})
+                    "networks": sorted(str(n) for n in nets), "content": sorted(content),
+                    "storage": f"{name}-{share}" if is_storage else None,
+                    "mapall": mapall(name, share, spec.get("mapall"), is_storage)})
     sa = str(entry.get("storage_address") or "")
     prefix = storage.split("/")[1] if "/" in storage else "24"
     host = host_facts(entry, site)
@@ -292,6 +301,26 @@ def host_facts(entry, site):
     except ValueError:
         return {}
     return h if isinstance(h, dict) else {}
+
+
+def mapall(name, share, spec, is_storage):
+    """A share's writer, {uid, gid, name}: every client user mapped to it (NFS's mapall), the user
+    and its group made on the NAS when missing, the dataset theirs. None: root mapped to root."""
+    if spec is None:
+        return None
+    where = f"{name}: share {share}: mapall"
+    if is_storage:
+        raise Fail(f"{where} is for a share that is not a Proxmox storage (storage: false): Proxmox writes as root")
+    if not isinstance(spec, dict) or not isinstance(spec.get("uid"), int) or not isinstance(spec.get("gid"), int) \
+            or not spec.get("name"):
+        raise Fail(f"{where}: {{uid: <n>, gid: <n>, name: <user and group>}}, e.g. {{uid: 1000, gid: 1000, name: node2-snap}}: "
+                   f"the uid the client's writer has (rootless podman: the account's)")
+    user = str(spec["name"])
+    if not user.replace("-", "").replace("_", "").isalnum() or not user[0].isalpha() or len(user) > 32:
+        raise Fail(f"{where}.name: {user} is not a user name (letters, digits, - and _)")
+    if not (0 < spec["uid"] < 2**31 and 0 < spec["gid"] < 2**31):
+        raise Fail(f"{where}: uid and gid are above 0 (never root's)")
+    return {"uid": spec["uid"], "gid": spec["gid"], "name": user}
 
 
 def graphite(site):
@@ -553,22 +582,83 @@ class Run:
 
         self.todo("+", f"pool {d['pool']}: {layout.lower()} of {', '.join(d['disks'])} (what is on them is lost)", make)
 
-    # 4. the datasets and the shares
+    # 4. the datasets and the shares (a share's writer first: its group and user, mapall)
+    def writer(self, m):
+        """The group and the user a mapall share writes as: made when missing; one of that name
+        with another id is refused (cim renumbers nothing), as is the id held by another name."""
+        groups = self.rpc.call("group.query", [["group", "=", m["name"]]]) or []
+        by_gid = [g for g in self.rpc.call("group.query", [["gid", "=", m["gid"]]]) or [] if g.get("group") != m["name"]]
+        if groups and groups[0].get("gid") != m["gid"]:
+            raise Fail(f"group {m['name']} on the NAS has gid {groups[0].get('gid')}, not {m['gid']}: cim renumbers nothing")
+        if not groups and by_gid:
+            raise Fail(f"gid {m['gid']} on the NAS is group {by_gid[0].get('group')}'s, not {m['name']}'s")
+        users = self.rpc.call("user.query", [["username", "=", m["name"]]]) or []
+        by_uid = [u for u in self.rpc.call("user.query", [["uid", "=", m["uid"]]]) or [] if u.get("username") != m["name"]]
+        if users and users[0].get("uid") != m["uid"]:
+            raise Fail(f"user {m['name']} on the NAS has uid {users[0].get('uid')}, not {m['uid']}: cim renumbers nothing")
+        if not users and by_uid:
+            raise Fail(f"uid {m['uid']} on the NAS is user {by_uid[0].get('username')}'s, not {m['name']}'s")
+
+        def group_id():
+            return (self.rpc.call("group.query", [["group", "=", m["name"]]]) or [{}])[0].get("id")
+
+        if not groups:
+            self.todo("+", f"group {m['name']} (gid {m['gid']})",
+                      lambda: self.rpc.call("group.create", {"name": m["name"], "gid": m["gid"], "smb": False}))
+        if not users:
+            self.todo("+", f"user {m['name']} (uid {m['uid']}, group {m['name']}; no password, nologin)",
+                      lambda: self.rpc.call("user.create", {
+                          "username": m["name"], "uid": m["uid"], "full_name": f"cim: {m['name']}, an NFS share's writer",
+                          "group": group_id(), "group_create": False, "password_disabled": True,
+                          "shell": "/usr/sbin/nologin", "home": "/var/empty", "smb": False}))
+        else:
+            u = users[0]
+            primary = (u.get("group") or {}).get("bsdgrp_gid")
+            if primary is not None and primary != m["gid"]:
+                self.todo("~", f"user {m['name']}: primary group gid {primary} -> {m['gid']} ({m['name']})",
+                          lambda: self.rpc.call("user.update", u["id"], {"group": group_id()}))
+            if not u.get("password_disabled", True):
+                self.todo("~", f"user {m['name']}: password disabled",
+                          lambda: self.rpc.call("user.update", u["id"], {"password_disabled": True}))
+
+    def owner(self, s):
+        """A mapall share's dataset: its writer's, mode 0750."""
+        m = s["mapall"]
+        try:
+            st = self.rpc.call("filesystem.stat", s["path"])
+        except RPCError:
+            st = None  # not there yet (a check run, before the dataset is made)
+        have = (st["uid"], st["gid"], st["mode"] & 0o777) if st else None
+        if have != (m["uid"], m["gid"], 0o750):
+            was = f" (was {have[0]}:{have[1]} {have[2]:o})" if have else ""
+            self.todo("~", f"dataset {s['dataset']}: owner {m['uid']}:{m['gid']}, mode 750{was}",
+                      lambda: self.rpc.job("filesystem.setperm", {"path": s["path"], "mode": "750", "uid": m["uid"],
+                                                                  "gid": m["gid"], "options": {"stripacl": True}}))
+
     def shares(self):
         d = self.d
         for s in d["shares"]:
+            m = s["mapall"]
+            if m:
+                self.writer(m)
             if not self.rpc.call("pool.dataset.query", [["id", "=", s["dataset"]]]):
                 self.todo("+", f"dataset {s['dataset']}",
                           lambda s=s: self.rpc.call("pool.dataset.create", {"name": s["dataset"], "type": "FILESYSTEM"}))
-            want = {"path": s["path"], "networks": s["networks"], "maproot_user": "root", "maproot_group": "root",
-                    "enabled": True, "comment": f"cim {d['site']}/{d['name']}: Proxmox storage {s['storage']}"}
+            if m:
+                self.owner(s)
+            what = f"Proxmox storage {s['storage']}" if s["storage"] else f"share {s['name']}, written as {m['name'] if m else 'root'}"
+            want = {"path": s["path"], "networks": s["networks"],
+                    "maproot_user": None if m else "root", "maproot_group": None if m else "root",
+                    "mapall_user": m["name"] if m else None, "mapall_group": m["name"] if m else None,
+                    "enabled": True, "comment": f"cim {d['site']}/{d['name']}: {what}"}
             have = (self.rpc.call("sharing.nfs.query", [["path", "=", s["path"]]]) or [None])[0]
             if have is None:
-                self.todo("+", f"nfs share {s['path']} for {', '.join(s['networks'])}",
+                self.todo("+", f"nfs share {s['path']} for {', '.join(s['networks'])}"
+                               + (f", every user mapped to {m['name']}" if m else ""),
                           lambda w=want: self.rpc.call("sharing.nfs.create", w))
                 continue
-            diff = [k for k in ("networks", "maproot_user", "maproot_group", "enabled")
-                    if (sorted(have.get(k) or []) if k == "networks" else have.get(k)) != want[k]]
+            diff = [k for k in ("networks", "maproot_user", "maproot_group", "mapall_user", "mapall_group", "enabled")
+                    if (sorted(have.get(k) or []) if k == "networks" else have.get(k) or None) != want[k]]
             if diff:
                 self.todo("~", f"nfs share {s['path']}: " + ", ".join(f"{k} {have.get(k)} -> {want[k]}" for k in diff),
                           lambda i=have["id"], w=want: self.rpc.call("sharing.nfs.update", i, {k: w[k] for k in w if k != "path"}))
@@ -632,7 +722,8 @@ class Run:
     def storages(self):
         d = self.d
         server = d["storage_address"] or d["address"]
-        return [{"id": s["storage"], "server": server, "export": s["path"], "content": s["content"]} for s in d["shares"]]
+        return [{"id": s["storage"], "server": server, "export": s["path"], "content": s["content"]}
+                for s in d["shares"] if s["storage"]]
 
     def go(self):
         self.connect()
@@ -653,7 +744,8 @@ class Run:
                         "graphite": f"{d['graphite']['address']}:{d['graphite']['port']}" if d["graphite"] else None,
                         "shares": {s["name"]: {"path": s["path"], "storage": s["storage"],
                                                "server": d["storage_address"] or d["address"],
-                                               "networks": s["networks"]} for s in d["shares"]}},
+                                               "networks": s["networks"],
+                                               "mapall": s["mapall"]} for s in d["shares"]}},
         }
 
 

@@ -4,7 +4,7 @@
 # right. The address plays are enroll's too: here they follow a change of target_ip.
 #
 # Plays so far: the declaration check, the backplane, address (PiKVMs, the TrueNAS), the Debian
-# hosts' resolvers, their telemetry agents, the checks.
+# hosts' resolvers, their telemetry agents, their NFS mounts, the checks.
 # To come, in this order: kvm, nas, baseline, proxmox (Debian -> Proxmox), cluster, storage, api
 # (backplane/docs/cim-hosts.md §4).
 
@@ -95,6 +95,17 @@
   tags: [telemetry]
   roles:
     - telemetry_agents
+
+# Each Debian host's NFS mounts, when hosts.yml declares them (nfs_mounts: {<mount point>:
+# <truenas entry>/<share>}, cim_nfs_shares: sh/mounts.sh): NFSv4 alone (rpcbind masked, then
+# nfs-common), an fstab line each (_netdev, nofail, x-systemd.automount), mounted, and written to
+# by the host's account. The share is the services layer's (kinds/truenas): apply the NAS first.
+- name: NFS mounts
+  hosts: debian:proxmox
+  become: true
+  tags: [nfs_mounts]
+  roles:
+    - nfs_mounts
 
 # The hosts' checks: what makes a host online (cim host verify runs them alone)
 - name: The checks

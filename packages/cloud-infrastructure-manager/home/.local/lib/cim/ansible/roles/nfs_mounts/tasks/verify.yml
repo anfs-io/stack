@@ -1,0 +1,51 @@
+# nfs_mounts' checks, read-only: each mount the share, the host's account writing there, rpcbind
+# masked and nothing listening on port 111 (NFSv4 alone)
+- name: The NFS mounts
+  when: nfs_mounts | default({}, true) | length > 0
+  block:
+    - name: Resolve them
+      ansible.builtin.include_tasks: resolve.yml
+
+    - name: Nothing found wrong yet
+      ansible.builtin.set_fact:
+        nfs_mounts_v_problems: []
+
+    - name: Each, as it is
+      ansible.builtin.include_tasks: verify-one.yml
+      loop: "{{ nfs_mounts_list }}"
+      loop_control: {loop_var: nfs_mount, label: "{{ nfs_mount.path }}"}
+
+    - name: rpcbind's units
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-enabled'] + nfs_mounts_masked }}"
+      register: nfs_mounts_rpcbind
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: What listens on port 111
+      ansible.builtin.command:
+        argv: [ss, -Hlntu, "sport = :111"]
+      register: nfs_mounts_111
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Each share mounted and writable; rpcbind masked, nothing on port 111
+      ansible.builtin.assert:
+        that:
+          - nfs_mounts_v_bad | length == 0
+          - nfs_mounts_rpcbind.stdout_lines | default([]) == ['masked'] * (nfs_mounts_masked | length)
+          - nfs_mounts_111.rc == 0 and nfs_mounts_111.stdout | trim | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ (nfs_mounts_v_bad
+          + ([] if nfs_mounts_rpcbind.stdout_lines | default([]) == ['masked'] * (nfs_mounts_masked | length)
+              else [nfs_mounts_masked | join(', ') ~ ' are ' ~ (nfs_mounts_rpcbind.stdout_lines | default(['?']) | join(', ')) ~ ', not masked'])
+          + ([] if nfs_mounts_111.rc == 0 and nfs_mounts_111.stdout | trim | length == 0
+              else ['port 111 is listened on: ' ~ ((nfs_mounts_111.stdout_lines | default([]) | map('regex_replace', '\s+', ' ') | join('; ')) or nfs_mounts_111.stderr | default('ss failed'))]))
+          | join('; ') }} (cim host apply {{ inventory_hostname }})
+        success_msg: >-
+          {{ inventory_hostname }}: {{ nfs_mounts_list | map(attribute='path') | join(', ') }} mounted (nfs4) and writable;
+          rpcbind masked, nothing on port 111
+  vars:
+    nfs_mounts_v_bad: "{{ nfs_mounts_v_problems | default([]) }}"

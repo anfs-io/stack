@@ -34,6 +34,10 @@ DEFAULT = {
     "exporters": [], "next_exporter": 1,
     "network": {"ipv4gateway": "", "nameserver1": "", "nameserver2": "", "nameserver3": "",
                 "state": {"ipv4gateway": "", "nameserver1": "", "nameserver2": "", "nameserver3": ""}},
+    "groups": [{"id": 1, "group": "root", "gid": 0}], "next_group": 41,
+    "users": [{"id": 1, "username": "root", "uid": 0, "password_disabled": False,
+               "group": {"id": 1, "bsdgrp_gid": 0, "bsdgrp_group": "root"}}], "next_user": 71,
+    "perms": {},
 }
 
 
@@ -150,6 +154,10 @@ def call(session, method, params):
     elif method == "sharing.nfs.query":
         r = match(s["shares"], p[0])
     elif method == "sharing.nfs.create":
+        if p[0].get("mapall_user") and p[0].get("maproot_user"):
+            raise Err("[EINVAL] sharing_nfs_create.mapall_user: maproot and mapall are mutually exclusive")
+        if p[0].get("mapall_user") and not any(u["username"] == p[0]["mapall_user"] for u in s["users"]):
+            raise Err(f"[EINVAL] sharing_nfs_create.mapall_user: user {p[0]['mapall_user']} does not exist")
         sh = dict(p[0], id=s["next_share"])
         s["next_share"] += 1
         s["shares"].append(sh)
@@ -159,6 +167,44 @@ def call(session, method, params):
             if sh["id"] == p[0]:
                 sh.update(p[1])
                 r = sh
+    elif method == "group.query":
+        r = match(s["groups"], p[0])
+    elif method == "group.create":
+        if any(g["group"] == p[0]["name"] or g["gid"] == p[0]["gid"] for g in s["groups"]):
+            raise Err(f"[EEXIST] group {p[0]['name']} or gid {p[0]['gid']} exists")
+        g = {"id": s["next_group"], "group": p[0]["name"], "gid": p[0]["gid"]}
+        s["next_group"] += 1
+        s["groups"].append(g)
+        r = g["id"]
+    elif method == "user.query":
+        r = match(s["users"], p[0])
+    elif method == "user.create":
+        a = p[0]
+        grp = [g for g in s["groups"] if g["id"] == a.get("group")]
+        if not grp:
+            raise Err(f"[ENOENT] group id {a.get('group')} does not exist")
+        u = {"id": s["next_user"], "username": a["username"], "uid": a["uid"], "password_disabled": a.get("password_disabled", False),
+             "shell": a.get("shell"), "home": a.get("home"),
+             "group": {"id": grp[0]["id"], "bsdgrp_gid": grp[0]["gid"], "bsdgrp_group": grp[0]["group"]}}
+        s["next_user"] += 1
+        s["users"].append(u)
+        r = u["id"]
+    elif method == "user.update":
+        for u in s["users"]:
+            if u["id"] == p[0]:
+                if "group" in p[1]:
+                    g = [g for g in s["groups"] if g["id"] == p[1]["group"]][0]
+                    u["group"] = {"id": g["id"], "bsdgrp_gid": g["gid"], "bsdgrp_group": g["group"]}
+                if "password_disabled" in p[1]:
+                    u["password_disabled"] = p[1]["password_disabled"]
+        r = p[0]
+    elif method == "filesystem.stat":
+        if not any("/mnt/" + x["id"] == p[0] for x in s["datasets"]):
+            raise Err(f"[ENOENT] {p[0]}: no such file or directory")
+        r = dict(s["perms"].get(p[0]) or {"uid": 0, "gid": 0, "mode": 0o40755})
+    elif method == "filesystem.setperm":
+        s["perms"][p[0]["path"]] = {"uid": p[0]["uid"], "gid": p[0]["gid"], "mode": 0o40000 | int(p[0]["mode"], 8)}
+        r = job(s, None)
     elif method == "reporting.exporters.query":
         if "exporters" not in s:
             raise Err("Method does not exist", -32601)

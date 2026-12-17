@@ -5,7 +5,8 @@
 # exports it and the image holds what media apply put there; each PiKVM has it mounted and kvmd
 # lists it; each Debian host resolves through the site's DNS (a lookup of deb.debian.org works);
 # each Debian host's telemetry agents run (node_exporter answers, journal-upload sends
-# to the site's VictoriaLogs). The NAS's checks are to come: until then its configuration alone makes it online.
+# to the site's VictoriaLogs); each Debian host's NFS mounts are mounted and writable, and nothing
+# listens on port 111. The NAS's checks are to come: until then its configuration alone makes it online.
 # Tagged by what they check (node, media): cim media verify runs the media's alone.
 - name: Each node, what it runs; a Proxmox node's services and API
   hosts: node
@@ -92,6 +93,17 @@
     - name: node_exporter and journal-upload
       ansible.builtin.include_role:
         name: telemetry_agents
+        tasks_from: verify
+
+- name: Each Debian host's NFS mounts, when hosts.yml declares them
+  hosts: debian:proxmox
+  become: true
+  gather_facts: false
+  tags: [nfs_mounts]
+  tasks:
+    - name: Mounted, writable; rpcbind masked, nothing on port 111
+      ansible.builtin.include_role:
+        name: nfs_mounts
         tasks_from: verify
 
 - name: The boot media, the backplane's side

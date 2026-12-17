@@ -17,6 +17,8 @@
 #     shares:                      # default: backups (content backup) and iso (content iso)
 #       backups: {content: [backup]}
 #       iso: {content: [iso]}
+#       # not a Proxmox storage: open to the site host, every user mapped to its writer (made)
+#       snapshots: {storage: false, networks: [10.41.0.1/32], mapall: {uid: 1000, gid: 1000, name: node2-snap}}
 #
 # 1. the NAS (localhost, truenas.py: the standard library, cim's venv): the API key, the
 #    interfaces (mgmt, the storage port, by MAC; the default route and DNS), the pool, a dataset

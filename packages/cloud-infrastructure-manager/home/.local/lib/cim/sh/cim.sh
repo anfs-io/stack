@@ -41,7 +41,7 @@ fi
 
 # The rest of the library, beside this file
 _cim_d="$(dirname "${BASH_SOURCE[0]}")"
-for _cim_f in paths site key agent util ip logs layers hoststate devices discover hostsfile host sshconfig ansible cluster entries tofu play telemetry setup; do
+for _cim_f in paths site key agent util ip logs layers hoststate devices discover hostsfile host sshconfig ansible cluster entries tofu play telemetry mounts setup; do
   # shellcheck source=/dev/null
   source "$_cim_d/$_cim_f.sh"
 done

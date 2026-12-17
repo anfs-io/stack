@@ -1,0 +1,33 @@
+# The host's nfs_mounts resolved: nfs_mounts_list, [{path, name, server, export, source}]; each
+# checked (an absolute mount point, a share the site's truenas entries have, or server:/export)
+- name: The host's NFS mounts, resolved
+  ansible.builtin.set_fact:
+    nfs_mounts_list: >-
+      {%- set l = [] -%}
+      {%- for path, name in (nfs_mounts | default({}, true)).items() -%}
+      {%- set s = cim_nfs_shares[name | string] | default(none) -%}
+      {%- if s is none and (name | string) is match('^[^/:\s]+:/\S*$') -%}
+      {%- set s = {'server': (name | string).split(':')[0], 'export': (name | string).split(':', 1)[1]} -%}
+      {%- endif -%}
+      {%- set _ = l.append({'path': path | string, 'name': name | string, 'server': s.server | default(''),
+                            'export': s.export | default(''),
+                            'source': (s.server ~ ':' ~ s.export) if s is not none else ''}) -%}
+      {%- endfor -%}
+      {{- l -}}
+
+- name: Each names a share and an absolute mount point
+  ansible.builtin.assert:
+    that:
+      - nfs_mounts is mapping
+      - nfs_mounts_bad | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }}: nfs_mounts (hosts.yml) is {<mount point>: <truenas entry>/<share> or <server>:/<export>};
+      {{ nfs_mounts_bad | join('; ') }}{{ ('; the shares services.yml has: ' ~ (cim_nfs_shares.keys() | join(', ')))
+      if cim_nfs_shares else '; services.yml has no truenas entry' }}
+    quiet: true
+  vars:
+    nfs_mounts_bad: >-
+      {{ (nfs_mounts_list | rejectattr('source') | map(attribute='name') | map('regex_replace', '^(.*)$', '\1 is not a share')
+          | list)
+         + (nfs_mounts_list | rejectattr('path', 'match', '^/[^\s,]*[^/\s,]$') | map(attribute='path')
+            | map('regex_replace', '^(.*)$', '\1 is not an absolute path') | list) }}

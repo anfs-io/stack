@@ -1,0 +1,15 @@
+# nfs_mounts: a Debian host's NFS mounts (hosts.yml's nfs_mounts), NFSv4 alone. Its interface:
+# these defaults, nfs_mounts (the host's) and cim_nfs_shares (sh/mounts.sh: the NAS's shares).
+
+# The host's mounts: {<mount point>: <truenas entry>/<share> | <server>:/<export>} (hosts.yml)
+nfs_mounts: {}
+# The site's shares, {"<entry>/<share>": {server, export}}, when cim does not pass them (a run by
+# hand without -e @nfs-shares.json)
+cim_nfs_shares: {}
+# How each is mounted: NFSv4 (no rpcbind), at the first access and at boot without waiting for it
+nfs_mounts_fstype: nfs4
+nfs_mounts_opts: _netdev,nofail,x-systemd.automount
+nfs_mounts_fstab: /etc/fstab
+# NFSv4 needs no portmapper: rpcbind (which nfs-common pulls in, listening on 0.0.0.0:111) masked
+nfs_mounts_masked: [rpcbind.service, rpcbind.socket]
+nfs_mounts_packages: [nfs-common]

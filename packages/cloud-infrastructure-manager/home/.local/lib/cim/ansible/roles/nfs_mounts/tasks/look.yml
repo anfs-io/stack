@@ -1,0 +1,33 @@
+# What is mounted at nfs_mount.path (looked at through it, so an automount mounts it):
+# nfs_mounts_is_mounted, nfs_mounts_seen ("<fstype> <source>" lines); nfs_mounts_write, whether
+# the host's account (no sudo) can make a file there
+- name: The mount point, looked into (an automount mounts it)
+  ansible.builtin.command:
+    argv: [ls, -d, "{{ nfs_mount.path }}/."]
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: What is mounted there
+  ansible.builtin.command:
+    argv: [findmnt, -rn, -o, "FSTYPE,SOURCE", --mountpoint, "{{ nfs_mount.path }}"]
+  register: nfs_mounts_findmnt
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: The host's account writes there
+  ansible.builtin.command:
+    argv: [sh, -c, 'f="$(mktemp -p "$1" .cim-write.XXXXXX)" && rm -f "$f"', sh, "{{ nfs_mount.path }}"]
+  become: false
+  register: nfs_mounts_write
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Note it
+  ansible.builtin.set_fact:
+    nfs_mounts_seen: "{{ nfs_mounts_findmnt.stdout_lines | default([]) | reject('match', '^autofs ') | join(', ') }}"
+    nfs_mounts_is_mounted: >-
+      {{ (nfs_mount.source | regex_replace('/+$', '')) in (nfs_mounts_findmnt.stdout_lines | default([])
+         | select('match', '^nfs4? ') | map('split', ' ') | map('last') | map('regex_replace', '/+$', '') | list) }}

@@ -18,7 +18,8 @@
 # later):
 #   1. lingering on for the account, and its podman-restart.service enabled: its `restart: always`
 #      containers start at boot, so a reboot comes back unsealed (the static seal)
-#   2. the snapshots directory: there, a directory, on NFS (findmnt); the hosts layer mounts it
+#   2. the snapshots directory: there, a directory, on NFS (findmnt); the hosts layer mounts the
+#      NAS's share (hosts.yml's nfs_mounts), and the directory is made on it (0700) when missing
 #   3. ~/.config/pcm/containers/openbao/local.env (0600): OPENBAO_LISTEN, OPENBAO_PORT,
 #      OPENBAO_TLS_SANS, OPENBAO_SNAPSHOT_DIR; a line of the person's is kept
 #   4. pcm up openbao, when local.env changed, a compose service is not running, or the
@@ -170,17 +171,53 @@
         get_checksum: false
       register: obo_snaps
 
-    - name: It is there (the hosts layer mounts the NAS's snapshots dataset)
+    # not there yet, on the hosts layer's NFS mount (its parent): made, as the account
+    - name: Its parent's filesystem, when it is not there
+      ansible.builtin.command:
+        argv: [findmnt, -n, -o, FSTYPE, --target, "{{ obo.snapshots | dirname }}"]
+      environment: {PATH: "{{ obo_path }}"}
+      register: obo_snaps_parent
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: not obo_snaps.stat.exists
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        obo_snaps_make: >-
+          {{ not obo_snaps.stat.exists and obo_snaps_parent.rc | default(1) == 0
+             and obo_snaps_parent.stdout | default('') | trim in ['nfs', 'nfs4'] }}
+
+    - name: The snapshots directory, on the NAS's share
+      ansible.builtin.file:
+        path: "{{ obo.snapshots }}"
+        state: directory
+        mode: "0700"
+      when: obo_snaps_make and obo.mode == 'apply'
+
+    - name: The snapshots directory, again
+      ansible.builtin.stat:
+        path: "{{ obo.snapshots }}"
+        get_checksum: false
+      register: obo_snaps_again
+      when: obo_snaps_make and obo.mode == 'apply'
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        obo_snaps_now: "{{ obo_snaps_again.stat if obo_snaps_again.stat is defined else obo_snaps.stat }}"
+
+    - name: It is there (the hosts layer mounts the NAS's snapshots share)
       ansible.builtin.assert:
-        that: obo_snaps.stat.isdir | default(false) and obo_snaps.stat.writeable | default(false)
+        that: (obo_snaps_now.isdir | default(false) and obo_snaps_now.writeable | default(false)) or (obo_snaps_make and obo.mode == 'plan')
         fail_msg: >-
-          {{ inventory_hostname }}: snapshots: {{ obo.snapshots }} is not a directory {{ ansible_facts.user_id }} can write:
-          mount the NAS's snapshots dataset there and make the directory (pcm-openbao's README, "The snapshots share")
+          {{ inventory_hostname }}: snapshots: {{ obo.snapshots }} is not a directory {{ ansible_facts.user_id }} can write, nor
+          on an NFS mount it can be made on: declare the host's mount of the NAS's share (hosts.yml's nfs_mounts) and
+          cim host apply {{ inventory_hostname }} (pcm-openbao's README, "The snapshots share")
         quiet: true
 
     - name: Its filesystem
       ansible.builtin.command:
-        argv: [findmnt, -n, -o, FSTYPE, --target, "{{ obo.snapshots }}"]
+        argv: [findmnt, -n, -o, FSTYPE, --target, "{{ obo.snapshots if obo_snaps_now.exists | default(false) else obo.snapshots | dirname }}"]
       environment: {PATH: "{{ obo_path }}"}
       register: obo_snaps_fs
       changed_when: false
@@ -255,6 +292,9 @@
       ansible.builtin.set_fact:
         obo_lines: >-
           {%- set l = [] -%}
+          {%- if obo_snaps_make and obo.mode == 'plan' -%}
+          {%- set _ = l.append(['+', 'snapshots directory ' ~ obo.snapshots ~ ' (0700, ' ~ ansible_facts.user_id ~ "'s), on the NAS's share"]) -%}
+          {%- endif -%}
           {%- if not obo_linger.stat.exists -%}
           {%- set _ = l.append(['+', 'loginctl enable-linger ' ~ ansible_facts.user_id ~ ' on ' ~ inventory_hostname ~ ': its containers outlive its sessions']) -%}
           {%- endif -%}

@@ -1,0 +1,12 @@
+# One mount's check: nfs_mount mounted (nfs4, its source) and writable; what is wrong appended to
+# nfs_mounts_v_problems
+- name: What is at {{ nfs_mount.path }}
+  ansible.builtin.include_tasks: look.yml
+
+- name: Note what is wrong
+  ansible.builtin.set_fact:
+    nfs_mounts_v_problems: >-
+      {{ nfs_mounts_v_problems | default([])
+         + ([] if nfs_mounts_is_mounted else [nfs_mount.path ~ ' is not nfs4 ' ~ nfs_mount.source ~ ' (' ~ (nfs_mounts_seen or 'not mounted') ~ ')'])
+         + ([] if nfs_mounts_write.rc == 0 else [nfs_mount.path ~ ': the account cannot write there'])
+      }}

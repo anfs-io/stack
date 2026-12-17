@@ -17,7 +17,8 @@
 #     host: node2
 #     listen: 10.40.0.1           # default: the host's target_ip
 #     names: [node2]              # more names its certificate carries
-#     snapshots: /mnt/nas/snapshots/openbao   # the host's NFS mount of the NAS: daily Raft snapshots
+#     snapshots: /mnt/nas/snapshots/openbao   # on the host's NFS mount of the NAS's snapshots share
+#                                 # (hosts.yml: node2's nfs_mounts: {/mnt/nas/snapshots: nas/snapshots})
 #
 #   nas:                          # a TrueNAS, adopted through its API (kinds/truenas/README.md)
 #     kind: truenas
@@ -25,5 +26,9 @@
 #     admin: {user: truenas_admin, password_file: ~/.local/state/pmm/installs/truenas/admin-password}
 #     storage_address: 10.41.0.20
 #     pool: {name: tank, layout: mirror, disks: [tank1, tank2]}
-#     shares: {backups: {content: [backup]}, iso: {content: [iso]}}
+#     shares:
+#       backups: {content: [backup]}
+#       iso: {content: [iso]}
+#       # not a Proxmox storage: the site host's (its storage leg alone), written as its account
+#       snapshots: {storage: false, networks: [10.41.0.1/32], mapall: {uid: 1000, gid: 1000, name: node2-snap}}
 {}

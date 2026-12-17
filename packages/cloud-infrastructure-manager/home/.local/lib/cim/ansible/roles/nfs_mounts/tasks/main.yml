@@ -1,0 +1,101 @@
+# nfs_mounts: the host's NFS mounts (hosts.yml's nfs_mounts), each a share of the site's NAS
+# (services.yml's truenas entries) or a server:/export. NFSv4 alone: rpcbind masked before
+# nfs-common comes (it pulls rpcbind in, which would listen on 0.0.0.0:111), each mount an fstab
+# line (_netdev, nofail, x-systemd.automount: a NAS that is down never holds up a boot), mounted
+# now, and written to by the account cim reaches the host as. tasks/verify.yml checks them.
+- name: The NFS mounts
+  when: nfs_mounts | default({}, true) | length > 0
+  block:
+    - name: Resolve them
+      ansible.builtin.include_tasks: resolve.yml
+
+    - name: rpcbind's units
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-enabled'] + nfs_mounts_masked }}"
+      register: nfs_mounts_rpcbind
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # before nfs-common, so rpcbind never starts: NFSv4 needs no portmapper
+    - name: rpcbind masked (NFSv4 alone)
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'mask', '--now'] + nfs_mounts_masked }}"
+      when:
+        - nfs_mounts_rpcbind_state != ['masked'] * (nfs_mounts_masked | length)
+        - not ansible_check_mode
+
+    - name: rpcbind masked (would mask)
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ nfs_mounts_masked | join(', ') }}: {{ nfs_mounts_rpcbind_state | join(', ') }} -> masked"
+      changed_when: true
+      when:
+        - nfs_mounts_rpcbind_state != ['masked'] * (nfs_mounts_masked | length)
+        - ansible_check_mode
+
+    - name: The NFS client's packages
+      ansible.builtin.command:
+        argv: "{{ ['dpkg-query', '-W', '-f', '${Package} ${db:Status-Status}\\n'] + nfs_mounts_packages }}"
+      register: nfs_mounts_pkgs
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refresh package lists
+      ansible.builtin.include_role:
+        name: apt_refresh
+      when: nfs_mounts_missing | length > 0
+
+    - name: The NFS client (nfs-common)
+      ansible.builtin.apt:
+        name: "{{ nfs_mounts_missing }}"
+        state: present
+        install_recommends: false
+      when: nfs_mounts_missing | length > 0
+
+    - name: Each mount point
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop: "{{ nfs_mounts_list }}"
+      loop_control: {label: "{{ item.path }}"}
+      register: nfs_mounts_points
+
+    # only one that is not there: the mode of one that is (a mount's root) is the NAS's
+    - name: Made when it is not there
+      ansible.builtin.file:
+        path: "{{ item.item.path }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ nfs_mounts_points.results }}"
+      loop_control: {label: "{{ item.item.path }}"}
+      when: not item.stat.exists
+
+    - name: Its fstab line (nfs4, {{ nfs_mounts_opts }})
+      ansible.posix.mount:
+        path: "{{ item.path }}"
+        src: "{{ item.source }}"
+        fstype: "{{ nfs_mounts_fstype }}"
+        opts: "{{ nfs_mounts_opts }}"
+        fstab: "{{ nfs_mounts_fstab }}"
+        state: present
+      loop: "{{ nfs_mounts_list }}"
+      loop_control: {label: "{{ item.path }} {{ item.source }}"}
+      register: nfs_mounts_fstab_set
+
+    - name: systemd reads fstab again (its automount units)
+      ansible.builtin.command: systemctl daemon-reload
+      when: nfs_mounts_fstab_set is changed and not ansible_check_mode
+
+    - name: Mounted now
+      ansible.builtin.include_tasks: mounted.yml
+      loop: "{{ nfs_mounts_list }}"
+      loop_control: {loop_var: nfs_mount, label: "{{ nfs_mount.path }}"}
+  vars:
+    nfs_mounts_rpcbind_state: >-
+      {{ (nfs_mounts_rpcbind.stdout_lines | default([]) + ['-'] * nfs_mounts_masked | length)[:nfs_mounts_masked | length] }}
+    nfs_mounts_missing: >-
+      {{ nfs_mounts_packages | reject('in', nfs_mounts_pkgs.stdout_lines | default([]) | select('match', '\S+ installed$')
+         | map('split', ' ') | map('first') | list) | list }}

@@ -87,6 +87,17 @@ host that is a site resolver are left, and said. `cim host plan` names the tasks
 (roles/apt_refresh) fails when it fails: `apt update failed: <its first error>`, or no lists
 (Proxmox's enterprise repository aside).
 
+**A Debian host's NFS mounts** are declared in hosts.yml, each mount point naming a share of a
+truenas entry (`nfs_mounts: {/mnt/nas/snapshots: nas/snapshots}`; or `<server>:/<export>`). cim
+resolves the share (`sh/mounts.sh`: the entry's `storage_address`, `/mnt/<pool>/<share>`; every
+play gets them as `cim_nfs_shares`, `-e @<state>/nfs-shares.json`, and a host's fingerprint has
+its own). The hosts layer (roles/nfs_mounts) masks `rpcbind.service` and `rpcbind.socket` first
+(NFSv4 needs no portmapper; nfs-common pulls rpcbind in, which listens on 0.0.0.0:111), installs
+nfs-common, writes an fstab line each (`nfs4`, `_netdev,nofail,x-systemd.automount`), mounts it
+and writes a file there as the host's account. `cim host verify`: each mounted (nfs4, its
+source) and writable, rpcbind masked, nothing listening on 111. The share is the services layer's
+(the truenas kind's `storage: false`, `mapall:`): apply the NAS before the host.
+
 **cim's API token** is the cluster layer's, made through the first member (pveum): the user
 `cim@pve` (the pve realm: no Linux account), the role `cim` on `/` for the user and the token
 `cim@pve!cim` (privilege-separated, so it has only its own ACL). The role is what the router,

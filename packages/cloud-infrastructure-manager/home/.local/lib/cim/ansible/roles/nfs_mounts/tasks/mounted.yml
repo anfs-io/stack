@@ -1,0 +1,37 @@
+# One mount (nfs_mount: {path, source}) mounted now, and written to by the host's account
+- name: What is at {{ nfs_mount.path }}
+  ansible.builtin.include_tasks: look.yml
+
+- name: Mount {{ nfs_mount.path }} ({{ nfs_mount.source }})
+  ansible.builtin.command:
+    argv: [mount, "{{ nfs_mount.path }}"]
+  register: nfs_mounts_mount
+  failed_when: false
+  when: not nfs_mounts_is_mounted and not ansible_check_mode
+
+- name: Mount {{ nfs_mount.path }} (would mount {{ nfs_mount.source }})
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: {{ nfs_mount.path }}: {{ nfs_mounts_seen or 'not mounted' }} -> nfs4 {{ nfs_mount.source }}"
+  changed_when: true
+  when: not nfs_mounts_is_mounted and ansible_check_mode
+
+- name: It is mounted, and the host's account writes there
+  when: not ansible_check_mode
+  block:
+    - name: What is at {{ nfs_mount.path }}, mounted
+      ansible.builtin.include_tasks: look.yml
+
+    - name: The share is mounted at {{ nfs_mount.path }}, and the host's account writes there
+      ansible.builtin.assert:
+        that:
+          - nfs_mounts_is_mounted
+          - nfs_mounts_write.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ nfs_mount.path }}:
+          {{ ('mounted' if nfs_mounts_is_mounted else 'not mounted (' ~ (nfs_mounts_seen or 'nothing') ~ ', not nfs4 ' ~ nfs_mount.source
+              ~ ((': ' ~ (nfs_mounts_mount.stderr | default('') | trim)) if nfs_mounts_mount.stderr | default('') | trim else '')
+              ~ '): is the share there and open to this host?' ~ ((' cim service apply ' ~ nfs_mount.name.split('/')[0])
+              if ':' not in nfs_mount.name else '') ~ ')') }}{{
+            ('; the account cannot write there (' ~ (nfs_mounts_write.stderr | default('') | trim) ~ "): the share's writer (mapall) is not its uid")
+            if nfs_mounts_write.rc != 0 else '' }}
+        success_msg: "{{ inventory_hostname }}: {{ nfs_mount.path }}: nfs4 {{ nfs_mount.source }}, writable"

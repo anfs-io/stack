@@ -4092,6 +4092,95 @@ nas_net_lines() {
   kill "$FAKE_PID"
 }
 
+@test "the truenas kind: a share that is not a Proxmox storage, its writer (mapall) made, the dataset theirs; idempotent" {
+  fake_nas
+  yq -i -p=json -o=json '.shares = {"backups": {"content": ["backup"]}, "snapshots": {"storage": false, "networks": ["10.41.0.1/32"], "mapall": {"uid": 1000, "gid": 1000, "name": "node2-snap"}}}' "$ENTRY/entry.json"
+  truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' <<< "$output" | grep -v 'api key\|port enp0s4\|pool tank\|backups\|nfs service' | paste -sd'|')" = "+ group node2-snap (gid 1000)|+ user node2-snap (uid 1000, group node2-snap; no password, nologin)|+ dataset tank/snapshots|~ dataset tank/snapshots: owner 1000:1000, mode 750|+ nfs share /mnt/tank/snapshots for 10.41.0.1/32, every user mapped to node2-snap" ]
+  ! grep -q 'group.create\|user.create\|filesystem.setperm' "$FAKE/calls"
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  # the writer, the dataset theirs (0750), every user mapped to them, no root mapping
+  [ "$(yq -p=json -o=json -I0 '[.groups[] | select(.group == "node2-snap") | .gid, (.users[] | select(.username == "node2-snap") | [.uid, .group.bsdgrp_gid, .password_disabled, .shell])]' "$FAKE/state.json")" = '[1000,[1000,1000,true,"/usr/sbin/nologin"]]' ]
+  [ "$(yq -p=json -o=json -I0 '.perms["/mnt/tank/snapshots"]' "$FAKE/state.json")" = '{"uid":1000,"gid":1000,"mode":16872}' ]
+  [ "$(yq -p=json -o=json -I0 '.shares[] | select(.path == "/mnt/tank/snapshots") | [.networks, .mapall_user, .mapall_group, .maproot_user]' "$FAKE/state.json")" = '[["10.41.0.1/32"],"node2-snap","node2-snap",null]' ]
+  # not a Proxmox storage: no storage of its own; published with its writer
+  [ "$(yq -p=json -o=json -I0 '[.storages[].id]' <<< "$output")" = '["nas-backups"]' ]
+  [ "$(yq -p=json -o=json -I0 '.outputs.shares.snapshots | [.storage, .server, .path, .mapall.name]' <<< "$output")" = '[null,"10.41.0.20","/mnt/tank/snapshots","node2-snap"]' ]
+  truenas_run plan
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  truenas_run verify
+  [ "$status" -eq 0 ] && [ "$(yq -p=json -o=json -I0 '.problems' <<< "$output")" = '[]' ]
+  # the dataset's mode changed by hand: verify says it, apply puts it back
+  yq -i -p=json -o=json '.perms["/mnt/tank/snapshots"].mode = 16877' "$FAKE/state.json"
+  truenas_run verify
+  [[ "$(yq -p=json -r '.problems[0]' <<< "$output")" == "dataset tank/snapshots: owner 1000:1000, mode 750 (was 1000:1000 755)" ]]
+  truenas_run apply
+  [ "$(yq -p=json -r '.perms["/mnt/tank/snapshots"].mode' "$FAKE/state.json")" = 16872 ]
+  kill "$FAKE_PID"
+}
+
+@test "the truenas kind: node2's share as made by hand (user, group, dataset, share) declared the same way plans no change" {
+  fake_nas
+  # what node2 did through the API: group and user 1000, tank/snapshots 1000:1000 0750, the share
+  # with mapall and no maproot (TrueNAS's own null), its comment its own; the rest applied by cim
+  yq -i -p=json -o=json '.shares = {"backups": {"content": ["backup"]}, "iso": {"content": ["iso"]}}' "$ENTRY/entry.json"
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  yq -i -p=json -o=json '.groups += [{"id": 50, "group": "node2-snap", "gid": 1000}]
+    | .users += [{"id": 80, "username": "node2-snap", "uid": 1000, "password_disabled": true, "shell": "/usr/sbin/nologin",
+                  "group": {"id": 50, "bsdgrp_gid": 1000, "bsdgrp_group": "node2-snap"}}]
+    | .datasets += [{"id": "tank/snapshots"}] | .perms["/mnt/tank/snapshots"] = {"uid": 1000, "gid": 1000, "mode": 16872}
+    | .shares += [{"id": 9, "path": "/mnt/tank/snapshots", "networks": ["10.41.0.1/32"], "hosts": [], "comment": "",
+                   "maproot_user": null, "maproot_group": null, "mapall_user": "node2-snap", "mapall_group": "node2-snap",
+                   "enabled": true, "security": []}]' "$FAKE/state.json"
+  yq -i -p=json -o=json '.shares.snapshots = {"storage": false, "networks": ["10.41.0.1/32"], "mapall": {"uid": 1000, "gid": 1000, "name": "node2-snap"}}' "$ENTRY/entry.json"
+  : > "$FAKE/calls"
+  truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  truenas_run verify
+  [ "$status" -eq 0 ] && [ "$(yq -p=json -o=json -I0 '.problems' <<< "$output")" = '[]' ]
+  # a maproot share of cim's (an empty string, not null) is the same as one with none
+  yq -i -p=json -o=json '(.shares[] | select(.id == 9)) |= (.maproot_user = "" | .maproot_group = "")' "$FAKE/state.json"
+  truenas_run plan
+  [ "$(yq -p=json -o=json -I0 '.lines' <<< "$output")" = '[]' ]
+  kill "$FAKE_PID"
+}
+
+@test "the truenas kind refuses a writer: on a Proxmox storage, without its ids, root's, or a name or id the NAS has otherwise" {
+  fake_nas
+  local m='{"uid": 1000, "gid": 1000, "name": "node2-snap"}'
+  M="$m" yq -i -p=json -o=json '.shares = {"snapshots": {"mapall": (strenv(M) | from_json)}}' "$ENTRY/entry.json"
+  truenas_run plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == "truenas: nas: share snapshots: mapall is for a share that is not a Proxmox storage (storage: false): Proxmox writes as root" ]]
+  yq -i -p=json -o=json '.shares.snapshots = {"storage": false, "mapall": {"name": "node2-snap"}}' "$ENTRY/entry.json"
+  truenas_run plan
+  [[ "$stderr" == *"mapall: {uid: <n>, gid: <n>, name: <user and group>}"* ]]
+  yq -i -p=json -o=json '.shares.snapshots = {"storage": false, "mapall": {"uid": 0, "gid": 0, "name": "x"}}' "$ENTRY/entry.json"
+  truenas_run plan
+  [[ "$stderr" == *"uid and gid are above 0 (never root's)"* ]]
+  yq -i -p=json -o=json '.shares.snapshots = {"storage": "no"}' "$ENTRY/entry.json"
+  truenas_run plan
+  [[ "$stderr" == *"share snapshots: storage: true (a Proxmox storage, the default) or false"* ]]
+  M="$m" yq -i -p=json -o=json '.shares.snapshots = {"storage": false, "mapall": (strenv(M) | from_json)}' "$ENTRY/entry.json"
+  truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$stderr"; kill "$FAKE_PID"; false; }
+  yq -i -p=json -o=json '.users += [{"id": 80, "username": "node2-snap", "uid": 1001, "group": {"id": 1, "bsdgrp_gid": 0}}]' "$FAKE/state.json"
+  truenas_run plan
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == "truenas: user node2-snap on the NAS has uid 1001, not 1000: cim renumbers nothing" ]]
+  yq -i -p=json -o=json '.users[-1].username = "someone" | .users[-1].uid = 1000' "$FAKE/state.json"
+  truenas_run plan
+  [[ "$stderr" == "truenas: uid 1000 on the NAS is user someone's, not node2-snap's" ]]
+  yq -i -p=json -o=json 'del(.users[-1]) | .groups += [{"id": 50, "group": "node2-snap", "gid": 2000}]' "$FAKE/state.json"
+  truenas_run plan
+  [[ "$stderr" == "truenas: group node2-snap on the NAS has gid 2000, not 1000: cim renumbers nothing" ]]
+  kill "$FAKE_PID"
+}
+
 @test "the truenas kind's storage filter: a share missing is added, its content set; another storage of its name is not touched" {
   run python3 -B -c "
 import sys, json
@@ -4552,6 +4641,185 @@ print(json.dumps([c[2] for c in r["run"]]), len(r["notes"]))'
   # verify: the services active, node_exporter answering, journal-upload's target
   [ "$(yq '.[] | select(.name | test("telemetry agents")) | .tasks[0]["ansible.builtin.include_role"].tasks_from' "$v")" = verify ]
   grep -q 'systemctl, is-active, prometheus-node-exporter, systemd-journal-upload' "$r/tasks/verify.yml"
+}
+
+# --- NFS mounts: a Debian host's mounts of the NAS's shares (roles/nfs_mounts, sh/mounts.sh) ---
+
+@test "nfs mounts: the NAS's shares resolved from services.yml (storage_address, the pool), a host's in its fingerprint, every play gets them" {
+  telemetry_site
+  cat >> "$SITES/sg/services.yml" <<'YML'
+nas:
+  kind: truenas
+  address: node3
+  pool: {name: tank}
+  shares: {snapshots: {storage: false}}
+other:
+  kind: truenas
+  address: node3
+  pool: {name: big}
+YML
+  lib 'cim_site sg; cim_nfs_shares_json'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # no storage_address: the address, a host's name made its target_ip; no shares: the default two
+  [ "$output" = '{"nas/snapshots":{"server":"172.31.1.103","export":"/mnt/tank/snapshots"},"other/backups":{"server":"172.31.1.103","export":"/mnt/big/backups"},"other/iso":{"server":"172.31.1.103","export":"/mnt/big/iso"}}' ]
+  yq -i '.nas.storage_address = "10.41.0.20"' "$SITES/sg/services.yml"
+  lib 'cim_site sg; cim_nfs_shares_json'
+  [ "$(yq -p=json -r '."nas/snapshots".server' <<< "$output")" = 10.41.0.20 ]
+  # a host's fingerprint: the shares it mounts, resolved; "-" without
+  lib 'cim_site sg; cim_nfs_mounts_host_fp node2'
+  [ "$output" = - ]
+  yq -i '.all.hosts.node2.nfs_mounts = {"/mnt/nas/snapshots": "nas/snapshots", "/mnt/x": "10.0.0.9:/x"}' "$SITES/sg/inventory/hosts.yml"
+  lib 'cim_site sg; cim_nfs_mounts_host_fp node2'
+  [ "$output" = '{"/mnt/nas/snapshots":{"server":"10.41.0.20","export":"/mnt/tank/snapshots"},"/mnt/x":"10.0.0.9:/x"}' ]
+  # the NAS's storage address moved: node2 changed, node3 (no mounts) not
+  ok_record hosts node2
+  ok_record hosts node3
+  fp_state hosts node2 node3
+  [ "$output" = $'node2 same\nnode3 same' ]
+  yq -i '.nas.storage_address = "10.41.0.21"' "$SITES/sg/services.yml"
+  fp_state hosts node2 node3
+  [ "$output" = $'node2 changed\nnode3 same' ]
+  # every play gets them; the line to run by hand says so
+  run "$CIM" host apply node2 -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -A1 -x 'ARG -e' "$HOME/ansible-run" | grep -c "^ARG @$(STATE_SG)/nfs-shares.json$")" -eq 1 ]
+  [ "$(yq -p=json -r '.cim_nfs_shares."nas/snapshots".server' "$(STATE_SG)/nfs-shares.json")" = 10.41.0.21 ]
+  run "$CIM" host show node2
+  [[ "$output" == *"-e @~/.local/state/cim/sites/sg/nfs-shares.json "*"/playbooks/site.yml -l node2"* ]]
+  # none: {}
+  printf '{}\n' > "$SITES/sg/services.yml"
+  lib 'cim_site sg; cim_nfs_shares_json'
+  [ "$output" = '{}' ]
+}
+
+@test "nfs mounts: a play of their own after the agents, checked by verify; rpcbind masked before nfs-common" {
+  local s="$CIM_LIB/ansible/playbooks/site.yml" v="$CIM_LIB/ansible/playbooks/host-verify.yml" r="$CIM_LIB/ansible/roles/nfs_mounts"
+  [ "$(yq '.[] | select(.name == "NFS mounts") | [.hosts, .become, .roles[0], .tags[0]] | join(" ")' "$s")" = "debian:proxmox true nfs_mounts nfs_mounts" ]
+  [ "$(yq '[.[].name] | join(",")' "$s" | grep -o 'Telemetry agents,NFS mounts,The checks')" = "Telemetry agents,NFS mounts,The checks" ]
+  [ "$(yq '.[] | select(.name | test("NFS mounts")) | .tasks[0]["ansible.builtin.include_role"] | [.name, .tasks_from] | join(" ")' "$v")" = "nfs_mounts verify" ]
+  yq '[.[0].block[].name] | join(",")' "$r/tasks/main.yml" | grep -q 'rpcbind masked (NFSv4 alone),.*,The NFS client (nfs-common)'
+  [ "$(yq '.nfs_mounts_masked | join(" ")' "$r/defaults/main.yml")" = "rpcbind.service rpcbind.socket" ]
+  [ "$(yq '.nfs_mounts_opts' "$r/defaults/main.yml")" = "_netdev,nofail,x-systemd.automount" ]
+  [ "$(yq '.nfs_mounts_fstype' "$r/defaults/main.yml")" = nfs4 ]
+  # the skeleton says how
+  grep -q 'nfs_mounts' "$CIM_LIB/skel/site/inventory/hosts.yml"
+  grep -q 'storage: false, networks: \[10.41.0.1/32\], mapall:' "$CIM_LIB/skel/site/services.yml"
+}
+
+# The nfs_mounts role run for real on this machine (become off), its fstab and mount points in
+# the test's directory; stand-ins for systemctl (rpcbind: $T/masked), dpkg-query ($T/installed),
+# mount and findmnt ($T/mounted: "<path> <source>"), ss ($T/listen-111) and mktemp ($T/nowrite).
+# NM the vars file, PLAY the command line (-e tf=main|verify)
+nfs_mounts_play() {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  T="$BATS_TEST_TMPDIR" NM="$BATS_TEST_TMPDIR/nm.json"
+  mkdir -p "$T/bin"
+  cat > "$T/bin/systemctl" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$T/systemctl-calls"
+case "\$1" in
+  is-enabled) shift; for u in "\$@"; do if grep -qx "\$u" "$T/masked" 2>/dev/null; then echo masked; else echo enabled; fi; done ;;
+  mask) shift; for u in "\$@"; do [ "\$u" = --now ] || echo "\$u" >> "$T/masked"; done ;;
+esac
+SH
+  cat > "$T/bin/dpkg-query" <<SH
+#!/usr/bin/env bash
+if [ -f "$T/installed" ]; then echo "nfs-common installed"; else echo "dpkg-query: no packages found matching nfs-common" >&2; exit 1; fi
+SH
+  cat > "$T/bin/mount" <<SH
+#!/usr/bin/env bash
+echo "mount \$*" >> "$T/mount-calls"
+[ ! -f "$T/mount-fails" ] || { echo "mount.nfs4: access denied by server while mounting" >&2; exit 32; }
+src="\$(awk -v p="\$1" '\$2 == p { print \$1 }' "$T/fstab")"
+echo "\$1 \$src" >> "$T/mounted"
+SH
+  cat > "$T/bin/findmnt" <<SH
+#!/usr/bin/env bash
+p="\${@: -1}"
+awk -v p="\$p" '\$1 == p { print "nfs4 " \$2 }' "$T/mounted" 2>/dev/null
+SH
+  printf '#!/bin/sh\ncat "%s/listen-111" 2>/dev/null; exit 0\n' "$T" > "$T/bin/ss"
+  printf '#!/bin/sh\n[ ! -f "%s/nowrite" ] || { echo "mktemp: Permission denied" >&2; exit 1; }\nexec /usr/bin/mktemp "$@"\n' "$T" > "$T/bin/mktemp"
+  chmod +x "$T"/bin/*
+  printf '{"nfs_mounts": {"%s/mnt/nas/snapshots": "nas/snapshots"}, "nfs_mounts_fstab": "%s/fstab",
+    "cim_nfs_shares": {"nas/snapshots": {"server": "10.41.0.20", "export": "/mnt/tank/snapshots"}}}\n' "$T" "$T" > "$NM"
+  printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.include_role: {name: nfs_mounts, tasks_from: "{{ tf }}"}\n' > "$T/p.yml"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" ANSIBLE_ROLES_PATH="$ans/roles" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  export PATH="$T/bin:$PATH"
+  PLAY=("$venv/bin/ansible-playbook" -i localhost, -e ansible_connection=local -e "ansible_python_interpreter=$venv/bin/python"
+    -e "@$NM" "$T/p.yml")
+}
+
+@test "nfs mounts' role runs: rpcbind masked, the fstab line, mounted, written to; idempotent; verify: mounted, writable, nothing on 111" {
+  nfs_mounts_play
+  local mp="$T/mnt/nas/snapshots"
+  touch "$T/installed"
+  # plan: what it would do, nothing done
+  run "${PLAY[@]}" -e tf=main --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"rpcbind.service, rpcbind.socket: enabled, enabled -> masked"* ]]
+  [[ "$FLAT" == *"$mp: not mounted -> nfs4 10.41.0.20:/mnt/tank/snapshots"* ]]
+  [ ! -e "$T/masked" ] && [ ! -e "$T/fstab" ] && [ ! -e "$T/mounted" ] && [ ! -d "$mp" ]
+  # apply: masked, the mount point, the fstab line, mounted, written to
+  run "${PLAY[@]}" -e tf=main </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$T/masked")" = $'rpcbind.service\nrpcbind.socket' ]
+  grep -qx 'mask --now rpcbind.service rpcbind.socket' "$T/systemctl-calls"
+  [ "$(awk '{print $1, $2, $3, $4, $5, $6}' "$T/fstab")" = "10.41.0.20:/mnt/tank/snapshots $mp nfs4 _netdev,nofail,x-systemd.automount 0 0" ]
+  grep -qx 'daemon-reload' "$T/systemctl-calls"
+  [ "$(cat "$T/mount-calls")" = "mount $mp" ] && [ -d "$mp" ]
+  flat
+  [[ "$FLAT" == *"$mp: nfs4 10.41.0.20:/mnt/tank/snapshots, writable"* ]]
+  [ -z "$(ls -A "$mp")" ]
+  # again: nothing changes
+  : > "$T/systemctl-calls"
+  run "${PLAY[@]}" -e tf=main </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"changed=0"* ]]
+  [ "$(cat "$T/mount-calls")" = "mount $mp" ] && ! grep -q 'mask\|daemon-reload' "$T/systemctl-calls"
+  run "${PLAY[@]}" -e tf=verify </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"$mp mounted (nfs4) and writable; rpcbind masked, nothing on port 111"* ]]
+  # each wrong, said: not mounted, not writable, rpcbind back, something on 111
+  : > "$T/mounted"
+  touch "$T/nowrite"
+  printf 'rpcbind.socket\n' > "$T/masked"
+  printf 'tcp LISTEN 0 4096 0.0.0.0:111 0.0.0.0:*\n' > "$T/listen-111"
+  run "${PLAY[@]}" -e tf=verify </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"$mp is not nfs4 10.41.0.20:/mnt/tank/snapshots (not mounted); $mp: the account cannot write there; rpcbind.service, rpcbind.socket are enabled, masked, not masked; port 111 is listened on: tcp LISTEN 0 4096 0.0.0.0:111 0.0.0.0:*"* ]]
+}
+
+@test "nfs mounts' role refuses: a share services.yml does not have, a relative mount point; a mount that fails is said with what to do" {
+  nfs_mounts_play
+  touch "$T/installed"
+  yq -i -p=json -o=json '.nfs_mounts = {"mnt/x": "nas/nope"}' "$NM"
+  run "${PLAY[@]}" -e tf=main --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"nas/nope is not a share; mnt/x is not an absolute path; the shares services.yml has: nas/snapshots"* ]]
+  # a server:/export is taken as it is
+  T="$T" yq -i -p=json -o=json '.nfs_mounts = {(strenv(T) + "/mnt/y"): "10.0.0.9:/srv/y"}' "$NM"
+  touch "$T/mount-fails"
+  run "${PLAY[@]}" -e tf=main </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"$T/mnt/y: not mounted (nothing, not nfs4 10.0.0.9:/srv/y: mount.nfs4: access denied by server while mounting): is the share there and open to this host?)"* ]]
+  grep -q "^10.0.0.9:/srv/y $T/mnt/y nfs4" "$T/fstab"
+  # none declared: nothing done
+  yq -i -p=json -o=json '.nfs_mounts = {}' "$NM"
+  rm -f "$T/systemctl-calls"
+  run "${PLAY[@]}" -e tf=main </dev/null
+  [ "$status" -eq 0 ] && [ ! -e "$T/systemctl-calls" ]
+  run "${PLAY[@]}" -e tf=verify </dev/null
+  [ "$status" -eq 0 ]
 }
 
 # --- Resolvers: each Debian host resolves through the site's DNS (roles/resolvers) -------------
@@ -5096,6 +5364,22 @@ YML
   [[ "$FLAT" == *"is on ext4, not NFS"*"answers 503, not 200"*"h old (every 24 h"*"the restore drill failed: openbao-pcm: the restore failed"* ]]
 }
 
+@test "pcm-openbao's play makes the snapshots directory on the NFS mount when it is missing (0700), not elsewhere" {
+  pcm_openbao_play
+  printf '{"name": "openbao", "kind": "pcm-openbao", "host": "node2", "port": %s, "snapshots": "%s/openbao"}\n' \
+    "$(cat "$FAKE/port")" "$SNAPS" > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[0] | .[0] + " " + .[1]' "$ENTRY/plan.json")" = "+ snapshots directory $SNAPS/openbao (0700, $(id -un)'s), on the NAS's share" ]
+  [ ! -e "$SNAPS/openbao" ]
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -d "$SNAPS/openbao" ] && [ "$(file_mode "$SNAPS/openbao")" = 700 ]
+  grep -qx "OPENBAO_SNAPSHOT_DIR=$SNAPS/openbao" "$HOME/.config/pcm/containers/openbao/local.env"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ]
+}
+
 @test "pcm-openbao's play refuses: a host that is not Debian, no snapshots path, a snapshots path that is not there, no pcm" {
   pcm_openbao_play
   printf '{"name": "openbao", "kind": "pcm-openbao", "host": "pve1", "snapshots": "/x"}\n' > "$ENTRY/entry.json"
@@ -5109,10 +5393,12 @@ YML
   flat
   [[ "$FLAT" == *"snapshots: the absolute path of the host's NFS mount"* ]]
   printf '{"name": "openbao", "kind": "pcm-openbao", "host": "node2", "snapshots": "%s/none"}\n' "$SNAPS" > "$ENTRY/entry.json"
+  echo ext4 > "$FAKE/fstype"
   run "${PLAY[@]}" --check </dev/null
   [ "$status" -ne 0 ]
   flat
-  [[ "$FLAT" == *"$SNAPS/none is not a directory"*"can write"* ]]
+  [[ "$FLAT" == *"$SNAPS/none is not a directory"*"can write, nor on an NFS mount it can be made on"*"nfs_mounts"* ]]
+  rm "$FAKE/fstype"
   rm "$HOME/.local/bin/pcm"
   run "${PLAY[@]}" --check </dev/null
   [ "$status" -ne 0 ]
