@@ -135,14 +135,15 @@ the providers' cache. Nothing of any site's, and never a key." \
 
 cli_group site "The sites: a new one, the one cim uses, its key and agent
 
-A site is a directory with a site.yml, in CIM_SITES_DIR. The one a command works on: --site,
+A site is a directory with a site.yml, in CIM_SITES_DIR (default ~/.config/cim/sites: what
+you declare). The one a command works on: --site,
 else the site directory you are in, else CIM_SITE (\`cim site use\` sets it), else the only
 one there. Every list and \`cim status\` name it first, on stderr."
 cli_cmd "site new" "A new site's files and its key
 
-The whole site in \$CIM_SITES_DIR, from cim's skeleton: site.yml, the inventory (hosts.yml,
-zz-groups.yml, group_vars with the IP plan's blocks), cluster.yml, network.yml, services.yml,
-ssh/authorized_keys; then its key (unless CIM_SSH_PRIVATE_KEY has one), its public half added
+The whole site in \$CIM_SITES_DIR (default ~/.config/cim/sites, made here), from cim's
+skeleton: site.yml, the inventory (hosts.yml, zz-groups.yml, group_vars with the IP plan's
+blocks), cluster.yml, network.yml, services.yml, ssh/authorized_keys; then its key (unless CIM_SSH_PRIVATE_KEY has one), its public half added
 to ssh/authorized_keys. What is not given comes from this machine's network (the LAN and
 gateway of its default route; DNS the gateway; the DHCP pool .200-.254 on a /24) and the other
 sites (the next free index, their shared domain). -i asks for each, offering that default; -n
@@ -563,8 +564,8 @@ cli_topic sites "A site's directory, what cim records for it, and the layers"
 
 topic_sites() {
   cat <<'TOPIC'
-A site is a directory with a site.yml, in CIM_SITES_DIR (a repo of its own,
-e.g. infra/sites/): site.yml, inventory/ (hosts.yml, group_vars/),
+A site is a directory with a site.yml, in CIM_SITES_DIR (default
+~/.config/cim/sites; each a repo of its own): site.yml, inventory/ (hosts.yml, group_vars/),
 cluster.yml, network.yml, services.yml, ssh/authorized_keys. What cim records
 for a site is in ~/.local/state/cim/sites/<site>/ (discovered.yml, entries/,
 ssh/, logs/runs/, logs/hosts/, media/, tofu/); its key in

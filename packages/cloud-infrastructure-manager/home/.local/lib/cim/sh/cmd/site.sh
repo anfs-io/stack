@@ -126,8 +126,10 @@ cmd_site_new() {
   local slug="$1" dir key opt
   cim_paths
   cim_site_name_ok "$slug" || cli_usage_err "'$slug' is not a site name (lowercase letters, digits and -)"
-  [[ -n "$CIM_SITES_DIR" ]] || anfs_die "CIM_SITES_DIR is not set: where the new site goes (cim config set CIM_SITES_DIR=<the sites directory>)"
-  [[ -d "$CIM_SITES_DIR" ]] || anfs_die "CIM_SITES_DIR is $(anfs_display "$CIM_SITES_DIR"), which is not a directory"
+  # the default is made by the first site new (an explicit command: core's XDG rule); a
+  # directory set by hand that is not there is a mistake, said
+  $CIM_SITES_DEFAULT || [[ -d "$CIM_SITES_DIR" ]] \
+    || anfs_die "CIM_SITES_DIR is $(anfs_display "$CIM_SITES_DIR"), which is not a directory"
   dir="$CIM_SITES_DIR/$slug"
   [[ ! -e "$dir" ]] || anfs_fail 73 "$(anfs_display "$dir") exists already"
   cim_require_yq
@@ -165,7 +167,7 @@ cmd_site_new() {
     return 0
   fi
 
-  mkdir -p "$dir"
+  mkdir -p "$CIM_SITES_DIR" "$dir"
   cp -R "$CIM_LIB_DIR/skel/site/." "$dir/"
   cim_render_all_yml > "$dir/inventory/group_vars/all.yml"
   cim_render_site_yml > "$dir/$CIM_SITE_FILE"
@@ -197,9 +199,7 @@ cmd_site_list() {
   done < <(cim_site_dirs)
   printf '%s' "$rows" | anfs_table
   if [[ -z "$rows" ]] && ! anfs_json_on; then
-    if [[ -z "$CIM_SITES_DIR" ]]; then anfs_warn "CIM_SITES_DIR is not set (cim config set CIM_SITES_DIR=<the sites directory>)"
-    else anfs_warn "no sites in $(anfs_display "$CIM_SITES_DIR") (cim site new <name> makes one)"
-    fi
+    anfs_warn "no sites in $(anfs_display "$CIM_SITES_DIR") (cim site new <name> makes one)"
   fi
 }
 
@@ -285,7 +285,6 @@ cmd_site_use() {
     return 0
   fi
   cim_site_name_ok "$name" || cli_usage_err "'$name' is not a site name (lowercase letters, digits and -)"
-  [[ -n "$CIM_SITES_DIR" ]] || anfs_die "CIM_SITES_DIR is not set (cim config set CIM_SITES_DIR=<the sites directory>)"
   [[ -f "$CIM_SITES_DIR/$name/$CIM_SITE_FILE" ]] \
     || cli_usage_err "no site $name in $(anfs_display "$CIM_SITES_DIR"); the sites: $(complete_site | paste -sd' ' | sed 's/^$/none/')"
   declare -F cmd_config_set >/dev/null || anfs_fail 69 "core has no config.sh (cim config): install core/anfs again"

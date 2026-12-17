@@ -8,7 +8,16 @@ telemetry `docs/cim-network.md` and `docs/cim-services.md`.
 ## A site
 
 A directory with a `site.yml`, in `$CIM_SITES_DIR` (`cim site new <site>` makes one, from
-`~/.local/lib/cim/skel/site/`, with its key):
+`~/.local/lib/cim/skel/site/`, with its key). `CIM_SITES_DIR` defaults to `~/.config/cim/sites`
+(`$XDG_CONFIG_HOME/cim/sites`), made by the first `cim site new`; set it to keep the sites
+elsewhere (`cim config set CIM_SITES_DIR=~/lab/cim`).
+
+Why CONFIG, not a data directory: a site is what the person declares (the hosts, the cluster, the
+network; each site a git repo of its own), and core's "Where files go" puts what the person
+declares under `$XDG_CONFIG_HOME/<tool>`, like pmm's `machines/` and pcm's `containers/`. What
+cim learns or makes for a site is not in it: its records, discovery and logs are STATE
+(`~/.local/state/cim/sites/<site>/`), and its key is DATA (`~/.local/share/cim/sites/<site>/ssh/`,
+unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 
 | File | Declares | Layer (noun) |
 |---|---|---|
@@ -119,6 +128,7 @@ a failed host names the failed task and its run.
 | The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |
+| The sites | `$CIM_SITES_DIR`, default `~/.config/cim/sites/<site>/` (each a repo of its own) |
 | Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment, which stack/fnox puts there (`meta.fnox.wrap`): `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` |
 
 A record is one line per fact, `<fact> <epoch> <detail>`: `enrolled <fp>` (a host), `applied

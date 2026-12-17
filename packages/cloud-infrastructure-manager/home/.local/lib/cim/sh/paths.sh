@@ -1,5 +1,7 @@
 # cim: the paths, and cim's settings. Sourced by cim.sh; functions only.
 #
+#   CIM_SITES_DIR  ~/.config/cim/sites unless set: the sites, what the person declares (each a
+#                  repo of its own), so CONFIG in core's XDG rule, like pmm's machines/
 #   CIM_STATE_DIR  ~/.local/state/cim: per site, what cim records (sites/<site>/: discovered.yml,
 #                  entries/, ssh/, logs/runs/, logs/hosts/, media/, tofu/)
 #   CIM_DATA_DIR   ~/.local/share/cim: per site, the key (sites/<site>/ssh/); beside sites/, the
@@ -30,6 +32,13 @@ cim_paths() {
       printf -v "$name" '%s' ""
     fi
   done
+  # the sites: declared by the person (CONFIG); CIM_SITES_DEFAULT says the default is in use
+  # (kept from an earlier call: by then CIM_SITES_DIR is set)
+  : "${CIM_SITES_DEFAULT:=false}"
+  if [[ -z "$CIM_SITES_DIR" ]]; then
+    CIM_SITES_DIR="${CIM_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/cim}/sites"
+    CIM_SITES_DEFAULT=true
+  fi
   [[ -n "$CIM_AGENT_LIFETIME" ]] || CIM_AGENT_LIFETIME=8h
   [[ -n "$CIM_PYTHON" ]] || CIM_PYTHON=3.13
   [[ -n "$CIM_UV_VERSION" ]] || CIM_UV_VERSION=0.13.8

@@ -537,10 +537,11 @@ kvm_stubs() {
   [ "$(echo "$output" | yq -p json '.[] | select(.site == "roc") | .current')" = null ]
   run "$CIM" site list --current=true
   [ "${#lines[@]}" -eq 1 ] && [[ "${lines[0]}" == sg$'\t'* ]]
+  # none set: the default, ~/.config/cim/sites
   unset CIM_SITES_DIR
   cd "$HOME"
   run "$CIM" site list
-  [[ "$output" == *"CIM_SITES_DIR is not set"* ]]
+  [[ "$output" == *"no sites in ~/.config/cim/sites"* ]]
 }
 
 @test "the site: --site, else the directory it is run in, else CIM_SITE, else the only one" {
@@ -662,7 +663,7 @@ kvm_stubs() {
   cd "$HOME"
   run "$CIM" site show
   [ "$status" -eq 1 ]
-  [[ "$output" == *"CIM_SITES_DIR is not set"*"next: cim config set CIM_SITES_DIR="* ]]
+  [[ "$output" == *"no sites in ~/.config/cim/sites"*"next: cim site new <name>"* ]]
 }
 
 @test "a site is a directory with a site.yml: cm.yml is not one, CM_SITES_DIR is not read" {
@@ -678,7 +679,7 @@ kvm_stubs() {
   [ "$status" -eq 64 ]
   unset CIM_SITES_DIR
   CM_SITES_DIR="$SITES" run "$CIM" site list
-  [[ "$output" == *"CIM_SITES_DIR is not set"* ]]
+  [[ "$output" == *"no sites in ~/.config/cim/sites"* ]]
 }
 
 @test "site show: the site, why it is the one, its files, state, discovery, key and agent" {
@@ -744,7 +745,7 @@ kvm_stubs() {
   [ "$status" -eq 73 ]
 }
 
-@test "site new refuses a bad name, a gateway outside the LAN, and no domain to default to" {
+@test "site new refuses a bad name, a gateway outside the LAN, and no domain; CIM_SITES_DIR defaults to ~/.config/cim/sites" {
   run "$CIM" site new Bad --lan 10.0.0.0/24 --gateway 10.0.0.1 --domain x.internal
   [ "$status" -eq 64 ]
   [[ "$output" == *"'Bad' is not a site name (lowercase letters, digits and -)"* ]]
@@ -754,10 +755,19 @@ kvm_stubs() {
   run "$CIM" site new lab --lan 10.0.0.0/24 --gateway 10.0.0.1
   [ "$status" -eq 64 ]
   [[ "$output" == *"--domain is needed"* ]]
+  # a CIM_SITES_DIR set to what is not there is a mistake; none set, the default is made
+  CIM_SITES_DIR="$HOME/nowhere" run "$CIM" site new lab --lan 10.0.0.0/24 --gateway 10.0.0.1 --domain x.internal
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"CIM_SITES_DIR is ~/nowhere, which is not a directory"* ]]
+  [ ! -e "$HOME/nowhere" ]
   unset CIM_SITES_DIR
   run "$CIM" site new lab --lan 10.0.0.0/24 --gateway 10.0.0.1 --domain x.internal
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"CIM_SITES_DIR is not set"* ]]
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$XDG_CONFIG_HOME/cim/sites/lab/site.yml" ]
+  # the key stays DATA, beside the toolchain
+  [ -f "$XDG_DATA_HOME/cim/sites/lab/ssh/id_ed25519" ]
+  run "$CIM" site list
+  [[ "$output" == lab$'\t'ok* ]]
 }
 
 @test "site new -i offers each default, and Enter takes it" {

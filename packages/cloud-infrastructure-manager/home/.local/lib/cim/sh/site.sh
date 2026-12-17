@@ -77,14 +77,12 @@ cim_site() {
       return 0
     fi
     if [[ -n "$here" && "${here##*/}" == "$name" ]]; then cim_site_set "$here"; return 0; fi
-    [[ -n "$CIM_SITES_DIR" ]] || anfs_die_next "cim config set CIM_SITES_DIR=<dir>" "no site $name: CIM_SITES_DIR is not set"
     anfs_die_next "cim site list" "no site $name in $(anfs_display "$CIM_SITES_DIR") ($from)"
   fi
   mapfile -t dirs < <(cim_site_dirs)
   case ${#dirs[@]} in
     1) cim_site_set "${dirs[0]}"; SITE_FROM="the only site in $(anfs_display "$CIM_SITES_DIR")" ;;
     0)
-      [[ -n "$CIM_SITES_DIR" ]] || anfs_die_next "cim config set CIM_SITES_DIR=<dir>" "no site: CIM_SITES_DIR is not set, and . is in none"
       anfs_die_next "cim site new <name>" "no sites in $(anfs_display "$CIM_SITES_DIR")"
       ;;
     *)
