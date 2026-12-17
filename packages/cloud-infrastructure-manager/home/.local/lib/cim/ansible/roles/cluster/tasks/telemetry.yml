@@ -1,0 +1,80 @@
+# On one member of the running cluster (the plan's via): Proxmox's metric server and notification
+# webhook, as the site's telemetry declares them (cim_telemetry, sh/telemetry.sh; the
+# cluster_telemetry filter's header has what each is). Both are the cluster's (/etc/pve), so once
+# for every node. Read, compared, left for cim cluster plan (telemetry.json beside guests.json);
+# then, not in a check run or a verify, made (pvesh create, set, delete). cluster_telemetry_verify:
+# true fails on anything not so.
+- name: The metric servers
+  ansible.builtin.command: pvesh get /cluster/metrics/server --output-format json
+  register: cluster_t_servers
+  changed_when: false
+  check_mode: false
+
+- name: cim's, all of it
+  ansible.builtin.command: pvesh get /cluster/metrics/server/cim-otlp --output-format json
+  register: cluster_t_server
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: cluster_t_servers.stdout | from_json | selectattr('id', 'equalto', 'cim-otlp') | list | length > 0
+
+- name: The notification webhooks
+  ansible.builtin.command: pvesh get /cluster/notifications/endpoints/webhook --output-format json
+  register: cluster_t_hooks
+  changed_when: false
+  check_mode: false
+
+- name: The notification matchers
+  ansible.builtin.command: pvesh get /cluster/notifications/matchers --output-format json
+  register: cluster_t_matchers
+  changed_when: false
+  check_mode: false
+
+- name: Against the site's telemetry
+  ansible.builtin.set_fact:
+    cluster_telemetry_plan: >-
+      {{ cim_telemetry | default({}) | cluster_telemetry(cluster_t_servers.stdout | from_json,
+           (cluster_t_server.stdout | default('{}', true) | from_json) if cluster_t_server.rc | default(1) == 0 else {},
+           cluster_t_hooks.stdout | from_json, cluster_t_matchers.stdout | from_json) }}
+
+- name: Leave it for cim cluster plan
+  ansible.builtin.copy:
+    dest: "{{ cluster_telemetry_file }}"
+    content: "{{ {'lines': cluster_telemetry_plan.lines, 'notes': cluster_telemetry_plan.notes} | to_nice_json }}\n"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  when:
+    - lookup('ansible.builtin.env', 'CIM_STATE') | length > 0
+    - not (cluster_telemetry_verify | default(false) | bool)
+
+- name: Say it
+  ansible.builtin.debug:
+    msg: "{{ (cluster_telemetry_plan.lines | map('join', ' ') | list + cluster_telemetry_plan.notes) or [\"the cluster's telemetry is as declared\"] }}"
+
+- name: Refuse what cim does not change
+  ansible.builtin.assert:
+    that: cluster_telemetry_plan.refused | length == 0
+    fail_msg: "{{ cluster_telemetry_plan.refused | join('; ') }}"
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Make it so (pvesh)
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop: "{{ cluster_telemetry_plan.run }}"
+  loop_control: {label: "{{ item[:3] | join(' ') }}"}
+  when:
+    - not ansible_check_mode
+    - not (cluster_telemetry_verify | default(false) | bool)
+
+- name: The metric server and the webhook as the site's telemetry declares them
+  ansible.builtin.assert:
+    that: cluster_telemetry_plan.problems | length == 0
+    fail_msg: "{{ cluster_telemetry_plan.problems | join('; ') }}"
+    success_msg: >-
+      {{ ('metric server cim-otlp to ' ~ cim_telemetry.address ~ ':' ~ cim_telemetry.otlp_http_port ~ ', webhook cim-events to VictoriaLogs')
+         if cim_telemetry.kind | default('') == 'pcm-telemetry' else 'no telemetry of the cluster\'s to set' }}
+  when: cluster_telemetry_verify | default(false) | bool

@@ -21,11 +21,11 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 
 | File | Declares | Layer (noun) |
 |---|---|---|
-| `site.yml` | the site: its name, cim's version, discovery's max age, the tofu backend, the API endpoint | |
+| `site.yml` | the site: its name, cim's version, its environment (lab, staging, production), discovery's max age, the tofu backend, the API endpoint | |
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
 | `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, the guests' replication and HA | `cluster` (`cim cluster`) |
 | `network.yml` | one entry per top-level key, naming its kind (`router: {kind: vyos, ...}`) | `network` (`cim network`) |
-| `services.yml` | the same, for the services (`telemetry: {kind: telemetry, ...}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
+| `services.yml` | the same, for the services (`telemetry: {kind: pcm-telemetry, host: node2}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
 
 **The IP plan** is `ip_blocks` in `inventory/group_vars/all.yml`: per role, the LAN's last
@@ -42,6 +42,18 @@ for what has no provider (the NAS's API). Its run directory is `runs/<layer>/<en
 `site.json`, `plan.json`, `outputs.json`) and its secrets `secrets/<layer>/<entry>/` (0700), both in
 the site's state; it needs no `CIM_PROXMOX_API_TOKEN` (it reaches the cluster through the site's
 key), and `destroy` refuses it. `truenas`: `lib/cim/kinds/truenas/README.md`.
+
+**The site's telemetry** is one entry of services.yml, the receiver every layer sends to
+(`sh/telemetry.sh`; every play gets it as `cim_telemetry`, `-e @<state>/telemetry.json`):
+`pcm-telemetry`, pcm's telemetry on the site host, which cim brings up (`kinds/pcm-telemetry/README.md`),
+or `telemetry`, a collector elsewhere (Proxmox's metric server through the API alone). With a
+pcm-telemetry entry, the hosts layer installs Debian's `prometheus-node-exporter` and
+`systemd-journal-upload` on every Debian host (`debian`, `proxmox`) and points the journal at its
+VictoriaLogs; the cluster layer sets Proxmox's metric server (`cim-otlp`, OpenTelemetry to its
+4318) and notification webhook (`cim-events`, to VictoriaLogs), through the first member, in
+`cim cluster plan`, checked by `cim cluster verify`; the truenas kind its Graphite exporter (2003).
+Its address is in the fingerprints of the Debian hosts and the cluster: moving it marks them
+changed. `deployment.environment` is site.yml's `environment:` (none when it says none).
 
 **The services stand on the network, or on the cluster when `network.yml` declares nothing** (a
 site with no router of cim's yet, the lab whose NAS is its first service): the gate passes over an
@@ -95,9 +107,9 @@ What each layer runs:
 | Layer | plan | apply | verify |
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
-| cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's) | `cluster.yml` | `verify.yml` (with members: on each, through the key) |
+| cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests' and the telemetry's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key) |
 | network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
-| a kind that is a playbook (truenas) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
+| a kind that is a playbook (truenas, pcm-telemetry) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
 member at a time, in `members:` order (the backup before the master), then the rest. Each step is
@@ -227,7 +239,7 @@ a failed host names the failed task and its run.
 | What | Where |
 |---|---|
 | The library, the commands, the Ansible, the kinds, the skeleton | `~/.local/lib/cim/` (`sh/`, `sh/cmd/`, `ansible/`, `kinds/`, `skel/`) |
-| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key), `cluster/{observed,guests}.json` (the cluster plan's check run) |
+| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key, Grafana's admin password), `cluster/{observed,guests,telemetry}.json` (the cluster plan's check run), `telemetry.json` (the site's telemetry, for the plays) |
 | The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |
@@ -270,4 +282,6 @@ packages/cloud-infrastructure-manager/tests </dev/null`, and in a kind `tofu ini
 A temp HOME with a link to anfs's libraries (`ANFS_TEST_LIB`, else `~/.local/lib/anfs`), the
 agents in the test's `CIM_RUNTIME_DIR` (the live one is refused under bats), stand-ins for ssh,
 ansible-playbook, OpenTofu (through a mise stand-in), pikvm and sudo. The Ansible syntax checks
-use `CIM_TEST_VENV`, else `~/.local/share/cim/venv`, when there is one.
+and the plays run for real (the pcm-telemetry kind against a fake pcm and `tests/fake-telemetry.py`,
+the cluster's telemetry against `tests/fake-pvesh.py`) use `CIM_TEST_VENV` (and
+`CIM_TEST_COLLECTIONS`), else `~/.local/share/cim/venv`, when there is one; they run on a Mac too.

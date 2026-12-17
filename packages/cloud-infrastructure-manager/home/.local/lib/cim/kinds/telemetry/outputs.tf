@@ -15,7 +15,7 @@ output "otlp_grpc" {
 }
 
 output "syslog" {
-  description = "The collector's syslog listener (UDP)"
+  description = "The receiver's syslog listener (VictoriaLogs: TCP and UDP, 1514)"
   value       = "${local.r}:${var.entry.syslog_port}"
 }
 

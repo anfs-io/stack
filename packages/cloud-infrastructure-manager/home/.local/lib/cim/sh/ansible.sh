@@ -35,10 +35,11 @@ cim_playbook_line() {
   local inv
   inv="-i $(anfs_display "$SITE_INV")"
   [[ ! -f "$SITE_DISCOVERED" ]] || inv+=" -i $(anfs_display "$SITE_DISCOVERED")"
-  printf 'CIM_STATE=%s ANSIBLE_CONFIG=%s ANSIBLE_COLLECTIONS_PATH=%s %s %s %s\n' \
+  printf 'CIM_STATE=%s ANSIBLE_CONFIG=%s ANSIBLE_COLLECTIONS_PATH=%s %s %s -e @%s %s\n' \
     "$(anfs_display "$SITE_STATE")" \
     "$(anfs_display "$CIM_LIB_DIR/ansible/ansible.cfg")" "$(anfs_display "$CIM_COLLECTIONS")" \
-    "$(anfs_display "$CIM_VENV/bin/ansible-playbook")" "$inv" "$(anfs_display "$(cim_playbook_file "${1:-site}")")"
+    "$(anfs_display "$CIM_VENV/bin/ansible-playbook")" "$inv" "$(anfs_display "$SITE_STATE/telemetry.json")" \
+    "$(anfs_display "$(cim_playbook_file "${1:-site}")")"
 }
 
 # A playbook's file: one of cim's by name (playbooks/<name>.yml), or a path as it is (a kind's)
@@ -137,7 +138,8 @@ cim_playbook() (
   cim_declarations_check
   local -a argv=(ansible-playbook -i "$SITE_INV")
   [[ ! -f "$SITE_DISCOVERED" ]] || argv+=(-i "$SITE_DISCOVERED")
-  argv+=("$(cim_playbook_file "$play")" "$@")
+  # the site's telemetry (sh/telemetry.sh), for the plays that send to it: cim_telemetry
+  argv+=(-e "@$(cim_telemetry_vars)" "$(cim_playbook_file "$play")" "$@")
   ! ${CIM_CHECK:-false} || argv+=(--check --diff)
   # A run with sudo on the backplane (CIM_BECOME, set by the caller: the backplane is in it, or a
   # media play): Ansible asks for the password when sudo needs one (the operator's own sudo,

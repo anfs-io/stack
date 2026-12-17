@@ -23,7 +23,8 @@
 #   hoststate.sh the devices' and hosts' STATUS and NEXT; devices.sh, discover.sh, hostsfile.sh,
 #                host.sh, sshconfig.sh: the metal; ansible.sh: running a playbook
 #   cluster.sh   the cluster entry; entries.sh, tofu.sh, play.sh: network and services entries,
-#                kinds (an OpenTofu module's, a playbook's)
+#                kinds (an OpenTofu module's, a playbook's); telemetry.sh: the site's receiver,
+#                which every play gets (cim_telemetry)
 #   setup.sh     the toolchain; util.sh, ip.sh: small things, IPv4 arithmetic
 #
 # STATUS and NEXT, the conventions every list keeps: STATUS, one word or two for where a thing
@@ -40,7 +41,7 @@ fi
 
 # The rest of the library, beside this file
 _cim_d="$(dirname "${BASH_SOURCE[0]}")"
-for _cim_f in paths site key agent util ip logs layers hoststate devices discover hostsfile host sshconfig ansible cluster entries tofu play setup; do
+for _cim_f in paths site key agent util ip logs layers hoststate devices discover hostsfile host sshconfig ansible cluster entries tofu play telemetry setup; do
   # shellcheck source=/dev/null
   source "$_cim_d/$_cim_f.sh"
 done

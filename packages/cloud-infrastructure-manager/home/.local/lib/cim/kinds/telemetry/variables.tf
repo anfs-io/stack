@@ -5,8 +5,9 @@
 variable "site" {
   description = "The site's facts, rendered by cim"
   type = object({
-    name  = string
-    hosts = map(string) # name => target_ip
+    name        = string
+    environment = optional(string, "") # site.yml's: lab, staging, production
+    hosts       = map(string)          # name => target_ip
   })
 }
 
@@ -19,7 +20,9 @@ variable "entry" {
     receiver       = string
     otlp_http_port = optional(number, 4318)
     otlp_grpc_port = optional(number, 4317)
-    syslog_port    = optional(number, 514)
+    # VictoriaLogs' syslog listener (pcm's telemetry: TCP and UDP; not 514, which rootless podman
+    # cannot publish)
+    syslog_port = optional(number, 1514)
     proxmox = optional(object({
       enabled             = optional(bool, true)
       proto               = optional(string, "http") # https once the collector has a certificate

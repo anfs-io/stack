@@ -8,3 +8,7 @@ cluster_observed_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/cluster
 cluster_guests_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/cluster/guests.json"
 # How long a member has to be quorate after a create or a join: tries, 2 s apart
 cluster_wait_tries: 60
+# Where the play leaves Proxmox's metric server and notification webhook it found to do (telemetry.yml)
+cluster_telemetry_file: "{{ lookup('ansible.builtin.env', 'CIM_STATE') }}/cluster/telemetry.json"
+# The site's telemetry (sh/telemetry.sh), when cim does not pass it (a run by hand)
+cim_telemetry: {}

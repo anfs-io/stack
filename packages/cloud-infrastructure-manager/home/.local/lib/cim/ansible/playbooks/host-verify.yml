@@ -3,7 +3,8 @@
 # is wrong. So far: each node runs the os hosts.yml declares, and a Proxmox node's services are
 # active and its API answers; the boot media (the media role's verify task files): the backplane
 # exports it and the image holds what media apply put there; each PiKVM has it mounted and kvmd
-# lists it. The NAS's checks are to come: until then its configuration alone makes it online.
+# lists it; each Debian host's telemetry agents run (node_exporter answers, journal-upload sends
+# to the site's VictoriaLogs). The NAS's checks are to come: until then its configuration alone makes it online.
 # Tagged by what they check (node, media): cim media verify runs the media's alone.
 - name: Each node, what it runs; a Proxmox node's services and API
   hosts: node
@@ -69,6 +70,17 @@
           {{ node_pve_services | zip(node_v_services.stdout_lines | default([]) + [''] * node_pve_services | length)
              | rejectattr('1', 'equalto', 'active') | map(attribute='0') | list }}
       when: os == 'proxmox'
+
+- name: Each Debian host's telemetry agents, when the site declares its telemetry
+  hosts: debian:proxmox
+  become: true
+  gather_facts: false
+  tags: [telemetry]
+  tasks:
+    - name: node_exporter and journal-upload
+      ansible.builtin.include_role:
+        name: telemetry_agents
+        tasks_from: verify
 
 - name: The boot media, the backplane's side
   hosts: backplane

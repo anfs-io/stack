@@ -1,0 +1,11 @@
+# telemetry_agents: what each Debian host (debian, proxmox: the nodes, the backplane, the router
+# once it is a host) runs for the site's telemetry, from Debian's own packages, no agent of
+# cim's. Its interface: these defaults, and cim_telemetry (sh/telemetry.sh: the receiver).
+
+# node_exporter's port, on the host's target_ip alone (never its other legs: a router's uplink)
+telemetry_node_exporter_port: 9100
+# The packages: Debian's node_exporter, and systemd-journal-upload (in systemd-journal-remote)
+telemetry_packages: [prometheus-node-exporter, systemd-journal-remote]
+
+# The site's telemetry (sh/telemetry.sh), when cim does not pass it (a run by hand without -e @telemetry.json)
+cim_telemetry: {}

@@ -3,9 +3,14 @@
 # the cluster, when network.yml declares nothing).
 # Each entry is fingerprinted on its own: editing one changes only its STATUS. For example:
 #
-#   telemetry:
-#     kind: telemetry
-#     receiver: bp1
+#   telemetry:                    # pcm's telemetry on the site host (kinds/pcm-telemetry/README.md):
+#     kind: pcm-telemetry         # the hosts' agents, Proxmox's metric server and webhook and the
+#     host: node2                 # NAS's Graphite send to it (the hosts, cluster and services layers)
+#     listen: 10.40.0.1           # default: the host's target_ip
+#     retention: {traces: 168h, metrics: 90d, logs: 30d}
+#
+#   (or kind: telemetry, receiver: <host or address>: a collector elsewhere, Proxmox's metric
+#   server alone, through the API; one of the two)
 #
 #   nas:                          # a TrueNAS, adopted through its API (kinds/truenas/README.md)
 #     kind: truenas

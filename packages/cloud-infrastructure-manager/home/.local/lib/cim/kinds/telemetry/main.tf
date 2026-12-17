@@ -1,15 +1,16 @@
-# telemetry: Proxmox's metrics, pushed as OpenTelemetry to the site's collector
+# telemetry: Proxmox's metrics, pushed as OpenTelemetry to a collector at an address (receiver:)
 #
-# The receiver is the OpenTelemetry collector of the pcm telemetry stack (on bp1 to begin with);
-# this points the cluster at it.
+# The receiver is an OpenTelemetry collector elsewhere (a VM's, another site's): this points the
+# cluster at it, through the API. pcm's telemetry on a host of the site is the pcm-telemetry kind,
+# whose metric server and webhook the cluster layer sets (pvesh): a site declares one of the two.
 #
 #   Proxmox (every node's pvestatd) ──OTLP/HTTP /v1/metrics──► collector :4318
 #     the nodes', guests' and storages' metrics, pushed every 10 s; Proxmox's own
 #     "OpenTelemetry" metric server (Datacenter → Metric Server), PVE 9.x
 #
-# What is not Proxmox's API is not here: the hosts' own agents (logs, host metrics) are the
-# hosts layer's (Ansible configures what runs on a host), VyOS's export is in the vyos service (syslog), and
-# the stack on bp1 is the backplane play's (pcm), as dnsmasq is. See backplane/docs/cim-services.md.
+# What is not Proxmox's API is not here: the hosts' own agents (node_exporter, journal-upload) are
+# the hosts layer's (Ansible configures what runs on a host, to this receiver's address too), and
+# VyOS's export is in the vyos service (syslog).
 
 terraform {
   required_providers {
@@ -20,11 +21,13 @@ terraform {
 locals {
   s        = var.entry
   receiver = lookup(var.site.hosts, local.s.receiver, local.s.receiver)
-  # What every point the cluster sends carries, beside Proxmox's own (host, object type, ID)
-  attributes = merge({
-    "cim.site"                = var.site.name
-    "deployment.environment" = "lab"
-  }, local.s.proxmox.resource_attributes)
+  # What every point the cluster sends carries, beside Proxmox's own (host, object type, ID): the
+  # site, and its environment (site.yml's environment:; none when it says none)
+  attributes = merge(
+    { "cim.site" = var.site.name },
+    var.site.environment != "" ? { "deployment.environment" = var.site.environment } : {},
+    local.s.proxmox.resource_attributes
+  )
 }
 
 resource "proxmox_metrics_server" "otlp" {

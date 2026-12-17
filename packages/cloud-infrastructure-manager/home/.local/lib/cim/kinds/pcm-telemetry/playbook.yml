@@ -1,0 +1,424 @@
+# pcm-telemetry: pcm's telemetry on a host of the site (traces, metrics, logs), and what scrapes into it
+#
+# A kind that is a playbook (cim's play.sh), run by cim service plan (--check), apply and verify
+# (cim_verify=true) with entry_dir (entry.json, site.json), secrets_dir (0700: Grafana's admin
+# password, made once) and cim_telemetry (sh/telemetry.sh: where every layer sends). The entry,
+# in services.yml:
+#
+#   telemetry:
+#     kind: pcm-telemetry
+#     host: node2                  # a host in hosts.yml (os debian) that runs pcm: the site host
+#     listen: 10.40.0.1            # what its ports bind; default: the host's target_ip (compute)
+#     retention: {traces: 168h, metrics: 90d, logs: 30d}   # the defaults
+#
+# On the host, as the account cim reaches it as (the site's ansible user; the backplane: the
+# account cim runs as, here), with that account's pcm and its stack source (telemetry 0.4.0 or
+# later):
+#   1. lingering on for the account, so its containers outlive a session (loginctl, with sudo)
+#   2. ~/.config/pcm/containers/telemetry/local.env (0600): TELEMETRY_LISTEN, GRAFANA_ANONYMOUS
+#      false, GRAFANA_ADMIN_PASSWORD (cim's), the retentions; a line of the person's is kept
+#   3. $PCM_VOLUMES_HOME/telemetry/scrape.d/cim-<site>.yml: node_exporter (:9100) on every
+#      Debian host of the site (debian, proxmox), labelled host=<name>; VictoriaMetrics reads
+#      it within 30 s
+#   4. pcm up telemetry, when local.env changed or a compose service is not running
+#   5. Grafana's admin logs in with cim's password; else it is reset to it (grafana cli)
+# verify: the same looked at, then recent data from each host: proxmox_node_* from every
+# Proxmox node (its push, set by the cluster layer), node_* from every Debian host (the scrape),
+# and journald logs from every Debian host in VictoriaLogs (the hosts layer's journal-upload).
+
+- name: The entry and cim's secret
+  hosts: localhost
+  gather_facts: false
+  vars:
+    tel_entry: "{{ lookup('ansible.builtin.file', entry_dir ~ '/entry.json') | from_json }}"
+    tel_site: "{{ lookup('ansible.builtin.file', entry_dir ~ '/site.json') | from_json }}"
+    tel_mode: "{{ 'verify' if (cim_verify | default(false) | bool) else ('plan' if ansible_check_mode else 'apply') }}"
+    tel_password_file: "{{ secrets_dir }}/grafana-admin-password"
+  tasks:
+    - name: The host is one of the site's Debian hosts
+      ansible.builtin.assert:
+        that:
+          - tel_entry.host | default('', true) | length > 0
+          - tel_entry.host in groups['all']
+          - hostvars[tel_entry.host].os | default('') == 'debian'
+        fail_msg: >-
+          {{ tel_entry.name }}: host: {{ tel_entry.host | default('(none)', true) }} is not a host in hosts.yml
+          with os debian (pcm runs there: the site host, node2 in the lab)
+        quiet: true
+
+    - name: It listens on an IPv4 address
+      ansible.builtin.assert:
+        that: tel_listen is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$') and tel_listen != '0.0.0.0'
+        fail_msg: >-
+          {{ tel_entry.name }}: listen: {{ tel_listen | default('(none)', true) }} is not an address of the host's
+          (the management network's; never 0.0.0.0: the collector takes no auth)
+        quiet: true
+      vars:
+        tel_listen: "{{ cim_telemetry.address | default('') }}"
+
+    - name: Grafana's admin password, made once (secrets_dir, 0600)
+      ansible.builtin.copy:
+        dest: "{{ tel_password_file }}"
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}\n"
+        mode: "0600"
+        force: false
+      register: tel_password_made
+      no_log: true
+      when: tel_mode == 'apply'
+
+    - name: Is there one
+      ansible.builtin.stat:
+        path: "{{ tel_password_file }}"
+        get_checksum: false
+      register: tel_password_stat
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        tel: >-
+          {{ {'entry': tel_entry, 'site': tel_site, 'mode': tel_mode, 'listen': cim_telemetry.address,
+              'telemetry': cim_telemetry,
+              'password_new': not tel_password_stat.stat.exists,
+              'retention': {'traces': '168h', 'metrics': '90d', 'logs': '30d'} | combine(tel_entry.retention | default({}, true)),
+              'anonymous': tel_entry.grafana_anonymous | default(false) | bool,
+              'agents': ((groups['debian'] | default([])) + (groups['proxmox'] | default([]))) | unique | sort,
+              'proxmox': groups['proxmox'] | default([]) | sort} }}
+        tel_password: "{{ lookup('ansible.builtin.file', tel_password_file) if tel_password_stat.stat.exists else 'not-made-yet-in-a-check-run' }}"
+      no_log: true
+
+    - name: The host
+      ansible.builtin.add_host:
+        name: "{{ tel_entry.host }}"
+        groups: cim_telemetry_host
+      changed_when: false
+
+- name: pcm's telemetry on the host
+  hosts: cim_telemetry_host
+  gather_facts: false
+  vars:
+    tel: "{{ hostvars['localhost'].tel }}"
+    tel_password: "{{ hostvars['localhost'].tel_password }}"
+    tel_home: "{{ ansible_facts.env.HOME }}"
+    tel_config: "{{ ansible_facts.env.XDG_CONFIG_HOME | default(tel_home ~ '/.config', true) }}/pcm/containers/telemetry"
+    tel_volumes: "{{ ansible_facts.env.XDG_DATA_HOME | default(tel_home ~ '/.local/share', true) }}/pcm/volumes"
+    tel_scrape: "{{ tel_volumes }}/telemetry/scrape.d/cim-{{ tel.site.name }}.yml"
+    tel_pcm: "{{ tel_home }}/.local/bin/pcm"
+    tel_path: "{{ tel_home }}/.local/bin:{{ tel_home }}/.local/share/mise/shims:{{ ansible_facts.env.PATH }}"
+    tel_services: [tempo, victoriametrics, victorialogs, otel-collector, grafana]
+    # What only an apply changes: a check run and verify look (check_mode on those tasks)
+    tel_look: "{{ tel.mode != 'apply' }}"
+    tel_env:
+      - {key: TELEMETRY_LISTEN, value: "{{ tel.listen }}"}
+      - {key: GRAFANA_ANONYMOUS, value: "{{ tel.anonymous | string | lower }}"}
+      - {key: TEMPO_RETENTION, value: "{{ tel.retention.traces }}"}
+      - {key: VM_RETENTION, value: "{{ tel.retention.metrics }}"}
+      - {key: VL_RETENTION, value: "{{ tel.retention.logs }}"}
+  tasks:
+    - name: Its account and paths
+      ansible.builtin.setup:
+        gather_subset: [min]
+
+    - name: pcm, for this account
+      ansible.builtin.stat:
+        path: "{{ tel_pcm }}"
+        get_checksum: false
+      register: tel_pcm_stat
+
+    - name: pcm is installed for {{ ansible_facts.user_id }}
+      ansible.builtin.assert:
+        that: tel_pcm_stat.stat.exists
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ tel_pcm }}): install core's pcm
+          and add stack's source for that account (anfs src add stack), then plan again
+        quiet: true
+
+    - name: The telemetry definition
+      ansible.builtin.command:
+        argv: ["{{ tel_pcm }}", path, telemetry]
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_def
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Its version
+      ansible.builtin.slurp:
+        src: "{{ tel_def.stdout | trim }}/container.yml"
+      register: tel_def_manifest
+      when: tel_def.rc == 0
+
+    - name: pcm has telemetry 0.4.0 or later (TELEMETRY_LISTEN, VictoriaMetrics, VictoriaLogs)
+      ansible.builtin.assert:
+        that:
+          - tel_def.rc == 0
+          - (tel_def_manifest.content | b64decode | from_yaml).version is version('0.4.0', '>=')
+        fail_msg: >-
+          {{ inventory_hostname }}: pcm's telemetry {{ 'is not defined (stack/containers/telemetry: anfs src add stack)'
+          if tel_def.rc != 0 else 'is ' ~ (tel_def_manifest.content | b64decode | from_yaml).version ~ ', and cim needs 0.4.0 or later (anfs src update stack)' }}
+        quiet: true
+
+    - name: Lingering for {{ ansible_facts.user_id }}
+      ansible.builtin.stat:
+        path: "{{ tel_linger_dir | default('/var/lib/systemd/linger') }}/{{ ansible_facts.user_id }}"
+        get_checksum: false
+      register: tel_linger
+
+    - name: Its containers outlive its sessions (loginctl enable-linger)
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ ansible_facts.user_id }}"]
+      become: true
+      when: not tel_linger.stat.exists and tel.mode == 'apply'
+
+    - name: The settings' directory
+      ansible.builtin.file:
+        path: "{{ tel_config }}"
+        state: directory
+        mode: "0700"
+      check_mode: "{{ tel_look }}"
+
+    - name: local.env, the site's settings
+      ansible.builtin.lineinfile:
+        path: "{{ tel_config }}/local.env"
+        regexp: "^{{ item.key }}="
+        line: "{{ item.key }}={{ item.value }}"
+        create: true
+        mode: "0600"
+      loop: "{{ tel_env }}"
+      loop_control: {label: "{{ item.key }}={{ item.value }}"}
+      register: tel_env_set
+      check_mode: "{{ tel_look }}"
+
+    - name: local.env, Grafana's admin password (cim's)
+      ansible.builtin.lineinfile:
+        path: "{{ tel_config }}/local.env"
+        regexp: "^GRAFANA_ADMIN_PASSWORD="
+        line: "GRAFANA_ADMIN_PASSWORD={{ tel_password }}"
+        create: true
+        mode: "0600"
+      register: tel_password_set
+      check_mode: "{{ tel_look }}"
+      no_log: true
+
+    - name: The scrape files' directory
+      ansible.builtin.file:
+        path: "{{ tel_scrape | dirname }}"
+        state: directory
+        mode: "0755"
+      check_mode: "{{ tel_look }}"
+
+    - name: node_exporter on every Debian host (scrape.d)
+      ansible.builtin.copy:
+        dest: "{{ tel_scrape }}"
+        mode: "0644"
+        content: |
+          # Written by cim (site {{ tel.site.name }}, service {{ tel.entry.name }}): node_exporter on the site's
+          # Debian hosts, each labelled host=<its name>. Made again by every cim service apply.
+          - job_name: cim-node
+            scrape_interval: 30s
+            static_configs:
+          {% for h in tel.agents %}
+              - targets: ["{{ hostvars[h].target_ip }}:9100"]
+                labels: {host: "{{ h }}", cim_site: "{{ tel.site.name }}"}
+          {% endfor %}
+      register: tel_scrape_set
+      check_mode: "{{ tel_look }}"
+
+    - name: What runs
+      ansible.builtin.command:
+        argv: ["{{ tel_pcm }}", ps, telemetry, --json]
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_ps
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        tel_running: "{{ (tel_ps.stdout | default('[]', true) | from_json) | map(attribute='service') | list if tel_ps.rc == 0 else [] }}"
+        tel_settings_changed: "{{ tel_env_set is changed or tel_password_set is changed }}"
+
+    - name: Note what is not running
+      ansible.builtin.set_fact:
+        tel_down: "{{ tel_services | reject('in', tel_running) | list }}"
+
+    - name: pcm up telemetry
+      ansible.builtin.command:
+        argv: ["{{ tel_pcm }}", up, telemetry]
+      environment: {PATH: "{{ tel_path }}"}
+      when: tel.mode == 'apply' and (tel_settings_changed or tel_down | length > 0)
+
+    - name: VictoriaMetrics answers
+      ansible.builtin.uri:
+        url: http://{{ tel.listen }}:{{ tel.telemetry.vm_http_port }}/health
+        return_content: true
+        timeout: 5
+      register: tel_vm_health
+      until: tel_vm_health.status | default(0) == 200
+      retries: "{{ 30 if tel.mode == 'apply' else 1 }}"
+      delay: 2
+      failed_when: false
+      check_mode: false
+
+    - name: Grafana answers
+      ansible.builtin.uri:
+        url: http://{{ tel.listen }}:{{ tel.telemetry.grafana_port }}/api/health
+        timeout: 5
+      register: tel_grafana_health
+      until: tel_grafana_health.status | default(0) == 200
+      retries: "{{ 30 if tel.mode == 'apply' else 1 }}"
+      delay: 2
+      failed_when: false
+      check_mode: false
+
+    - name: Grafana's admin logs in with cim's password
+      ansible.builtin.uri:
+        url: http://{{ tel.listen }}:{{ tel.telemetry.grafana_port }}/api/user
+        url_username: admin
+        url_password: "{{ tel_password }}"
+        force_basic_auth: true
+        status_code: [200, 401]
+        timeout: 5
+      register: tel_grafana_login
+      failed_when: false
+      check_mode: false
+      no_log: true
+      when: tel_grafana_health.status | default(0) == 200
+
+    - name: Its password set to cim's (grafana cli; the password from its own environment, never a command line)
+      ansible.builtin.command:
+        argv: ["{{ tel_pcm }}", exec, telemetry, -s, grafana, --, sh, -c, 'grafana cli admin reset-admin-password "$GF_SECURITY_ADMIN_PASSWORD" >/dev/null']
+      environment: {PATH: "{{ tel_path }}"}
+      when:
+        - tel.mode == 'apply'
+        - tel_grafana_login.status | default(0) == 401
+
+    - name: What it found to do
+      ansible.builtin.set_fact:
+        tel_lines: >-
+          {%- set l = [] -%}
+          {%- if not tel_linger.stat.exists -%}
+          {%- set _ = l.append(['+', 'loginctl enable-linger ' ~ ansible_facts.user_id ~ ' on ' ~ inventory_hostname ~ ': its containers outlive its sessions']) -%}
+          {%- endif -%}
+          {%- for r in tel_env_set.results if r is changed -%}
+          {%- set _ = l.append(['~', 'local.env: ' ~ r.item.key ~ '=' ~ r.item.value]) -%}
+          {%- endfor -%}
+          {%- if tel_password_set is changed -%}
+          {%- set _ = l.append(['~', "local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)"]) -%}
+          {%- endif -%}
+          {%- if tel_scrape_set is changed -%}
+          {%- set _ = l.append(['~', 'scrape.d/cim-' ~ tel.site.name ~ '.yml: node_exporter on ' ~ tel.agents | join(', ')]) -%}
+          {%- endif -%}
+          {%- if tel_settings_changed or tel_down | length > 0 -%}
+          {%- set _ = l.append(['~', 'pcm up telemetry on ' ~ inventory_hostname ~ (': ' ~ tel_down | join(', ') ~ ' not running' if tel_down else ': its settings changed')]) -%}
+          {%- endif -%}
+          {%- if tel_grafana_login.status | default(0) == 401 -%}
+          {%- set _ = l.append(['~', "grafana: the admin password set to cim's"]) -%}
+          {%- endif -%}
+          {{- l -}}
+
+- name: Recent data from every host
+  hosts: cim_telemetry_host
+  gather_facts: false
+  vars:
+    tel: "{{ hostvars['localhost'].tel }}"
+    tel_vm: http://{{ tel.listen }}:{{ tel.telemetry.vm_http_port }}
+    tel_vl: http://{{ tel.listen }}:{{ tel.telemetry.vl_http_port }}
+  tasks:
+    - name: The data (verify)
+      when: tel.mode == 'verify'
+      block:
+        - name: proxmox_node_* in VictoriaMetrics, by node (Proxmox's push, the last 5 minutes)
+          ansible.builtin.uri:
+            url: "{{ tel_vm }}/api/v1/query?query={{ 'count by (proxmox_node) (last_over_time({__name__=~\"proxmox_node_.*\"}[5m]))' | urlencode }}"
+            return_content: true
+            timeout: 20
+          register: tel_q_proxmox
+          failed_when: false
+
+        - name: node_* in VictoriaMetrics, by host (node_exporter, scraped; the last 5 minutes)
+          ansible.builtin.uri:
+            url: "{{ tel_vm }}/api/v1/query?query={{ 'count by (host) (last_over_time(node_uname_info{job=\"cim-node\"}[5m]))' | urlencode }}"
+            return_content: true
+            timeout: 20
+          register: tel_q_node
+          failed_when: false
+
+        - name: Logs in VictoriaLogs, by host (journal-upload; the last 15 minutes)
+          ansible.builtin.uri:
+            url: "{{ tel_vl }}/select/logsql/query?query={{ '_time:15m | stats by (_HOSTNAME) count() logs' | urlencode }}"
+            return_content: true
+            timeout: 20
+          register: tel_q_logs
+          failed_when: false
+
+        - name: Note what each says
+          ansible.builtin.set_fact:
+            tel_seen:
+              proxmox: >-
+                {{ (tel_q_proxmox.json.data.result | default([]) | map(attribute='metric') | map(attribute='proxmox_node', default='') | list)
+                   if tel_q_proxmox.status | default(0) == 200 else [] }}
+              node: >-
+                {{ (tel_q_node.json.data.result | default([]) | map(attribute='metric') | map(attribute='host', default='') | list)
+                   if tel_q_node.status | default(0) == 200 else [] }}
+              logs: >-
+                {{ tel_q_logs.content | default('') | regex_findall('"_HOSTNAME"\s*:\s*"([^".]*)') | list
+                   if tel_q_logs.status | default(0) == 200 else [] }}
+
+        - name: What is missing
+          ansible.builtin.set_fact:
+            tel_data_problems: >-
+              {%- set p = [] -%}
+              {%- if tel_q_proxmox.status | default(0) != 200 -%}{%- set _ = p.append('VictoriaMetrics does not answer at ' ~ tel_vm) -%}{%- endif -%}
+              {%- if tel_q_logs.status | default(0) != 200 -%}{%- set _ = p.append('VictoriaLogs does not answer at ' ~ tel_vl) -%}{%- endif -%}
+              {%- set np = tel.proxmox | reject('in', tel_seen.proxmox) | list -%}
+              {%- if np and tel_q_proxmox.status | default(0) == 200 -%}{%- set _ = p.append('no proxmox_node_* in the last 5 minutes from ' ~ np | join(', ') ~ " (the cluster's metric server: cim cluster verify)") -%}{%- endif -%}
+              {%- set nn = tel.agents | reject('in', tel_seen.node) | list -%}
+              {%- if nn and tel_q_node.status | default(0) == 200 -%}{%- set _ = p.append('no node_* in the last 5 minutes from ' ~ nn | join(', ') ~ ' (node_exporter: cim host verify)') -%}{%- endif -%}
+              {%- set nl = tel.agents | reject('in', tel_seen.logs) | list -%}
+              {%- if nl and tel_q_logs.status | default(0) == 200 -%}{%- set _ = p.append('no logs in the last 15 minutes from ' ~ nl | join(', ') ~ ' (systemd-journal-upload: cim host verify)') -%}{%- endif -%}
+              {{- p -}}
+
+        - name: pcm's telemetry as declared, and recent data from every host
+          ansible.builtin.assert:
+            that: (tel_lines + tel_data_problems) | length == 0
+            fail_msg: "{{ ((tel_lines | map(attribute=1) | list) + tel_data_problems) | join('; ') }}"
+            success_msg: >-
+              {{ inventory_hostname }} ({{ tel.listen }}): proxmox_node_* from {{ tel.proxmox | join(', ') or 'no Proxmox node' }};
+              node_* from {{ tel.agents | join(', ') }}; logs from {{ tel.agents | join(', ') }}
+
+- name: What was found, for cim
+  hosts: localhost
+  gather_facts: false
+  vars:
+    tel_on: "{{ hostvars[tel.entry.host] }}"
+    t: "{{ cim_telemetry }}"
+  tasks:
+    - name: The plan (plan.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/plan.json"
+        content: >-
+          {{ {'lines': tel_on.tel_lines,
+              'notes': (["Grafana's admin password is made by the apply, in " ~ secrets_dir ~ " (0600)"] if tel.password_new else [])}
+             | to_nice_json }}
+        mode: "0644"
+      check_mode: false
+      changed_when: false
+      when: tel.mode == 'plan'
+
+    - name: What it publishes (outputs.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/outputs.json"
+        content: >-
+          {{ {'host': tel.entry.host, 'listen': tel.listen,
+              'otlp_http': 'http://' ~ tel.listen ~ ':' ~ t.otlp_http_port,
+              'otlp_grpc': tel.listen ~ ':4317',
+              'prometheus': 'http://' ~ tel.listen ~ ':' ~ t.vm_http_port,
+              'victorialogs': 'http://' ~ tel.listen ~ ':' ~ t.vl_http_port,
+              'journald': 'http://' ~ tel.listen ~ ':' ~ t.vl_http_port ~ '/insert/journald',
+              'syslog': tel.listen ~ ':' ~ t.syslog_port,
+              'graphite': tel.listen ~ ':' ~ t.graphite_port,
+              'grafana': 'http://' ~ tel.listen ~ ':' ~ t.grafana_port,
+              'grafana_admin_password_file': secrets_dir ~ '/grafana-admin-password',
+              'scrape': tel.agents} | to_nice_json }}
+        mode: "0644"
+      changed_when: false
+      when: tel.mode == 'apply'

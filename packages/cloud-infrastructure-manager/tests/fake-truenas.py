@@ -31,6 +31,7 @@ DEFAULT = {
     "boot": ["vda"], "pools": [], "datasets": [], "shares": [], "next_share": 1,
     "nfs": {"bindip": []}, "service": {"id": 7, "service": "nfs", "enable": False, "state": "STOPPED"},
     "jobs": {}, "next_job": 1,
+    "exporters": [], "next_exporter": 1,
 }
 
 
@@ -151,6 +152,20 @@ def call(session, method, params):
             if sh["id"] == p[0]:
                 sh.update(p[1])
                 r = sh
+    elif method == "reporting.exporters.query":
+        if "exporters" not in s:
+            raise Err("Method does not exist", -32601)
+        r = match(s["exporters"], p[0] if p else [])
+    elif method == "reporting.exporters.create":
+        e = dict(p[0], id=s["next_exporter"])
+        s["next_exporter"] += 1
+        s["exporters"].append(e)
+        r = e
+    elif method == "reporting.exporters.update":
+        for e in s["exporters"]:
+            if e["id"] == p[0]:
+                e.update(p[1])
+                r = e
     elif method == "nfs.config":
         r = s["nfs"]
     elif method == "nfs.update":

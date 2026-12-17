@@ -3,7 +3,8 @@
 # converges to its declaration in hosts.yml (role, os); running it again changes nothing that is
 # right. The address plays are enroll's too: here they follow a change of target_ip.
 #
-# Plays so far: the declaration check, the backplane, address (PiKVMs, the TrueNAS), the checks.
+# Plays so far: the declaration check, the backplane, address (PiKVMs, the TrueNAS), the Debian
+# hosts' telemetry agents, the checks.
 # To come, in this order: kvm, nas, baseline, proxmox (Debian -> Proxmox), cluster, storage, api
 # (backplane/docs/cim-hosts.md §4).
 
@@ -74,6 +75,16 @@
   tags: [address]
   roles:
     - address
+
+# Each Debian host's telemetry agents (the nodes, the backplane, the router once it is a host):
+# Debian's node_exporter on its target address and systemd-journal-upload to the site's
+# VictoriaLogs, when services.yml declares the site's telemetry (cim_telemetry: sh/telemetry.sh)
+- name: Telemetry agents
+  hosts: debian:proxmox
+  become: true
+  tags: [telemetry]
+  roles:
+    - telemetry_agents
 
 # The hosts' checks: what makes a host online (cim host verify runs them alone)
 - name: The checks

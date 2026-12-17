@@ -37,3 +37,26 @@ run "off" {
     error_message = "an address is taken as it is; Proxmox's push can be off"
   }
 }
+
+run "environment_from_the_site" {
+  command = plan
+  variables {
+    site = { name = "sg", environment = "production", hosts = { bp1 = "172.31.1.11" } }
+  }
+  assert {
+    condition     = jsondecode(base64decode(proxmox_metrics_server.otlp[0].opentelemetry_resource_attributes))["deployment.environment"] == "production"
+    error_message = "deployment.environment is site.yml's, never a constant"
+  }
+  assert {
+    condition     = output.syslog == "172.31.1.11:1514"
+    error_message = "syslog on VictoriaLogs' 1514, where something listens"
+  }
+}
+
+run "no_environment_said" {
+  command = plan
+  assert {
+    condition     = !contains(keys(jsondecode(base64decode(proxmox_metrics_server.otlp[0].opentelemetry_resource_attributes))), "deployment.environment")
+    error_message = "a site that says no environment gets none, not lab"
+  }
+}

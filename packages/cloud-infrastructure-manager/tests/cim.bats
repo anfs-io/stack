@@ -209,8 +209,9 @@ discover() {
 
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
 # and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
-# leaves $STUB_OBSERVED as what runs on the members and $STUB_GUESTS as the guests' plan, when they
-# are set; a kind's playbook's check run leaves $STUB_PLAY_PLAN as its plan.json.
+# leaves $STUB_OBSERVED as what runs on the members, $STUB_GUESTS as the guests' plan and
+# $STUB_TELEMETRY as the telemetry's, when they are set; a kind's playbook's check run leaves
+# $STUB_PLAY_PLAN as its plan.json.
 stub_venv() {
   local bin="$XDG_DATA_HOME/cim/venv/bin"
   mkdir -p "$bin"
@@ -233,6 +234,10 @@ fi
 # and what it found to do for the guests: STUB_GUESTS
 if [ -n "${STUB_GUESTS:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
   mkdir -p "$CIM_STATE/cluster" && cp "$STUB_GUESTS" "$CIM_STATE/cluster/guests.json"
+fi
+# and for the site's telemetry (the metric server, the webhook): STUB_TELEMETRY
+if [ -n "${STUB_TELEMETRY:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
+  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_TELEMETRY" "$CIM_STATE/cluster/telemetry.json"
 fi
 # a kind's playbook: its check run leaves STUB_PLAY_PLAN as plan.json, an apply its outputs.json
 if [[ " $* " == *"/kinds/"*"/playbook.yml "* ]]; then
@@ -3875,6 +3880,467 @@ YML
   run "$CIM" service apply nas -y
   [ "$status" -eq 75 ]
   [[ "$output" == *"services is not applied: network, below it, is not all ok"* && "$output" == *"network router pending"* ]]
+}
+
+# --- Telemetry: the site's receiver, and what each layer sends to it (sh/telemetry.sh) ----------
+
+# SG with pcm's telemetry on node2 (pcm-telemetry) as its service, on the cluster (network.yml
+# declares nothing): node2 a Debian host, node3 a Proxmox one, both ok by their records
+telemetry_site() {
+  rws_site
+  yq -i '.all.hosts.node3.os = "proxmox"' "$SITES/sg/inventory/hosts.yml"
+  printf 'environment: lab\n' >> "$SITES/sg/site.yml"
+  cat > "$SITES/sg/services.yml" <<'YML'
+telemetry:
+  kind: pcm-telemetry
+  host: node2
+YML
+  printf '{}\n' > "$SITES/sg/network.yml"
+  ok_record hosts node2
+  ok_record hosts node3
+}
+
+@test "telemetry: the site's receiver, a pcm-telemetry entry first; its address the host's, or listen:; site.yml's environment" {
+  layered_site
+  lib 'cim_site sg; cim_telemetry_json'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # a telemetry entry: its receiver, a host's name or an address; no metric server of the cluster's
+  [ "$(yq -p=json -o=json -I0 '[.kind, .entry, .address, .syslog_port, .metric_server, .environment]' <<< "$output")" = '["telemetry","telemetry","bp1",1514,false,""]' ]
+  yq -i '.telemetry.receiver = "node3"' "$SITES/sg/services.yml"
+  lib 'cim_site sg; cim_telemetry_json'
+  [ "$(yq -p=json -r .address <<< "$output")" = 172.31.1.103 ]
+  # a pcm-telemetry entry wins, whatever the order: its host's target_ip, its ports the container's
+  printf 'environment: lab\n' >> "$SITES/sg/site.yml"
+  printf 'site-telemetry: {kind: pcm-telemetry, host: node2}\n' >> "$SITES/sg/services.yml"
+  lib 'cim_site sg; cim_telemetry_json'
+  [ "$(yq -p=json -o=json -I0 '[.kind, .entry, .host, .address, .otlp_http_port, .vl_http_port, .graphite_port, .metric_server, .webhook, .environment, .site]' <<< "$output")" = '["pcm-telemetry","site-telemetry","node2","172.31.1.102",4318,9428,2003,true,true,"lab","sg"]' ]
+  yq -i '.site-telemetry.listen = "10.40.0.1"' "$SITES/sg/services.yml"
+  lib 'cim_site sg; cim_telemetry_json'
+  [ "$(yq -p=json -r .address <<< "$output")" = 10.40.0.1 ]
+  # none: {}; the file a play gets, made again every run
+  printf '{}\n' > "$SITES/sg/services.yml"
+  lib 'cim_site sg; cim_telemetry_json; f=$(cim_telemetry_vars); cat "$f"'
+  [ "${lines[0]}" = '{}' ]
+  [ "$(yq -p=json -o=json -I0 '.' "$(STATE_SG)/telemetry.json")" = '{"cim_telemetry":{}}' ]
+  # the site's facts carry its environment (the telemetry kind's deployment.environment)
+  lib 'cim_site sg; cim_site_json'
+  [ "$(yq -p=json -r .environment <<< "$output")" = lab ]
+}
+
+@test "every play gets the site's telemetry (-e @telemetry.json), and what it shows to run by hand says so" {
+  telemetry_site
+  run "$CIM" host apply node2 -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -A1 -x 'ARG -e' "$HOME/ansible-run" | grep -c "^ARG @$(STATE_SG)/telemetry.json$")" -eq 1 ]
+  [ "$(yq -p=json -o=json -I0 '.cim_telemetry | [.kind, .address, .vl_http_port]' "$(STATE_SG)/telemetry.json")" = '["pcm-telemetry","172.31.1.102",9428]' ]
+  run "$CIM" host show node2
+  [[ "$output" == *"-e @~/.local/state/cim/sites/sg/telemetry.json "*"/playbooks/site.yml -l node2"* ]]
+}
+
+# Whether each entry named is as its last apply recorded (its fingerprint now the record's): a line
+# "<name> same|changed" each; <layer> hosts or cluster
+fp_state() {
+  local layer="$1"
+  shift
+  lib "cim_site sg
+    for n in $*; do
+      cim_record_get $layer \$n applied
+      if [ $layer = cluster ]; then fp=\$(cim_cluster_fp); else fp=\$(cim_host_fp \$n); fi
+      if [ \"\${REPLY#* }\" = \"\$fp\" ]; then echo \"\$n same\"; else echo \"\$n changed\"; fi
+    done"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "the receiver is in the fingerprints: a Debian host's and the cluster's change with its address, not with its retention" {
+  telemetry_site
+  ok_record cluster cluster
+  fp_state hosts node2 node3
+  [ "$output" = $'node2 same\nnode3 same' ]
+  fp_state cluster cluster
+  [ "$output" = "cluster same" ]
+  # its retention: nothing below the services changes
+  yq -i '.telemetry.retention = {"metrics": "30d"}' "$SITES/sg/services.yml"
+  fp_state hosts node2 node3
+  [ "$output" = $'node2 same\nnode3 same' ]
+  fp_state cluster cluster
+  [ "$output" = "cluster same" ]
+  # its address: every Debian host (journal-upload) and the cluster (metric server, webhook)
+  yq -i '.telemetry.listen = "10.40.0.1"' "$SITES/sg/services.yml"
+  fp_state hosts node2 node3
+  [ "$output" = $'node2 changed\nnode3 changed' ]
+  fp_state cluster cluster
+  [ "$output" = "cluster changed" ]
+  # a host that is not Debian is not touched by it
+  lib 'cim_site sg; a=$(cim_host_fp kvm1); yq -i ".telemetry.listen = \"10.40.0.2\"" "$SITE_SERVICES"; b=$(cim_host_fp kvm1); [ "$a" = "$b" ]; cim_telemetry_host_fp kvm1; cim_telemetry_host_fp node3'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = - ] && [ "${lines[1]}" = "pcm-telemetry 10.40.0.2 9428" ]
+}
+
+# The cluster role's telemetry filter, run by python3 alone: <python statements>, with t the
+# module and T the lab's pcm-telemetry (node2, 10.40.0.1)
+telemetry_py() {
+  run python3 -B -c "
+import sys, json, base64
+sys.path.insert(0, '$CIM_LIB/ansible/roles/cluster/filter_plugins')
+import telemetry as t
+T = {'kind': 'pcm-telemetry', 'entry': 'telemetry', 'site': 'sg', 'environment': 'lab', 'host': 'node2',
+     'address': '10.40.0.1', 'otlp_http_port': 4318, 'vl_http_port': 9428, 'metric_server': True, 'webhook': True}
+$1"
+}
+
+@test "the cluster's telemetry filter: Proxmox's metric server and webhook made, set, taken away; another kind's refused" {
+  # none yet: the metric server (OpenTelemetry, OTLP/HTTP, the site and its environment), the
+  # webhook to VictoriaLogs' JSON lines (body and header base64), its matcher
+  telemetry_py '
+r = t.cluster_telemetry(T, [], {}, [], [])
+print(json.dumps([l[0] for l in r["lines"]]))
+s = r["run"][0]
+print(" ".join(s[:5]))
+o = dict(zip(s[5::2], s[6::2]))
+print(o["--server"], o["--port"], o["--otel-protocol"], o["--otel-path"], o["--otel-compression"])
+print(base64.b64decode(o["--otel-resource-attributes"]).decode())
+w = r["run"][1]
+o = dict(zip(w[5::2], w[6::2]))
+print(o["--url"])
+print(json.loads(base64.b64decode(o["--body"]).decode().replace("{{ json fields }}", "{}").replace("{{ ", "").replace(" }}", ""))["source"])
+print(base64.b64decode(o["--header"].split("value=")[1]).decode(), o["--comment"])
+print(" ".join(r["run"][2]))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '["+", "+", "+"]' ]
+  [ "${lines[1]}" = "pvesh create /cluster/metrics/server/cim-otlp --type opentelemetry" ]
+  [ "${lines[2]}" = "10.40.0.1 4318 http /v1/metrics gzip" ]
+  [ "${lines[3]}" = '{"cim.site":"sg","deployment.environment":"lab"}' ]
+  [ "${lines[4]}" = "http://10.40.0.1:9428/insert/jsonline?_stream_fields=source%2Cfields.hostname&_msg_field=message" ]
+  [ "${lines[5]}" = proxmox ]
+  [ "${lines[6]}" = "application/json cim" ]
+  [ "${lines[7]}" = "pvesh create /cluster/notifications/matchers --name cim-events --target cim-events --comment cim" ]
+  # as made: nothing to do (idempotent); the address moved: set, only what differs
+  telemetry_py '
+def made(T):
+    r = t.cluster_telemetry(T, [], {}, [], [])
+    srv = dict(zip([k[2:] for k in r["run"][0][5::2]], r["run"][0][6::2]), id="cim-otlp", type="opentelemetry")
+    hook = dict(zip([k[2:] for k in r["run"][1][5::2]], r["run"][1][6::2]), name="cim-events")
+    hook["header"] = [hook["header"]]
+    return [srv], srv, [hook], [{"name": "cim-events", "target": ["cim-events"], "comment": "cim"}]
+S, C, H, M = made(T)
+r = t.cluster_telemetry(T, S, C, H, M)
+print(json.dumps([r["lines"], r["run"], r["problems"]]))
+r = t.cluster_telemetry(dict(T, address="10.40.0.2"), S, C, H, M)
+print(json.dumps(r["lines"]))
+print(" ".join(r["run"][0]))
+print(json.dumps(t.cluster_telemetry(dict(T, environment=""), S, C, H, M)["lines"]))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '[[], [], []]' ]
+  [ "${lines[1]}" = '[["~", "metric server cim-otlp: server to 10.40.0.2:4318"], ["~", "notification webhook cim-events: url"]]' ]
+  [ "${lines[2]}" = "pvesh set /cluster/metrics/server/cim-otlp --server 10.40.0.2" ]
+  [ "${lines[3]}" = '[["~", "metric server cim-otlp: otel-resource-attributes to 10.40.0.1:4318"]]' ]
+  # a metric server of that name of another type: refused; no pcm-telemetry: cim's taken away,
+  # a matcher made by hand (no comment cim) kept; the telemetry kind: a note
+  telemetry_py '
+r = t.cluster_telemetry(T, [{"id": "cim-otlp", "type": "influxdb"}], {}, [], [])
+print(json.dumps(r["refused"]))
+S = [{"id": "cim-otlp", "type": "opentelemetry"}]
+H = [{"name": "cim-events", "comment": "cim"}]
+r = t.cluster_telemetry({}, S, {}, H, [{"name": "cim-events", "target": ["cim-events"]}])
+print(json.dumps([l[0] + " " + l[1].split(":")[0] for l in r["lines"]]))
+print(json.dumps(r["run"]))
+r = t.cluster_telemetry({"kind": "telemetry", "address": "172.31.1.11"}, [], {}, [], [])
+print(json.dumps([r["lines"], len(r["notes"])]))'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "${lines[0]}" = '["metric server cim-otlp is influxdb, not opentelemetry: cim does not change another kind'"'"'s; remove it (pvesh delete /cluster/metrics/server/cim-otlp), then apply"]' ]
+  [ "${lines[1]}" = '["- metric server cim-otlp", "- notification webhook cim-events"]' ]
+  [ "${lines[2]}" = '[["pvesh", "delete", "/cluster/metrics/server/cim-otlp"], ["pvesh", "delete", "/cluster/notifications/endpoints/webhook/cim-events"]]' ]
+  [ "${lines[3]}" = '[[], 1]' ]
+}
+
+@test "the cluster's play: the metric server and webhook through one member, changed never in a check run or a verify; verified" {
+  local p="$CIM_LIB/ansible/playbooks/cluster.yml" r="$CIM_LIB/ansible/roles/cluster/tasks/telemetry.yml"
+  [ "$(yq '.[6].tasks[0]["ansible.builtin.include_role"].tasks_from' "$p")" = telemetry ]
+  [ "$(yq '.[6].tasks[0].when | contains(["inventory_hostname == cluster_plan.via"])' "$p")" = true ]
+  [ "$(yq '.[6].tasks[0].when[1]' "$p")" = "not ansible_check_mode or cluster_plan.state in ['matches', 'join']" ]
+  [ "$(yq '.[-1]["ansible.builtin.import_playbook"]' "$p")" = verify.yml ]
+  # the one task that changes a thing runs the filter's pvesh commands, never in a check run or a verify
+  [ "$(yq '[.[] | select(.["ansible.builtin.command"].argv)] | length' "$r")" -eq 1 ]
+  [ "$(yq '.[] | select(.["ansible.builtin.command"].argv) | .when | contains(["not ansible_check_mode", "not (cluster_telemetry_verify | default(false) | bool)"])' "$r")" = true ]
+  [ "$(yq '.[] | select(.["ansible.builtin.command"].argv) | .["ansible.builtin.command"].argv' "$r")" = "{{ item }}" ]
+  # verify.yml: on the first member, the filter's problems asserted
+  [ "$(yq '.[-1].tasks[] | select(.["ansible.builtin.include_role"].tasks_from == "telemetry") | .vars.cluster_telemetry_verify' "$CIM_LIB/ansible/playbooks/verify.yml")" = true ]
+  [ "$(yq '.[] | select(.name == "The metric server and the webhook as the site'"'"'s telemetry declares them") | has("ansible.builtin.assert")' "$r")" = true ]
+}
+
+@test "cluster plan: the metric server and webhook from the check run, beside the guests'; taking them away is a - line" {
+  telemetry_site
+  observed '{"state": "matches", "name": "rws-lab", "create": false, "join": [], "via": "node2", "differences": []}'
+  printf '%s\n' '{"lines": [["+", "metric server cim-otlp: OpenTelemetry to 172.31.1.102:4318/v1/metrics, every node'"'"'s"], ["+", "notification webhook cim-events: every notification to VictoriaLogs (http://172.31.1.102:9428/insert/jsonline)"]], "notes": []}' > "$BATS_TEST_TMPDIR/telemetry.json"
+  export STUB_TELEMETRY="$BATS_TEST_TMPDIR/telemetry.json"
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [ "${#PL[@]}" -eq 2 ]
+  [[ "${PL[0]}" == "+ cluster"*"metric server cim-otlp: OpenTelemetry to 172.31.1.102:4318/v1/metrics, every node's" ]]
+  [[ "${PL[1]}" == "+ cluster"*"notification webhook cim-events: every notification to VictoriaLogs"* ]]
+  [ -f "$(STATE_SG)/cluster/telemetry.json" ]
+  printf '%s\n' '{"lines": [["-", "metric server cim-otlp: the site'"'"'s telemetry is no longer pcm-telemetry"]], "notes": []}' > "$BATS_TEST_TMPDIR/telemetry.json"
+  run "$CIM" cluster plan
+  [[ "$output" == *"0 to create, 0 to change, 1 to destroy"* ]]
+  run "$CIM" cluster apply
+  [ "$status" -eq 64 ]
+  # a check run that leaves none says nothing of it
+  unset STUB_TELEMETRY
+  run "$CIM" cluster plan
+  [[ "$output" != *"metric server"* ]]
+  [ ! -e "$(STATE_SG)/cluster/telemetry.json" ]
+}
+
+@test "the hosts' telemetry agents: Debian's node_exporter on the target address, journal-upload to VictoriaLogs; checked by verify" {
+  local s="$CIM_LIB/ansible/playbooks/site.yml" v="$CIM_LIB/ansible/playbooks/host-verify.yml" r="$CIM_LIB/ansible/roles/telemetry_agents"
+  [ "$(yq '.[] | select(.name == "Telemetry agents") | [.hosts, .become, .roles[0]] | join(" ")' "$s")" = "debian:proxmox true telemetry_agents" ]
+  # before the checks, which are last
+  [ "$(yq '.[-1]["ansible.builtin.import_playbook"]' "$s")" = host-verify.yml ]
+  [ "$(yq '.[] | select(.name == "Telemetry agents") | .tags[0]' "$s")" = telemetry ]
+  [ "$(yq '.telemetry_packages | join(" ")' "$r/defaults/main.yml")" = "prometheus-node-exporter systemd-journal-remote" ]
+  grep -q 'line: .ARGS="--web.listen-address={{ target_ip }}:{{ telemetry_node_exporter_port }}"' "$r/tasks/main.yml"
+  grep -qx '          URL=http://{{ cim_telemetry.address }}:{{ cim_telemetry.vl_http_port }}/insert/journald' "$r/tasks/main.yml"
+  grep -q 'dest: /etc/systemd/journal-upload.conf.d/cim.conf' "$r/tasks/main.yml"
+  # nothing when the site declares no telemetry
+  [ "$(yq '.[] | select(has("block")) | .when' "$r/tasks/main.yml")" = "cim_telemetry.address | default('') | length > 0" ]
+  [ "$(yq '.cim_telemetry' "$r/defaults/main.yml")" = '{}' ]
+  # verify: the services active, node_exporter answering, journal-upload's target
+  [ "$(yq '.[] | select(.name | test("telemetry agents")) | .tasks[0]["ansible.builtin.include_role"].tasks_from' "$v")" = verify ]
+  grep -q 'systemctl, is-active, prometheus-node-exporter, systemd-journal-upload' "$r/tasks/verify.yml"
+}
+
+@test "pcm-telemetry: a playbook kind; plan, apply and verify through it; the receiver it publishes; destroy refused" {
+  telemetry_site
+  ok_record cluster cluster
+  printf '%s\n' '{"lines": [["~", "local.env: TELEMETRY_LISTEN=172.31.1.102"], ["~", "pcm up telemetry on node2: its settings changed"]], "notes": []}' > "$BATS_TEST_TMPDIR/plan.json"
+  export STUB_PLAY_PLAN="$BATS_TEST_TMPDIR/plan.json"
+  run "$CIM" kinds
+  [[ "$output" == *$'pcm-telemetry\tpcm\'s telemetry on a host of the site'* && "$output" == *$'telemetry\tProxmox\'s metrics'* ]]
+  run "$CIM" service plan telemetry
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [[ "${PL[0]}" == "~ service telemetry"*"local.env: TELEMETRY_LISTEN=172.31.1.102" ]]
+  grep -q "kinds/pcm-telemetry/playbook.yml" "$HOME/ansible-run"
+  [ "$(yq -p=json -o=json -I0 '.telemetry | [.kind, .address]' "$(STATE_SG)/runs/services/telemetry/site.json")" = '["pcm-telemetry","172.31.1.102"]' ]
+  run "$CIM" service apply telemetry -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run "$CIM" service verify telemetry
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
+  run "$CIM" service destroy telemetry
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"service telemetry is a pcm-telemetry: cim does not destroy what it made"* ]]
+}
+
+# Ansible's output on one line (it folds a long message): FLAT
+flat() {
+  FLAT="$(tr '\n' ' ' <<< "$output" | tr -s ' ')"
+}
+
+# A file's permission bits, in octal (GNU's stat -c %a; BSD's stat differs: the real plays run
+# on a Mac too)
+file_mode() {
+  python3 -c 'import os, sys; print(format(os.stat(sys.argv[1]).st_mode & 0o777, "o"))' "$1"
+}
+
+# The pcm-telemetry kind's playbook, run by Ansible for real against this machine as the site host:
+# a fake pcm in the test's HOME, the fake telemetry's HTTP (tests/fake-telemetry.py). FAKE its
+# directory, PLAY the ansible-playbook command line, ENTRY the run directory
+pcm_telemetry_play() {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  FAKE="$BATS_TEST_TMPDIR/fake" ENTRY="$BATS_TEST_TMPDIR/entry"
+  mkdir -p "$FAKE/def" "$ENTRY" "$HOME/.local/bin" "$BATS_TEST_TMPDIR/linger" "$BATS_TEST_TMPDIR/secrets"
+  chmod 700 "$BATS_TEST_TMPDIR/secrets"
+  touch "$BATS_TEST_TMPDIR/linger/$(id -un)"
+  printf 'version: 0.4.1\n' > "$FAKE/def/container.yml"
+  python3 -B "$BATS_TEST_DIRNAME/fake-telemetry.py" "$FAKE" >/dev/null 2>&1 3>&- &
+  FAKE_PID=$!
+  local i
+  for i in $(seq 100); do [ -f "$FAKE/port" ] && break; sleep 0.1; done
+  [ -f "$FAKE/port" ] || { echo "the fake telemetry did not start"; false; }
+  # pcm: path, ps --json (all five once up), up, exec (Grafana's password reset from local.env)
+  cat > "$HOME/.local/bin/pcm" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/pcm-calls"
+case "\$1" in
+  path) echo "$FAKE/def" ;;
+  ps) if [ -f "$FAKE/up" ]; then echo '[{"service":"tempo"},{"service":"victoriametrics"},{"service":"victorialogs"},{"service":"otel-collector"},{"service":"grafana"}]'; else echo '[]'; fi ;;
+  up) touch "$FAKE/up" ;;
+  exec) sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' "$HOME/.config/pcm/containers/telemetry/local.env" > "$FAKE/grafana-password" ;;
+esac
+SH
+  chmod +x "$HOME/.local/bin/pcm"
+  cat > "$BATS_TEST_TMPDIR/hosts.yml" <<YML
+all:
+  hosts:
+    node2: {target_ip: 127.0.0.1, os: debian, ansible_connection: local}
+    pve1: {target_ip: 10.40.0.11, os: proxmox}
+  children:
+    debian: {hosts: {node2: {}}}
+    proxmox: {hosts: {pve1: {}}}
+YML
+  local port
+  port="$(cat "$FAKE/port")"
+  printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "node2"}\n' > "$ENTRY/entry.json"
+  printf '{"name": "sg", "hosts": {"node2": "127.0.0.1", "pve1": "10.40.0.11"}}\n' > "$ENTRY/site.json"
+  printf '{"cim_telemetry": {"kind": "pcm-telemetry", "entry": "telemetry", "site": "sg", "host": "node2", "address": "127.0.0.1", "otlp_http_port": 4318, "vm_http_port": %s, "vl_http_port": %s, "grafana_port": %s, "graphite_port": 2003, "syslog_port": 1514}}\n' \
+    "$port" "$port" "$port" > "$BATS_TEST_TMPDIR/telemetry.json"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  PLAY=("$venv/bin/ansible-playbook" -i "$BATS_TEST_TMPDIR/hosts.yml" -e "@$BATS_TEST_TMPDIR/telemetry.json"
+    "$CIM_LIB/kinds/pcm-telemetry/playbook.yml" -e "entry_dir=$ENTRY" -e "secrets_dir=$BATS_TEST_TMPDIR/secrets"
+    -e "tel_linger_dir=$BATS_TEST_TMPDIR/linger" -e "ansible_python_interpreter=$venv/bin/python")
+}
+
+@test "pcm-telemetry's play runs: local.env, the scrape file, pcm up, Grafana's password; idempotent; verify wants data from every host" {
+  pcm_telemetry_play
+  local env="$HOME/.config/pcm/containers/telemetry/local.env" scrape="$HOME/.local/share/pcm/volumes/telemetry/scrape.d/cim-sg.yml"
+  printf 'MY_OWN=kept\nVM_RETENTION=1d\n' > "$BATS_TEST_TMPDIR/person.env"
+  mkdir -p "${env%/*}" && cp "$BATS_TEST_TMPDIR/person.env" "$env"
+  # plan: what it would do, nothing done, no secret made
+  run "${PLAY[@]}" --check --diff </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "~ local.env: TELEMETRY_LISTEN=127.0.0.1|~ local.env: GRAFANA_ANONYMOUS=false|~ local.env: TEMPO_RETENTION=168h|~ local.env: VM_RETENTION=90d|~ local.env: VL_RETENTION=30d|~ local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)|~ scrape.d/cim-sg.yml: node_exporter on node2, pve1|~ pcm up telemetry on node2: tempo, victoriametrics, victorialogs, otel-collector, grafana not running|~ grafana: the admin password set to cim's" ]
+  cmp "$BATS_TEST_TMPDIR/person.env" "$env"
+  [ ! -e "$scrape" ] && [ ! -e "$BATS_TEST_TMPDIR/secrets/grafana-admin-password" ]
+  ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
+  # apply: the settings (the person's line kept), the scrape file, pcm up, Grafana's password set
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'MY_OWN=kept' "$env" && grep -qx 'TELEMETRY_LISTEN=127.0.0.1' "$env" && grep -qx 'GRAFANA_ANONYMOUS=false' "$env" && grep -qx 'VM_RETENTION=90d' "$env"
+  [ "$(file_mode "$env")" = 600 ] && [ "$(file_mode "$BATS_TEST_TMPDIR/secrets/grafana-admin-password")" = 600 ]
+  [ "$(grep -c '^VM_RETENTION=' "$env")" -eq 1 ]
+  grep -qx 'up telemetry' "$FAKE/pcm-calls"
+  [ "$(cat "$FAKE/grafana-password")" = "$(cat "$BATS_TEST_TMPDIR/secrets/grafana-admin-password")" ]
+  [ "$(yq '.[0].job_name + " " + (.[0].static_configs | map(.targets[0] + "=" + .labels.host) | join(","))' "$scrape")" = "cim-node 127.0.0.1:9100=node2,10.40.0.11:9100=pve1" ]
+  [ "$(yq -p=json -r '.journald + " " + .syslog' "$ENTRY/outputs.json")" = "http://127.0.0.1:$(cat "$FAKE/port")/insert/journald 127.0.0.1:1514" ]
+  # never the password in what it said
+  [[ "$output" != *"$(cat "$BATS_TEST_TMPDIR/secrets/grafana-admin-password")"* ]]
+  # again: nothing to do, pcm not started again
+  : > "$FAKE/pcm-calls"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ]
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ]
+  ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
+  # verify: no data yet from anyone; then pve1's push and both hosts' node_exporter and logs
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"no proxmox_node_* in the last 5 minutes from pve1"*"no node_* in the last 5 minutes from node2, pve1"*"no logs in the last 15 minutes from node2, pve1"* ]]
+  printf '{"proxmox": ["pve1"], "node": ["node2", "pve1"], "logs": ["node2", "pve1.sg.rws.internal"]}\n' > "$FAKE/seen.json"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"proxmox_node_* from pve1; node_* from node2, pve1; logs from node2, pve1"* ]]
+  # a setting changed by hand: verify says it, apply puts it back and starts it again
+  sed 's/^GRAFANA_ANONYMOUS=false/GRAFANA_ANONYMOUS=true/' "$env" > "$env.new" && mv "$env.new" "$env" && chmod 600 "$env"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"local.env: GRAFANA_ANONYMOUS=false"* ]]
+  run "${PLAY[@]}" </dev/null
+  grep -qx 'GRAFANA_ANONYMOUS=false' "$env" && grep -qx 'up telemetry' "$FAKE/pcm-calls"
+}
+
+@test "pcm-telemetry's play refuses: a host that is not Debian, no pcm, telemetry older than 0.4.0" {
+  pcm_telemetry_play
+  printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "pve1"}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"host: pve1 is not a host in hosts.yml with os debian"* ]]
+  printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "node2"}\n' > "$ENTRY/entry.json"
+  printf 'version: 0.3.0\n' > "$FAKE/def/container.yml"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"telemetry is 0.3.0, and cim needs 0.4.0 or later"* ]]
+  rm "$HOME/.local/bin/pcm"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no pcm"* ]]
+}
+
+@test "the cluster's telemetry tasks run: made through fake pvesh, then no change; verify passes; a moved receiver set; none taken away" {
+  local venv cols ans
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/state/cluster"
+  ln -s "$BATS_TEST_DIRNAME/fake-pvesh.py" "$BATS_TEST_TMPDIR/bin/pvesh"
+  printf -- '- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.include_role: {name: cluster, tasks_from: telemetry}\n' > "$BATS_TEST_TMPDIR/p.yml"
+  printf '{"cim_telemetry": {"kind": "pcm-telemetry", "site": "sg", "environment": "lab", "address": "10.40.0.1", "otlp_http_port": 4318, "vl_http_port": 9428, "webhook": true}}\n' > "$BATS_TEST_TMPDIR/t.json"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" ANSIBLE_ROLES_PATH="$ans/roles" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  export FAKE_PVESH_STATE="$BATS_TEST_TMPDIR/pvesh.json" CIM_STATE="$BATS_TEST_TMPDIR/state" PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  local -a argv=("$venv/bin/ansible-playbook" -i localhost, -e ansible_connection=local -e "ansible_python_interpreter=$venv/bin/python"
+    -e "@$BATS_TEST_TMPDIR/t.json" "$BATS_TEST_TMPDIR/p.yml")
+  run "${argv[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[][0]' "$CIM_STATE/cluster/telemetry.json" | paste -sd' ' -)" = "+ + +" ]
+  [ ! -e "$FAKE_PVESH_STATE" ]
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c '^create' "$FAKE_PVESH_STATE.calls")" -eq 3 ]
+  [ "$(yq -p=json -r '."/cluster/metrics/server"[0] | .server + ":" + .port + " " + .type' "$FAKE_PVESH_STATE")" = "10.40.0.1:4318 opentelemetry" ]
+  : > "$FAKE_PVESH_STATE.calls"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ]
+  ! grep -q '^create\|^set\|^delete' "$FAKE_PVESH_STATE.calls"
+  run "${argv[@]}" -e cluster_telemetry_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"metric server cim-otlp to 10.40.0.1:4318, webhook cim-events to VictoriaLogs"* ]]
+  printf '{"cim_telemetry": {"kind": "pcm-telemetry", "site": "sg", "environment": "lab", "address": "10.40.0.2", "otlp_http_port": 4318, "vl_http_port": 9428, "webhook": true}}\n' > "$BATS_TEST_TMPDIR/t.json"
+  run "${argv[@]}" -e cluster_telemetry_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  run "${argv[@]}" </dev/null
+  [ "$(grep -c '^set' "$FAKE_PVESH_STATE.calls")" -eq 2 ]
+  printf '{"cim_telemetry": {}}\n' > "$BATS_TEST_TMPDIR/t.json"
+  run "${argv[@]}" </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(yq -p=json -o=json -I0 '[.[] | length]' "$FAKE_PVESH_STATE")" = '[0,0,0]' ]
+}
+
+@test "the truenas kind: the Graphite exporter to the site's telemetry, made then left; a NAS without the API is said, not a failure" {
+  fake_nas
+  printf '{"name": "lab", "hosts": {"nas1": "127.0.0.1"}, "storage": {"cidr": "10.41.0.0/24"}, "telemetry": {"kind": "pcm-telemetry", "address": "10.40.0.1", "graphite_port": 2003}}\n' > "$ENTRY/site.json"
+  truenas_run plan
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json -r '.lines[-1] | .[0] + " " + .[1]' <<< "$output")" = "+ reporting: Graphite exporter cim to 10.40.0.1:2003 (the site's telemetry)" ]
+  truenas_run apply
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; kill "$FAKE_PID"; false; }
+  [ "$(yq -p=json -o=json -I0 '.exporters[0] | [.name, .enabled, .attributes.exporter_type, .attributes.destination_ip, .attributes.destination_port, .attributes.namespace]' "$FAKE/state.json")" = '["cim",true,"GRAPHITE","10.40.0.1",2003,"nas"]' ]
+  [ "$(yq -p=json -r '.outputs.graphite' <<< "$output")" = 10.40.0.1:2003 ]
+  truenas_run verify
+  [ "$(yq -p=json -o=json -I0 '.problems' <<< "$output")" = '[]' ]
+  # changed on the NAS: put back
+  yq -i -p=json -o=json '.exporters[0].attributes.destination_port = 2004' "$FAKE/state.json"
+  truenas_run plan
+  [ "$(yq -p=json -r '.lines[-1][1]' <<< "$output")" = "reporting: Graphite exporter cim: destination_port (to 10.40.0.1:2003)" ]
+  # a NAS without reporting.exporters: a note; verify counts it
+  yq -i -p=json -o=json 'del(.exporters)' "$FAKE/state.json"
+  truenas_run apply
+  [ "$status" -eq 0 ]
+  [[ "$(yq -p=json -r '.notes[-1]' <<< "$output")" == "reporting: this TrueNAS has no reporting.exporters API"* ]]
+  truenas_run verify
+  [[ "$(yq -p=json -r '.problems[-1]' <<< "$output")" == "reporting: this TrueNAS has no reporting.exporters API"* ]]
+  kill "$FAKE_PID"
+}
+
+@test "the telemetry kind: deployment.environment is site.yml's, syslog VictoriaLogs' 1514 (its tofu test)" {
+  local k="$CIM_LIB/kinds/telemetry"
+  ! grep -q '"lab"' "$k/main.tf"
+  grep -q 'var.site.environment' "$k/main.tf"
+  grep -q 'syslog_port = optional(number, 1514)' "$k/variables.tf"
+  grep -q 'run "environment_from_the_site"' "$k/tests/telemetry.tftest.hcl"
+  grep -q '^environment: production' "$CIM_LIB/skel/site/site.yml"
+  grep -q 'kind: pcm-telemetry' "$CIM_LIB/skel/site/services.yml"
 }
 
 @test "guard: no ssh-agent started by this run is left (every test's teardown stopped its own)" {

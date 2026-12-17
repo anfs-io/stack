@@ -1,0 +1,62 @@
+# telemetry_agents: node_exporter (VictoriaMetrics scrapes it: the pcm-telemetry service writes
+# the scrape file) and systemd-journal-upload (to VictoriaLogs' /insert/journald), on a Debian
+# host, when the site declares its telemetry (services.yml: a pcm-telemetry or telemetry entry).
+# tasks/verify.yml checks them.
+- name: The site's telemetry
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('to ' ~ cim_telemetry.address ~ ' (' ~ cim_telemetry.kind ~ ' ' ~ cim_telemetry.entry ~ ')')
+         if cim_telemetry.address | default('') | length > 0 else 'none declared (services.yml): no agents' }}
+
+- name: The agents
+  when: cim_telemetry.address | default('') | length > 0
+  block:
+    # Proxmox VE's enterprise repository fails apt-get update without a subscription: tolerated,
+    # the Debian mirrors still refresh (bootstrap's way)
+    - name: Refresh package lists (tolerating the Proxmox enterprise repo)
+      ansible.builtin.command: apt-get update
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: The packages
+      ansible.builtin.apt:
+        name: "{{ telemetry_packages }}"
+        state: present
+
+    - name: node_exporter on the host's target address alone
+      ansible.builtin.lineinfile:
+        path: /etc/default/prometheus-node-exporter
+        regexp: '^ARGS='
+        line: 'ARGS="--web.listen-address={{ target_ip }}:{{ telemetry_node_exporter_port }}"'
+        create: true
+        mode: "0644"
+      notify: Restart node_exporter
+
+    - name: node_exporter runs, at boot too
+      ansible.builtin.systemd_service:
+        name: prometheus-node-exporter
+        enabled: true
+        state: started
+
+    - name: journal-upload's drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/journal-upload.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: journal-upload to VictoriaLogs, plain HTTP (the management network only)
+      ansible.builtin.copy:
+        dest: /etc/systemd/journal-upload.conf.d/cim.conf
+        mode: "0644"
+        content: |
+          # cim (the hosts layer): this host's journal to the site's VictoriaLogs
+          [Upload]
+          URL=http://{{ cim_telemetry.address }}:{{ cim_telemetry.vl_http_port }}/insert/journald
+      notify: Restart journal-upload
+
+    - name: journal-upload runs, at boot too
+      ansible.builtin.systemd_service:
+        name: systemd-journal-upload
+        enabled: true
+        state: started

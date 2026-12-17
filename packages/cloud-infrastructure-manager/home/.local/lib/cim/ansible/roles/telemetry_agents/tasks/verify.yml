@@ -1,0 +1,43 @@
+# telemetry_agents' checks, read-only: node_exporter and journal-upload active, node_exporter
+# answering on the host's target address, journal-upload pointed at the site's VictoriaLogs
+- name: The agents
+  when: cim_telemetry.address | default('') | length > 0
+  block:
+    - name: Their services
+      ansible.builtin.command:
+        argv: [systemctl, is-active, prometheus-node-exporter, systemd-journal-upload]
+      register: telemetry_v_services
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: node_exporter answers on {{ target_ip }}
+      ansible.builtin.uri:
+        url: http://{{ target_ip }}:{{ telemetry_node_exporter_port }}/metrics
+        return_content: false
+        timeout: 10
+      register: telemetry_v_metrics
+      failed_when: false
+      check_mode: false
+
+    - name: journal-upload's target
+      ansible.builtin.slurp:
+        src: /etc/systemd/journal-upload.conf.d/cim.conf
+      register: telemetry_v_conf
+      failed_when: false
+
+    - name: The agents run, as the site's telemetry declares them
+      ansible.builtin.assert:
+        that:
+          - telemetry_v_services.stdout_lines | default([]) == ['active', 'active']
+          - telemetry_v_metrics.status | default(0) == 200
+          - telemetry_v_url in (telemetry_v_conf.content | default('') | b64decode)
+        fail_msg: >-
+          {{ inventory_hostname }}: prometheus-node-exporter, systemd-journal-upload
+          {{ telemetry_v_services.stdout_lines | default(['?', '?']) | join(', ') }};
+          node_exporter on {{ target_ip }}:{{ telemetry_node_exporter_port }}: {{ telemetry_v_metrics.status | default('no answer') }};
+          journal-upload {{ 'to ' ~ telemetry_v_url if telemetry_v_url in (telemetry_v_conf.content | default('') | b64decode) else 'not set to ' ~ telemetry_v_url }}
+          (cim host apply {{ inventory_hostname }})
+        success_msg: "{{ inventory_hostname }}: node_exporter on {{ target_ip }}:{{ telemetry_node_exporter_port }}, journal-upload to {{ telemetry_v_url }}"
+      vars:
+        telemetry_v_url: http://{{ cim_telemetry.address }}:{{ cim_telemetry.vl_http_port }}/insert/journald

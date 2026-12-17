@@ -3,6 +3,7 @@
 # Secrets in the environment, never here.
 name: "@NAME@"
 cim: ">=@VERSION@"              # the cim version this site is written for
+environment: production         # lab, staging or production: its telemetry's deployment.environment
 
 discover:
   max_age_minutes: 10           # host commands re-run discovery first when it is older than this

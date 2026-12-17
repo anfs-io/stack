@@ -32,6 +32,11 @@ The steps, each looked at first and done only when it is not so already:
   4. a dataset per share (<pool>/<share>) and its NFS share, open to the storage network alone
      (networks: [storage_cidr], root mapped to root: Proxmox writes as root)
   5. the NFS service: bound to storage_address, enabled, running
+  6. the Graphite exporter (Reporting, the only exporter TrueNAS 27 has): the NAS's metrics to
+     the site's telemetry (site.json's telemetry: a pcm-telemetry entry's address, Graphite on
+     2003, VictoriaMetrics' listener), named cim, prefix truenas, namespace the entry's name.
+     reporting.exporters.* is TrueNAS's documented API, unverified on a real NAS: one without it
+     is a note (a problem for verify), never a failure of the rest
 
 Nothing is ever taken away: a share or dataset no longer declared stays, and is said.
 """
@@ -257,7 +262,16 @@ def declared(entry, site):
         "pool": pool["name"], "layout": layout, "disks": [str(d) for d in pool.get("disks") or []],
         "shares": out, "key_name": f"cim-{site.get('name', '')}-{name}",
         "port": int(entry.get("port") or 443),
+        "graphite": graphite(site),
     }
+
+
+def graphite(site):
+    """Where the NAS's Graphite exporter sends: the site's pcm-telemetry ({address, port}), else None."""
+    t = site.get("telemetry") or {}
+    if t.get("kind") != "pcm-telemetry" or not t.get("address"):
+        return None
+    return {"address": t["address"], "port": int(t.get("graphite_port") or 2003)}
 
 
 # --- the secrets ---------------------------------------------------------------------------------
@@ -479,6 +493,37 @@ class Run:
                     self.rpc.call("service.start", "nfs")
             self.todo("~", "nfs service: running", start)
 
+    # 6. the Graphite exporter, to the site's telemetry
+    EXPORTER = "cim"
+
+    def reporting(self):
+        g, d = self.d["graphite"], self.d
+        if not g:
+            return
+        want = {"exporter_type": "GRAPHITE", "destination_ip": g["address"], "destination_port": g["port"],
+                "prefix": "truenas", "namespace": d["name"], "update_every": 10, "buffer_on_failures": 10,
+                "send_names_instead_of_ids": True, "matching_charts": "*"}
+        where = f"{g['address']}:{g['port']}"
+        try:
+            have = self.rpc.call("reporting.exporters.query", [["name", "=", self.EXPORTER]]) or []
+        except RPCError as e:
+            what = f"reporting: this TrueNAS has no reporting.exporters API ({e}): its Graphite exporter to {where} is not set"
+            self.notes.append(what)
+            if self.mode == "verify":
+                self.problems.append(what)
+            return
+        if not have:
+            self.todo("+", f"reporting: Graphite exporter {self.EXPORTER} to {where} (the site's telemetry)",
+                      lambda: self.rpc.call("reporting.exporters.create",
+                                            {"name": self.EXPORTER, "enabled": True, "attributes": want}))
+            return
+        h = have[0]
+        attrs = h.get("attributes") or {}
+        diff = [k for k, v in want.items() if attrs.get(k) != v] + ([] if h.get("enabled") else ["enabled"])
+        if diff:
+            self.todo("~", f"reporting: Graphite exporter {self.EXPORTER}: {', '.join(diff)} (to {where})",
+                      lambda: self.rpc.call("reporting.exporters.update", h["id"], {"enabled": True, "attributes": want}))
+
     def storages(self):
         d = self.d
         server = d["storage_address"] or d["address"]
@@ -492,6 +537,7 @@ class Run:
         self.pool()
         self.shares()
         self.nfs()
+        self.reporting()
         self.rpc.ws.close()
         d = self.d
         return {
@@ -499,6 +545,7 @@ class Run:
             "storages": self.storages(),
             "outputs": {"address": d["address"], "api": f"wss://{d['address']}:{d['port']}{API_PATH}",
                         "version": version, "pool": d["pool"],
+                        "graphite": f"{d['graphite']['address']}:{d['graphite']['port']}" if d["graphite"] else None,
                         "shares": {s["name"]: {"path": s["path"], "storage": s["storage"],
                                                "server": d["storage_address"] or d["address"],
                                                "networks": s["networks"]} for s in d["shares"]}},

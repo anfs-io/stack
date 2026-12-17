@@ -14,8 +14,12 @@
 #   5. on one member (the first in the cluster): the guests' storage replication (pvesr, to every
 #      other member) and HA (ha-manager), as cluster.yml's replication and ha declare them; a
 #      check run reads and compares only (left for cim cluster plan: CIM_STATE/cluster/guests.json)
-#   6. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
-#      HA running
+#   6. on the same member: Proxmox's metric server (OpenTelemetry, every node's metrics) and its
+#      notification webhook (backups, fencing, replication: VictoriaLogs), to the site's
+#      telemetry (services.yml's pcm-telemetry entry: cim_telemetry); a check run compares only
+#      (CIM_STATE/cluster/telemetry.json)
+#   7. the site's checks (verify.yml): quorum, the members, the links up; replication healthy,
+#      HA running; the metric server and the webhook as declared
 #
 # The NAS is a service (services.yml, kind truenas): its pool, shares and the cluster's storage
 # from them. To come, in this order: Debian -> Proxmox on the members, the QDevice, SDN's
@@ -142,6 +146,21 @@
       ansible.builtin.include_role:
         name: cluster
         tasks_from: guests
+      when:
+        - inventory_hostname == cluster_plan.via
+        - not ansible_check_mode or cluster_plan.state in ['matches', 'join']
+
+- name: Proxmox's metric server and notification webhook, to the site's telemetry, through one member
+  hosts: cim_cluster
+  become: true
+  gather_facts: false
+  vars:
+    cluster_plan: "{{ hostvars['localhost'].cluster_plan }}"
+  tasks:
+    - name: The metric server and the webhook, as services.yml's telemetry declares them
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: telemetry
       when:
         - inventory_hostname == cluster_plan.via
         - not ansible_check_mode or cluster_plan.state in ['matches', 'join']

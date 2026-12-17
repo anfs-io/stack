@@ -100,10 +100,24 @@ cim_cluster_guests_file() {
   printf '%s\n' "$SITE_STATE/cluster/guests.json"
 }
 
-# The guests' lines (cim_cluster_guests_file), added to PLAN_LINES, the counts and PLAN_NOTES
+# What the last check run found to do for the site's telemetry (the cluster role's telemetry.yml):
+# Proxmox's metric server and notification webhook, {lines, notes} as guests.json's
+cim_cluster_telemetry_file() {
+  printf '%s\n' "$SITE_STATE/cluster/telemetry.json"
+}
+
+# The guests' lines (cim_cluster_guests_file) and the telemetry's (cim_cluster_telemetry_file),
+# added to PLAN_LINES, the counts and PLAN_NOTES
 cim_cluster_plan_guests() {
-  local f sign what
-  f="$(cim_cluster_guests_file)"
+  local f
+  for f in "$(cim_cluster_guests_file)" "$(cim_cluster_telemetry_file)"; do
+    cim_cluster_plan_file "$f"
+  done
+}
+
+# One check run's file of lines and notes, added to PLAN_LINES, the counts and PLAN_NOTES
+cim_cluster_plan_file() {
+  local f="$1" sign what
   [[ -f "$f" ]] || return 0
   while IFS=$'\t' read -r sign what; do
     [[ -n "$sign" ]] || continue
@@ -160,7 +174,8 @@ cim_cluster_plan_observed() {
   cim_cluster_plan_guests
 }
 
-# The cluster's fingerprint: cluster.yml as data (not its comments), and each member's entry
+# The cluster's fingerprint: cluster.yml as data (not its comments), each member's entry, and
+# where its metric server and webhook send (services.yml's receiver: cim_telemetry_cluster_fp)
 cim_cluster_fp() {
   local m
   { yq -o=json -I=0 '.' "$SITE_CLUSTER" 2>/dev/null || cat "$SITE_CLUSTER"
@@ -168,6 +183,7 @@ cim_cluster_fp() {
       [[ -n "$m" ]] || continue
       printf '%s %s\n' "$m" "$(cim_host_entry_fp "$m" 2>/dev/null)"
     done < <(cim_cluster_members)
+    printf 'telemetry %s\n' "$(cim_telemetry_cluster_fp)"
   } | sha256sum | cut -c1-16
 }
 

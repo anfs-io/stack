@@ -124,13 +124,15 @@ cim_entry_problem() {
 }
 
 # The site's facts every entry gets, as JSON (the kinds' var.site): from its group_vars,
-# hosts.yml (each host's target address, so an entry can name a host) and authorized_keys
+# hosts.yml (each host's target address, so an entry can name a host), authorized_keys and
+# site.yml's environment (lab, staging, production: telemetry's deployment.environment; "" none)
 cim_site_json() {
   local keys=""
   [[ -f "$SITE_INV/group_vars/all.yml" ]] || anfs_die "$SITE_NAME has no inventory/group_vars/all.yml"
   [[ ! -f "$SITE_DIR/ssh/authorized_keys" ]] || keys="$(grep -v -E '^[[:space:]]*(#|$)' "$SITE_DIR/ssh/authorized_keys" || true)"
-  SITE="$SITE_NAME" KEYS="$keys" HOSTS="$SITE_INV/hosts.yml" yq -o=json -I=2 '{
+  SITE="$SITE_NAME" KEYS="$keys" HOSTS="$SITE_INV/hosts.yml" ENV="$(cim_yq .environment "$SITE_CONF")" yq -o=json -I=2 '{
     "name": strenv(SITE),
+    "environment": strenv(ENV),
     "domain": (.site_domain // ""),
     "lan": {"cidr": .lan_cidr, "gateway": .lan_gateway, "dns": (.lan_dns // []), "mtu": (.lan_mtu // 1500)},
     "ip_blocks": (.ip_blocks // {}),

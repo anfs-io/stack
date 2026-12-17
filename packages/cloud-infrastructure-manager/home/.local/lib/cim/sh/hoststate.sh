@@ -25,8 +25,9 @@
 # A host's fingerprint: everything its apply converges it from, so a change to any of it marks
 # the host changed. Its entry in hosts.yml; the group_vars its groups read (all, its role's, its
 # os's, storage_network for a node or a nas: zz-groups.yml's) and its host_vars; cim's version;
-# and cim's plays and roles (lib/cim/ansible: which of them reach a host is the plays' to say,
-# so all of them count). Upgrading cim marks every host changed: its next apply is the new
+# cim's plays and roles (lib/cim/ansible: which of them reach a host is the plays' to say,
+# so all of them count); and, for a Debian host, where its telemetry agents send (services.yml's
+# receiver: cim_telemetry_host_fp). Upgrading cim marks every host changed: its next apply is the new
 # version's.
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_host_fp() {
@@ -41,6 +42,7 @@ cim_host_fp() {
     done
     cim_vars_files "$SITE_INV/host_vars/$host"
     printf 'cim %s\nplays %s\n' "${CIM_VERSION:-}" "$CIM_PLAYS_FP"
+    printf 'telemetry %s\n' "$(cim_telemetry_host_fp "$host")"
   } | sha256sum | cut -c1-16
 }
 

@@ -6,7 +6,8 @@
 # MAC; and with a cluster (cluster_file: cim passes it when cluster.yml names members), on each
 # member: quorate, the cluster's name, every declared member in it and no other, each declared
 # link up to every other member (corosync-cfgtool -s); with replication or ha declared, each
-# member's replication jobs not failing, every declared guest replicated, HA running. A check run (cim cluster plan) skips the
+# member's replication jobs not failing, every declared guest replicated, HA running; Proxmox's
+# metric server and notification webhook as the site's telemetry declares them. A check run (cim cluster plan) skips the
 # members' checks: a cluster to be created is not there yet. To come: NAS storage on every node,
 # jumbo frames on the storage network, the API token, the KVMs and the boot media.
 
@@ -75,3 +76,13 @@
       when:
         - not ansible_check_mode
         - cluster_declared.replication or cluster_declared.ha
+
+    - name: The metric server and the webhook, as services.yml's telemetry declares them
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: telemetry
+      vars:
+        cluster_telemetry_verify: true
+      when:
+        - not ansible_check_mode
+        - inventory_hostname == cluster_declared.members[0]
