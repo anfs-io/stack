@@ -1,0 +1,25 @@
+# Proxmox VE installed unattended from Proxmox's own ISO (anfs-6do3, anfs-whxu's lab): a
+# hypervisor node for the three-node lab (README). pmm boots a derived ISO with answer.toml and
+# pmm's first-boot script embedded (proxmox-auto-install-assistant prepare-iso --fetch-from iso),
+# then this image's steps run as for any image. amd64 only, built on an amd64 Linux host with KVM.
+version: 0.1.0
+description: Proxmox VE 9 from Proxmox's ISO (automated installation); a lab node, amd64
+distro: proxmox
+arch: [amd64]
+# a release in the ISO catalog (this source's isos/isos.yml: proxmox, its sum pinned)
+iso:
+  amd64: proxmox@9.3-1
+# what answer.toml's ${VAR}s are replaced with. pmm adds USER, PASSWORD_HASH (user.password_hash,
+# or "!": root's password locked), SSH_PUBKEY, IMAGE and ARCH
+vars:
+  HOSTNAME: pve
+  DOMAIN: lab.internal
+  KEYBOARD: en-us
+  COUNTRY: us
+  TIMEZONE: UTC
+  MAILTO: root@localhost
+  FILESYSTEM: zfs
+  DISK: vda
+build: {cpus: 4, memory: 4096, disk: 32G}
+machine: {cpus: 4, memory: 7G, disk: 32G}
+timeouts: {install: 2400, ssh: 900}

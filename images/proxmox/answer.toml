@@ -1,0 +1,25 @@
+# Proxmox VE's automated installation (https://pve.proxmox.com/wiki/Automated_Installation),
+# rendered by pmm (the variables from image.yml's vars: and pmm's own) and embedded in a derived ISO.
+[global]
+keyboard = "${KEYBOARD}"
+country = "${COUNTRY}"
+fqdn = "${HOSTNAME}.${DOMAIN}"
+mailto = "${MAILTO}"
+timezone = "${TIMEZONE}"
+root-password-hashed = "${PASSWORD_HASH}"
+root-ssh-keys = ["${SSH_PUBKEY}"]
+reboot-mode = "power-off"
+
+[network]
+source = "from-dhcp"
+
+[disk-setup]
+filesystem = "${FILESYSTEM}"
+zfs.raid = "raid0"
+disk-list = ["${DISK}"]
+
+# pmm's login: the script pmm renders and puts on the ISO (the user, its key, sudo,
+# qemu-guest-agent, vmbr0 to dhcp, the no-subscription repositories). Required.
+[first-boot]
+source = "from-iso"
+ordering = "network-online"

@@ -93,6 +93,11 @@
   file: proxmox-ve_{version}.iso
   url: https://enterprise.proxmox.com/iso/{file}
   checksum_url: https://enterprise.proxmox.com/iso/SHA256SUMS
+  # pinned for stack's proxmox image (iso.amd64: proxmox@9.3-1): the sum is part of its build key
+  releases:
+    9.3-1:
+      sha256:
+        amd64: cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36
 
 # No page lists their releases: fixed, bumped by hand
 - id: cachyos
