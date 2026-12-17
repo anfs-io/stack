@@ -94,6 +94,8 @@ cim_plan_hosts() {
       tasks="$(cim_changed_tasks "$log" "$host")"
       PLAN_LINES+=("~ hosts $host $changed task(s) would change (approximate)${tasks:+: $tasks}")
       PLAN_CHANGE=$((PLAN_CHANGE + 1))
+    else
+      cim_plan_hosts_rerecord "$host"
     fi
   done < <(cim_recap "$log")
   APPROXIMATE=true
@@ -102,6 +104,21 @@ cim_plan_hosts() {
     anfs_die "the check run of the hosts failed before it reached them"
   fi
   return 0
+}
+
+# A host whose check run found nothing to change is as its apply would leave it: when its record
+# says changed (its last apply passed, made from another fingerprint: cim's plays upgraded, or
+# a declaration that changes nothing on it), its apply is recorded again with the fingerprint
+# now, so the layers above are not blocked on an apply that would change nothing. A host whose
+# last run failed, or never applied, stays as it is: that takes an apply.
+cim_plan_hosts_rerecord() {
+  local host="$1" fp
+  fp="$(cim_host_fp "$host")"
+  cim_record_stage hosts "$host" "$fp"
+  [[ "$STATUS" == changed ]] || return 0
+  cim_record_put hosts "$host" applied "$fp"
+  cim_host_log_event "$host" "recorded as applied ($fp): its plan found nothing to change"
+  PLAN_NOTES+=("host $host: its plan found nothing to change; recorded as applied with what it is made from now")
 }
 
 # The cluster's plan: a check run of cluster.yml, which looks at the members and leaves what runs

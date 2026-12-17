@@ -2523,7 +2523,7 @@ EOF
   lib 'cim_site sg; cim_record_stage hosts kvm1 abc; echo "$STATUS"'
   [ "$output" = enrolled ]
   # a host's record: enrolled, then its apply with its fingerprint (its entry, its groups'
-  # group_vars, cim's version and plays)
+  # group_vars, cim's plays)
   discover
   stub_venv
   enrolled kvm1
@@ -2553,9 +2553,27 @@ EOF
   echo 'x: 1' > "$SITES/sg/inventory/group_vars/nas.yml"
   run --separate-stderr "$CIM" host ls
   [[ "${lines[0]}" == $'kvm1\tok\t'* ]]
-  # another cim version: changed
+  # another cim version alone: the same (anfs-vuxkp); other plays: changed
   lib 'cim_site sg; CIM_VERSION=0.0.1; cim_host_fp kvm1'
+  [ "$output" = "$fp" ]
+  lib 'cim_site sg; CIM_PLAYS_FP=other; cim_host_fp kvm1'
   [ "$output" != "$fp" ]
+  # changed, and a plan that finds nothing to change on it records it again: ok, the gate open
+  sed -i "s/^applied \([0-9]*\) .*/applied \1 0000000000000000/" "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tchanged\t'* ]]
+  run "$CIM" host plan kvm1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No changes."* && "$output" == *"recorded as applied"* ]]
+  grep -q "^applied [0-9]* $fp$" "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tok\t'* ]]
+  # a plan that would change it leaves it changed
+  sed -i "s/^applied \([0-9]*\) .*/applied \1 0000000000000000/" "$(STATE_SG)/entries/hosts/kvm1.state"
+  stub_recap "kvm1 : ok=1 changed=1 unreachable=0 failed=0"
+  run "$CIM" host plan kvm1
+  [ "$status" -eq 0 ]
+  grep -q '^applied [0-9]* 0000000000000000$' "$(STATE_SG)/entries/hosts/kvm1.state"
 }
 
 @test "the gate: a layer is applied only while every entry below is ok by its record; else 75 with them" {

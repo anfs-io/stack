@@ -82,7 +82,7 @@ cmd_host_show() {
   anfs_field reason "$NEXT_WHY"
   anfs_field fqdn "${SITE_DOMAIN:+$host.$SITE_DOMAIN}"
   anfs_field atx "$atx"
-  anfs_field fingerprint "$(cim_host_fp "$host")" "its entry, its groups' group_vars, cim's version and plays"
+  anfs_field fingerprint "$(cim_host_fp "$host")" "its entry, its groups' group_vars, cim's plays"
   # shellcheck disable=SC2086 # one run a word
   anfs_items failed $FAILED_RUNS
   local -a tasks=()
