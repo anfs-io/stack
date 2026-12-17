@@ -1,0 +1,24 @@
+# pcm's authentik: AUTHENTIK_MFA=off (compose.yml mounts mfa-${AUTHENTIK_MFA}.yaml at
+# /blueprints/pcm/mfa.yaml; the worker applies it on every start, and again when it changes).
+# authentik's own default: a user with an MFA device is asked for it, one without is let in.
+version: 1
+metadata:
+  name: pcm - MFA
+entries:
+  # The default authentication flow's validation stage (authentik's own blueprint names it and
+  # sets nothing on it, so these attrs are ours to set)
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    identifiers:
+      name: default-authentication-mfa-validation
+    attrs:
+      not_configured_action: skip
+      device_classes: [static, totp, webauthn, duo, sms, email]
+      configuration_stages: []
+  # The invitation enrollment flow's (enrollment.yaml)
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    identifiers:
+      name: pcm-enrollment-mfa
+    attrs:
+      not_configured_action: skip
+      device_classes: [static, totp, webauthn, duo, sms, email]
+      configuration_stages: []

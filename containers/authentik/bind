@@ -23,7 +23,11 @@
 #                   and ends with $ (authentik fullmatches anyway; the anchors make it
 #                   explicit). A client needs a redirect or redirect_regex (or both)
 #   name         display name of the application (default: slug)
-#   client_type  public (default; PKCE, no secret). confidential is not supported yet
+#   client_type  public (default; PKCE, no secret) or confidential (a server-side app: a
+#                client secret, plus PKCE if the app sends it). The secret is generated on the
+#                first confidential bind (512 random bits, hex) and kept in the client's
+#                blueprint, so every later bind prints the same one; a bind back to public
+#                drops it, and a later confidential bind makes a new one
 #   host         the host name or IP the browser and the app both reach authentik on
 #                (default localhost); only the printed ISSUER uses it. authentik derives
 #                the issuer (discovery's and the tokens' iss) from the request's Host, so
@@ -62,7 +66,8 @@
 # Prints KEY=VALUE; pcm exports each to the dependent as PCM_AUTHENTIK_<KEY>:
 #   ISSUER       http://<host>:<AUTHENTIK_HTTP_PORT>/application/o/<slug>/
 #   CLIENT_ID    <slug>
-#   CLIENT_TYPE  public
+#   CLIENT_TYPE  public or confidential
+#   CLIENT_SECRET  the client secret (confidential only; a secret: pcm logs only key names)
 # (none in a directory-only bind)
 #
 # pcm runs it under varlock, which sets AUTHENTIK_* and PCM_VOLUMES_HOME from .env.schema.
@@ -131,13 +136,13 @@ if [[ "$name" =~ [[:cntrl:]] ]]; then
   exit 1
 fi
 case "$client_type" in
-  public) ;;
-  # confidential: generate a secret here (openssl rand -hex 32, or reuse the one already in
-  # the blueprint so re-runs are stable), put `client_secret:` in the provider attrs below
-  # and print CLIENT_SECRET=<secret> with the other keys.
-  confidential) echo "bind: client_type=confidential: not yet supported" >&2; exit 1 ;;
+  public | confidential) ;;
   *) echo "bind: invalid client_type '$client_type' (public|confidential)" >&2; exit 1 ;;
 esac
+if [[ "$client_type" == confidential ]] && ! $client; then
+  echo "bind: client_type=confidential needs redirect= or redirect_regex= (a client bind)" >&2
+  exit 1
+fi
 # An address, no TLD needed (akadmin@localhost): one @, none of what breaks a list or a quote
 for email in ${users[@]+"${users[@]}"}; do
   if [[ ! "$email" =~ ^[^@[:space:][:cntrl:]\"\'\\]+@[^@[:space:][:cntrl:]\"\'\\]+$ ]]; then
@@ -217,6 +222,21 @@ if (( ${#users[@]} > 0 )) || grep -qxF "$sub_line" "${dir}/${file}" 2>/dev/null;
   email_sub=true
 fi
 
+# A confidential client's secret: the one its blueprint holds (stable across binds), else new
+secret_re='^      client_secret: "([0-9a-f]{128})"$'
+client_secret=""
+if [[ "$client_type" == confidential ]]; then
+  if [[ -f "${dir}/${file}" ]]; then
+    while IFS= read -r line; do
+      if [[ "$line" =~ $secret_re ]]; then client_secret="${BASH_REMATCH[1]}"; fi
+    done < "${dir}/${file}"
+  fi
+  if [[ -z "$client_secret" ]]; then
+    client_secret=$(od -An -N64 -tx1 /dev/urandom | tr -d ' \n')
+    echo "bind: generated a client secret for '${slug}'" >&2
+  fi
+fi
+
 # Moves $tmp into place unless it says what the file says already
 install_blueprint() {
   chmod 644 "$tmp"
@@ -239,14 +259,21 @@ apply_blueprint() {
     exit 1
   fi
   $email_sub && sub=", provider__oauth2provider__sub_mode='user_email'"
-  check="from authentik.core.models import Application
+  $client && sub+=", provider__oauth2provider__client_type='${client_type}'"
+  # The secret is compared in authentik, never put on a command line or printed
+  [[ -z "$client_secret" ]] || sub+=", provider__oauth2provider__client_secret=os.environ['PCM_CLIENT_SECRET']"
+  check="import os
+from authentik.core.models import Application
 print('PCM_OK' if Application.objects.filter(slug='${slug}', provider__oauth2provider__client_id='${slug}'${sub}).exists() else 'PCM_MISSING')"
-  if ! grep -q '^PCM_OK$' <<< "$(podman exec "$container" ak shell -c "$check" 2>/dev/null || true)"; then
+  if ! grep -q '^PCM_OK$' <<< "$(PCM_CLIENT_SECRET="$client_secret" podman exec -e PCM_CLIENT_SECRET "$container" ak shell -c "$check" 2>/dev/null || true)"; then
     printf '%s\n' "$log" >&2
-    echo "bind: applied ${file}, but application '${slug}' with its provider${sub:+ (sub_mode user_email)} is not there" >&2
+    echo "bind: applied ${file}, but application '${slug}' with its provider (${sub#, }) is not there" >&2
     exit 1
   fi
-  echo "bind: applied ${file} (application and OAuth2 provider '${slug}'${sub:+, subject: the email})" >&2
+  local note=""
+  $email_sub && note=", subject: the email"
+  $client && note=", ${client_type}${note}"
+  echo "bind: applied ${file} (application and OAuth2 provider '${slug}'${note})" >&2
 }
 
 if $client; then
@@ -269,6 +296,7 @@ entries:
       client_type: ${client_type}
 EOF
     $email_sub && printf '%s\n' "$sub_line"
+    [[ -z "$client_secret" ]] || printf '      client_secret: "%s"\n' "$client_secret"
     cat <<EOF
       # Since 2026.x a provider allows only the grant types listed here (none by default)
       grant_types: [authorization_code, refresh_token]
@@ -322,6 +350,16 @@ seed='
 import os, sys
 from django.db import transaction
 from authentik.core.models import Group, User
+try:  # 2026.11+: a password is an authenticator device; before, a field of the user
+    from authentik.stages.password.models import PasswordDevice
+except ImportError:
+    PasswordDevice = None
+def set_password(user, raw, signal=True):
+    if PasswordDevice is not None:
+        PasswordDevice.set_password(user, raw, signal=signal)
+    else:
+        user.set_password(raw, signal=signal)
+        user.save(update_fields=["password", "password_change_date"])
 emails = [e for e in os.environ.get("PCM_USERS", "").split("\n") if e]
 names = [g for g in os.environ.get("PCM_GROUPS", "").split("\n") if g]
 if os.environ.get("PCM_PASSWORD_STDIN") == "1":
@@ -341,8 +379,8 @@ else:
                 user = same[0] if len(same) == 1 else None
             if user is None:
                 user = User(username=email, email=email, name=email.split("@")[0], is_active=True)
-                user.set_password(password, signal=False)
                 user.save()
+                set_password(user, password, signal=False)
                 n["users_created"] += 1
             else:
                 changed = []
@@ -352,11 +390,12 @@ else:
                 if not user.is_active:
                     user.is_active = True
                     changed.append("is_active")
-                if not user.check_password(password):
-                    user.set_password(password)
-                    changed += ["password", "password_change_date"]
+                new_password = not user.check_password(password)
                 if changed:
                     user.save(update_fields=changed)
+                if new_password:
+                    set_password(user, password)
+                if changed or new_password:
                     n["users_updated"] += 1
                 else:
                     n["users_unchanged"] += 1
@@ -398,4 +437,5 @@ ISSUER=http://${host}:${port}/application/o/${slug}/
 CLIENT_ID=${slug}
 CLIENT_TYPE=${client_type}
 EOF
+  [[ -z "$client_secret" ]] || echo "CLIENT_SECRET=${client_secret}"
 fi

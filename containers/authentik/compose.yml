@@ -3,7 +3,7 @@
 # pcm service: uses the shared pcm postgres. Start with `pcm up authentik`, which
 # starts postgres if needed, creates the `authentik` database and injects
 # PCM_POSTGRES_*. Every variable, with its default, lives in .env.schema.
-# Secrets ship with an insecure dev-only default — override them for anything shared.
+# Secrets come from the host (a site's cim) or are generated on a dev host (./secret, README).
 
 x-pcm:
   depends_on:
@@ -23,6 +23,8 @@ x-authentik-env: &authentik-env
   # email, so the initial-setup wizard is not needed. Ignored once akadmin exists.
   AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
   AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
+  # Required since 2026.11; copied into the Base URL system setting while that is empty
+  AUTHENTIK_WEB__BASE_URL: ${AUTHENTIK_WEB__BASE_URL}
 
 # `ak healthcheck` checks the process the container runs (server or worker).
 # start_period covers the first start, when migrations take a minute or two.
@@ -57,9 +59,9 @@ services:
       <<: *authentik-env
     restart: unless-stopped
     shm_size: 512mb
-    # Upstream runs the worker as root only so it can use the container socket for
-    # embedded-outpost management. That is off here (see README), so it stays
-    # non-root and shares /data with the server.
+    # Upstream runs the worker as root only so it can use the container socket to deploy
+    # managed outposts (separate containers). None are used here (README: the embedded
+    # outpost runs in the server and needs no socket), so it stays non-root.
     volumes:
       - ${PCM_VOLUMES_HOME}/authentik/data:/data:U
       - ${PCM_VOLUMES_HOME}/authentik/certs:/certs:U
@@ -68,4 +70,8 @@ services:
       # `ak apply_blueprint custom/<file>` here: the worker is what applies
       # blueprints (paths are relative to /blueprints), the server never reads them.
       - ${PCM_VOLUMES_HOME}/authentik/blueprints:/blueprints/custom:U
+      # The sign-in policy (README, "Policy"): discovered and applied by the worker on every
+      # start, and again when a file changes. AUTHENTIK_MFA picks the MFA file.
+      - ./blueprints/enrollment.yaml:/blueprints/pcm/enrollment.yaml:ro
+      - ./blueprints/mfa-${AUTHENTIK_MFA}.yaml:/blueprints/pcm/mfa.yaml:ro
     healthcheck: *authentik-healthcheck

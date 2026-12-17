@@ -148,7 +148,41 @@ bind() { "$DEF/bind" "$@"; }
   [[ "$output" == *"bind: no password: test"* ]]
 }
 
+@test "confidential: a 512-bit secret in the provider and printed, the same on every bind" {
+  run --separate-stderr bind slug=shop redirect=http://localhost:3000/cb client_type=confidential
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"CLIENT_TYPE=confidential"* ]]
+  secret=$(sed -n 's/^CLIENT_SECRET=//p' <<< "$output")
+  [[ "$secret" =~ ^[0-9a-f]{128}$ ]]
+  grep -qx "      client_secret: \"$secret\"" "$BP"
+  grep -qx '      client_type: confidential' "$BP"
+  grep -q "client_type='confidential'" "$T/checks"
+  # Compared inside authentik from the environment: never on a command line or in stderr
+  ! grep -q "$secret" "$T/calls"
+  [[ "$stderr" != *"$secret"* ]]
+  run --separate-stderr bind slug=shop redirect=http://localhost:3000/cb client_type=confidential user=a@x.test
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 's/^CLIENT_SECRET=//p' <<< "$output")" = "$secret" ]
+  # cnfs's directory-only call keeps it
+  bind slug=shop user=a@x.test >/dev/null
+  grep -qx "      client_secret: \"$secret\"" "$BP"
+  run bind slug=shop redirect=http://localhost:3000/cb client_type=confidential
+  [ "$(sed -n 's/^CLIENT_SECRET=//p' <<< "$output")" = "$secret" ]
+}
+
+@test "back to public: no secret printed or kept" {
+  bind slug=shop redirect=http://localhost:3000/cb client_type=confidential >/dev/null
+  run bind slug=shop redirect=http://localhost:3000/cb
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"CLIENT_TYPE=public"* && "$output" != *CLIENT_SECRET* ]]
+  ! grep -q client_secret "$BP"
+}
+
 @test "settings are checked" {
+  run bind slug=shop redirect=http://localhost:3000/cb client_type=secret
+  [ "$status" -eq 1 ]; [[ "$output" == *"invalid client_type 'secret'"* ]]
+  run bind slug=shop user=a@x.test client_type=confidential
+  [ "$status" -eq 1 ]; [[ "$output" == *"client_type=confidential needs redirect="* ]]
   run bind slug=shop
   [ "$status" -eq 1 ]; [[ "$output" == *"or user=/group= alone"* ]]
   run bind slug=shop user=not-an-email
@@ -181,6 +215,8 @@ bind() { "$DEF/bind" "$@"; }
   run /bin/bash "$DEF/bind" slug=shop 'redirect_regex=http://[a-z]+\.localhost:3000/cb' user=a@x.test group=acme
   [ "$status" -eq 0 ]
   grep -qx '      sub_mode: user_email' "$BP"
+  run /bin/bash "$DEF/bind" slug=shop redirect=http://localhost:3000/cb client_type=confidential
+  [ "$status" -eq 0 ]; [[ "$output" =~ CLIENT_SECRET=[0-9a-f]{128} ]]
 }
 
 @test "unbind takes bind's seeding keys (a depends_on map with user: is removable)" {
