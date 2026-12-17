@@ -4475,16 +4475,21 @@ SH
 resolvers_vars() {
   printf '{"os": "%s", "role": "%s", "target_ip": "%s", "resolvers_mode": "%s", "lan_dns": ["10.40.0.1"], "site_domain": "lab.internal",
     "resolvers_resolv_conf": "%s", "resolvers_dhcpcd_conf": "%s", "resolvers_dhclient": "%s", "resolvers_dhclient_hook": "%s",
-    "resolvers_wait": 5}\n' "$1" "$2" "$3" "$4" "$T/resolv.conf" "$T/dhcpcd.conf" "$T/bin/dhclient" "$T/hooks/cim-resolvers" > "$RV"
+    "resolvers_dhclient_hook_old": "%s", "resolvers_dhclient_conf": "%s", "resolvers_wait": 5}\n' "$1" "$2" "$3" "$4" \
+    "$T/resolv.conf" "$T/dhcpcd.conf" "$T/bin/dhclient" "$T/hooks/zz-cim-resolvers" "$T/hooks/cim-resolvers" "$T/dhclient.conf" > "$RV"
 }
 
-@test "resolvers on a Proxmox node: pvesh set /nodes/<node>/dns, the plan says it would; dhclient and dhcpcd leave the file; idempotent; verify" {
+@test "resolvers on a Proxmox node: pvesh set /nodes/<node>/dns, the plan says it would; dhclient (its last hook, supersede) and dhcpcd (never rebound) leave the file; idempotent; verify" {
   resolvers_play
   resolvers_vars proxmox node 10.40.0.11 proxmox
   # what node2 found: the ring NIC's lease, the isolated storage network's resolver
   printf 'search lab.internal\nnameserver 10.41.0.1\n' > "$T/resolv.conf"
   printf '#!/bin/sh\n' > "$T/bin/dhclient"; chmod +x "$T/bin/dhclient"
   printf 'hostname\n' > "$T/dhcpcd.conf"
+  # PVE 9's: resolved-enter, and cim 0.8's hook, which sorted before it (anfs-gibtt)
+  printf 'make_resolv_conf() { resolvectl ...; }\n' > "$T/hooks/resolved-enter"
+  printf 'make_resolv_conf() { :; }\n' > "$T/hooks/cim-resolvers"
+  printf 'request subnet-mask;\n' > "$T/dhclient.conf"
   # verify first: the wrong resolver is said, and fails
   run "${PLAY[@]}" -e tf=verify </dev/null
   [ "$status" -ne 0 ]
@@ -4493,16 +4498,23 @@ resolvers_vars() {
   # the plan: a check run changes nothing and says the task that would
   run "${PLAY[@]}" -e tf=main --check </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [[ "$output" == *"through Proxmox (would set)"* && "$output" == *"changed=3"* ]]
+  [[ "$output" == *"through Proxmox (would set)"* && "$output" == *"changed=5"* ]]
   grep -qx 'nameserver 10.41.0.1' "$T/resolv.conf"
-  [ ! -e "$T/hooks/cim-resolvers" ]
+  [ ! -e "$T/hooks/zz-cim-resolvers" ] && [ -e "$T/hooks/cim-resolvers" ]
   # apply
   run "${PLAY[@]}" -e tf=main </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(cat "$T/resolv.conf")" = $'search lab.internal\nnameserver 10.40.0.1' ]
   grep -q "^set /nodes/$(hostname -s)/dns" "$FAKE_PVESH_STATE.calls"
-  grep -qx 'make_resolv_conf() { :; }' "$T/hooks/cim-resolvers"
+  grep -qx 'make_resolv_conf() { :; }' "$T/hooks/zz-cim-resolvers"
+  [ ! -e "$T/hooks/cim-resolvers" ]
+  [ "$(ls "$T/hooks" | LC_ALL=C sort | tail -n1)" = zz-cim-resolvers ]
+  grep -qx 'supersede domain-name-servers 10.40.0.1;' "$T/dhclient.conf"
+  grep -qx 'supersede domain-search "lab.internal";' "$T/dhclient.conf"
+  grep -qx 'request subnet-mask;' "$T/dhclient.conf"
   grep -qx 'nohook resolv.conf' "$T/dhcpcd.conf"
+  # dhclient owns the interfaces: dhcpcd is never rebound (it would start, and write the file)
+  [ ! -e "$T/resolv.conf.calls" ]
   # again: nothing changes, pvesh set is not run
   : > "$FAKE_PVESH_STATE.calls"
   run "${PLAY[@]}" -e tf=main </dev/null
@@ -4515,6 +4527,14 @@ resolvers_vars() {
   run "${PLAY[@]}" -e tf=verify </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"resolves through 10.40.0.1 (proxmox); deb.debian.org resolves"* ]]
+  [[ "$output" == *"dhclient leaves them (zz-cim-resolvers last; dhclient.conf supersedes)"* ]]
+  # a hook that sorts after cim's, or no supersede, is said
+  printf 'x\n' > "$T/hooks/zzz-other"
+  run "${PLAY[@]}" -e tf=verify </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"dhclient's last enter hook is zzz-other"* ]]
+  rm "$T/hooks/zzz-other"
   FAKE_GETENT_RC=2 run "${PLAY[@]}" -e tf=verify </dev/null
   [ "$status" -ne 0 ]
   [[ "$output" == *"deb.debian.org does not resolve"* ]]

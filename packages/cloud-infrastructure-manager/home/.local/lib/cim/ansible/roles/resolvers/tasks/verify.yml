@@ -35,3 +35,46 @@
         resolvers_v_have: >-
           {{ (resolvers_v_file.content | default('') | b64decode).splitlines()
              | select('match', '^\s*nameserver\s') | map('regex_replace', '^\s*nameserver\s+(\S+).*$', '\1') | list }}
+
+# Where dhclient runs (a Proxmox node, a static install): its last enter hook is cim's, and its
+# configuration supersedes every lease's resolvers, so a reboot's leases leave them (anfs-gibtt)
+- name: dhclient holds them across a lease
+  when: resolvers_skip == '' and resolvers_how in ['proxmox', 'file']
+  block:
+    - name: Whether the host has dhclient
+      ansible.builtin.stat:
+        path: "{{ resolvers_dhclient }}"
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: resolvers_v_dhclient
+
+    - name: dhclient's enter hooks
+      ansible.builtin.find:
+        paths: "{{ resolvers_dhclient_hook | dirname }}"
+        file_type: any
+      register: resolvers_v_hooks
+      when: resolvers_v_dhclient.stat.exists
+
+    - name: dhclient's configuration
+      ansible.builtin.slurp:
+        src: "{{ resolvers_dhclient_conf }}"
+      register: resolvers_v_dhconf
+      failed_when: false
+      when: resolvers_v_dhclient.stat.exists
+
+    - name: cim's hook runs last, and every lease's resolvers are the site's
+      ansible.builtin.assert:
+        that:
+          - resolvers_v_last == resolvers_dhclient_hook | basename
+          - ('supersede domain-name-servers ' ~ resolvers_dns | join(', ') ~ ';') in resolvers_v_conf
+        fail_msg: >-
+          {{ inventory_hostname }}: dhclient's last enter hook is {{ resolvers_v_last or 'none' }} (cim's is
+          {{ resolvers_dhclient_hook | basename }}), and {{ resolvers_dhclient_conf }}
+          {{ 'supersedes' if ('supersede domain-name-servers ' ~ resolvers_dns | join(', ') ~ ';') in resolvers_v_conf else 'does not supersede' }}
+          the leases' resolvers: a reboot's lease can undo them (cim host apply {{ inventory_hostname }})
+        success_msg: "{{ inventory_hostname }}: dhclient leaves them ({{ resolvers_v_last }} last; dhclient.conf supersedes)"
+      vars:
+        resolvers_v_last: "{{ resolvers_v_hooks.files | default([]) | map(attribute='path') | map('basename') | sort | last | default('') }}"
+        resolvers_v_conf: "{{ resolvers_v_dhconf.content | default('') | b64decode }}"
+      when: resolvers_v_dhclient.stat.exists

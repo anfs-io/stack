@@ -2,8 +2,8 @@
 - name: Rebind dhcpcd
   ansible.builtin.command: dhcpcd --rebind
   changed_when: true
-  # a host whose dhcpcd does not run (a Proxmox node's unused dhcpcd.conf) has nothing to rebind;
-  # where it writes resolv.conf, the wait after it says when it did not
+  # notified only where dhcpcd runs and owns the interfaces (tasks/dhcpcd.yml: never where
+  # dhclient does); the wait after it says when it did not write resolv.conf
   failed_when: false
 
 - name: Restart systemd-resolved

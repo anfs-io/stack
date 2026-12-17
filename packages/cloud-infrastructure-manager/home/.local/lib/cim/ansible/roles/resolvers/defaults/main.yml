@@ -22,7 +22,13 @@ resolvers_resolved_upstream: /run/systemd/resolve/resolv.conf
 resolvers_resolved_dropin: /etc/systemd/resolved.conf.d/cim.conf
 resolvers_dhcpcd_conf: /etc/dhcpcd.conf
 resolvers_dhclient: /sbin/dhclient
-resolvers_dhclient_hook: /etc/dhcp/dhclient-enter-hooks.d/cim-resolvers
+# The enter hook sorts last (zz-): Debian's resolved-enter, run after a hook named before it,
+# defines make_resolv_conf again (PVE 9, anfs-gibtt); cim's earlier name, taken away
+resolvers_dhclient_hook: /etc/dhcp/dhclient-enter-hooks.d/zz-cim-resolvers
+resolvers_dhclient_hook_old: /etc/dhcp/dhclient-enter-hooks.d/cim-resolvers
+# dhclient's configuration: the site's resolvers superseded in every lease, so whatever writes
+# resolv.conf from one writes the site's
+resolvers_dhclient_conf: /etc/dhcp/dhclient.conf
 
 # Seconds to wait for dhcpcd or systemd-resolved to rewrite the file after a change
 resolvers_wait: 30

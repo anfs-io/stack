@@ -1,6 +1,9 @@
 # A dhclient (ifupdown's inet dhcp: a Proxmox node's vmbr0 and its other NICs) rewrites
 # resolv.conf at each lease: told not to, the Debian way (an enter hook that makes
-# make_resolv_conf do nothing), when the host has one
+# make_resolv_conf do nothing, named to run last: an enter hook after it, such as resolved-enter,
+# would define it again), when the host has one. And in case another hook writes it all the same,
+# every lease's resolvers and domain are superseded by the site's (dhclient.conf), so what it
+# writes is what cim set.
 - name: Whether the host has dhclient
   ansible.builtin.stat:
     path: "{{ resolvers_dhclient }}"
@@ -9,12 +12,31 @@
     get_attributes: false
   register: resolvers_dhclient_stat
 
-- name: dhclient leaves resolv.conf to cim
+- name: dhclient leaves resolv.conf to cim (its last enter hook)
   ansible.builtin.copy:
     dest: "{{ resolvers_dhclient_hook }}"
     mode: "0644"
     content: |
       # cim (the hosts layer, roles/resolvers): the site's resolvers are set by cim; a DHCP lease
-      # (on any leg: an isolated network's resolver reaches nothing) leaves resolv.conf as it is
+      # (on any leg: an isolated network's resolver reaches nothing) leaves resolv.conf as it is.
+      # Named to run last: an enter hook after it (resolved-enter) would define this again.
       make_resolv_conf() { :; }
+  when: resolvers_dhclient_stat.stat.exists
+
+- name: cim's hook under its earlier name, which ran before resolved-enter
+  ansible.builtin.file:
+    path: "{{ resolvers_dhclient_hook_old }}"
+    state: absent
+  when: resolvers_dhclient_hook_old != resolvers_dhclient_hook
+
+- name: Every lease's resolvers are the site's (dhclient.conf supersede)
+  ansible.builtin.blockinfile:
+    path: "{{ resolvers_dhclient_conf }}"
+    marker: "# {mark} cim: the site's resolvers (roles/resolvers)"
+    create: true
+    mode: "0644"
+    block: |
+      supersede domain-name-servers {{ resolvers_dns | join(', ') }};
+      supersede domain-search "{{ resolvers_domain }}";
+      supersede domain-name "{{ resolvers_domain }}";
   when: resolvers_dhclient_stat.stat.exists

@@ -12,13 +12,15 @@
     get_attributes: false
   register: resolvers_p_dhcpcd
 
+# dhclient owns a Proxmox node's interfaces (ifupdown): its dhcpcd is told to leave the file,
+# should it ever run, and never rebound (dhcpcd --rebind with no daemon starts one: DHCP on
+# every NIC, and a resolv.conf of its own)
 - name: dhcpcd leaves resolv.conf to Proxmox
   ansible.builtin.blockinfile:
     path: "{{ resolvers_dhcpcd_conf }}"
     marker: "# {mark} cim: the site's resolvers are Proxmox's setting (roles/resolvers)"
     block: nohook resolv.conf
   when: resolvers_p_dhcpcd.stat.exists
-  notify: Rebind dhcpcd
 
 - name: The node's name in Proxmox
   ansible.builtin.command: hostname -s
