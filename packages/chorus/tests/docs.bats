@@ -213,3 +213,52 @@ setup() {
   run chorus migrate --to 2.1
   [[ "$output" == *"every document has its front matter"* ]]
 }
+
+@test "ui links: CHORUS_UI_URL set, new item, new doc and --attach print the record's page; show --url; --json url; unset, none" {
+  mkdir -p "$HOME/.config/chorus" && ln -s "$PKG/home/.config/chorus/chorus.env" "$HOME/.config/chorus/chorus.env"
+  run chorus show acme-k3q7 --url
+  [ "$status" -eq 69 ] && [[ "$output" == *"CHORUS_UI_URL is empty"* ]]
+  run chorus show acme-k3q7 --json
+  [ "$(jf "$output" .url)" = null ]
+  run chorus new item --kind task "No link"
+  [ "${#lines[@]}" -eq 2 ] && [[ "${lines[1]}" == next:* ]]
+  run chorus config set CHORUS_UI_URL=https://ui.example.ts.net/
+  [ "$status" -eq 0 ]
+  # the source is an anfs source's alias (docs), not a wsm repository id: no ?repo=
+  [ "$(chorus project list --json | jq -r '.[0].source_id')" = docs ]
+  local q=""
+  run chorus show acme-k3q7 --url
+  [ "$status" -eq 0 ] && [ "$output" = "https://ui.example.ts.net/items/acme-k3q7$q" ]
+  run chorus show alpha --url
+  [ "$output" = "https://ui.example.ts.net/units/alpha$q" ]
+  run chorus show notes/idea.md --url
+  [ "$output" = "https://ui.example.ts.net/docs/notes/idea.md$q" ]
+  run chorus show items/acme-k3q7-build-the-one.research.md --url
+  [ "$output" = "https://ui.example.ts.net/docs/items/acme-k3q7-build-the-one.research.md$q" ]
+  run chorus show acme-k3q7 --json
+  [ "$(jf "$output" .url)" = "https://ui.example.ts.net/items/acme-k3q7$q" ]
+  run chorus show acme-k3q7
+  [[ "$output" == *"URL: https://ui.example.ts.net/items/acme-k3q7$q"* ]]
+  run chorus list --json
+  [ "$(jf "$output" '.[] | select(.id == "acme-x9z2") | .url')" = "https://ui.example.ts.net/items/acme-x9z2$q" ]
+  run chorus docs --json
+  [ "$(jf "$output" '.[] | select(.path == "standards/files.md") | .url')" = "https://ui.example.ts.net/docs/standards/files.md$q" ]
+  run chorus units list --json
+  [ "$(jf "$output" '.[] | select(.unit == "beta") | .url')" = "https://ui.example.ts.net/units/beta$q" ]
+  # new item, new doc, --attach: the path, then the link; --json: url
+  run chorus new item --kind task "Linked"
+  [ "$status" -eq 0 ]
+  new=$(basename "${lines[0]}" .md); new="${new%-linked}"
+  [ "${lines[1]}" = "https://ui.example.ts.net/items/$new$q" ]
+  run chorus new item --kind task "Linked too" --json
+  [ "$(jf "$output" .result.url)" = "https://ui.example.ts.net/items/$(jf "$output" .result.id)$q" ]
+  run chorus new doc --type note "A linked note"
+  [ "${lines[0]}" = "~/docs/notes/a-linked-note.md" ] && [ "${lines[1]}" = "https://ui.example.ts.net/docs/notes/a-linked-note.md$q" ]
+  run chorus new doc --type guide "A guide" --json
+  [ "$(jf "$output" .result.url)" = "https://ui.example.ts.net/docs/guides/a-guide.md$q" ]
+  run chorus new item --attach review acme-x9z2 "Holds up."
+  [ "${lines[1]}" = "https://ui.example.ts.net/docs/items/acme-x9z2-two.review.md$q" ]
+  # the environment wins; empty: no link
+  CHORUS_UI_URL= run chorus new doc --type note "Quiet"
+  [ "${#lines[@]}" -eq 2 ] && [[ "${lines[1]}" == next:* ]]
+}

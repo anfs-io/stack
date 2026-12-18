@@ -255,7 +255,18 @@ chorus show <path>                                   # a document: its fields, b
 chorus new doc --type adr|standard|guide|note [--unit u] [--items ids] [--description text] Title words   # at its type's home
 chorus new item --attach research|review|findings <id> [description]   # a typed attachment of an item
 chorus migrate --to 2.1 [-n] [--commit] [--move] [dir]   # 2 to 2.1: documents given front matter in place
+chorus show <id|path|unit> --url                     # only its page in the anfs ui (CHORUS_UI_URL)
 ```
+
+**Links to the ui** (FORMAT.md 2.9.7, anfs-xvz2x): `CHORUS_UI_URL` is the anfs ui's base URL on
+this machine (`chorus config set CHORUS_UI_URL=https://<host>.<tailnet>.ts.net`; empty, the
+default: no links). Set, `new item`, `new doc` and `new item --attach` print the record's page
+after its path, `show --url` prints only it (exit 69 when the setting is empty), and the `--json`
+of `list`, `show`, `docs`, `units list` and `new` carries it as `url`: `/items/<id>`,
+`/units/<unit>`, `/docs/<path>`, with `?repo=<id>` when the source is a wsm repository. It is
+chorus's setting, not anfs's: chorus is what prints the links and the routes are its plugin's
+(core's ui serves them, and has its own address from `tsm serve ls`); a setting lives with the tool
+that reads it. Agents give the person the printed link, never one built by hand.
 
 Every one of these takes `--repo <id>` or `--space <id>` in place of the current directory (the
 ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `features`, `units`, `new

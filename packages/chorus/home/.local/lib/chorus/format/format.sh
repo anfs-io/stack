@@ -611,6 +611,39 @@ _lint() { LINT+=("$1$US$2$US$3$US$4$US$5"); }
 # " <word> " in " <list> "
 _fmt_in() { [[ " $2 " == *" $1 "* ]]; }
 
+# --- The ui's links ---------------------------------------------------------------------------
+
+# A record's page in the anfs ui into REPLY: item <id>, unit <unit>, or doc <path> (relative to
+# the source; an item's own file is its item's page, a unit's file its unit's). Empty when
+# CHORUS_UI_URL is. The routes are the ui plugin's (ui/lib/docs.rb, ChorusUi::Paths), the mapping
+# FORMAT.md 2.10's: change them together. ?repo= names the project (the plugin's choice of
+# project: a wsm repository id, <space>/<path>), when its source is one; an anfs source's alias is
+# not, and is left out (the ui's own choice then)
+_fmt_url() {
+  local kind="$1" ref="$2" base="${CHORUS_UI_URL:-}" q=""
+  REPLY=""
+  [[ -n "$base" ]] || return 0
+  base="${base%/}"
+  [[ -z "${FMT_PI:-}" || "${P_SID[$FMT_PI]:-}" != */* ]] || q="?repo=${P_SID[$FMT_PI]}"
+  if [[ "$kind" == doc ]]; then
+    if [[ "$ref" =~ ^items/($FMT_ID_PAT)-[^./]+\.md$ ]]; then kind=item ref="${BASH_REMATCH[1]}"
+    elif [[ "$ref" =~ ^units/([^/.]+)\.md$ ]]; then kind=unit ref="${BASH_REMATCH[1]}"
+    fi
+  fi
+  case "$kind" in
+    item) REPLY="$base/items/$ref$q" ;;
+    unit) REPLY="$base/units/$ref$q" ;;
+    doc) REPLY="$base/docs/$ref$q" ;;
+  esac
+}
+
+# chorus show --url: the link alone, or why there is none
+_fmt_url_only() {
+  [[ -n "${CHORUS_UI_URL:-}" ]] ||
+    anfs_fail_next 69 "chorus config set CHORUS_UI_URL=<the ui's address>" "no ui address here: CHORUS_UI_URL is empty"
+  printf '%s\n' "$1"
+}
+
 # The project's definition (FORMAT.md 2.6), [lint: project]: chorus.yml unreadable or wrong (the
 # project is skipped); each id it names that resolves to no repo here, an error naming it (a
 # source's alias anfs does not know, a wsm repository wsm does not, a path); one not cloned here, a
@@ -1107,7 +1140,7 @@ _fmt_commit_words() {
 # chorus list [dir]: the items, ID KIND STATE PROGRESS UNIT TITLE; --json every key (the list's
 # --table). Filters, sort and columns are the toolkit's list flags (table.sh)
 _fmt_cmd_list() {
-  local id rows=() line progress
+  local id rows=() line progress url
   _fmt_source "${1:-}"
   _fmt_require_v2
   _fmt_load
@@ -1117,12 +1150,13 @@ _fmt_cmd_list() {
   for id in "${ITEMS[@]}"; do
     _fmt_progress_of "$id"; progress="$REPLY"
     [[ "$progress" != - ]] || progress=""
+    _fmt_url item "$id"; url="$REPLY"
     _fmt_commit_words "$id"
     line="$(anfs_row "$id" "${I_KIND[$id]}" "${I_STATE[$id]}" "$progress" "${I_UNIT[$id]}" "${I_TITLE[$id]}" \
       "$FMT_SRC/${I_FILE[$id]}" "${I_NEEDS[$id]}" "${B_NEEDS[$id]:-}" "${I_AFTER[$id]}" "${BLOCKS[$id]:-}" \
       "${I_AKA[$id]}" "${I_CREATED[$id]}" "${I_CLOSED[$id]}" "${I_PRIORITY[$id]}" "${I_ASSIGNEE[$id]}" \
       "${I_TAGS[$id]}" "${I_REPOS[$id]}" "${PG_MERGED[$id]:-0}" "${PG_OPEN[$id]:-0}" "${PG_BRANCH[$id]:-}" \
-      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}")"
+      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}" "$url")"
     rows+=("$line")
   done
   [[ ${#rows[@]} -gt 0 ]] || return 0
@@ -1174,15 +1208,28 @@ _fmt_cmd_show() {
   # a document's path (FORMAT.md 2.9): an item's attachment is shown as the document it is
   if [[ "$ref" == */* || "$ref" == *.md ]]; then
     _doc_ready
-    if _doc_find "$ref"; then _doc_show "$REPLY"; return 0; fi
+    if _doc_find "$ref"; then
+      local dp="$REPLY"
+      _fmt_url doc "$dp"
+      if [[ "${CLI_OPT[url]:-false}" == true ]]; then _fmt_url_only "$REPLY"; return 0; fi
+      _doc_show "$dp" "$REPLY"
+      return 0
+    fi
   fi
   if ! _fmt_find "$ref"; then
     fail "$EX_NOTFOUND" "$ref: no item, unit or document of $(anfs_display "$FMT_SRC") has that id, old name or path"
   fi
   id="$REPLY"
+  # its page in the ui: a catalog's row is on its unit's
+  case "$FOUND" in
+    row) _fmt_rows_load; _fmt_url unit "${R_UNIT[$id]}" ;;
+    *) _fmt_url "$FOUND" "$id" ;;
+  esac
+  local url="$REPLY"
+  if [[ "${CLI_OPT[url]:-false}" == true ]]; then _fmt_url_only "$url"; return 0; fi
   _fmt_progress
   if [[ "$FOUND" == row ]]; then
-    _fmt_show_row "$id"
+    _fmt_show_row "$id" "$url"
     return 0
   fi
   if [[ "$FOUND" == unit ]]; then
@@ -1190,6 +1237,7 @@ _fmt_cmd_show() {
     anfs_field id "$id"
     anfs_field kind unit
     anfs_field path "$FMT_SRC/${U_FILE[$id]}"
+    anfs_field url "$url"
     anfs_field state "${U_STATE[$id]}"
     anfs_field title "${U_OBJ[$id]}"
     _doc_show_documents "$id" unit
@@ -1221,6 +1269,7 @@ _fmt_cmd_show() {
     anfs_field id "$id"
     anfs_field kind "${I_KIND[$id]}"
     anfs_field path "$FMT_SRC/${I_FILE[$id]}"
+    anfs_field url "$url"
     anfs_field state "${I_STATE[$id]}"
     _fmt_progress_of "$id"
     local note="" progress="$REPLY"
@@ -1294,12 +1343,13 @@ _fmt_cmd_show() {
 
 # chorus show <unit>#<slug>, a catalog's row with no item: its cells, what git says of its slug
 _fmt_show_row() {
-  local r="$1" st pg note="" rec repo sha m subj
+  local r="$1" url="${2:-}" st pg note="" rec repo sha m subj
   _fmt_row_state "$r"; st="$REPLY"
   _fmt_row_progress "$r"; pg="$REPLY"; [[ "$pg" != - ]] || pg=""
   anfs_field id "${R_SLUG[$r]}"
   anfs_field kind feature
   anfs_field path "$FMT_SRC/${R_FILE[$r]}" "line ${R_LINE[$r]}, row ${R_N[$r]} of the unit's order"
+  anfs_field url "$url"
   anfs_field state "$st"
   (( ${PG_MERGED[${R_SLUG[$r]}]:-0} == 0 )) || note="${PG_MERGED[${R_SLUG[$r]}]} merged"
   (( ${PG_OPEN[${R_SLUG[$r]}]:-0} == 0 )) || note="${note:+$note, }${PG_OPEN[${R_SLUG[$r]}]} on branches"
@@ -1361,7 +1411,8 @@ _fmt_cmd_units_list() {
     case "${I_STATE[$id]}" in done|dropped) cd[$u]=$(( ${cd[$u]:-0} + 1 )) ;; *) co[$u]=$(( ${co[$u]:-0} + 1 )) ;; esac
   done
   for u in "${UNITS[@]}"; do
-    rows+=("$(anfs_row "$u" "${U_STATE[$u]}" "${cn[$u]:-0}" "${co[$u]:-0}" "${cd[$u]:-0}" "${U_OBJ[$u]}" "$FMT_SRC/${U_FILE[$u]}")")
+    _fmt_url unit "$u"
+    rows+=("$(anfs_row "$u" "${U_STATE[$u]}" "${cn[$u]:-0}" "${co[$u]:-0}" "${cd[$u]:-0}" "${U_OBJ[$u]}" "$FMT_SRC/${U_FILE[$u]}" "$REPLY")")
   done
   [[ ${#rows[@]} -gt 0 ]] || return 0
   printf '%s\n' "${rows[@]}" | anfs_table
@@ -1419,8 +1470,10 @@ _fmt_cmd_new_item() {
   [[ -z "$needs" ]] || body+=$'\n'"**Needs the person:** "$'\n'
   mkdir -p -- "$FMT_SRC/items"
   anfs_write_atomic "$file" "$body" || anfs_fail 1 "cannot write $(anfs_display "$file")"
-  if anfs_json_on; then anfs_result id "$id" path "$file"; return 0; fi
+  _fmt_url item "$id"
+  if anfs_json_on; then anfs_result id "$id" path "$file" url "$REPLY"; return 0; fi
   printf '%s\n' "$(anfs_display "$file")"
+  [[ -z "$REPLY" ]] || printf '%s\n' "$REPLY"
   anfs_next "git add -- $(anfs_display "$file") && git commit --only -m \"...\" -- <paths> (Chorus-Item: $id)"
 }
 

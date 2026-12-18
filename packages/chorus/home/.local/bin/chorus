@@ -104,11 +104,12 @@ default branch), - (nothing). Filter by any key, a comma list each:
 --state ready,draft --kind bug --unit machines --needs person --assignee
 'claude*'; --sort=priority, --columns. --json has every key: priority,
 assignee, closed, tags, needs and needs_line, after and blocks, merged,
-unmerged, branches, commits, tasks_done, tasks_total." \
+unmerged, branches, commits, tasks_done, tasks_total, url (its page in the
+anfs ui: CHORUS_UI_URL; empty when that is)." \
   --alias ls --arg "[dir]" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total#"
+  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total# :url"
 cli_cmd show "One item, unit or document: its fields, what git says of it, its files
 
 REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, a row of
@@ -122,11 +123,14 @@ log, ...), fields (the front matter); a unit's catalog, features (its rows:
 chorus features has every column), documents and body. A document: type,
 title, description, date, updated, status, frozen, unit, attached_to, and
 both directions of every relation: items, decisions and justifies,
-supersedes and superseded_by, links_to and linked_from." --arg "ref" \
+supersedes and superseded_by, links_to and linked_from. url: its page in
+the anfs ui (CHORUS_UI_URL; a catalog's row: its unit's page); --url prints
+only that." --arg "ref" \
+  --opt "--url: Print only its link in the anfs ui (CHORUS_UI_URL)" \
   --opt "--source dir: The source (default: the current directory's project's)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --detail "id kind path type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] body:- sections{}:- fields{}"
+  --detail "id kind path url:URL type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] body:- sections{}:- fields{}"
 cli_cmd features "A unit's feature catalog, one row per feature in build order
 
 # UNIT P STATE PROGRESS ITEM FEATURE AREA: the rows of the ## Features section
@@ -153,12 +157,12 @@ notes/, reports/). Logs and transcripts only when --type names them, or with
 items, attached_to and attached_kind (the item or unit it is an attachment
 of), decisions, supersedes, superseded_by, justifies, linked_from, updated
 (its last commit), generated, verified, tags, typed (false: by its place
-only), frozen (an accepted ADR) and file." \
+only), frozen (an accepted ADR), file and url (its page in the anfs ui)." \
   --arg "[dir]" \
   --opt "--all: Logs and transcripts too" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "PATH:path TYPE:type DATE:date STATUS:status UNIT:unit TITLE:title :description :items[] :attached_to :attached_kind :decisions[] :supersedes[] :superseded_by[] :justifies[] :linked_from[] :updated :generated :verified :tags[] :typed? :frozen? :file"
+  --table "PATH:path TYPE:type DATE:date STATUS:status UNIT:unit TITLE:title :description :items[] :attached_to :attached_kind :decisions[] :supersedes[] :superseded_by[] :justifies[] :linked_from[] :updated :generated :verified :tags[] :typed? :frozen? :file :url"
 cli_cmd decisions "Every decision, newest first: DATE DECISION STATUS UNIT TITLE
 
 The source's ADRs (adr/, or chorus.yml's docs.adr) and every unit's
@@ -179,7 +183,7 @@ cli_cmd "units list" "The units: UNIT STATE ITEMS OPEN DONE OBJECTIVE
 OPEN counts the items draft or ready; DONE those done or dropped." --alias ls --arg "[dir]" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "UNIT:unit STATE:state ITEMS:items OPEN:open DONE:done OBJECTIVE:objective :path"
+  --table "UNIT:unit STATE:state ITEMS:items OPEN:open DONE:done OBJECTIVE:objective :path :url"
 cli_cmd "units sync" "Rewrite each unit's generated list of its items (## Items)" \
   --opt "-n --dry-run: Say which units would change; write nothing" --arg "[dir]" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
@@ -188,7 +192,8 @@ cli_cmd "units sync" "Rewrite each unit's generated list of its items (## Items)
 cli_group new "A new record in the project's source"
 cli_cmd "new item" "A new item with a fresh id: items/<id>-<slug>.md
 
-Prints its path. Commit it with your other paths: git add -- <file>, then
+Prints its path, then its link in the anfs ui when CHORUS_UI_URL is set
+(--json: id, path, url). Commit it with your other paths: git add -- <file>, then
 git commit --only -- <paths>, the commit carrying Chorus-Item: <id>.
 --attach research|review|findings <id> [description]: a typed attachment of
 item <id> instead, items/<id>-<slug>.<type>.md, its front matter written
@@ -211,7 +216,8 @@ cli_cmd "new doc" "A new document at its type's home, its front matter written
 <slug>.md or the project's pattern's, status proposed, today's date, MADR's
 sections), standard (standards/, status draft), guide (guides/), note
 (notes/), or one of the project's types (docs.types, at docs.<type>.dir).
-Prints its path (FORMAT.md 2.9)." \
+Prints its path (FORMAT.md 2.9), then its link in the anfs ui when
+CHORUS_UI_URL is set (--json: path, type, url)." \
   --opt "--type type: adr, standard, guide, note (or the project's)" \
   --opt "--unit unit: The unit it belongs to (a standard: its owner)" \
   --opt "--items ids: The items it concerns or came from (comma-separated)" \

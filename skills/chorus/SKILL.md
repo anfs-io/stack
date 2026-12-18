@@ -50,6 +50,15 @@ project you are in; its check stops (or warns about) a change on a governed repo
   a standard, a guide or a note: `chorus new doc --type adr|standard|guide|note [--unit u] Title`
   (an ADR numbered for you). `chorus docs` lists them, `chorus decisions` every decision, `chorus
   show <path>` one with what refers to it. An accepted ADR is not edited: a new one supersedes it.
+- **A long proposal, review or evaluation is written, not told**: as an item, or a typed document
+  attached to one (above), never only in the conversation. The person reads it in the anfs ui,
+  on a phone too. Report it in ONE line, what it is, then its link, then the numbered decisions
+  or questions the person must answer: not a summary of it. Add a one-line recommendation only
+  where your view differs from the document's.
+- **Links are chorus's**: `chorus new item` and `new doc` print the record's ui link after its
+  path, `chorus show <id|path> --url` prints it alone (`url` in `--json`). Give the person that
+  link; never build one by hand. None printed: the machine has no `CHORUS_UI_URL` (`chorus
+  config`); give the path, and say so.
 - Run `chorus lint` after changing the source; fix what it flags.
 - A warn (the project's level) does not stop the change, but it is against how the project works:
   say so to the person.

@@ -415,6 +415,23 @@ Agents find standards by `chorus docs --type standard`.
   unit, tags and date, the description its second line; `/docs/decisions`; a document's page with
   its relations both ways; an item's typed attachments; a unit's documents.
 
+#### 2.9.7 Links to the ui
+
+When `CHORUS_UI_URL` is set (chorus's settings: the anfs ui's base URL on this machine), chorus
+prints a record's page in the ui: `chorus new item`, `new doc` and `new item --attach` after the
+path, `chorus show <ref> --url` alone, and every `--json` of `list`, `show`, `docs`, `units list`
+and `new` as `url` (null when the setting is empty). The mapping, the ui plugin's routes
+(`ChorusUi::Paths`, ui/lib/docs.rb; the CLI's `_fmt_url`, format.sh: change them together):
+
+| Record | Page |
+|---|---|
+| item `<id>` (its own file too) | `/items/<id>` |
+| unit `<unit>` (`units/<unit>.md`); a catalog's row `<unit>#<slug>`: its unit's | `/units/<unit>` |
+| any other document, by its path in the source | `/docs/<path>` |
+
+`?repo=<id>` follows when the project's source is a wsm repository (`<space>/<path>`): the ui's
+choice of project. A link is always the one chorus prints, never built by hand.
+
 ## 3. Decisions
 
 - In a unit, under `## Decisions`: `### D<n>. <title>`, n allocated as the highest + 1 and never
@@ -575,6 +592,8 @@ in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped
 
 ## 11. Changes
 
+- **2.1**, 2026-12-18 (chorus 0.20.0, anfs-xvz2x): links to the ui (2.9.7): `CHORUS_UI_URL`,
+  `chorus show --url`, `url` in `--json`. Nothing in a source changes.
 - **2.1**, 2026-12-18 (chorus 0.19.0, anfs-v19zc): documents (2.9): one class beside work, typed in
   front matter (`adr`, `standard`, `guide`, `research`, `review`, `findings`, `report`, `log`,
   `transcript`, `note`, `roadmap`, `deliverable`, and a project's own), `description`, `date`,

@@ -647,11 +647,12 @@ _fmt_cmd_docs() {
 # One document's row (the docs command's --table)
 _doc_row() {
   local p="$1" just="${JUSTIFIES[$1]:-}"
+  _fmt_url doc "$p"
   anfs_row "$p" "${D_TYPE[$p]}" "${D_DATE[$p]}" "${D_STATUS[$p]}" "${D_UNIT[$p]}" "${D_TITLE[$p]}" \
     "${D_DESC[$p]}" "${D_ITEMS[$p]}" "${D_ATT[$p]}" "${D_ATTKIND[$p]}" "${D_DECISIONS[$p]}" "${D_SUPERSEDES[$p]}" \
     "${D_SUPBYD[$p]:-}" "$just" "${LINKED_FROM[$p]:-}" "${D_UPDATED[$p]:-}" "${D_GEN[$p]}" "${D_VERIFIED[$p]}" \
     "${D_TAGS[$p]}" "$([[ -n "${D_TYPED[$p]}" ]] && echo true || echo false)" "$(_doc_frozen "$p" && echo true || echo false)" \
-    "$FMT_SRC/$p"
+    "$FMT_SRC/$p" "$REPLY"
 }
 
 # chorus decisions [dir]: every ADR and every unit's D<n>, newest first: DATE DECISION STATUS UNIT
@@ -702,11 +703,12 @@ _doc_show_documents() {
 
 # chorus show <path>: one document, its fields and both directions of every relation
 _doc_show() {
-  local p="$1" i a
+  local p="$1" url="${2:-}" i a
   local -a items=()
   anfs_field id "$p"
   anfs_field kind document
   anfs_field path "$FMT_SRC/$p"
+  anfs_field url "$url"
   anfs_field type "${D_TYPE[$p]}" "$([[ -n "${D_TYPED[$p]}" ]] || echo "by its place")"
   anfs_field title "${D_TITLE[$p]}"
   anfs_field description "${D_DESC[$p]}"
@@ -808,8 +810,10 @@ _fmt_cmd_new_doc() {
   esac
   mkdir -p -- "$FMT_SRC/$dir"
   anfs_write_atomic "$file" "$body" || anfs_fail 1 "cannot write $(anfs_display "$file")"
-  if anfs_json_on; then anfs_result path "$file" type "$type"; return 0; fi
+  _fmt_url doc "$dir/$name"
+  if anfs_json_on; then anfs_result path "$file" type "$type" url "$REPLY"; return 0; fi
   printf '%s\n' "$(anfs_display "$file")"
+  [[ -z "$REPLY" ]] || printf '%s\n' "$REPLY"
   anfs_next "git add -- $(anfs_display "$file") && git commit --only -m \"...\" -- <paths>"
 }
 
@@ -840,8 +844,10 @@ _fmt_cmd_new_attach() {
   [[ "$type" != findings ]] || word="Findings"
   body+="---"$'\n\n'"# $word: ${I_TITLE[$id]}"$'\n\n'"For [$id](${I_FILE[$id]#items/})."$'\n'
   anfs_write_atomic "$FMT_SRC/$file" "$body" || anfs_fail 1 "cannot write $(anfs_display "$FMT_SRC/$file")"
-  if anfs_json_on; then anfs_result id "$id" path "$FMT_SRC/$file" type "$type"; return 0; fi
+  _fmt_url doc "$file"
+  if anfs_json_on; then anfs_result id "$id" path "$FMT_SRC/$file" type "$type" url "$REPLY"; return 0; fi
   printf '%s\n' "$(anfs_display "$FMT_SRC/$file")"
+  [[ -z "$REPLY" ]] || printf '%s\n' "$REPLY"
   [[ -n "${desc//[[:space:]]/}" ]] || anfs_note "its description: one sentence, what it concluded (the ui lists it)"
   anfs_next "git add -- $(anfs_display "$FMT_SRC/$file") && git commit --only -m \"...\" -- <paths> (Chorus-Item: $id)"
 }
