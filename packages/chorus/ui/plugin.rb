@@ -6,8 +6,11 @@
 # through anfs rpc (chorus's package.yml meta.rpc says which verbs), and only by a viewer who may
 # act (the ui's may_act?: this machine, unless ANFS_UI_REMOTE_ACTIONS=1): elsewhere the pages read
 # only, and say so. The project is a setting per browser (a cookie, or ?repo=<id>), the first chorus
-# project wsm knows the source of by default. Waiting on you is every project's. A unit's feature
-# catalog is its own page (/items/units/<unit>: chorus features, in build order).
+# project wsm knows the source of by default. Waiting on you is every project's. A unit is its own
+# top-level resource (/units/<unit>: its objective, its items, its feature catalog in build order,
+# its documents; anfs-n5llj), as the documents are (/docs, /docs/decisions, /docs/<path>: chorus
+# docs, decisions and show <path>, format 2.1; anfs-v19zc): the plugin's branches (core/ui's
+# Anfs::Plugin#branch). Every URL is built by ChorusUi::Paths, every route matches its constant.
 #
 # The list and the board are filtered here, over the one list read (lib/filters.rb: the declared
 # filters, the URL is the view), not by passing chorus list its flags: chorus reads every item's
@@ -23,21 +26,20 @@ require_relative "lib/chorus_ui"
 Anfs::Plugin.define("items", label: "Items") do
   nav "Items", "/items"
   nav "Waiting on you", "/items/waiting", count: -> { ChorusUi.waiting_everywhere(self).size }
+  nav "Documents", "/docs"
 
   # Home's first section: what waits on you, across every project, the longest waiting first (each
   # item's title: its ask is markdown, and on its page)
   attention "Waiting on you", "/items/waiting" do
     ChorusUi.waiting_everywhere(self).map do |project, item|
       Anfs::Plugin::Line.new(text: "#{item["id"]} #{item["title"]}",
-                             href: "/items/#{item["id"]}#{"?repo=#{project.repo}" if project}",
+                             href: "#{ChorusUi::Paths.item_path(item["id"])}#{"?repo=#{project.repo}" if project}",
                              note: ChorusUi.age(item["created"]))
     end
   end
 
   routes do |r|
-    projects, failed = ChorusUi.projects(plugin)
-    asked = r.params["repo"] || r.cookies["anfs_items_repo"]
-    project = ChorusUi.choose(projects, asked)
+    projects, failed, project = ChorusUi.context(plugin, r)
     may_act = may_act?
     page = lambda do |title, view, bar = nil|
       plugin_page(title, Views::Items::Page.new(project:, projects:, failed:, view:, bar:, may_act:))
@@ -54,10 +56,10 @@ Anfs::Plugin.define("items", label: "Items") do
     # The setting: which project, kept per browser
     r.get "project" do
       if project
-        response.set_cookie("anfs_items_repo", value: project.repo, path: "/items", same_site: :strict,
-                                               expires: Time.now + (365 * 86_400))
+        response.set_cookie(ChorusUi::COOKIE, value: project.repo, path: "/", same_site: :strict,
+                                              expires: Time.now + (365 * 86_400))
       end
-      r.redirect(r.params["back"].to_s.start_with?("/items") ? r.params["back"] : "/items")
+      r.redirect(Anfs::Back.path(r.params["back"], allowed: ChorusUi::PROJECT_BACK, fallback: "/items"))
     end
 
     r.is { filtered.call("/items", "Items", Views::Items::List) }
@@ -67,17 +69,56 @@ Anfs::Plugin.define("items", label: "Items") do
       page.call("Waiting on you", Views::Items::Waiting.new(results: ChorusUi.lists(plugin, projects), inbox:,
                                                             at: r.params["at"].to_i, multi: projects.size > 1))
     end
-    # A unit's feature catalog, in build order (chorus features <unit>); what each priority means
-    # from the project's chorus.yml (project show)
-    r.get "units", ChorusUi::ROUTE_UNIT do |unit|
-      rows = project && plugin.read("chorus", "features", unit, "--repo", project.repo)
-      detail = project && plugin.read("chorus", "project", "show", "--repo", project.repo)
-      page.call("#{unit}: features", Views::Items::Catalog.new(unit:, result: rows, project_detail: detail,
-                                                               back: ChorusUi.back(r.params["back"])))
-    end
+    # A unit's catalog was its own page: the unit's page has it now
+    r.get("units", ChorusUi::ROUTE_UNIT) { |unit| r.redirect(ChorusUi::Paths.unit_path(unit), 301) }
     r.get ChorusUi::ROUTE_ID do |id|
       item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
       page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"])))
+    end
+  end
+
+  # A unit's page: its objective and text (chorus show <unit>), its items (the list read, filtered to
+  # it, as the list filters), its feature catalog (chorus features <unit>; what each priority means:
+  # project show) and its documents
+  branch "units" do |r|
+    projects, failed, project = ChorusUi.context(plugin, r)
+    r.get ChorusUi::ROUTE_UNIT do |unit|
+      next plugin_page(unit, Views::Items::Page.new(project:, projects:, failed:, view: nil)) unless project
+
+      read = ->(*argv) { plugin.read("chorus", *argv, "--repo", project.repo) }
+      list = read.call("list")
+      filters = ChorusUi::Filters.parse(r.query_string, list.ok? ? Array(list.rows).select { it["unit"] == unit } : [])
+      plugin_page(unit, Views::Units::Show.new(unit:, record: read.call("show", unit), list:, filters:,
+                                               features: read.call("features", unit),
+                                               detail: read.call("project", "show"), params: r.GET))
+    end
+  end
+
+  # The documents: the list (chorus docs), the decisions log (chorus decisions), a document (chorus
+  # show <path>), filtered here over the one read as the items are
+  branch "docs" do |r|
+    projects, failed, project = ChorusUi.context(plugin, r)
+    page = lambda do |title, here, view|
+      plugin_page(title, Views::Docs::Page.new(project:, projects:, failed:, view:, here:, may_act: may_act?))
+    end
+    read = ->(*argv) { plugin.read("chorus", *argv, "--repo", project.repo) }
+    r.is do
+      result = project && read.call("docs")
+      filters = ChorusUi::DocFilters.new(result&.ok? ? Array(result.rows) : [], r.query_string)
+      page.call("Documents", "/docs", Views::Docs::List.new(result:, filters:, params: r.GET))
+    end
+    r.get "decisions" do
+      result = project && read.call("decisions")
+      filters = ChorusUi::DocFilters.new(result&.ok? ? Array(result.rows) : [], r.query_string,
+                                         declared: ChorusUi::DocFilters::DECISIONS)
+      page.call("Decisions", "/docs/decisions", Views::Docs::Decisions.new(result:, filters:, params: r.GET))
+    end
+    r.get ChorusUi::ROUTE_DOC do |path|
+      next if path.split("/").include?("..")
+
+      result = project && read.call("show", path)
+      title = result&.ok? ? result.rows["title"] || path : path
+      plugin_page(title, Views::Docs::Document.new(result:, path:))
     end
   end
 

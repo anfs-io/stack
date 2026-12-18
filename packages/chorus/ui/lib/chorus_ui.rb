@@ -8,10 +8,13 @@ require "date"
 module ChorusUi
   STATES = %w[draft ready done dropped].freeze
   PRIORITIES = (0..4).map(&:to_s).freeze
-  ID = /\A[a-z][a-z0-9]*-[a-z0-9]{4,}\z/
-  ROUTE_ID = /([a-z][a-z0-9]*-[a-z0-9]{4,})/ # a path segment (Roda anchors it)
+  # An item's id, the one pattern routes, actions and links use
+  ID_PATTERN = "[a-z][a-z0-9]*-[a-z0-9]{4,}"
+  ID = /\A#{ID_PATTERN}\z/
+  ROUTE_ID = /(#{ID_PATTERN})/ # a path segment (Roda anchors it)
   # A unit's id (units/<unit>.md), as a path segment
   ROUTE_UNIT = /([A-Za-z0-9_][A-Za-z0-9_.-]*)/
+  ITEM_FILE = %r{\Aitems/(#{ID_PATTERN})-[^./]+\.md\z}
   # A wsm repository id: <space>/<path>, as chorus --repo takes it
   REPO = %r{\A[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+\z}
   # The board's columns, what is moving first: active is derived (a branch, or commits not merged),
@@ -66,6 +69,19 @@ module ChorusUi
 
   # The one asked for (a repo id), else the first
   def choose(projects, repo) = projects.find { it.repo == repo } || projects.first
+
+  # The project setting, kept per browser for every page of the plugin
+  COOKIE = "anfs_items_repo"
+  # Where choosing a project goes back to: the page it was chosen on
+  PROJECT_BACK = [%r{\A/items(/[a-z]+)?\z}, %r{\A/docs(/decisions)?\z},
+                  %r{\A/units/[A-Za-z0-9_][A-Za-z0-9_.-]*\z}].freeze
+
+  # A request's projects, a failed read, and the one it is about (?repo=, else the cookie's, else
+  # the first): [projects, failed, project]
+  def context(plugin, request)
+    projects, failed = projects(plugin)
+    [projects, failed, choose(projects, request.params["repo"] || request.cookies[COOKIE])]
+  end
 
   # Lower priority first (0 is the most urgent), none last; then the newest
   def sort(items)
@@ -150,3 +166,4 @@ end
 require_relative "sorting"
 require_relative "filters"
 require_relative "texts"
+require_relative "docs"

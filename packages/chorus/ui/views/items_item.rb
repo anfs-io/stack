@@ -29,6 +29,7 @@ module Views
           div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]") do
             div(class: "min-w-0 max-w-3xl") do
               sections
+              render Views::Docs::Section.new(record: @item)
               timeline
             end
             aside(class: "items-properties hidden lg:block", aria_label: "Properties") { properties }
@@ -47,7 +48,7 @@ module Views
             span { ChorusUi::GROUP_LABELS.fetch(ChorusUi.column(@item), @item["state"].to_s) }
             if @item["unit"]
               span { "·" }
-              a(href: "/items/units/#{@item["unit"]}") { @item["unit"] }
+              unit_link(@item["unit"])
             end
           end
           h1(class: "m-0 mt-1 text-xl font-semibold leading-snug text-balance") { @item["title"] }
@@ -74,7 +75,7 @@ module Views
           fact("Progress") { progress_badge(@item) } if @item["progress"]
           fact("Kind") { plain @item["kind"].to_s }
           fact("Priority") { plain "P#{@item["priority"]}" } unless @item["priority"].nil?
-          fact("Unit") { a(href: "/items/units/#{@item["unit"]}") { @item["unit"] } } if @item["unit"]
+          fact("Unit") { unit_link(@item["unit"]) } if @item["unit"]
           fact("Created") do
             plain [@item["created"], @item["closed"] && "closed #{@item["closed"]}"].compact.join(", ")
           end
@@ -172,17 +173,19 @@ module Views
 
       FEATURE_TONES = { "ready" => "good", "deferred" => "warn" }.freeze
 
-      # back: the page it was opened from (ChorusUi.back's), its breadcrumb's Items
-      def initialize(unit:, result:, project_detail: nil, back: "/items")
+      # back: the page it was opened from (ChorusUi.back's), its breadcrumb's Items; crumbs: false
+      # inside the unit's page (a section of it)
+      def initialize(unit:, result:, project_detail: nil, back: "/items", crumbs: true)
         @unit = unit
         @result = result
         @detail = project_detail
         @crumb = back
-        @back = "/items/units/#{unit}" # an item's way back: this catalog
+        @crumbs = crumbs
+        @back = ChorusUi::Paths.unit_path(unit) # an item's way back: the unit's page
       end
 
       def view_template
-        render Views::Crumbs.new(trail: ChorusUi.trail(@crumb, "#{@unit}: features"))
+        render Views::Crumbs.new(trail: ChorusUi.trail(@crumb, "#{@unit}: features")) if @crumbs
         return failure(@result) unless @result&.ok?
 
         rows = Array(@result.rows)

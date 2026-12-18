@@ -31,9 +31,9 @@ module ChorusUi
   end
 
   # Where an item's (or a catalog's) breadcrumb goes back to: the page it was opened from, as it was
-  # (?back=: a list, the board, Waiting on you, a unit's catalog, with their query), only an Items
+  # (?back=: a list, the board, Waiting on you, a unit's page, with their query), only an Items
   # page of this site (Anfs::Back); else the list
-  BACK_PATHS = ["/items", "/items/board", "/items/waiting", %r{\A/items/units/[A-Za-z0-9_][A-Za-z0-9_.-]*\z}].freeze
+  BACK_PATHS = ["/items", "/items/board", "/items/waiting", %r{\A/units/[A-Za-z0-9_][A-Za-z0-9_.-]*\z}].freeze
 
   def back(value) = Anfs::Back.path(value, allowed: BACK_PATHS, fallback: "/items")
 
@@ -45,7 +45,7 @@ module ChorusUi
              when "/items" then [["Items", back]]
              when "/items/board" then [["Items", "/items"], ["Board", back]]
              when "/items/waiting" then [["Items", "/items"], ["Waiting on you", back]]
-             else [["Items", "/items"], ["#{path.delete_prefix("/items/units/")}: features", back]]
+             else [["Items", "/items"], [path.delete_prefix("/units/"), back]]
              end
     [["Work", nil], *middle, [here.to_s, nil]]
   end

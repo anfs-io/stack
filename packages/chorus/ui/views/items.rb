@@ -69,12 +69,52 @@ module Views
       # An item's page, carrying the page it was opened from (@back: a list as it is, for the item's
       # breadcrumb; Anfs::Back), none when that is the plain list
       def item_href(id, repo = nil)
-        Anfs::Back.link("/items/#{id}#{"?repo=#{repo}" if repo}", @back, plain: "/items")
+        Anfs::Back.link("#{ChorusUi::Paths.item_path(id)}#{"?repo=#{repo}" if repo}", @back, plain: "/items")
       end
+
+      def unit_link(unit) = a(href: ChorusUi::Paths.unit_path(unit)) { unit }
 
       # What the keys need of a row or card: where Enter goes, its id and branch (⌘. and ⌘⇧.)
       def row_data(item, repo: nil)
         { keys_row: "", href: item_href(item["id"], repo), id: item["id"], branch: ChorusUi.branch(item) }
+      end
+
+      # Which project: a choice when there are several (a GET that sets the cookie), else its name;
+      # and that this device only reads, when it may not act
+      def project_setting
+        div(class: "ml-auto flex items-center gap-3 text-sm text-muted-foreground") do
+          span(class: "items-readonly", title: "Writes are for the machine running the ui " \
+                                               "(or ANFS_UI_REMOTE_ACTIONS=1)") { "Read-only here" } unless @may_act
+          @projects.size > 1 ? project_select : (span(class: "items-project") { @project.name } if @project)
+        end
+      end
+
+      def project_select
+        form(method: "get", action: "/items/project", class: "items-project") do
+          input(type: "hidden", name: "back", value: @here) if @here
+          label(class: "flex items-center gap-2") do
+            span(class: "sr-only") { "Project" }
+            render RubyUI::NativeSelect.new(name: "repo", class: "h-8 bg-background pointer-coarse:h-11",
+                                            data: { action: "change->items--items#project" }) do
+              @projects.each do |project|
+                option(value: project.repo, selected: project == @project) { "#{project.name} (#{project.repo})" }
+              end
+            end
+          end
+          noscript { button(type: "submit") { "Use" } }
+        end
+      end
+
+      def no_project
+        return failure(@failed) if @failed
+
+        p(class: "muted") do
+          plain "No chorus project whose source wsm knows. "
+          code { "chorus project list" }
+          plain " lists the projects; "
+          code { "wsm repo list" }
+          plain " the repositories (the source must be one)."
+        end
       end
 
       def failure(result)
@@ -148,43 +188,6 @@ module Views
 
       # List and Board keep the filters between them
       def tab(href) = @filters && FILTERED.include?(href) ? @filters.href(href) : href
-
-      # Which project: a choice when there are several (a GET that sets the cookie), else its name;
-      # and that this device only reads, when it may not act
-      def project_setting
-        div(class: "ml-auto flex items-center gap-3 text-sm text-muted-foreground") do
-          span(class: "items-readonly", title: "Writes are for the machine running the ui " \
-                                               "(or ANFS_UI_REMOTE_ACTIONS=1)") { "Read-only here" } unless @may_act
-          @projects.size > 1 ? project_select : (span(class: "items-project") { @project.name } if @project)
-        end
-      end
-
-      def project_select
-        form(method: "get", action: "/items/project", class: "items-project") do
-          label(class: "flex items-center gap-2") do
-            span(class: "sr-only") { "Project" }
-            render RubyUI::NativeSelect.new(name: "repo", class: "h-8 bg-background pointer-coarse:h-11",
-                                            data: { action: "change->items--items#project" }) do
-              @projects.each do |project|
-                option(value: project.repo, selected: project == @project) { "#{project.name} (#{project.repo})" }
-              end
-            end
-          end
-          noscript { button(type: "submit") { "Use" } }
-        end
-      end
-
-      def no_project
-        return failure(@failed) if @failed
-
-        p(class: "muted") do
-          plain "No chorus project whose source wsm knows. "
-          code { "chorus project list" }
-          plain " lists the projects; "
-          code { "wsm repo list" }
-          plain " the repositories (the source must be one)."
-        end
-      end
 
       # Linear's: what can be done to the selection, shown once there is one (items_controller.js),
       # never on a touch screen (no keys there; a phone reads). The keys work while it is hidden.

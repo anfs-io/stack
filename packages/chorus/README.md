@@ -508,17 +508,24 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 
 ## Items in the ui (anfs-skck)
 
-`ui/` is a core/ui plugin (chorus 0.18 needs core/ui 0.12: its `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
+`ui/` is a core/ui plugin (chorus 0.19 needs core/ui 0.15: its `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
-verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show units "project list"
-"project show"`, writes `state promote set`; nothing else of chorus is reachable over the API).
+verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
+"project list" "project show"`, writes `state promote set`; nothing else of chorus is reachable over
+the API). Its routes are the Roda conventions' (anfs-dev's `standards/roda-apps.md`): a unit and the
+documents are top-level resources of their own (the plugin's branches), every URL is built by
+`ChorusUi::Paths` and every route matches its constant (`ROUTE_ID`, `ROUTE_UNIT`, `ROUTE_DOC`).
 
 | Page | Path | What |
 |---|---|---|
 | List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the bar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below) |
 | Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
-| Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or catalog it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its commits folded to a line ("11 commits, all merged"), then its Log |
+| Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or unit it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its documents (its typed attachments, the documents naming it: type, title, what it concluded); its commits folded to a line ("11 commits, all merged"), then its Log |
+| Unit | `/units/<unit>` | its objective and state, its items (the List's component over the items of the unit: open ones, sorted and paged in its own address; a link to `/items?unit=<unit>`), its feature catalog in build order (`chorus features <unit>`: #, P, feature and what, area, state, the item or the row's slug; what each priority means), its documents (its own, its items' attachments, those naming its items) and its file's text; `/items/units/<unit>` redirects here |
+| Documents | `/docs` | `chorus docs`: a row per document (logs left out), its title and under it its description, then type, date, status, unit; newest first, paged; a select per filter (type, status, unit, tag, month: the choices the documents have) and a search over the title, description and path, in the URL |
+| Decisions | `/docs/decisions` | `chorus decisions`: every ADR and every unit's decision, newest first: date, the decision (`<unit> D<n>`, ADR), status, unit, title (superseded by what); filtered by kind, status, unit, month; each opens where it is written (the ADR's page; the unit's page at `#d<n>`) |
+| Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
 **The filter bar** (List and Board, the same filters; core/ui's Tailwind and ruby_ui): a chip per
@@ -561,7 +568,8 @@ in an editor, never here.
 The project is chorus's `--repo <wsm repository id>`: a setting per browser (the Project select, a
 cookie; `?repo=anfs-dev/docs` too), by default the first project chorus found (`project list`)
 whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
-page says which. Its specs, with the ui's bundle and recorded `chorus`/`wsm` JSON
+page says which; the same setting for the Items, the units' and the documents' pages. Its specs
+(`items_spec.rb`, `docs_spec.rb`), with the ui's bundle and recorded `chorus`/`wsm` JSON
 (`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`; the filter bar's JS:
 `node --test ui/spec/js`.
 

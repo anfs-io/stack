@@ -281,8 +281,8 @@ module Views
                 span(class: "items-continued font-normal text-muted-foreground") { "continued" } if continued
               end
               if @group == "unit" && !name.empty?
-                a(href: Anfs::Back.link("/items/units/#{name}", @back, plain: "/items"),
-                  class: "items-catalog-link float-right font-normal text-primary") { "features" }
+                a(href: ChorusUi::Paths.unit_path(name),
+                  class: "items-catalog-link float-right font-normal text-primary") { "unit" }
               end
             end
           end

@@ -22,6 +22,10 @@ RSpec.describe "the Items plugin" do
       ["chorus", "features", "crm", "--repo", repo] => fixture("features-crm.json"),
       ["chorus", "features", "toolkit-api", "--repo", repo] => [],
       ["chorus", "project", "show", "--repo", repo] => fixture("project-show.json"),
+      ["chorus", "show", "crm", "--repo", repo] => { "id" => "crm", "kind" => "unit", "state" => "active",
+                                                     "fields" => { "objective" => "Contacts and deals" },
+                                                     "body" => "# crm\n\nThe CRM.\n", "documents" => [] },
+      ["chorus", "show", "toolkit-api", "--repo", repo] => fixture("show-unit-toolkit-api.json"),
       %w[anfs inbox ls] => inbox
     }
   end
@@ -297,12 +301,12 @@ RSpec.describe "the Items plugin" do
       get "/items/anfs-skck", back: "/items/waiting"
       expect(crumb_links).to eq([["/items", "Items"], ["/items/waiting", "Waiting on you"]])
 
-      get "/items/units/crm", back: "/items?group=unit"
-      expect(crumb_links).to eq([["/items?group=unit", "Items"]])
-      expect(crumbs).to include(">crm: features</span>")
-      expect(body).to include('data-href="/items/anfs-skck?back=%2Fitems%2Funits%2Fcrm"')
-      get "/items/anfs-skck", back: "/items/units/crm"
-      expect(crumb_links).to eq([["/items", "Items"], ["/items/units/crm", "crm: features"]])
+      get "/units/crm"
+      expect(crumb_links).to eq([["/items", "Items"]])
+      expect(crumbs).to include(">crm</span>")
+      expect(body).to include('data-href="/items/anfs-skck?back=%2Funits%2Fcrm"')
+      get "/items/anfs-skck", back: "/units/crm"
+      expect(crumb_links).to eq([["/items", "Items"], ["/units/crm", "crm"]])
     end
 
     it "carries the board as it is in its cards' links" do
@@ -464,16 +468,16 @@ RSpec.describe "the Items plugin" do
     end
   end
 
-  describe "a unit's feature catalog" do
+  describe "a unit's feature catalog (a section of the unit's page)" do
     it "is one table in build order: #, P, feature and what, area, state, the item or the row's slug" do
-      get "/items/units/crm"
+      get "/units/crm"
 
       expect(last_response).to be_ok
       expect(reads).to include(["chorus", "features", "crm", "--repo", repo])
       expect(body).to include("crm: features", "4 features, in build order: 1 done, 1 scheduled as items, 1 deferred.")
       features = body.scan(/<td class="title">(?:<a [^>]*>|<span>)([^<]+)</).flatten
       expect(features).to eq(["Contacts", "Filters, sort | search", "Duplicate merge", "Deal outcome"])
-      expect(body).to include('data-href="/items/anfs-skck?back=%2Fitems%2Funits%2Fcrm"',
+      expect(body).to include('data-href="/items/anfs-skck?back=%2Funits%2Fcrm"',
                               "Every list filtered, sorted and searched alike",
                               '<code title="Chorus-Item: crm#deal-outcome">crm#deal-outcome</code>')
       first = %r{<tr class="quiet" data-keys-row="" data-href="/items/anfs-skck[^"]*".*?<td class="num muted">1</td>}
@@ -483,23 +487,26 @@ RSpec.describe "the Items plugin" do
     end
 
     it "says what each priority means, from the project's chorus.yml" do
-      get "/items/units/crm"
+      get "/units/crm"
 
       expect(body).to include("<dt>P1</dt><dd>a small team misses it in week one</dd>")
     end
 
-    it "says how to keep one when the unit has none" do
-      get "/items/units/toolkit-api"
+    it "is left out when the unit keeps none; the old catalog path goes to the unit's page" do
+      get "/units/toolkit-api"
 
       expect(last_response).to be_ok
-      expect(body).to include("toolkit-api keeps no feature catalog", "units/toolkit-api.features.md")
+      expect(body).not_to include("units-catalog")
+      get "/items/units/toolkit-api"
+      expect(last_response.status).to eq(301)
+      expect(last_response.location).to eq("/units/toolkit-api")
     end
 
     it "is linked from an item's unit and from the list's unit groups" do
       get "/items/anfs-skck"
-      expect(body).to include('<a href="/items/units/toolkit-api">toolkit-api</a>')
+      expect(body).to include('<a href="/units/toolkit-api">toolkit-api</a>')
       get "/items", group: "unit"
-      expect(body).to include('<a href="/items/units/chorus?back=%2Fitems%3Fgroup%3Dunit" class="items-catalog-link')
+      expect(body).to include('<a href="/units/chorus" class="items-catalog-link')
     end
 
     it "groups the list by area (area/ tags) when an item has one" do
@@ -561,7 +568,7 @@ RSpec.describe "the Items plugin" do
 
       expect(last_response.status).to eq(302)
       expect(last_response.headers["location"]).to eq("/items/board")
-      expect(last_response.headers["set-cookie"]).to include("anfs_items_repo=anfs-dev%2Fdocs", "path=/items")
+      expect(last_response.headers["set-cookie"]).to include("anfs_items_repo=anfs-dev%2Fdocs", "path=/;")
 
       get "/items/project", back: "https://evil.example/"
       expect(last_response.headers["location"]).to eq("/items")

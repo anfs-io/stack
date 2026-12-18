@@ -176,12 +176,12 @@ _doc_load() {
       _val "$i" date; date="$REPLY"
       _val "$i" status; status="$REPLY"
       _val "$i" unit; unit="$REPLY"
-      v="${DOC_VAL["$i$US"items]:-}"; D_ITEMS[$rel]="${v//$RS/ }"
-      v="${DOC_VAL["$i$US"decisions]:-}"; D_DECISIONS[$rel]="${v//$RS/ }"
-      v="${DOC_VAL["$i$US"supersedes]:-}"; D_SUPERSEDES[$rel]="${v//$RS/ }"
-      v="${DOC_VAL["$i$US"superseded_by]:-}"; D_SUPBY[$rel]="${v//$RS/ }"
-      v="${DOC_VAL["$i$US"decision-makers]:-}"; D_MAKERS[$rel]="${v//$RS/, }"
-      v="${DOC_VAL["$i$US"tags]:-}"; D_TAGS[$rel]="${v//$RS/ }"
+      v="${DOC_VAL["$i$US"items]:-}"; v="${v//\"/}"; D_ITEMS[$rel]="${v//$RS/ }"
+      v="${DOC_VAL["$i$US"decisions]:-}"; v="${v//\"/}"; D_DECISIONS[$rel]="${v//$RS/ }"
+      v="${DOC_VAL["$i$US"supersedes]:-}"; v="${v//\"/}"; D_SUPERSEDES[$rel]="${v//$RS/ }"
+      v="${DOC_VAL["$i$US"superseded_by]:-}"; v="${v//\"/}"; D_SUPBY[$rel]="${v//$RS/ }"
+      v="${DOC_VAL["$i$US"decision-makers]:-}"; v="${v//\"/}"; D_MAKERS[$rel]="${v//$RS/, }"
+      v="${DOC_VAL["$i$US"tags]:-}"; v="${v//\"/}"; D_TAGS[$rel]="${v//$RS/ }"
       v="${DOC_VAL["$i$US"generated]:-}"
       [[ ! "$v" =~ by:[[:space:]]*\"?([^,\"}]+) ]] || D_GEN[$rel]="${BASH_REMATCH[1]% }"
       [[ ! "$v" =~ at:[[:space:]]*\"?([^,\"}]+) ]] || D_GENAT[$rel]="${BASH_REMATCH[1]% }"
@@ -690,6 +690,7 @@ _doc_show_documents() {
     case "${D_TYPE[$p]}" in log|transcript) continue ;; esac
     if [[ "${D_ATT[$p]}" == "$id" ]]; then rel=attached
     elif [[ " ${D_ITEMS[$p]} " == *" $id "* ]]; then rel=names
+    elif [[ "$kind" == unit && "${D_ATTKIND[$p]}" == item ]]; then rel=item
     elif [[ "${D_UNIT[$p]}" == "$id" ]]; then rel=unit
     else rel=item
     fi
