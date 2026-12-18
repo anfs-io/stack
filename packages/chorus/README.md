@@ -519,7 +519,7 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 
 ## Items in the ui (anfs-skck)
 
-`ui/` is a core/ui plugin (chorus 0.20 needs core/ui 0.16: its `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
+`ui/` is a core/ui plugin (chorus 0.21 needs core/ui 0.19: its `Views::FilterSidebar`, `FilterLayout`, `FilterFold` and `FilterOpen` with their script; 0.16's `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
 verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
@@ -532,7 +532,7 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 
 | Page | Path | What |
 |---|---|---|
-| List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the bar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below) |
+| List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the sidebar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below) |
 | Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
 | Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or unit it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its documents (its typed attachments, the documents naming it: type, title, what it concluded); its commits folded to a line ("11 commits, all merged"), then its Log |
 | Unit | `/units/<unit>` | its objective and state, its items (the List's component over the items of the unit: open ones, sorted and paged in its own address; a link to `/items?unit=<unit>`), its feature catalog in build order (`chorus features <unit>`: #, P, feature and what, area, state, the item or the row's slug; what each priority means), its documents (its own, its items' attachments, those naming its items) and its file's text; `/items/units/<unit>` redirects here |
@@ -541,31 +541,36 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 | Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
-**The filter bar** (List and Board, the same filters; core/ui's Tailwind and ruby_ui): a chip per
-filter in use (its × removes it, its word toggles is / is not, its values open the menu at it),
-Add filter (F: a combobox of every filter's choices, grouped, searched as typed, ↑↓ Enter, each with
-how many items it would show given the other filters), a search over id and title (`/`), the count,
-Clear, and on the List **Group** (none, the default, state, unit, area when an item has an `area/` tag: Linear's). Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`), not by passing chorus
+**The filter sidebar** (List and Board, the same filters; anfs-oyg9s): beside the list, core/ui's
+`Views::FilterSidebar` (the one Activity has, used through the plugin interface: `Views::Items::Sidebar`
+subclasses it, and its script is the ui's, `facets` and `filter-sidebar`, not a copy). A search over
+id and title (`/`); every filter's choices as checkboxes, each with how many items it would show given
+the other filters (a long list, units or tags, has a search of its own, in the page), the ticked left
+out or shown only by the link beside its title (`not=<key>`); on the List **Group** (none, the
+default, state, unit, area when an item has an `area/` tag: Linear's). Above the list the count and
+Clear. On a desktop the sidebar's « or the arrow at the table's top-left corner folds it away (the
+arrow then brings it back), kept per browser for every page that has one; on a phone it is a sheet
+the Filters button opens. Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`), not by passing chorus
 its flags: the choices and counts need every item anyway, and one cached read serves every change.
 The filters are declared once (state, kind, unit, priority, needs, assignee, tags), only declared
 params are read and a value must be one of its filter's choices (from the items; `none`: no value),
 so nothing else reaches a match or a link. **The URL is the view** (share it, bookmark it: saved
 views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit&sort=updated&dir=desc` (repeated or comma lists;
-`not=<key>` or chorus's leading `^` negates; filters AND). The bar is a GET form reloading the page's
-Turbo frame with `data-turbo-action="advance"` (the address bar and Back follow); a change sends it,
-the search after a pause, and the focus (and the open menu) come back after; without JS its Apply
-button sends it.
+`not=<key>` or chorus's leading `^` negates; filters AND), and the project the page named (`?repo=`)
+rides along in the form and every link. The sidebar is a GET form reloading the page's Turbo frame
+with `data-turbo-action="advance"` (the address bar and Back follow); a box sends it as it is ticked,
+the search after a pause, and the focus comes back after; without JS its Apply button sends it.
 
 **Order** (anfs-6vcb): a header of the List is a link (the ui's `Views::SortHead`: `aria-sort` and an arrow on the sorted one) to `?sort=<column>&dir=asc|desc`, its first click A to Z (Updated's the newest first), the sorted one's the other way, from page 1; the whole filtered list is sorted (the ui's `Anfs::Sort` over `ui/lib/sorting.rb`'s columns) before it is paged, and grouped, within each group. State sorts as the board reads (active, ready, draft, done, dropped), Priority as a number (none last either way), Waiting on with you first, Updated by date; ties the latest changed first, then by id. The default is Priority, the most urgent first, and is left out of links. On a phone the headers are hidden and a Sort select (the column and the order) makes the same choice. Every item link carries the page it is on as `?back=` (the ui's `Anfs::Back`; `ChorusUi.back` takes only an Items page), so the item's breadcrumb goes back to it as it was.
 
 **Pages** (anfs-i1rk): the List shows 50 items a page with the ui's pager (`Anfs::Pager`, pagy's
 maths; `Views::Pager`, ruby_ui's Pagination: core/containers/ui's README), `?page=2`, `?per=` 1 to
-200, kept with the filters in every link and the bar's form (a changed filter starts at page 1).
+200, kept with the filters in every link and the sidebar's form (a changed filter starts at page 1).
 What is paged is the filtered list in its order, and when grouped in its grouped order: the groups are within the page, a group's
 header counts all of it, and one that began on the page before says "continued". The Board is not
 paged (its columns; Done the latest 30). chorus is read whole and paged here: `chorus list` has no
 limit or offset, and one would save nothing, the cost being the read of every item and git's log,
-which the bar's counts and the groups need whole.
+which the sidebar's counts and the groups need whole.
 
 Writes are offered only to a viewer who may act (the ui's `may_act?`: the machine running it,
 unless `ANFS_UI_REMOTE_ACTIONS=1`); elsewhere the pages say "Read-only here". The bar of verbs shows
@@ -586,8 +591,8 @@ named its project (`?repo=`) keeps it in every link it has (the plugin's path de
 filters, which keep it with the view), so another project's item opens that project's unit, list and
 documents; a page that named none links without it, the next page choosing the same project. Its specs
 (`items_spec.rb`, `docs_spec.rb`), with the ui's bundle and recorded `chorus`/`wsm` JSON
-(`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`; the filter bar's JS:
-`node --test ui/spec/js`.
+(`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui` (the sidebar's JS is
+core/ui's, tested there).
 
 ## Tests
 

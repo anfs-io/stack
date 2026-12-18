@@ -82,10 +82,10 @@ RSpec.describe "the Items plugin" do
       expect(groups).to include("toolkit-api", "chorus", "remote-agents")
     end
 
-    it "offers Group as a choice in the bar: none (the default, current), state, unit; area when an item has one" do
+    it "offers Group as a choice in the sidebar: none (the default, current), state, unit; area when an item has one" do
       get "/items?unit=chorus"
 
-      bar = body[%r{<span class="items-group-by.*?</span></span>}m]
+      bar = body[%r{<h3 [^>]*>Group</h3>.*?</div></div>}m]
       expect(bar.scan(/aria-label="Group: (\w+)"/).flatten).to eq(%w[none state unit])
       expect(bar).to match(%r{<a href="/items\?unit=chorus" [^>]*aria-current="true" aria-label="Group: none"})
       expect(bar).to include('href="/items?unit=chorus&group=state"')
@@ -147,7 +147,7 @@ RSpec.describe "the Items plugin" do
 
       expect(body).to include("3–4 of 5 items", '<input type="hidden" name="per" value="2">')
       expect(body).to match(%r{href="/items\?state=draft&page=3&per=2" [^>]*rel="next"})
-      expect(body).to match(%r{<a href="/items\?per=2" class="items-chip-x}) # the chip's ×: no page
+      expect(body).to match(%r{<a href="/items\?per=2" [^>]*class="items-clear}) # Clear: no page
     end
 
     it "says a page past the last is not there, and links the last" do
@@ -232,7 +232,7 @@ RSpec.describe "the Items plugin" do
       expect(body).to include("3–3 of 3 items", '<input type="hidden" name="sort" value="updated">',
                               '<input type="hidden" name="dir" value="asc">')
       expect(body).to match(%r{href="/items\?unit=remote-agents&sort=updated&dir=asc&per=2" [^>]*rel="prev"})
-      expect(body).to match(%r{<a href="/items\?sort=updated&dir=asc&per=2" class="items-chip-x})
+      expect(body).to match(%r{<a href="/items\?sort=updated&dir=asc&per=2" [^>]*class="items-clear})
       expect(body).to match(%r{<a href="/items/board\?unit=remote-agents&sort=updated&dir=asc&per=2" })
     end
 
@@ -306,6 +306,7 @@ RSpec.describe "the Items plugin" do
       expect(crumb_links).to eq([["/items", "Items"]])
       expect(crumbs).to include(">crm</span>")
       expect(body).to include('data-href="/items/anfs-skck?back=%2Funits%2Fcrm"')
+      expect(body).not_to include("filter-fold", "item-filters") # a unit's list has no sidebar
       get "/items/anfs-skck", back: "/units/crm"
       expect(crumb_links).to eq([["/items", "Items"], ["/units/crm", "crm"]])
     end
@@ -317,61 +318,69 @@ RSpec.describe "the Items plugin" do
     end
   end
 
-  describe "the filter bar" do
-    def checked(key) = body.scan(/name="#{key}" value="([^"]+)" checked>/).flatten
+  describe "the filter sidebar (core/ui's Views::FilterSidebar, anfs-oyg9s)" do
+    def checked(key) = sidebar.scan(/name="#{key}" value="([^"]+)" checked[ >]/).flatten
+    def sidebar = body[%r{<aside id="item-filters".*?</aside>}m]
 
-    it "is a GET form that reloads the page's frame and advances the URL, F, /, Apply for no JS" do
-      get "/items"
-
-      expect(body).to include('<turbo-frame id="items-page" target="_top">',
-                              '<form method="get" action="/items" class="items-filters mb-3" ' \
-                              'data-turbo-frame="items-page" data-turbo-action="advance" ' \
-                              'data-controller="items--filters"',
-                              'data-key="f" data-key-label="Add a filter"', 'data-controller="ruby-ui--combobox"',
-                              'data-action="ruby-ui--combobox#togglePopover"', "data-keys-filter",
-                              'data-items--filters-target="apply">Apply</button>', "9 of 12 items")
-      expect(body).to match(/<input type="search" [^<]*data-keys-filter=""[^<]*name="q" value=""/)
-      expect(body).not_to include("items-chip-key", ">Clear<")
+    def count(key, value, shown)
+      %r{name="#{key}" value="#{value}"[^>]*><span[^>]*>[^<]+</span><span[^>]*>#{shown}</span>}
     end
 
-    it "offers every declared filter, its choices from the items, with how many each would show" do
+    it "is a GET form beside the list that reloads the page's frame and advances the URL, /, Apply for no JS" do
       get "/items"
 
-      menu = body[%r{data-ruby-ui--combobox-target="popover".*?No filter matches</div>}m]
-      expect(menu.scan(/role="group" label="(\w+)"/).flatten).to eq(%w[State Kind Unit Priority Needs Assignee Tags])
-      choices = ->(key) { menu.scan(/name="#{key}" value="([^"]+)"/).flatten }
+      expect(body).to include('<turbo-frame id="items-page" target="_top">', 'data-controller="filter-sidebar"',
+                              '<form method="get" action="/items" class="filter-sidebar-form flex flex-col gap-4" ' \
+                              'data-turbo-frame="items-page" data-turbo-action="advance" data-controller="facets"',
+                              "data-keys-filter",
+                              'data-facets-target="apply">Apply</button>', "9 of 12 items")
+      expect(body).to match(/<input type="search" [^<]*data-keys-filter=""[^<]*name="q" value=""/)
+      expect(body).not_to include("items--filters", "Clear the filters")
+      # the phone's Filters button; on a desktop the arrow at the table's top-left corner, before its headers
+      expect(body).to include('href="#item-filters"', 'data-action="filter-sidebar#open"')
+      fold = body[/<button[^>]*class="filter-fold[^>]*>/]
+      expect(fold).to include('aria-controls="item-filters"', 'data-action="filter-sidebar#toggle"')
+      expect(body.index("filter-fold")).to be < body.index("<thead")
+    end
+
+    it "offers every declared filter as checkboxes, its choices from the items, with how many each would show" do
+      get "/items"
+
+      expect(sidebar.scan(%r{<h3 [^>]*>(\w+)</h3>}).flatten)
+        .to eq(%w[State Kind Unit Priority Needs Assignee Tags Group])
+      choices = ->(key) { sidebar.scan(/name="#{key}" value="([^"]+)"/).flatten }
       expect(choices.call("state")).to eq(%w[draft ready done dropped])
       expect(choices.call("kind")).to eq(%w[bug idea plan task])
       expect(choices.call("priority")).to eq(%w[0 1 2 3 4 none])
       expect(choices.call("needs")).to eq(%w[person none])
       expect(choices.call("assignee")).to eq(%w[none])
       expect(choices.call("tags")).to eq(%w[now-units toolkit none])
-      count = ->(text, n) { %r{data-text="#{text}"[^>]*><span>[^<]+</span><span class="items-choice-count[^"]*">#{n}<} }
-      expect(menu).to match(count.call("State: ready", 4)).and match(count.call("Priority: P0", 1))
+      expect(sidebar).to match(count("state", "ready", 4)).and match(count("priority", "0", 1))
+      expect(sidebar).to include(">P0</span>")
       # a choice nothing would show is muted
-      expect(menu).to match(/text-muted-foreground" role="option" [^<]*><input [^<]*data-text="State: dropped"/)
+      expect(sidebar).to match(/text-muted-foreground"><input type="checkbox" name="state" value="dropped"/)
     end
 
-    it "filters server-side: several values of one filter any, filters all, chips for each" do
+    it "filters server-side: several values of one filter any, filters all, the ticked checked" do
       get "/items?state=ready&state=draft&kind=bug,task"
 
       expect(ids).to contain_exactly("anfs-1whd", "anfs-2erw", "anfs-ox8c", "anfs-dj40", "anfs-j0ud", "anfs-0a2f")
       expect(checked("state")).to eq(%w[draft ready])
       expect(checked("kind")).to eq(%w[bug task])
-      expect(body).to include('text-muted-foreground">State</span>', ">is any of</a>", ">draft, ready</button>",
-                              'text-muted-foreground">Kind</span>', "6 of 12 items",
-                              'href="/items?kind=bug&kind=task" class="items-chip-x',
+      expect(body).to include("6 of 12 items",
                               'href="/items?state=draft&state=ready&kind=bug&kind=task&not=state" ' \
-                              'class="items-chip-op')
-      expect(body).to match(%r{<a href="/items" [^>]*items-clear[^>]*data-turbo-frame="items-page"[^>]*>Clear</a>})
+                              'data-turbo-frame="items-page" data-turbo-action="advance" ' \
+                              'class="text-xs">Leave them out')
+      expect(body).to match(%r{<a href="/items" [^>]*class="items-clear[^"]*">Clear the filters</a>})
       # the counts on a filter's choices hold the other filters: bugs and tasks by state
-      expect(body).to match(%r{data-text="State: done"[^>]*><span>done</span><span class="items-choice-count[^"]*">1<})
+      expect(sidebar).to match(count("state", "done", 1))
     end
 
     it "negates a filter with not=<key> or chorus's ^, and matches none (no value)" do
       get "/items?state=done&not=state&priority=none"
       expect(ids.size).to eq(8)
-      expect(body).to include(">is not</a>", '<input type="hidden" name="not" value="state">')
+      expect(body).to include("Leaving out the ticked.", ">Show only them</a>",
+                              '<input type="hidden" name="not" value="state">')
 
       get "/items?state=^done,dropped&needs=person"
       expect(ids).to contain_exactly("anfs-skck", "anfs-dj40", "anfs-j0ud")
@@ -408,8 +417,8 @@ RSpec.describe "the Items plugin" do
       get "/items/board?kind=bug"
 
       expect(columns).to eq("active" => "0", "ready" => "2", "draft" => "0", "done" => "1")
-      expect(body).to include('action="/items/board" class="items-filters', "3 of 12 items")
-      expect(body).not_to include("items-group-by")
+      expect(body).to include('action="/items/board" class="filter-sidebar-form', "3 of 12 items", "filter-fold")
+      expect(body).not_to include('aria-label="Group"')
     end
   end
 
@@ -644,8 +653,14 @@ RSpec.describe "the Items plugin" do
                               'data-href="/items/anfs-skck?repo=rws/docs&back=%2Funits%2Fsites%3Frepo%3Drws%2Fdocs"')
     end
 
-    it "keeps it in the list's filter links, tabs, rows and the bar's form" do
+    it "keeps it in the list's filter links, tabs, rows and the sidebar's form and links" do
       get "/items", repo: rws, state: "ready"
+
+      aside = body[%r{<aside id="item-filters".*?</aside>}m]
+      expect(aside).to include('<input type="hidden" name="repo" value="rws/docs">',
+                               'href="/items?repo=rws/docs&state=ready&not=state"', # Leave them out
+                               'href="/items?repo=rws/docs&state=ready&group=state"') # Group
+      expect(aside.scan(/<a href="([^"]+)"/).flatten).to all(include("repo=rws/docs"))
 
       back = "%2Fitems%3Frepo%3Drws%2Fdocs%26state%3Dready"
       expect(body).to include('<input type="hidden" name="repo" value="rws/docs">',

@@ -29,7 +29,7 @@ module Views
         return failure(@record) unless @record&.ok?
 
         @rows = @record.rows
-        turbo_frame(id: Views::Items::FilterBar::FRAME, target: "_top") do
+        turbo_frame(id: Views::Items::FRAME, target: "_top") do
           article(class: "units-unit", data: { keys_back: paths.items_path }) do
             heading
             div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]") do

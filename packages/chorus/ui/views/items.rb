@@ -7,8 +7,8 @@ module Views
   # Waiting (every project's asks; on a phone one at a time) what goes in it (items_*.rb). Rows and
   # cards are data-keys-row (J/K, Enter: the ui's keys controller); public/items_controller.js keeps
   # the selection for S, P, ⌘K, ⌘. and ⌘⇧., public/palette_controller.js is ⌘K. List and Board have
-  # the filter bar (FilterBar, lib/filters.rb; public/filters_controller.js): the page is one Turbo
-  # frame, which the bar's form and links reload, advancing the address bar, so the URL is the view.
+  # the filter sidebar (Sidebar, core/ui's Views::FilterSidebar over lib/filters.rb): the page is one
+  # Turbo frame, which its form and links reload, advancing the address bar, so the URL is the view.
   module Items
     PROGRESS_TONES = { "active" => "warn" }.freeze
 
@@ -159,7 +159,7 @@ module Views
       TAB_PATHS = { "/items" => :items_path, "/items/board" => :board_path }.freeze
       HERE = { "List" => "/items", "Board" => "/items/board", "Waiting" => "/items/waiting" }.freeze
 
-      # bar: the filter bar (List and Board), nil elsewhere; may_act: the viewer may write
+      # bar: the filter sidebar (List and Board: Sidebar), nil elsewhere; may_act: the viewer may write
       def initialize(project:, projects:, failed:, view:, bar: nil, may_act: true)
         @project = project
         @projects = projects
@@ -172,8 +172,8 @@ module Views
 
       def view_template
         section(id: "items", data: { controller: "items--items", items__items_repo_value: @project&.repo }) do
-          # The bar's form and links reload this frame (data-turbo-frame); everything else leaves it
-          turbo_frame(id: FilterBar::FRAME, target: "_top") do
+          # The sidebar's form and links reload this frame (data-turbo-frame); everything else leaves it
+          turbo_frame(id: FRAME, target: "_top") do
             header(class: "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2") do
               h1(class: "sr-only") { "Items" }
               render Views::PageTabs.new(tabs: TABS.map { |label, href| [label, tab(href)] }, current: here,
@@ -184,14 +184,23 @@ module Views
             next no_project unless @project
 
             selection_bar
-            render @bar if @bar
-            render @view
+            filtered
             menus if @may_act
           end
         end
       end
 
       private
+
+      # The view beside its filters (core/ui's Views::FilterLayout), the count and Clear above it
+      def filtered
+        return render(@view) unless @bar
+
+        render Views::FilterLayout.new(sidebar: @bar, class: "items-layout") do
+          render Toolbar.new(filters: @filters, path: @bar.path)
+          render @view
+        end
+      end
 
       def here = tab(HERE[@view.class.name.split("::").last])
 

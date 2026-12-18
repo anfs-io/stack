@@ -6,10 +6,11 @@
 # through anfs rpc (chorus's package.yml meta.rpc says which verbs), and only by a viewer who may
 # act (the ui's may_act?: this machine, unless ANFS_UI_REMOTE_ACTIONS=1): elsewhere the pages read
 # only, and say so. The project is a setting per browser (a cookie, or ?repo=<id>, which every link
-# of the page then carries), the first chorus project wsm knows the source of by default. Waiting on you is every project's. A unit is its own
-# top-level resource (/units/<unit>: its objective, its items, its feature catalog in build order,
-# its documents; anfs-n5llj), as the documents are (/docs, /docs/decisions, /docs/<path>: chorus
-# docs, decisions and show <path>, format 2.1; anfs-v19zc): the plugin's branches (core/ui's
+# of the page then carries), the first chorus project wsm knows the source of by default. Waiting on
+# you is every project's. A unit is its own top-level resource (/units/<unit>: its objective, its
+# items, its feature catalog in build order, its documents; anfs-n5llj), as the documents are
+# (/docs, /docs/decisions, /docs/<path>: chorus docs, decisions and show <path>, format 2.1;
+# anfs-v19zc): the plugin's branches (core/ui's
 # Anfs::Plugin#branch). Ids, units and documents' paths are Roda's named matchers (:item_id, :unit,
 # :doc_path) and every URL is one of Roda's paths (item_path, unit_path, ...), both defined here
 # once (core/ui 0.16's matcher and path: the standard "Roda apps"). A write is the verb on the
@@ -62,12 +63,12 @@ Anfs::Plugin.define("items", label: "Items") do
       plugin_page(title, Views::Items::Page.new(project:, projects:, failed:, view:, bar:, may_act:))
     end
     list = -> { project && plugin.read("chorus", "list", "--repo", project.repo) }
-    # The filter bar's view of the list (lib/filters.rb): the query string, over the items read
+    # The filter sidebar's view of the list (lib/filters.rb): the query string, over the items read
     filtered = lambda do |path, title, view|
       result = list.call
       filters = ChorusUi::Filters.parse(r.query_string, result&.ok? ? Array(result.rows) : [])
-      page.call(title, view.new(result:, filters:, path:, column: r.params["column"], params: r.GET),
-                Views::Items::FilterBar.new(filters:, path:))
+      page.call(title, view.new(result:, filters:, path:, column: r.params["column"], params: r.GET, fold: true),
+                Views::Items::Sidebar.new(filters:, path:))
     end
 
     # The setting: which project, kept per browser
