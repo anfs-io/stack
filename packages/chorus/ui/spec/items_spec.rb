@@ -376,6 +376,20 @@ RSpec.describe "the Items plugin" do
       expect(sidebar).to match(count("state", "done", 1))
     end
 
+    it "puts the count and Clear in the page's header with the tabs, above the sidebar and the list (anfs-kygen)" do
+      get "/items?state=ready"
+
+      head = body[%r{<div class="filter-head[^"]*"><header class="items-head.*?</header>}m]
+      expect(head).to include('aria-label="Items"', 'class="items-count', 'class="items-clear',
+                              'data-action="filter-sidebar#open"')
+      expect(body.index("filter-head")).to be < body.index('<div class="filter-panes')
+      expect(body[/<div class="filter-main.*/m]).not_to include("items-count")
+      # Waiting has no sidebar: its header as before, no count
+      get "/items/waiting"
+      expect(body).to include('<header class="items-head')
+      expect(body).not_to include("filter-head", "items-count")
+    end
+
     it "negates a filter with not=<key> or chorus's ^, and matches none (no value)" do
       get "/items?state=done&not=state&priority=none"
       expect(ids.size).to eq(8)

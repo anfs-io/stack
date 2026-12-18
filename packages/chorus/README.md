@@ -519,7 +519,7 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 
 ## Items in the ui (anfs-skck)
 
-`ui/` is a core/ui plugin (chorus 0.21 needs core/ui 0.19: its `Views::FilterSidebar`, `FilterLayout`, `FilterFold` and `FilterOpen` with their script; 0.16's `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
+`ui/` is a core/ui plugin (chorus 0.21.1 needs core/ui 0.21: `FilterLayout`'s `head:`, the page's header above the panes; 0.19's `Views::FilterSidebar`, `FilterLayout`, `FilterFold` and `FilterOpen` with their script; 0.16's `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
 verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
@@ -547,8 +547,8 @@ subclasses it, and its script is the ui's, `facets` and `filter-sidebar`, not a 
 id and title (`/`); every filter's choices as checkboxes, each with how many items it would show given
 the other filters (a long list, units or tags, has a search of its own, in the page), the ticked left
 out or shown only by the link beside its title (`not=<key>`); on the List **Group** (none, the
-default, state, unit, area when an item has an `area/` tag: Linear's). Above the list the count and
-Clear. On a desktop the sidebar's « or the arrow at the table's top-left corner folds it away (the
+default, state, unit, area when an item has an `area/` tag: Linear's). The count and Clear are in the
+page's header with the tabs, fixed above the sidebar and the list on a desktop. On a desktop the sidebar's « or the arrow at the table's top-left corner folds it away (the
 arrow then brings it back), kept per browser for every page that has one; on a phone it is a sheet
 the Filters button opens. Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`), not by passing chorus
 its flags: the choices and counts need every item anyway, and one cached read serves every change.

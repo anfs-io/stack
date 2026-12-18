@@ -72,7 +72,8 @@ module Views
       end
     end
 
-    # Above the list: the Filters button (a phone's: it opens the sidebar as a sheet), the count, Clear
+    # In the page's header (anfs-kygen): the Filters button (a phone's: it opens the sidebar as a
+    # sheet), the count, Clear
     class Toolbar < Phlex::HTML
       def initialize(filters:, path:)
         @filters = filters
@@ -80,7 +81,7 @@ module Views
       end
 
       def view_template
-        div(class: "items-filter-toolbar mb-3 flex flex-wrap items-center gap-2") do
+        div(class: "items-filter-toolbar flex flex-wrap items-center gap-2") do
           render Views::FilterOpen.new(target: Sidebar::ID,
                                        count: @filters.active.size + (@filters.query.empty? ? 0 : 1))
           span(class: "items-count text-xs text-muted-foreground tabular-nums") { count }

@@ -113,6 +113,7 @@ module Views
       end
 
       def no_project
+        head
         return failure(@failed) if @failed
 
         p(class: "muted") do
@@ -174,16 +175,8 @@ module Views
         section(id: "items", data: { controller: "items--items", items__items_repo_value: @project&.repo }) do
           # The sidebar's form and links reload this frame (data-turbo-frame); everything else leaves it
           turbo_frame(id: FRAME, target: "_top") do
-            header(class: "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2") do
-              h1(class: "sr-only") { "Items" }
-              render Views::PageTabs.new(tabs: TABS.map { |label, href| [label, tab(href)] }, current: here,
-                                         label: "Items")
-              project_setting
-            end
-            render Views::PluginFlash.new
             next no_project unless @project
 
-            selection_bar
             filtered
             menus if @may_act
           end
@@ -192,14 +185,29 @@ module Views
 
       private
 
-      # The view beside its filters (core/ui's Views::FilterLayout), the count and Clear above it
-      def filtered
-        return render(@view) unless @bar
-
-        render Views::FilterLayout.new(sidebar: @bar, class: "items-layout") do
-          render Toolbar.new(filters: @filters, path: @bar.path)
-          render @view
+      # The page's header: the tabs, the count and Clear (List and Board), the project; the flash and
+      # the selection bar under it
+      def head
+        header(class: "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2") do
+          h1(class: "sr-only") { "Items" }
+          render Views::PageTabs.new(tabs: TABS.map { |label, href| [label, tab(href)] }, current: here,
+                                     label: "Items")
+          render Toolbar.new(filters: @filters, path: @bar.path) if @bar && @project
+          project_setting
         end
+        render Views::PluginFlash.new
+        selection_bar if @project
+      end
+
+      # The view beside its filters (core/ui's Views::FilterLayout), the page's header above both,
+      # fixed on a desktop as the panes scroll (anfs-kygen's follow-up)
+      def filtered
+        unless @bar
+          head
+          return render(@view)
+        end
+
+        render(Views::FilterLayout.new(sidebar: @bar, head: -> { head }, class: "items-layout")) { render @view }
       end
 
       def here = tab(HERE[@view.class.name.split("::").last])
