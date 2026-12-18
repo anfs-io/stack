@@ -28,10 +28,16 @@
 # every item and git's log, which the bar's counts and the groups need whole.
 require_relative "lib/chorus_ui"
 
+# Its entries in the ui's rail (core/ui 0.25, anfs-nqwgb): Items and Documents in Work, each with its
+# pages as its tree; the count (what waits on you) is the ui's Work count and the phone's Work.
 Anfs::Plugin.define("items", label: "Items") do
-  nav "Items", "/items"
-  nav "Waiting on you", "/items/waiting", count: -> { ChorusUi.waiting_everywhere(self).size }
-  nav "Documents", "/docs"
+  nav "Items", "/items", section: :work, icon: :work do
+    nav "Board", "/items/board"
+    nav "Waiting on you", "/items/waiting", count: -> { ChorusUi.waiting_everywhere(self).size }
+  end
+  nav "Documents", "/docs", section: :work, icon: :docs do
+    nav "Decisions", "/docs/decisions"
+  end
 
   matcher :item_id, /(#{ChorusUi::ID_PATTERN})/
   matcher :unit, /(#{ChorusUi::UNIT_PATTERN})/
