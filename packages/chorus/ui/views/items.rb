@@ -154,6 +154,7 @@ module Views
 
       register_element :turbo_frame
 
+      HEAD = "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2"
       TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"]].freeze
       FILTERED = ["/items", "/items/board"].freeze
       # The tabs' paths (plugin.rb's), with the project when the page named one
@@ -185,29 +186,37 @@ module Views
 
       private
 
-      # The page's header: the tabs, the count and Clear (List and Board), the project; the flash and
-      # the selection bar under it
+      # The page's header (Waiting's; List's and Board's is Views::ListPage's): the tabs, the
+      # project; the flash and the selection bar under it
       def head
-        header(class: "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2") do
-          h1(class: "sr-only") { "Items" }
-          render Views::PageTabs.new(tabs: TABS.map { |label, href| [label, tab(href)] }, current: here,
-                                     label: "Items")
-          render Toolbar.new(filters: @filters, path: @bar.path) if @bar && @project
+        header(class: HEAD) do
+          tabs
           project_setting
         end
+        below_head
+      end
+
+      def tabs
+        h1(class: "sr-only") { "Items" }
+        render Views::PageTabs.new(tabs: TABS.map { |label, href| [label, tab(href)] }, current: here, label: "Items")
+      end
+
+      def below_head
         render Views::PluginFlash.new
         selection_bar if @project
       end
 
-      # The view beside its filters (core/ui's Views::FilterLayout), the page's header above both,
-      # fixed on a desktop as the panes scroll (anfs-kygen's follow-up)
+      # The view beside its filters (core/ui's Views::ListPage: the header, with the count and Clear
+      # after the tabs, fixed above the panes on a desktop as they scroll; the sidebar; the view)
       def filtered
         unless @bar
           head
           return render(@view)
         end
 
-        render(Views::FilterLayout.new(sidebar: @bar, head: -> { head }, class: "items-layout")) { render @view }
+        render(Views::ListPage.new(filters: @filters, sidebar: @bar, noun: "items", name: "items", head_class: HEAD,
+                                   heading: -> { tabs }, summary: -> { project_setting }, below: -> { below_head },
+                                   shown: (@filters.apply.size unless @bar.path == "/items"))) { render @view }
       end
 
       def here = tab(HERE[@view.class.name.split("::").last])

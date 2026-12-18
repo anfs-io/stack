@@ -20,12 +20,7 @@ module Views
       # A list longer than this has a search of its own
       FIND = 8
 
-      attr_reader :filters
-
-      def initialize(filters:, path:)
-        @filters = filters
-        super(id: ID, path:, frame: FRAME)
-      end
+      def initialize(filters:, path:) = super(filters:, id: ID, path:, frame: FRAME)
 
       private
 
@@ -33,34 +28,24 @@ module Views
 
       def hidden_fields
         hidden("repo", @filters.repo) if @filters.repo
-        (@filters.negated & @filters.selected.keys).each { hidden("not", it) }
+        not_fields
         hidden("group", @filters.group) if @filters.grouped?
-        @filters.sort.pairs.each { |name, value| hidden(name, value) }
-        hidden(Anfs::Pager::PER_KEY, @filters.per) if @filters.per && @filters.per != Anfs::Pager::PER.to_s
+        order_fields
       end
 
       def sections
         search(value: @filters.query, placeholder: "Search id or title…", label: "Search the id or title",
                max: ChorusUi::Filters::QUERY_MAX)
-        ChorusUi::Filters::DECLARED.each { facet(it) }
+        ChorusUi::Filters.facets.each do |facet|
+          next if @filters.known(facet).empty?
+
+          facet_list(facet, find: "Find a #{facet.label.downcase}…", find_over: FIND) { choice_label(facet, it) }
+        end
         group_by if list?
       end
 
-      def facet(filter)
-        choices = @filters.choices(filter)
-        return if choices.empty?
-
-        counts = @filters.counts(filter)
-        rows = choices.map do |value|
-          [value, choice_label(filter, value), counts.fetch(value, 0), @filters.selected?(filter.key, value)]
-        end
-        checklist(filter.key, filter.label, rows, find: ("Find a #{filter.label.downcase}…" if rows.size > FIND),
-                                                  negation: [@filters.negated?(filter.key),
-                                                             @filters.toggled(path, filter.key)])
-      end
-
-      def choice_label(filter, value)
-        filter.key == "priority" && value != ChorusUi::Filters::NONE ? "P#{value}" : value
+      def choice_label(facet, value)
+        facet.key == "priority" && value != ChorusUi::Filters::NONE ? "P#{value}" : value
       end
 
       # Linear's Group: none, state, unit, area (when an item has one)
@@ -69,34 +54,6 @@ module Views
         section("Group", role: "group", aria_label: "Group") do
           segmented(bys.map { [it, @filters.href(path, group: it), @filters.group == it, "Group: #{it}"] })
         end
-      end
-    end
-
-    # In the page's header (anfs-kygen): the Filters button (a phone's: it opens the sidebar as a
-    # sheet), the count, Clear
-    class Toolbar < Phlex::HTML
-      def initialize(filters:, path:)
-        @filters = filters
-        @path = path
-      end
-
-      def view_template
-        div(class: "items-filter-toolbar flex flex-wrap items-center gap-2") do
-          render Views::FilterOpen.new(target: Sidebar::ID,
-                                       count: @filters.active.size + (@filters.query.empty? ? 0 : 1))
-          span(class: "items-count text-xs text-muted-foreground tabular-nums") { count }
-          clear if @filters.any?
-        end
-      end
-
-      private
-
-      def clear = a(href: @filters.cleared(@path), data: LINK, class: "items-clear text-xs") { "Clear the filters" }
-
-      def count
-        shown = (@path == "/items" ? @filters.shown : @filters.apply).size
-        total = @filters.items.size
-        shown == total ? "#{total} items" : "#{shown} of #{total} items"
       end
     end
 
@@ -111,7 +68,7 @@ module Views
     # On a phone the headers are hidden and a row is two lines (its facts, then its title); a Sort
     # select (Views::SortSelect) makes the headers' choice. A row's title is its link (the whole row
     # opens it); every item link carries the list as it is (?back=), for the item's breadcrumb.
-    class List < Phlex::HTML
+    class List < Views::ListTable
       include Parts
 
       CELL = "px-3 py-0 align-middle max-sm:border-0 max-sm:p-0"
@@ -122,100 +79,63 @@ module Views
       WIDTHS = { "id" => "w-28", "title" => nil, "state" => "w-24", "kind" => "w-16 max-lg:hidden",
                  "priority" => "w-24", "unit" => "w-36 max-md:hidden", "waiting" => "w-28 max-lg:hidden",
                  "updated" => "w-28" }.freeze
+      # The columns: ChorusUi::SORT_COLUMNS' (read when rendered: the views load before lib/)
+      def self.columns
+        @columns ||= ChorusUi::SORT_COLUMNS.map { Column.new(key: it.key, label: it.label, width: WIDTHS[it.key]) }
+      end
 
       # params: the page's query (its page and per: Anfs::Pager; the filters, group and order are filters');
       # fold: the arrow that folds the sidebar, at the table's corner (the List's page: a unit's has none)
-      def initialize(result:, filters:, path: "/items", column: nil, params: {}, fold: false)
-        @fold = fold
+      def initialize(result:, filters:, path: "/items", column: nil, params: {}, fold: false) # rubocop:disable Lint/UnusedMethodArgument
         @result = result
-        @filters = filters
-        @sort = filters.sort
         @group = filters.group
-        @path = path
-        @column = column
-        @params = params
+        super(filters:, columns: self.class.columns, path:, link: LINK, params:, fold: fold && Sidebar::ID,
+              name: "items", noun: "items", sort_class: "[&>form]:border-0 [&>form]:p-0")
       end
 
       def view_template
         return failure(@result) unless @result&.ok?
 
-        items = @filters.shown
-        if items.empty?
-          nothing_matches
-          return history
-        end
-
-        pager = page(items)
-        @back = back(pager)
-        phone_sort
-        table_of(pager) unless pager.rows.empty?
-        render Views::Pager.new(pager:, noun: "items", label: "Items pages", link: LINK)
-        history if pager.page >= pager.pages
+        super
       end
 
       private
 
-      def nothing_matches
-        folding do
-          p(class: "muted items-none") do
-            plain @filters.closed.empty? ? "No item matches. " : "Nothing open matches. "
-            a(href: @filters.cleared(@path), data: LINK) { "Clear the filters" } if @filters.any?
-          end
-        end
-      end
-
-      # The items in the order asked, in their groups' order when grouped: [[group, item]], and this
-      # page of them
-      def page(items)
-        sorted = ChorusUi.ordered(items, @sort)
+      # The items in the order asked, in their groups' order when grouped: [[group, item]]
+      def records
+        sorted = ChorusUi.ordered(@filters.shown, @filters.sort)
         groups = @filters.grouped? ? ChorusUi.group(sorted, @group) : [["", sorted]]
         @sizes = groups.to_h { |name, members| [name, members.size] }
         @ordered = groups.flat_map { |name, members| members.map { [name, it] } }
-        Anfs::Pager.new(@ordered, path: @path, params: @params)
       end
 
       # This list as it is (its filters, group, order and page), for an item's way back
-      def back(pager)
+      def before(pager)
         href = @filters.href(@path)
-        return href if pager.page == 1
-
-        "#{href}#{href.include?("?") ? "&" : "?"}page=#{pager.page}"
+        page = "#{href.include?("?") ? "&" : "?"}page=#{pager.page}"
+        @back = pager.page == 1 ? href : "#{href}#{page}"
+        @pager_from = pager.from
       end
 
-      # The headers' choice where they are hidden
-      def phone_sort
-        params = @filters.pairs.group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
-        render Views::SortSelect.new(sort: @sort, path: @path, params:, link: LINK,
-                                     class: "items-sort mb-2 block sm:hidden [&>form]:border-0 [&>form]:p-0")
+      # A page past the last: no table
+      def shell(pager) = (super unless pager.rows.empty?)
+
+      def after(pager) = (history if pager.page >= pager.pages)
+
+      def nothing
+        super
+        history
       end
 
-      def table_of(pager)
-        folding { table_box(pager) }
-      end
+      def none_text = @filters.closed.empty? ? "No item matches. " : "Nothing open matches. "
 
-      def table_box(pager)
-        div(class: "items-list overflow-hidden rounded-lg border border-border bg-background shadow-xs") do
-          render RubyUI::Table.new(class: "items-table table-fixed max-sm:block") do
-            render RubyUI::TableHeader.new(class: "bg-muted/40 max-sm:hidden") do
-              render RubyUI::TableRow.new(class: "hover:bg-transparent") { headers }
-            end
-            if @filters.grouped?
-              pager.rows.chunk_while { |a, b| a.first == b.first }.each_with_index do |rows, index|
-                name = rows.first.first
-                continued = index.zero? && pager.from > 1 && @ordered[pager.from - 2].first == name
-                group(name, rows.map(&:last), size: @sizes[name], continued:)
-              end
-            else
-              render(RubyUI::TableBody.new(class: "max-sm:block")) { pager.rows.each { row(it.last) } }
-            end
-          end
-        end
-      end
+      def body(rows)
+        return super(rows.map(&:last)) unless @filters.grouped?
 
-      def headers
-        ChorusUi::SORT_COLUMNS.each do |column|
-          render Views::SortHead.new(sort: @sort, key: column.key, href: @filters.sorted(@path, column.key),
-                                     link: LINK, class: "px-3 text-xs #{WIDTHS[column.key]}")
+        rows.chunk_while { |a, b| a.first == b.first }.each_with_index do |chunk, index|
+          name = chunk.first.first
+          continued = index.zero? && @pager_from > 1 && @ordered[@pager_from - 2].first == name
+          group(name, chunk.map(&:last), size: @sizes[name], continued:)
         end
       end
 
@@ -245,24 +165,6 @@ module Views
 
         @group == "state" ? ChorusUi::GROUP_LABELS.fetch(name, name) : name
       end
-    end
-
-    # The sidebar's arrow (core/ui's Views::FilterFold) at the top-left corner of what the block draws
-    module Folding
-      private
-
-      def folding(&)
-        return yield unless @fold
-
-        div(class: "relative") do
-          render Views::FilterFold.new(target: Sidebar::ID)
-          yield
-        end
-      end
-    end
-
-    class List
-      include Folding
     end
 
     # A row of the list: the cells, in SORT_COLUMNS' order; on a phone line one is the state, the id,
@@ -337,7 +239,7 @@ module Views
             render RubyUI::Table.new(class: "items-table table-fixed border-t border-border max-sm:block") do
               render RubyUI::TableHeader.new(class: "sr-only") { render(RubyUI::TableRow.new) { headers } }
               render(RubyUI::TableBody.new(class: "max-sm:block")) do
-                ChorusUi.ordered(recent, @sort).each { row(it) }
+                ChorusUi.ordered(recent, @filters.sort).each { row(it) }
               end
             end
           end
@@ -356,8 +258,6 @@ module Views
       include Parts
 
       DONE_SHOWN = 30
-
-      include Folding
 
       # params: not used: the board is not paged (its columns, Done the latest DONE_SHOWN); fold: List's
       def initialize(result:, filters:, path: "/items/board", column: nil, params: {}, fold: false) # rubocop:disable Lint/UnusedMethodArgument
@@ -418,6 +318,16 @@ module Views
               "and #{items.size - shown.size} more in the list"
             end
           end
+        end
+      end
+
+      # The sidebar's arrow (core/ui's Views::FilterFold) at the board's top-left corner
+      def folding(&)
+        return yield unless @fold
+
+        div(class: "relative") do
+          render Views::FilterFold.new(target: Sidebar::ID)
+          yield
         end
       end
 
