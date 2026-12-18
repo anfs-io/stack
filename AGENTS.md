@@ -4,6 +4,14 @@ The anfs-io definitions (one item each of the catalog, by kind: packages (ppm), 
 its conventions are in the `core` source (anfs-io/system): read its AGENTS.md for how packages,
 layering, hooks and declared software work.
 
+## Documentation
+
+How anfs works, for a person, is core's `docs/` (core AGENTS.md, "Documentation"); stack's own
+pieces (cim, the lab, chorus, the containers) are reached through its guides, which link to their
+READMEs here. A package's README stays its reference: a change that alters how something works
+updates the README, and core's `docs/` when a guide or page there describes it, or says why not.
+`docs/<category>.md` here is only what each category holds.
+
 ## Structure
 
 ```
