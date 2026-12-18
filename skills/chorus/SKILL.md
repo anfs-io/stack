@@ -43,6 +43,13 @@ project you are in; its check stops (or warns about) a change on a governed repo
   them on a branch (`git branch <name> <sha>`) first. When a sync would drop commits, stop and
   ask the person. `anfs src update` keeps them itself (it rebases only when that is clean) and
   ends with `<source>: N unpushed`: say those to the person.
+- **What you write down that is not work is a document** (a source declaring `chorus-format: 2.1`;
+  FORMAT.md 2.9), typed in its front matter. A review or an evaluation you did for an item is that
+  item's attachment: `chorus new item --attach research|review|findings <id> "<what it
+  concluded>"`, then the text under it; its `description` is the conclusion, one sentence. An ADR,
+  a standard, a guide or a note: `chorus new doc --type adr|standard|guide|note [--unit u] Title`
+  (an ADR numbered for you). `chorus docs` lists them, `chorus decisions` every decision, `chorus
+  show <path>` one with what refers to it. An accepted ADR is not edited: a new one supersedes it.
 - Run `chorus lint` after changing the source; fix what it flags.
 - A warn (the project's level) does not stop the change, but it is against how the project works:
   say so to the person.
@@ -50,6 +57,6 @@ project you are in; its check stops (or warns about) a change on a governed repo
 ## The method
 
 How the work is written down is the source's. Chorus's format is
-[FORMAT.md](../../packages/chorus/FORMAT.md) (format 2), the one source of its rules: read it before
-writing an item, a log or a decision. [references/method.md](references/method.md) is how a plan
+[FORMAT.md](../../packages/chorus/FORMAT.md) (format 2.1), the one source of its rules: read it before
+writing an item, a log, a decision or a document. [references/method.md](references/method.md) is how a plan
 is sized and handed over.

@@ -90,11 +90,14 @@ recommendations. State `draft`. Its body, in this order:
   - **Follow**: when X is worth watching, one line to add to the project's news item (anfs:
     anfs-pu32, "follow X: why, what to watch"); proposed, not written there.
   - **Sources**: every primary link read, with the date read.
-- When the research runs past about 80 lines, put it in an attachment
-  `items/<id>-<slug>.research.md` (no front matter; a heading naming the item, the date, the
-  sources and the baseline) and keep the item, at most about 130 lines, to the verdict, table,
-  ideas, recommendations and links.
-- `chorus units sync` (the unit's item list), then `chorus lint` clean; commit only your paths
+- When the research runs past about 80 lines, put it in a typed attachment: `chorus new item
+  --attach research <id> "<the verdict in one sentence>"` writes `items/<id>-<slug>.research.md`
+  with its front matter (`type: research`, `date`, the `description`: what it concluded, which the
+  ui lists); under it a heading naming the item, the sources and the baseline. Keep the item, at
+  most about 130 lines, to the verdict, table, ideas, recommendations and links. (A source still
+  in format 2, without `--attach`: the same file by hand, the same front matter.)
+- `chorus units sync` (the unit's item list), then `chorus lint` clean (`chorus show <id>` lists
+  the attachment under `documents`); commit only your paths
   (the item, its attachment, the unit) with `Chorus-Item: <id>`; never push.
 
 **Report to the caller in at most 12 lines**: the item id and path; the verdict; the table's
