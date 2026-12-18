@@ -421,7 +421,8 @@ When `CHORUS_UI_URL` is set (chorus's settings: the anfs ui's base URL on this m
 prints a record's page in the ui: `chorus new item`, `new doc` and `new item --attach` after the
 path, `chorus show <ref> --url` alone, and every `--json` of `list`, `show`, `docs`, `units list`
 and `new` as `url` (null when the setting is empty). The mapping, the ui plugin's routes
-(`ChorusUi::Paths`, ui/lib/docs.rb; the CLI's `_fmt_url`, format.sh: change them together):
+(ui/plugin.rb's `path` declarations, `item_path`, `unit_path`, `doc_path`; the CLI's `_fmt_url`,
+format.sh: change them together):
 
 | Record | Page |
 |---|---|

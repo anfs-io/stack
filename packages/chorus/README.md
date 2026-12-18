@@ -519,14 +519,16 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 
 ## Items in the ui (anfs-skck)
 
-`ui/` is a core/ui plugin (chorus 0.19 needs core/ui 0.15: its `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
+`ui/` is a core/ui plugin (chorus 0.20 needs core/ui 0.16: its `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
 verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
 "project list" "project show"`, writes `state promote set`; nothing else of chorus is reachable over
 the API). Its routes are the Roda conventions' (anfs-dev's `standards/roda-apps.md`): a unit and the
-documents are top-level resources of their own (the plugin's branches), every URL is built by
-`ChorusUi::Paths` and every route matches its constant (`ROUTE_ID`, `ROUTE_UNIT`, `ROUTE_DOC`).
+documents are top-level resources of their own (the plugin's branches), ids, units and documents'
+paths are Roda's named matchers (`:item_id`, `:unit`, `:doc_path`) and every URL one of Roda's
+paths (`item_path`, `unit_path`, `items_path`, `docs_path`, `decisions_path`, `doc_path`), both
+declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:id`.
 
 | Page | Path | What |
 |---|---|---|

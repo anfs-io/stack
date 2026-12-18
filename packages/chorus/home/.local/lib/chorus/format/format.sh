@@ -615,8 +615,8 @@ _fmt_in() { [[ " $2 " == *" $1 "* ]]; }
 
 # A record's page in the anfs ui into REPLY: item <id>, unit <unit>, or doc <path> (relative to
 # the source; an item's own file is its item's page, a unit's file its unit's). Empty when
-# CHORUS_UI_URL is. The routes are the ui plugin's (ui/lib/docs.rb, ChorusUi::Paths), the mapping
-# FORMAT.md 2.10's: change them together. ?repo= names the project (the plugin's choice of
+# CHORUS_UI_URL is. The routes are the ui plugin's (ui/plugin.rb's path declarations), the mapping
+# FORMAT.md 2.9.7's: change them together. ?repo= names the project (the plugin's choice of
 # project: a wsm repository id, <space>/<path>), when its source is one; an anfs source's alias is
 # not, and is left out (the ui's own choice then)
 _fmt_url() {
