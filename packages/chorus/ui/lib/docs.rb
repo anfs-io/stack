@@ -4,10 +4,36 @@ require "rack/utils"
 require "uri"
 
 module ChorusUi
-  # A path with its query (a filter's params): items_path(unit: "ui") is /items?unit=ui
+  # The project a request named (?repo=<id>), nil when it named none (anfs-mvlf2). Every link the
+  # plugin builds carries it (carry, in plugin.rb's path declarations; Filters and DocFilters keep it
+  # with the view): only a request that named its project has a next request that would choose
+  # another, the cookie and the first project being the same for a page and the links it opens.
+  def self.named(value)
+    value = Array(value).last.to_s
+    value if REPO.match?(value)
+  end
+
+  # path with the project: repo, else the one the request named when scope is the app answering a
+  # request (a view's paths, a route's); repo false, or outside a request (the plugin's paths), none
+  def self.carry(scope, path, repo = nil)
+    repo = named(repo.nil? ? requested(scope) : repo)
+    return path if repo.nil? || path.match?(/[?&]repo=/)
+
+    base, query = path.split("?", 2)
+    query ? "#{base}?repo=#{repo}&#{query}" : "#{base}?repo=#{repo}"
+  end
+
+  def self.requested(scope) = scope.respond_to?(:request) && scope.request&.params&.[]("repo")
+
+  # A path with its query (a filter's params): items_path(unit: "ui") is /items?unit=ui; the
+  # project (repo, a REPO) first and as it is written, so a link reads ?repo=rws/docs
   def self.with_query(path, query)
     pairs = query.flat_map { |key, values| Array(values).map { [key.to_s, it] } }
-    pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
+    repo, pairs = pairs.partition { |key, value| key == "repo" && named(value) }
+    path = carry(nil, path, repo.first.last) if repo.any?
+    return path if pairs.empty?
+
+    "#{path}#{path.include?("?") ? "&" : "?"}#{URI.encode_www_form(pairs)}"
   end
 
   # A document's path in the source, as a route's rest (several segments, .md): no .., no dot
@@ -29,13 +55,14 @@ module ChorusUi
                  Filter.new("unit", "Unit", "unit"), Filter.new("month", "Date", "date")].freeze
     QUERY_MAX = 200
 
-    attr_reader :rows, :declared, :selected, :query
+    attr_reader :rows, :declared, :selected, :query, :repo
 
     def initialize(rows, query_string, declared: DOCS)
       @rows = rows
       @declared = declared
       raw = self.class.parse(query_string)
       @query = Array(raw["q"]).last.to_s.strip[0, QUERY_MAX]
+      @repo = ChorusUi.named(raw["repo"]) # the project the page named, kept with the view
       @selected = pick(raw)
     end
 
@@ -69,9 +96,15 @@ module ChorusUi
     end
 
     # The query of this view as pairs, for a link (a pager's, a header's)
-    def pairs = selected.map { |key, value| [key, value] } + (query.empty? ? [] : [["q", query]])
+    def pairs = kept + selected.map { |key, value| [key, value] } + (query.empty? ? [] : [["q", query]])
 
-    def href(path) = pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
+    def href(path) = ChorusUi.with_query(path, pairs)
+
+    # Every filter and the search cleared; the project kept
+    def cleared(path) = ChorusUi.with_query(path, kept)
+
+    # What a link keeps whatever the filters: the project the page named
+    def kept = repo ? [["repo", repo]] : []
 
     private
 

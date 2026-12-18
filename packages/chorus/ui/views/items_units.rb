@@ -25,12 +25,12 @@ module Views
       end
 
       def view_template
-        render Views::Crumbs.new(trail: [["Work", nil], ["Items", "/items"], [@unit, nil]])
+        render Views::Crumbs.new(trail: [["Work", nil], ["Items", paths.items_path], [@unit, nil]])
         return failure(@record) unless @record&.ok?
 
         @rows = @record.rows
         turbo_frame(id: Views::Items::FilterBar::FRAME, target: "_top") do
-          article(class: "units-unit", data: { keys_back: "/items" }) do
+          article(class: "units-unit", data: { keys_back: paths.items_path }) do
             heading
             div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]") do
               div(class: "min-w-0") do
@@ -69,7 +69,7 @@ module Views
             a(href: paths.items_path(unit: @unit), class: "text-sm font-normal text-primary",
               data: { turbo_frame: "_top" }) { "All of them, filtered ›" }
           end
-          render Views::Items::List.new(result: @list, filters: @filters, path: paths.unit_path(@unit),
+          render Views::Items::List.new(result: @list, filters: @filters, path: paths.unit_path(@unit, repo: false),
                                         params: @params)
         end
       end

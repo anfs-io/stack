@@ -71,9 +71,10 @@ module Views
       def item_link(id, repo: nil) = a(href: item_href(id, repo)) { id }
 
       # An item's page, carrying the page it was opened from (@back: a list as it is, for the item's
-      # breadcrumb; Anfs::Back), none when that is the plain list
+      # breadcrumb; Anfs::Back), none when that is the plain list; repo: its project when not the
+      # page's (Waiting on you: every project's)
       def item_href(id, repo = nil)
-        Anfs::Back.link("#{paths.item_path(id)}#{"?repo=#{repo}" if repo}", @back, plain: "/items")
+        Anfs::Back.link(paths.item_path(id, repo:), @back, plain: paths.items_path)
       end
 
       def unit_link(unit) = a(href: paths.unit_path(unit)) { unit }
@@ -154,6 +155,8 @@ module Views
 
       TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"]].freeze
       FILTERED = ["/items", "/items/board"].freeze
+      # The tabs' paths (plugin.rb's), with the project when the page named one
+      TAB_PATHS = { "/items" => :items_path, "/items/board" => :board_path }.freeze
       HERE = { "List" => "/items", "Board" => "/items/board", "Waiting" => "/items/waiting" }.freeze
 
       # bar: the filter bar (List and Board), nil elsewhere; may_act: the viewer may write
@@ -190,10 +193,15 @@ module Views
 
       private
 
-      def here = HERE[@view.class.name.split("::").last].then { @filters && FILTERED.include?(it) ? tab(it) : it }
+      def here = tab(HERE[@view.class.name.split("::").last])
 
       # List and Board keep the filters between them
-      def tab(href) = @filters && FILTERED.include?(href) ? @filters.href(href) : href
+      def tab(href)
+        return href unless href
+        return @filters.href(href) if @filters && FILTERED.include?(href)
+
+        TAB_PATHS[href] ? paths.public_send(TAB_PATHS[href]) : href
+      end
 
       # Linear's: what can be done to the selection, shown once there is one (items_controller.js),
       # never on a touch screen (no keys there; a phone reads). The keys work while it is hidden.

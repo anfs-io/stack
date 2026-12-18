@@ -18,7 +18,7 @@ module Views
       end
 
       def view_template
-        render Views::Crumbs.new(trail: ChorusUi.trail(@back, @id || @result&.rows&.dig("id")))
+        render Views::Crumbs.new(trail: ChorusUi.trail(@back, @id || @result&.rows&.dig("id"), paths.items_path))
         return failure(@result) unless @result&.ok?
 
         @item = @result.rows
@@ -185,7 +185,7 @@ module Views
 
       def view_template
         @back = paths.unit_path(@unit) # an item's way back: the unit's page
-        render Views::Crumbs.new(trail: ChorusUi.trail(@crumb, "#{@unit}: features")) if @crumbs
+        render Views::Crumbs.new(trail: ChorusUi.trail(@crumb, "#{@unit}: features", paths.items_path)) if @crumbs
         return failure(@result) unless @result&.ok?
 
         rows = Array(@result.rows)

@@ -158,6 +158,30 @@ RSpec.describe "the Documents pages" do
     end
   end
 
+  # anfs-mvlf2: a page that named its project (?repo=) keeps it in every link, as the Items pages do
+  describe "a page that named its project" do
+    let(:named) { "repo=anfs-dev/docs" }
+
+    it "keeps it in the list's tabs, rows, filter form and Clear" do
+      get "/docs", repo: repo, type: "standard"
+
+      expect(body).to include(%(href="/docs?#{named}" aria-current="page"), %(href="/docs/decisions?#{named}"),
+                              %(data-href="/docs/standards/roda-apps.md?#{named}"),
+                              '<input type="hidden" name="repo" value="anfs-dev/docs">',
+                              %(<a href="/docs?#{named}" class="self-center text-sm"))
+    end
+
+    it "keeps it in the decisions' rows and a document's relations and breadcrumb" do
+      get "/docs/decisions", repo: repo
+      expect(body).to include(%(data-href="/units/catalog?#{named}#d1" data-kind="unit"))
+
+      get "/docs/standards/roda-apps.md", repo: repo
+      expect(body).to include(%(<a href="/units/toolkit-api?#{named}">toolkit-api</a>),
+                              %(<a href="/items/anfs-n5llj?#{named}">anfs-n5llj</a>),
+                              %(<a href="/docs?#{named}" class=))
+    end
+  end
+
   it "keeps the project setting for every page of the plugin" do
     get "/items/project", repo: repo, back: "/docs/decisions"
 

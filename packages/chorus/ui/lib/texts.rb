@@ -32,20 +32,21 @@ module ChorusUi
 
   # Where an item's (or a catalog's) breadcrumb goes back to: the page it was opened from, as it was
   # (?back=: a list, the board, Waiting on you, a unit's page, with their query), only an Items
-  # page of this site (Anfs::Back); else the list
+  # page of this site (Anfs::Back); else the list (fallback: items_path, with the project)
   BACK_PATHS = ["/items", "/items/board", "/items/waiting", %r{\A/units/#{UNIT_PATTERN}\z}].freeze
 
-  def back(value) = Anfs::Back.path(value, allowed: BACK_PATHS, fallback: "/items")
+  def back(value, fallback = "/items") = Anfs::Back.path(value, allowed: BACK_PATHS, fallback:)
 
   # The breadcrumb to here: Work (the place: no page of its own), Items (the page back goes to when
-  # it is the list, else the list and then that page, named), then this page: [[label, href]]
-  def trail(back, here)
+  # it is the list, else the list and then that page, named), then this page: [[label, href]]; list:
+  # the list's link (items_path, with the project)
+  def trail(back, here, list = "/items")
     path = back.split("?").first
     middle = case path
              when "/items" then [["Items", back]]
-             when "/items/board" then [["Items", "/items"], ["Board", back]]
-             when "/items/waiting" then [["Items", "/items"], ["Waiting on you", back]]
-             else [["Items", "/items"], [path.delete_prefix("/units/"), back]]
+             when "/items/board" then [["Items", list], ["Board", back]]
+             when "/items/waiting" then [["Items", list], ["Waiting on you", back]]
+             else [["Items", list], [path.delete_prefix("/units/"), back]]
              end
     [["Work", nil], *middle, [here.to_s, nil]]
   end

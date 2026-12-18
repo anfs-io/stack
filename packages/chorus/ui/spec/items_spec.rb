@@ -599,6 +599,77 @@ RSpec.describe "the Items plugin" do
     end
   end
 
+  # anfs-mvlf2: a page of a project the request named (?repo=) links to that project's pages; the
+  # cookie's or the first project's links name none (the next request chooses it anyway)
+  describe "another project's pages (?repo=)" do
+    let(:rws) { "rws/docs" }
+    let(:rws_item) do
+      fixture("show-anfs-skck.json").merge("id" => "rws-udlp", "unit" => "sites", "after" => ["rws-a1b2"],
+                                           "blocks" => ["rws-c3d4"])
+    end
+
+    def crumbs = body[%r{<nav aria-label="breadcrumb".*?</nav>}m]
+    def crumb_links = crumbs.scan(%r{<a href="([^"]*)"[^>]*>([^<]+)</a>})
+
+    before do
+      fixtures[%w[chorus project list]] += [fixture("project-list.json").first.merge("project" => "rws",
+                                                                                     "source_id" => rws)]
+      fixtures[%w[wsm repo list]] += [{ "repository" => rws, "dir" => "/home/me/spaces/rws/docs" }]
+      fixtures[["chorus", "show", "rws-udlp", "--repo", rws]] = rws_item
+      fixtures[["chorus", "list", "--repo", rws]] = fixture("list.json").first(3).map { it.merge("unit" => "sites") }
+      fixtures[["chorus", "show", "sites", "--repo", rws]] = fixtures[["chorus", "show", "crm", "--repo", repo]]
+      fixtures[["chorus", "features", "sites", "--repo", rws]] = []
+      fixtures[["chorus", "project", "show", "--repo", rws]] = fixture("project-show.json")
+    end
+
+    it "links an item's unit, Blocked by, Blocks and the breadcrumb to that project" do
+      get "/items/rws-udlp", repo: rws
+
+      expect(body).to include('<a href="/units/sites?repo=rws/docs">sites</a>',
+                              '<a href="/items/rws-a1b2?repo=rws/docs">rws-a1b2</a>',
+                              '<a href="/items/rws-c3d4?repo=rws/docs">rws-c3d4</a>',
+                              'data-keys-back="/items?repo=rws/docs"')
+      expect(crumb_links).to eq([["/items?repo=rws/docs", "Items"]])
+    end
+
+    it "keeps it on the way back, and in the unit's page, its list and its filters" do
+      get "/items/rws-udlp", repo: rws, back: "/units/sites?repo=rws/docs"
+      expect(crumb_links).to eq([["/items?repo=rws/docs", "Items"], ["/units/sites?repo=rws/docs", "sites"]])
+
+      get "/units/sites", repo: rws
+      expect(last_response).to be_ok
+      expect(reads).to include(["chorus", "show", "sites", "--repo", rws])
+      expect(crumb_links).to eq([["/items?repo=rws/docs", "Items"]])
+      expect(body).to include('href="/items?repo=rws/docs&unit=sites"',
+                              'data-href="/items/anfs-skck?repo=rws/docs&back=%2Funits%2Fsites%3Frepo%3Drws%2Fdocs"')
+    end
+
+    it "keeps it in the list's filter links, tabs, rows and the bar's form" do
+      get "/items", repo: rws, state: "ready"
+
+      back = "%2Fitems%3Frepo%3Drws%2Fdocs%26state%3Dready"
+      expect(body).to include('<input type="hidden" name="repo" value="rws/docs">',
+                              'href="/items/board?repo=rws/docs&state=ready"', 'href="/items?repo=rws/docs"',
+                              "data-href=\"/items/anfs-skck?repo=rws/docs&back=#{back}\"")
+      expect(body.scan(/data-href="([^"]+)"/).flatten).to all(include("repo=rws/docs"))
+    end
+
+    it "keeps the query when /items/units/:unit moves to /units/:unit" do
+      get "/items/units/sites", repo: rws
+
+      expect(last_response.status).to eq(301)
+      expect(last_response.location).to eq("/units/sites?repo=rws%2Fdocs")
+    end
+
+    it "leaves the links of a page that named no project as they were" do
+      get "/items/anfs-skck"
+
+      expect(body).to include('<a href="/units/toolkit-api">toolkit-api</a>')
+      expect(crumb_links).to eq([["/items", "Items"]])
+      expect(body).not_to include("repo=anfs-dev")
+    end
+  end
+
   describe "writes, PATCH /items/:id, only as jobs running chorus state or set" do
     it "sets a state" do
       write "/items/anfs-skck", { repo:, state: "done" }

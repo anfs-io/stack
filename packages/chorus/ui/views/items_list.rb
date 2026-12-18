@@ -28,6 +28,7 @@ module Views
 
       def view_template
         form(method: "get", action: @path, class: "items-filters mb-3", **form_data) do
+          input(type: "hidden", name: "repo", value: @filters.repo) if @filters.repo # the project the page named
           (@filters.negated & @filters.selected.keys).each { input(type: "hidden", name: "not", value: it) }
           input(type: "hidden", name: "group", value: @filters.group) if @filters.grouped?
           @filters.sort.pairs.each { |name, value| input(type: "hidden", name:, value:) }

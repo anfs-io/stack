@@ -581,7 +581,10 @@ in an editor, never here.
 The project is chorus's `--repo <wsm repository id>`: a setting per browser (the Project select, a
 cookie; `?repo=anfs-dev/docs` too), by default the first project chorus found (`project list`)
 whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
-page says which; the same setting for the Items, the units' and the documents' pages. Its specs
+page says which; the same setting for the Items, the units' and the documents' pages. A page that
+named its project (`?repo=`) keeps it in every link it has (the plugin's path declarations, and the
+filters, which keep it with the view), so another project's item opens that project's unit, list and
+documents; a page that named none links without it, the next page choosing the same project. Its specs
 (`items_spec.rb`, `docs_spec.rb`), with the ui's bundle and recorded `chorus`/`wsm` JSON
 (`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui`; the filter bar's JS:
 `node --test ui/spec/js`.

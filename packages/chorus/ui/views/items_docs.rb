@@ -7,7 +7,6 @@ module Views
   # every ADR and every unit's decision as one log, newest first) and a document's page
   # (/docs/<path>: chorus show <path>, its relations both ways beside its text).
   module Docs
-    TABS = [["Documents", "/docs"], ["Decisions", "/docs/decisions"]].freeze
     STATUS_TONES = { "proposed" => "warn", "draft" => "warn", "superseded" => "mute", "deprecated" => "mute",
                      "rejected" => "mute" }.freeze
     FRAME = "docs-page"
@@ -58,7 +57,7 @@ module Views
           turbo_frame(id: FRAME, target: "_top") do
             header(class: "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2") do
               h1(class: "sr-only") { "Documents" }
-              render Views::PageTabs.new(tabs: TABS, current: @here.split("?").first, label: "Documents")
+              render Views::PageTabs.new(tabs:, current: tabs.map(&:last).find { here?(it) }, label: "Documents")
               project_setting
             end
             next no_project unless @project
@@ -67,6 +66,13 @@ module Views
           end
         end
       end
+
+      private
+
+      # The two views (plugin.rb's paths: the project when the page named one)
+      def tabs = [["Documents", paths.docs_path], ["Decisions", paths.decisions_path]]
+
+      def here?(href) = href.split("?").first == @here.split("?").first
     end
 
     # The filters: a select per filter (its choices the rows'), the search, Apply (sent on change
@@ -81,6 +87,7 @@ module Views
       def view_template
         form(method: "get", action: @path, class: "docs-filters mb-3 flex flex-wrap items-end gap-2",
              data: { turbo_frame: FRAME, turbo_action: "advance" }) do
+          @filters.kept.each { |name, value| input(type: "hidden", name:, value:) } # the project
           @filters.declared.each { select_for(it) }
           label(class: "flex flex-col gap-1 text-xs text-muted-foreground") do
             span { "Search" }
@@ -90,7 +97,7 @@ module Views
                                      class: "h-8 w-56 max-sm:w-full pointer-coarse:h-11")
           end
           render RubyUI::Button.new(type: :submit, variant: :secondary, size: :sm) { "Apply" }
-          a(href: @path, class: "self-center text-sm", data: LINK) { "Clear" } if @filters.any?
+          a(href: @filters.cleared(@path), class: "self-center text-sm", data: LINK) { "Clear" } if @filters.any?
           span(class: "docs-count self-center text-xs text-muted-foreground tabular-nums") { count }
         end
       end
@@ -256,11 +263,11 @@ module Views
       end
 
       def view_template
-        render Views::Crumbs.new(trail: [["Work", nil], ["Documents", "/docs"], [title, nil]])
+        render Views::Crumbs.new(trail: [["Work", nil], ["Documents", paths.docs_path], [title, nil]])
         return failure(@result) unless @result&.ok?
 
         @doc = @result.rows
-        article(class: "docs-document", data: { keys_back: "/docs" }) do
+        article(class: "docs-document", data: { keys_back: paths.docs_path }) do
           heading
           div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]") do
             div(class: "min-w-0 max-w-3xl") { render Views::Markdown.new(body) }

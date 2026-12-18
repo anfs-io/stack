@@ -5,8 +5,8 @@
 # list|show --repo <wsm repository id> --json`; written only by `chorus state|set` as the ui's jobs,
 # through anfs rpc (chorus's package.yml meta.rpc says which verbs), and only by a viewer who may
 # act (the ui's may_act?: this machine, unless ANFS_UI_REMOTE_ACTIONS=1): elsewhere the pages read
-# only, and say so. The project is a setting per browser (a cookie, or ?repo=<id>), the first chorus
-# project wsm knows the source of by default. Waiting on you is every project's. A unit is its own
+# only, and say so. The project is a setting per browser (a cookie, or ?repo=<id>, which every link
+# of the page then carries), the first chorus project wsm knows the source of by default. Waiting on you is every project's. A unit is its own
 # top-level resource (/units/<unit>: its objective, its items, its feature catalog in build order,
 # its documents; anfs-n5llj), as the documents are (/docs, /docs/decisions, /docs/<path>: chorus
 # docs, decisions and show <path>, format 2.1; anfs-v19zc): the plugin's branches (core/ui's
@@ -35,19 +35,22 @@ Anfs::Plugin.define("items", label: "Items") do
   matcher :item_id, /(#{ChorusUi::ID_PATTERN})/
   matcher :unit, /(#{ChorusUi::UNIT_PATTERN})/
   matcher :doc_path, /(#{ChorusUi::DOC_PATTERN})/
-  path(:items) { |**query| ChorusUi.with_query("/items", query) }
-  path(:item) { |id| "/items/#{id}" }
-  path(:unit) { |unit| "/units/#{unit}" }
-  path(:docs) { |**query| ChorusUi.with_query("/docs", query) }
-  path(:decisions) { |**query| ChorusUi.with_query("/docs/decisions", query) }
-  path(:doc) { |path| "/docs/#{path}" }
+  # Every link carries the project the request named (?repo=; ChorusUi.carry, anfs-mvlf2): repo:
+  # names another, repo: false none (a list's own base path, to which its view adds the query)
+  path(:items) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items", query), repo) }
+  path(:board) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items/board", query), repo) }
+  path(:item) { |id, repo: nil| ChorusUi.carry(self, "/items/#{id}", repo) }
+  path(:unit) { |unit, repo: nil| ChorusUi.carry(self, "/units/#{unit}", repo) }
+  path(:docs) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/docs", query), repo) }
+  path(:decisions) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/docs/decisions", query), repo) }
+  path(:doc) { |path, repo: nil| ChorusUi.carry(self, "/docs/#{path}", repo) }
 
   # Home's first section: what waits on you, across every project, the longest waiting first (each
   # item's title: its ask is markdown, and on its page)
   attention "Waiting on you", "/items/waiting" do
     ChorusUi.waiting_everywhere(self).map do |project, item|
       Anfs::Plugin::Line.new(text: "#{item["id"]} #{item["title"]}",
-                             href: "#{paths.item_path(item["id"])}#{"?repo=#{project.repo}" if project}",
+                             href: paths.item_path(item["id"], repo: project&.repo),
                              note: ChorusUi.age(item["created"]))
     end
   end
@@ -84,11 +87,14 @@ Anfs::Plugin.define("items", label: "Items") do
                                                             at: r.params["at"].to_i, multi: projects.size > 1))
     end
     # A unit's catalog was its own page: the unit's page has it now
-    r.get("units", :unit) { |unit| r.redirect(unit_path(unit), 301) }
+    r.get("units", :unit) do |unit|
+      query = r.query_string.to_s
+      r.redirect(query.empty? ? unit_path(unit, repo: false) : "#{unit_path(unit, repo: false)}?#{query}", 301)
+    end
     r.is :item_id do |id|
       r.get do
         item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
-        page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"])))
+        page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"], items_path)))
       end
       # A change to it: the one write its params name (state=done, priority=2), as a job
       r.patch { plugin_act(ChorusUi::WRITES.find { typecast_params.nonempty_str(it) }, id) }

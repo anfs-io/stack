@@ -38,7 +38,7 @@ module ChorusUi
     NO_GROUP = "none"
     QUERY_MAX = 200
 
-    attr_reader :items, :selected, :negated, :query, :group, :per, :sort
+    attr_reader :items, :selected, :negated, :query, :group, :per, :sort, :repo
 
     # The view a query string asks for, over items (chorus list --json's rows)
     def self.parse(query_string, items)
@@ -115,8 +115,7 @@ module ChorusUi
 
     # Links: this view's path with the query string changed (order: [key, dir])
     def href(path, **)
-      pairs = self.pairs(**)
-      pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
+      ChorusUi.with_query(path, pairs(**))
     end
 
     def without(path, key) = href(path, selected: @selected.except(key))
@@ -154,7 +153,8 @@ module ChorusUi
   class Filters
     # This view's query as [name, value] pairs, any of it changed
     def pairs(selected: @selected, negated: @negated, query: @query, group: @group, order: [sort.key, sort.dir])
-      pairs = DECLARED.flat_map { |filter| Array(selected[filter.key]).map { [filter.key, it] } }
+      pairs = repo ? [["repo", repo]] : []
+      pairs += DECLARED.flat_map { |filter| Array(selected[filter.key]).map { [filter.key, it] } }
       pairs += (negated & selected.keys).map { ["not", it] }
       pairs + view(query, group, order)
     end
@@ -172,10 +172,11 @@ module ChorusUi
       @group = GROUPS.find { it == Array(raw["group"]).last } || NO_GROUP
       @sort = Anfs::Sort.new(SORT_COLUMNS, params: raw, default: SORT_DEFAULT)
       @per = self.class.per(raw)
+      @repo = ChorusUi.named(raw["repo"]) # the project the page named (anfs-mvlf2), kept with the view
     end
 
-    # What a link keeps besides the filters: the search, the grouping and the order when not the
-    # defaults, and per when not the default
+    # What a link keeps besides the filters: the project the page named (first), the search, the
+    # grouping and the order when not the defaults, and per when not the default
     def view(query, group, order)
       pairs = []
       pairs << ["q", query] unless query.empty?
