@@ -6,6 +6,9 @@
 #   site.json      the site's facts (cim_site_json), with the storage network's (storage.cidr),
 #                  the site's telemetry (telemetry: cim_telemetry_json) and the network entries'
 #                  VMs that run node_exporter (lan_agents: cim_lan_agents_json)
+#   entries.json   the pcm-dnsmasq kind's alone (its names): services.yml's and network.yml's
+#                  entries, and the VMs the network entries put on the LAN (cim_lan_hosts:
+#                  lan_hosts, [{name, address, entry}]); {"services": {}, "network": {}, ...}
 #   plan.json      what the last run found to do, {"lines": [[<sign>, <what>], ...], "notes":
 #                  [...]} (+ make, ~ change, - take away; a note for a person): the kind's
 #                  playbook writes it, a check run's (plan) and a real one's (apply)
@@ -32,10 +35,28 @@ cim_play_render() {
   cim_site_json | STORAGE="$(cim_yq .storage_cidr "$SITE_INV/group_vars/all.yml")" TELEMETRY="$(cim_telemetry_json)" \
     AGENTS="$(cim_lan_agents_json)" yq -p=json -o=json -I=2 '. + {"storage": {"cidr": strenv(STORAGE)},
       "telemetry": (strenv(TELEMETRY) | from_json), "lan_agents": (strenv(AGENTS) | from_json)}' > "$WD/site.json"
+  rm -f "$WD/entries.json"
+  [[ "$KIND" != pcm-dnsmasq ]] || cim_play_entries_json > "$WD/entries.json"
   FP="$( { cat "$WD/entry.json" "$WD/site.json"
+           [[ ! -f "$WD/entries.json" ]] || cat "$WD/entries.json"
            cim_cluster_members
            find "$(cim_kind_dir "$KIND")" -type f -not -path '*/tests/*' -not -path '*/__pycache__/*' -not -name '*.md' | sort | xargs cat
          } | sha256sum | cut -c1-16 )"
+}
+
+# What a kind that names the site's services and network entries reads (pcm-dnsmasq): both
+# layers' files, as JSON, and the VMs on the LAN they put there; {} for a layer with no file
+cim_play_entries_json() {
+  local svc="{}" net="{}" lan name address _mac entry rows=""
+  [[ ! -f "$(cim_layer_file services)" ]] || svc="$(yq -o=json -I=0 '. // {}' "$(cim_layer_file services)")"
+  [[ ! -f "$(cim_layer_file network)" ]] || net="$(yq -o=json -I=0 '. // {}' "$(cim_layer_file network)")"
+  while read -r name address _mac entry; do
+    [[ -n "$name" && "$address" != - ]] || continue
+    rows+="$(N="$name" A="$address" E="$entry" yq -n -o=json -I=0 '{"name": strenv(N), "address": strenv(A), "entry": strenv(E)}'),"
+  done < <(cim_lan_hosts)
+  lan="[${rows%,}]"
+  SVC="$svc" NET="$net" LAN="$lan" yq -n -o=json -I=2 '{"services": (strenv(SVC) | from_json),
+    "network": (strenv(NET) | from_json), "lan_hosts": (strenv(LAN) | from_json)}'
 }
 
 # Where a playbook kind keeps its entry's secrets (an API key, a certificate's pin): made 0700

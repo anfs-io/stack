@@ -5405,6 +5405,276 @@ YML
   [[ "$output" == *"has no pcm"* ]]
 }
 
+@test "pcm-dnsmasq: a playbook kind; plan, apply and verify through it; entries.json for it alone; destroy refused" {
+  telemetry_site
+  cat > "$SITES/sg/services.yml" <<'YML'
+dns: {kind: pcm-dnsmasq, host: node2, listen: 172.31.1.102, upstream: [172.31.1.1]}
+openbao: {kind: pcm-openbao, host: node2, names: [vault], snapshots: /mnt/nas/snapshots/openbao}
+YML
+  ok_record cluster cluster
+  printf '%s\n' '{"lines": [["~", "dnsmasq.d/cim.conf: 4 names in sg.rws.internal, forwarding to 172.31.1.1, on 172.31.1.102:53"]], "notes": []}' > "$BATS_TEST_TMPDIR/plan.json"
+  export STUB_PLAY_PLAN="$BATS_TEST_TMPDIR/plan.json"
+  run "$CIM" kinds
+  [[ "$output" == *$'pcm-dnsmasq\tpcm\'s dnsmasq on a host of the site, the site\'s DNS, its names from the inventory'* ]]
+  run "$CIM" service plan dns
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [[ "${PL[0]}" == "~ service dns"*"dnsmasq.d/cim.conf: 4 names"* ]]
+  grep -q "kinds/pcm-dnsmasq/playbook.yml" "$HOME/ansible-run"
+  # its run directory has the services and network entries; another kind's has none
+  local wd
+  wd="$(STATE_SG)/runs/services/dns"
+  [ "$(yq -p=json -r '.services.openbao.names[0] + " " + .services.dns.listen + " " + (.network | keys | length | tostring) + " " + (.lan_hosts | length | tostring)' "$wd/entries.json")" = "vault 172.31.1.102 0 0" ]
+  run "$CIM" service plan openbao
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$(STATE_SG)/runs/services/openbao/entries.json" ]
+  run "$CIM" service apply dns -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run "$CIM" service verify dns
+  [ "$status" -eq 0 ]
+  grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
+  # another service's edit is the dns entry's change (its names come from it)
+  run --separate-stderr "$CIM" service list
+  [[ "$output" == *$'dns\tok'* ]] || { echo "$output"; false; }
+  yq -i '.openbao.names = ["vault", "secrets"]' "$SITES/sg/services.yml"
+  run --separate-stderr "$CIM" service list
+  [[ "$output" == *$'dns\tchanged\tcim service plan dns'* ]] || { echo "$output"; false; }
+  run "$CIM" service destroy dns
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"service dns is a pcm-dnsmasq: cim does not destroy what it made"* ]]
+}
+
+# The pcm-dnsmasq kind's filters, plain Python: the site's names, in order, the first of a name
+# winning; and cim.conf
+dnsmasq_filter() {
+  python3 -B -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from dnsmasq_site import dnsmasq_records, dnsmasq_conf
+site, entries = json.loads(sys.argv[2]), json.loads(sys.argv[3])
+r = dnsmasq_records(site, entries)
+if sys.argv[4] == "conf":
+    print(dnsmasq_conf(r["records"], "10.40.0.2", ["10.40.0.1"], site["domain"]), end="")
+else:
+    for x in r["records"]: print(" ".join(x))
+    for n in r["notes"]: print("NOTE " + n)
+' "$CIM_LIB/kinds/pcm-dnsmasq/filter_plugins" "$1" "$2" "$3"
+}
+
+@test "pcm-dnsmasq's names: hosts, the VMs on the LAN, a router's shared address, services' listen, address and names; a second address noted; cim.conf" {
+  local site entries
+  site='{"domain": "lab.internal", "lan": {"cidr": "10.40.0.0/24", "dns": ["10.40.0.1"]}, "ip_blocks": {"routing": [40, 49]},
+         "hosts": {"node2": "10.40.0.1", "pve1": "10.40.0.11", "pve2": "10.40.0.12"}}'
+  entries='{"lan_hosts": [{"name": "router1", "address": "10.40.0.41", "entry": "network/router"}],
+            "network": {"router": {"kind": "router"}, "legs": {"kind": "something"}},
+            "services": {"dns": {"kind": "pcm-dnsmasq", "host": "node2", "listen": "10.40.0.2"},
+                         "telemetry": {"kind": "pcm-telemetry", "host": "node2"},
+                         "openbao": {"kind": "pcm-openbao", "host": "node2", "listen": "10.40.0.3", "names": ["node2", "vault", "bao.lab.internal", "x.example.com"]},
+                         "nas": {"kind": "truenas", "address": "10.40.0.20", "storage_address": "10.41.0.20"},
+                         "far": {"kind": "telemetry", "receiver": "bp1"}}}'
+  run dnsmasq_filter "$site" "$entries" records
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(paste -sd'|' <<< "$output")" = "node2.lab.internal 10.40.0.1 hosts.yml|pve1.lab.internal 10.40.0.11 hosts.yml|pve2.lab.internal 10.40.0.12 hosts.yml|router1.lab.internal 10.40.0.41 network network/router|router.lab.internal 10.40.0.40 network router (its shared address)|dns.lab.internal 10.40.0.2 service dns|nas.lab.internal 10.40.0.20 service nas|openbao.lab.internal 10.40.0.3 service openbao|vault.lab.internal 10.40.0.3 service openbao|bao.lab.internal 10.40.0.3 service openbao|telemetry.lab.internal 10.40.0.1 service telemetry|NOTE service openbao: node2.lab.internal -> 10.40.0.3 left out: node2.lab.internal already names 10.40.0.1 (hosts.yml)|NOTE service openbao: x.example.com -> 10.40.0.3 is not a name and an IPv4 address dnsmasq can serve: left out" ]
+  run dnsmasq_filter "$site" '{}' conf
+  [ "$status" -eq 0 ]
+  [ "$(grep -v '^#' <<< "$output" | paste -sd'|' -)" = "listen-address=10.40.0.2|bind-interfaces|no-resolv|no-hosts|domain-needed|domain=lab.internal|local=/lab.internal/|server=10.40.0.1|host-record=node2.lab.internal,10.40.0.1|host-record=pve1.lab.internal,10.40.0.11|host-record=pve2.lab.internal,10.40.0.12" ]
+}
+
+@test "pcm-dnsmasq's dnsq.py: who holds the port, named from /proc; A records asked of a server; no answer is null" {
+  local proc="$BATS_TEST_TMPDIR/proc" d="$BATS_TEST_TMPDIR/fake" i
+  mkdir -p "$proc/net" "$proc/1" "$proc/77" "$d"
+  {
+    echo '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops'
+    echo '  1: 0100280A:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 111 2 0000000000000000 0'
+    echo '  2: 0200280A:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000  '"$(id -u)"'        0 112 2 0000000000000000 0'
+    echo '  3: 0100007F:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 113 2 0000000000000000 0'
+  } > "$proc/net/udp"
+  {
+    echo '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
+    echo '  1: 00000000:0035 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 114 1 0000000000000000 100 0 0 10 0'
+    echo '  2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 115 1 0000000000000000 100 0 0 10 0'
+  } > "$proc/net/tcp"
+  printf 'Name:\tdnsmasq\nUmask:\t0022\nState:\tS\nUid:\t0\t0\t0\t0\n' > "$proc/1/status"
+  printf 'Name:\tsshd\nUid:\t0\t0\t0\t0\n' > "$proc/77/status"
+  run python3 -B "$CIM_LIB/kinds/pcm-dnsmasq/dnsq.py" holders 10.40.0.1 53 --proc "$proc"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -o=json -I0 '[.[] | [.proto, .address, .user, (.mine | tostring), (.processes | join(","))] | join(" ")]' <<< "$output")" = '["udp 10.40.0.1 root false dnsmasq,sshd","tcp 0.0.0.0 root false dnsmasq,sshd"]' ]
+  run python3 -B "$CIM_LIB/kinds/pcm-dnsmasq/dnsq.py" holders 10.40.0.2 53 --proc "$proc"
+  [ "$(yq -p=json -o=json -I0 '[.[] | .address + " " + (.mine | tostring)]' <<< "$output")" = '["10.40.0.2 true","0.0.0.0 false"]' ]
+  # query: the fake answers as a cim.conf says
+  printf 'local=/lab.internal/\nserver=10.40.0.1\nhost-record=pve1.lab.internal,10.40.0.11\n' > "$d/cim.conf"
+  python3 -B "$BATS_TEST_DIRNAME/fake-dnsmasq.py" "$d" "$d/cim.conf" >/dev/null 2>&1 3>&- &
+  FAKE_PID=$!
+  for i in $(seq 100); do [ -f "$d/port" ] && break; sleep 0.1; done
+  run python3 -B "$CIM_LIB/kinds/pcm-dnsmasq/dnsq.py" query 127.0.0.1 "$(cat "$d/port")" pve1.lab.internal nope.lab.internal deb.debian.org
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -o=json -I0 '.' <<< "$output")" = '{"pve1.lab.internal":{"rcode":0,"addresses":["10.40.0.11"]},"nope.lab.internal":{"rcode":3,"addresses":[]},"deb.debian.org":{"rcode":0,"addresses":["192.0.2.53"]}}' ]
+  touch "$d/down"
+  run python3 -B "$CIM_LIB/kinds/pcm-dnsmasq/dnsq.py" query 127.0.0.1 "$(cat "$d/port")" pve1.lab.internal
+  [ "$(yq -p=json -o=json -I0 '.' <<< "$output")" = '{"pve1.lab.internal":{"rcode":null,"addresses":[]}}' ]
+}
+
+# The pcm-dnsmasq kind's playbook, run by Ansible for real against this machine as the site host:
+# a fake pcm, systemctl and sysctl in the test's HOME, tests/fake-dnsmasq.py answering as the
+# cim.conf the play writes says. FAKE its directory, CONF that cim.conf, PORT the fake's, PLAY the
+# ansible-playbook command line, ENTRY the run directory
+pcm_dnsmasq_play() {
+  local venv cols ans i
+  test_venv
+  venv="$REPLY" cols="$TEST_COLLECTIONS"
+  [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
+  ans="$CIM_LIB/ansible"
+  FAKE="$BATS_TEST_TMPDIR/fake" ENTRY="$BATS_TEST_TMPDIR/entry"
+  CONF="${XDG_DATA_HOME:-$HOME/.local/share}/pcm/volumes/dnsmasq/dnsmasq.d/cim.conf"
+  mkdir -p "$FAKE/def" "$FAKE/sysctl.d" "$ENTRY" "$HOME/.local/bin" "$BATS_TEST_TMPDIR/linger" "$BATS_TEST_TMPDIR/secrets"
+  chmod 700 "$BATS_TEST_TMPDIR/secrets"
+  touch "$BATS_TEST_TMPDIR/linger/$(id -un)"
+  printf 'version: 0.3.0\n' > "$FAKE/def/container.yml"
+  echo 65535 > "$FAKE/port_start"
+  python3 -B "$BATS_TEST_DIRNAME/fake-dnsmasq.py" "$FAKE" "$CONF" >/dev/null 2>&1 3>&- &
+  FAKE_PID=$!
+  for i in $(seq 100); do [ -f "$FAKE/port" ] && break; sleep 0.1; done
+  [ -f "$FAKE/port" ] || { echo "the fake dnsmasq did not start"; false; }
+  PORT="$(cat "$FAKE/port")"
+  # pcm: path, ps --json (once up), up, down
+  cat > "$HOME/.local/bin/pcm" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/pcm-calls"
+case "\$1" in
+  path) echo "$FAKE/def" ;;
+  ps) if [ -f "$FAKE/up" ]; then echo '[{"service":"dnsmasq"}]'; else echo '[]'; fi ;;
+  up) touch "$FAKE/up" ;;
+  down) rm -f "$FAKE/up" ;;
+esac
+SH
+  cat > "$HOME/.local/bin/systemctl" <<SH
+#!/usr/bin/env bash
+case "\$2" in
+  is-enabled) if [ -f "$FAKE/restart-enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+  enable) touch "$FAKE/restart-enabled" ;;
+esac
+SH
+  # sysctl -p <file>: its value, running
+  cat > "$HOME/.local/bin/sysctl" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/sysctl-calls"
+sed -n 's/^net.ipv4.ip_unprivileged_port_start = //p' "\$2" > "$FAKE/port_start"
+SH
+  chmod +x "$HOME/.local/bin/pcm" "$HOME/.local/bin/systemctl" "$HOME/.local/bin/sysctl"
+  cat > "$BATS_TEST_TMPDIR/hosts.yml" <<YML
+all:
+  hosts:
+    node2: {target_ip: 127.0.0.1, os: debian, ansible_connection: local}
+    pve1: {target_ip: 10.40.0.11, os: proxmox}
+  children:
+    debian: {hosts: {node2: {}}}
+    proxmox: {hosts: {pve1: {}}}
+YML
+  printf '{"name": "dns", "kind": "pcm-dnsmasq", "host": "node2", "listen": "127.0.0.1", "port": %s}\n' "$PORT" > "$ENTRY/entry.json"
+  printf '%s\n' '{"name": "sg", "domain": "lab.internal", "lan": {"cidr": "10.40.0.0/24", "dns": ["10.40.0.1"]},
+    "ip_blocks": {"routing": [40, 49]}, "hosts": {"node2": "127.0.0.1", "pve1": "10.40.0.11"}}' > "$ENTRY/site.json"
+  printf '%s\n' '{"services": {"dns": {"kind": "pcm-dnsmasq", "host": "node2", "listen": "127.0.0.1"}, "nas": {"kind": "truenas", "address": "10.40.0.20"}},
+    "network": {"router": {"kind": "router"}}, "lan_hosts": [{"name": "router1", "address": "10.40.0.41", "entry": "network/router"}]}' > "$ENTRY/entries.json"
+  export ANSIBLE_CONFIG="$ans/ansible.cfg" ANSIBLE_COLLECTIONS_PATH="$cols" PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+  PLAY=("$venv/bin/ansible-playbook" -i "$BATS_TEST_TMPDIR/hosts.yml"
+    "$CIM_LIB/kinds/pcm-dnsmasq/playbook.yml" -e "entry_dir=$ENTRY" -e "secrets_dir=$BATS_TEST_TMPDIR/secrets"
+    -e "dns_linger_dir=$BATS_TEST_TMPDIR/linger" -e "ansible_python_interpreter=$venv/bin/python"
+    -e dns_privileged_below=65536 -e "unprivileged_ports_proc=$FAKE/port_start"
+    -e "unprivileged_ports_dropin=$FAKE/sysctl.d/60-cim-unprivileged-ports.conf"
+    -e "unprivileged_ports_sysctl=$HOME/.local/bin/sysctl" -e unprivileged_ports_become=false)
+}
+
+@test "pcm-dnsmasq's play runs: the sysctl, cim.conf, local.env, pcm up, the names answered; idempotent; a changed config restarts it; verify asks every name and an outside one" {
+  pcm_dnsmasq_play
+  local env="$HOME/.config/pcm/containers/dnsmasq/local.env" me
+  me="$(id -un)"
+  mkdir -p "${env%/*}" && printf 'MY_OWN=kept\n' > "$env"
+  # plan: what it would do, nothing done
+  run "${PLAY[@]}" --check --diff </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $me: dnsmasq starts at boot|~ $FAKE/sysctl.d/60-cim-unprivileged-ports.conf: net.ipv4.ip_unprivileged_port_start = $PORT (now 65535): rootless podman binds :$PORT|~ dnsmasq.d/cim.conf: 6 names in lab.internal, forwarding to 10.40.0.1, on 127.0.0.1:$PORT|~ local.env: DNSMASQ_DNS_PORT=$PORT|~ pcm up dnsmasq on node2: not running: cim.conf changed; its settings changed; its definition changed (none recorded -> 0.3.0)" ]
+  [ ! -e "$CONF" ] && [ "$(cat "$env")" = MY_OWN=kept ] && [ "$(cat "$FAKE/port_start")" = 65535 ]
+  ! grep -qx 'up dnsmasq' "$FAKE/pcm-calls"
+  # apply: the sysctl, the config, the settings (the person's line kept), pcm up, every name answered
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$FAKE/port_start")" = "$PORT" ] && grep -qx "net.ipv4.ip_unprivileged_port_start = $PORT" "$FAKE/sysctl.d/60-cim-unprivileged-ports.conf"
+  [ "$(grep -v '^#' "$CONF" | paste -sd'|' -)" = "listen-address=127.0.0.1|bind-interfaces|no-resolv|no-hosts|domain-needed|domain=lab.internal|local=/lab.internal/|server=10.40.0.1|host-record=node2.lab.internal,127.0.0.1|host-record=pve1.lab.internal,10.40.0.11|host-record=router1.lab.internal,10.40.0.41|host-record=router.lab.internal,10.40.0.40|host-record=dns.lab.internal,127.0.0.1|host-record=nas.lab.internal,10.40.0.20" ]
+  grep -qx 'MY_OWN=kept' "$env" && grep -qx "DNSMASQ_DNS_PORT=$PORT" "$env" && [ "$(file_mode "$env")" = 600 ]
+  grep -qx 'up dnsmasq' "$FAKE/pcm-calls" && ! grep -qx 'down dnsmasq' "$FAKE/pcm-calls" && [ -f "$FAKE/restart-enabled" ]
+  grep -qx 'nas.lab.internal' "$FAKE/calls"
+  [ "$(yq -p=json -r '.address + " " + (.port | tostring) + " " + .domain + " " + (.names | tostring)' "$ENTRY/outputs.json")" = "127.0.0.1 $PORT lab.internal 6" ]
+  # again: nothing to do
+  : > "$FAKE/pcm-calls" && : > "$FAKE/sysctl-calls"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ] || { cat "$ENTRY/plan.json"; false; }
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] && ! grep -q dnsmasq "$FAKE/pcm-calls" && [ ! -s "$FAKE/sysctl-calls" ]
+  # verify: every name and an outside one
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"node2 (127.0.0.1:$PORT): 6 names in lab.internal answered; deb.debian.org resolves (through 10.40.0.1)"* ]]
+  grep -qx 'deb.debian.org' "$FAKE/calls"
+  # another forwarder: cim.conf changes, so pcm down and up
+  printf '{"name": "dns", "kind": "pcm-dnsmasq", "host": "node2", "listen": "127.0.0.1", "port": %s, "upstream": ["10.40.0.9"]}\n' "$PORT" > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "~ dnsmasq.d/cim.conf: 6 names in lab.internal, forwarding to 10.40.0.9, on 127.0.0.1:$PORT|~ pcm down and up dnsmasq on node2: cim.conf changed" ]
+  : > "$FAKE/pcm-calls"
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep dnsmasq "$FAKE/pcm-calls" | paste -sd'|' -)" = "ps dnsmasq --json|down dnsmasq|up dnsmasq" ]
+  grep -qx 'server=10.40.0.9' "$CONF"
+  # a hand edit, an outside name that does not resolve, a server that does not answer: each said
+  sed -i '/^host-record=pve1/d; /^server=/d' "$CONF"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"dnsmasq.d/cim.conf: 6 names"*"pve1.lab.internal is not found (rcode 3) at 127.0.0.1, not 10.40.0.11"*"deb.debian.org does not resolve through 127.0.0.1 (rcode 5"* ]] || { echo "$FLAT"; false; }
+  touch "$FAKE/down"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"node2.lab.internal: no answer from 127.0.0.1:$PORT"* ]]
+}
+
+@test "pcm-dnsmasq's play refuses: no listen, listen not the host's, upstream itself, its port held by another process (named), an old dnsmasq" {
+  pcm_dnsmasq_play
+  printf '{"name": "dns", "kind": "pcm-dnsmasq", "host": "node2"}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"listen: (none) must be an address of the host's (required"* ]]
+  printf '{"name": "dns", "kind": "pcm-dnsmasq", "host": "node2", "listen": "10.40.0.1"}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"upstream: 10.40.0.1 IPv4 forwarders, never listen itself"* ]]
+  printf '{"name": "dns", "kind": "pcm-dnsmasq", "host": "node2", "listen": "192.0.2.77", "port": %s}\n' "$PORT" > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"listen: 192.0.2.77 is not an address of the host's"* ]]
+  # 127.0.0.1:PORT held by root's dnsmasq (a /proc of the test's)
+  mkdir -p "$FAKE/proc/net" "$FAKE/proc/1"
+  printf '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n  1: 0100007F:%04X 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 111 2 0000000000000000 0\n' "$PORT" > "$FAKE/proc/net/udp"
+  printf 'Name:\tdnsmasq\nUid:\t0\t0\t0\t0\n' > "$FAKE/proc/1/status"
+  printf '{"name": "dns", "kind": "pcm-dnsmasq", "host": "node2", "listen": "127.0.0.1", "port": %s}\n' "$PORT" > "$ENTRY/entry.json"
+  for mode in --check "" "-e cim_verify=true"; do
+    # shellcheck disable=SC2086 # mode is one argument or two, or none
+    run "${PLAY[@]}" -e "dns_proc=$FAKE/proc" $mode </dev/null
+    [ "$status" -ne 0 ]
+    flat
+    [[ "$FLAT" == *"127.0.0.1:$PORT/udp is held by another process: root (uid 0), running dnsmasq"*"listen on another address of the host's, or turn that one off"* ]] || { echo "$FLAT"; false; }
+  done
+  [ ! -e "$CONF" ] && ! grep -qx 'up dnsmasq' "$FAKE/pcm-calls"
+  printf 'version: 0.2.0\n' > "$FAKE/def/container.yml"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"pcm's dnsmasq is 0.2.0, and cim needs 0.3.0 or later"* ]]
+}
+
 @test "the cluster's telemetry tasks run: made through fake pvesh, the metric server once the collector answers, then no change; verify passes; a moved receiver set; none taken away" {
   local venv cols ans p1 p2 closed
   test_venv

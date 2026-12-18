@@ -1,0 +1,418 @@
+# pcm-dnsmasq: pcm's dnsmasq on a host of the site, the site's DNS, its names from the inventory
+#
+# A kind that is a playbook (cim's play.sh), run by cim service plan (--check), apply and verify
+# (cim_verify=true) with entry_dir (entry.json, site.json, and for this kind entries.json: the
+# services, the network entries and the VMs they put on the LAN) and secrets_dir (unused: no
+# secret). The entry, in services.yml:
+#
+#   dns:
+#     kind: pcm-dnsmasq
+#     host: node2                  # a host in hosts.yml (os debian) that runs pcm: the site host
+#     listen: 10.40.0.2            # required: the one address it answers on (an address of the host's)
+#     upstream: [10.40.0.1]        # its forwarders; default: the site's lan_dns, as it is now
+#     port: 53                     # the default
+#     lookup: deb.debian.org       # verify: a name outside the site that must resolve
+#
+# On the host, as the account cim reaches it as (the site's ansible user; the backplane: the
+# account cim runs as), with that account's pcm and its stack source (dnsmasq 0.3.0 or later):
+#   1. listen is an address of the host's, and nothing but this service holds its port there (nor
+#      every address's): another resolver on it (libvirt's dnsmasq on a pmm network's gateway) is
+#      refused, named, in plan, apply and verify
+#   2. lingering on for the account, and its podman-restart.service enabled: the service is
+#      `restart: always`, which that unit starts at boot
+#   3. net.ipv4.ip_unprivileged_port_start at or below port: rootless podman binds it (the hosts
+#      layer's roles/unprivileged_ports: a sysctl drop-in, loaded; never raised)
+#   4. $PCM_VOLUMES_HOME/dnsmasq/dnsmasq.d/cim.conf: bound to listen alone, no-resolv, a server=
+#      per upstream, domain= and local=/<site_domain>/, a host-record per name the inventory
+#      states (filter_plugins/dnsmasq_site.py says which and in what order)
+#   5. ~/.config/pcm/containers/dnsmasq/local.env (0600): DNSMASQ_DNS_PORT; a line of the person's
+#      is kept
+#   6. pcm up dnsmasq when it is not running; when it runs and cim.conf, local.env or the
+#      definition changed, pcm down then pcm up (dnsmasq reads its config at start alone)
+#   7. it answers: every name in cim.conf at listen:port, as declared (dnsq.py: the host's python3)
+# verify: the same looked at, every name answered with its address, and lookup resolves through it.
+
+- name: The entry
+  hosts: localhost
+  gather_facts: false
+  vars:
+    dns_entry: "{{ lookup('ansible.builtin.file', entry_dir ~ '/entry.json') | from_json }}"
+    dns_site: "{{ lookup('ansible.builtin.file', entry_dir ~ '/site.json') | from_json }}"
+    dns_entries: "{{ lookup('ansible.builtin.file', entry_dir ~ '/entries.json') | from_json }}"
+    dns_mode: "{{ 'verify' if (cim_verify | default(false) | bool) else ('plan' if ansible_check_mode else 'apply') }}"
+  tasks:
+    - name: The host is one of the site's Debian hosts
+      ansible.builtin.assert:
+        that:
+          - dns_entry.host | default('', true) | length > 0
+          - dns_entry.host in groups['all']
+          - hostvars[dns_entry.host].os | default('') == 'debian'
+        fail_msg: >-
+          {{ dns_entry.name }}: host: {{ dns_entry.host | default('(none)', true) }} is not a host in hosts.yml
+          with os debian (pcm runs there: the site host, node2 in the lab)
+        quiet: true
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        dns: >-
+          {%- set upstream = dns_entry.upstream if dns_entry.upstream is defined and dns_entry.upstream is not none
+                             else (dns_site.lan | default({})).dns | default([]) -%}
+          {%- set names = dns_site | dnsmasq_records(dns_entries) -%}
+          {{- {'entry': dns_entry, 'mode': dns_mode,
+               'listen': dns_entry.listen | default('', true) | string,
+               'port': dns_entry.port | default(53, true) | int,
+               'upstream': ([upstream] if upstream is string else upstream) | map('string') | list,
+               'domain': dns_site.domain | default('', true) | string,
+               'lookup': dns_entry.lookup | default('deb.debian.org', true) | string,
+               'records': names.records, 'notes': names.notes} -}}
+
+    - name: It listens on one IPv4 address, forwards to others, in a domain
+      ansible.builtin.assert:
+        that:
+          - dns.listen is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$') and dns.listen != '0.0.0.0'
+          - dns.port > 0 and dns.port < 65536
+          - dns.upstream | length > 0
+          - dns.upstream | select('match', '^([0-9]{1,3}\.){3}[0-9]{1,3}(#[0-9]+)?$') | list | length == dns.upstream | length
+          - dns.listen not in dns.upstream
+          - dns.domain | length > 0
+          - dns.records | length > 0
+        fail_msg: >-
+          {{ dns_entry.name }}: listen: {{ dns.listen or '(none)' }} must be an address of the host's (required; never
+          0.0.0.0), port 1-65535, upstream: {{ dns.upstream | join(', ') or '(none: the site has no lan_dns)' }} IPv4
+          forwarders, never listen itself (a loop: name them before lan_dns names this server), and the site a
+          site_domain and hosts with a target_ip (group_vars/all.yml, hosts.yml)
+        quiet: true
+
+    - name: The host
+      ansible.builtin.add_host:
+        name: "{{ dns_entry.host }}"
+        groups: cim_dnsmasq_host
+      changed_when: false
+
+- name: pcm's dnsmasq on the host
+  hosts: cim_dnsmasq_host
+  gather_facts: false
+  vars:
+    dns: "{{ hostvars['localhost'].dns }}"
+    dns_home: "{{ ansible_facts.env.HOME }}"
+    dns_config: "{{ ansible_facts.env.XDG_CONFIG_HOME | default(dns_home ~ '/.config', true) }}/pcm/containers/dnsmasq"
+    dns_volumes: "{{ ansible_facts.env.XDG_DATA_HOME | default(dns_home ~ '/.local/share', true) }}/pcm/volumes"
+    dns_conf_dir: "{{ dns_volumes }}/dnsmasq/dnsmasq.d"
+    dns_pcm: "{{ dns_home }}/.local/bin/pcm"
+    dns_path: "{{ dns_home }}/.local/bin:{{ dns_home }}/.local/share/mise/shims:{{ ansible_facts.env.PATH }}"
+    dns_look: "{{ dns.mode != 'apply' }}"
+    dns_conf: "{{ dns.records | dnsmasq_conf(dns.listen, dns.upstream, dns.domain) }}"
+    # what a test points elsewhere: /proc (who holds the port); the ports rootless podman binds only
+    # by the sysctl (below 1024)
+    dns_proc: /proc
+    dns_privileged_below: 1024
+  tasks:
+    - name: Its account and paths
+      ansible.builtin.setup:
+        gather_subset: [min]
+
+    - name: pcm, for this account
+      ansible.builtin.stat:
+        path: "{{ dns_pcm }}"
+        get_checksum: false
+      register: dns_pcm_stat
+
+    - name: pcm is installed for {{ ansible_facts.user_id }}
+      ansible.builtin.assert:
+        that: dns_pcm_stat.stat.exists
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ dns_pcm }}): install core's pcm
+          and add stack's source for that account (anfs src add stack), then plan again
+        quiet: true
+
+    - name: The dnsmasq definition
+      ansible.builtin.command:
+        argv: ["{{ dns_pcm }}", path, dnsmasq]
+      environment: {PATH: "{{ dns_path }}"}
+      register: dns_def
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Its version
+      ansible.builtin.slurp:
+        src: "{{ dns_def.stdout | trim }}/container.yml"
+      register: dns_def_manifest
+      failed_when: false
+      when: dns_def.rc == 0
+
+    - name: pcm has dnsmasq 0.3.0 or later (restart always)
+      ansible.builtin.assert:
+        that:
+          - dns_def.rc == 0
+          - dns_def_version is version('0.3.0', '>=')
+        fail_msg: >-
+          {{ inventory_hostname }}: pcm's dnsmasq {{ 'is not defined (stack/containers/dnsmasq: anfs src add stack)'
+          if dns_def.rc != 0 else 'is ' ~ dns_def_version ~ ', and cim needs 0.3.0 or later (anfs src update stack)' }}
+        quiet: true
+      vars:
+        dns_def_version: >-
+          {{ (((dns_def_manifest.content | default('') | b64decode | from_yaml) or {}).version | default('0', true)) | string }}
+
+    - name: The definition against the one last brought up (anfs-fmeta)
+      ansible.builtin.include_role:
+        name: pcm_definition
+      vars:
+        pcm_definition_name: dnsmasq
+        pcm_definition_dir: "{{ dns_def.stdout | trim }}"
+
+    # 1. the address, and who holds the port on it
+    - name: The host's IPv4 addresses
+      ansible.builtin.command:
+        argv: [ip, -4, -o, addr, show]
+      environment: {PATH: "{{ dns_path }}:/usr/sbin:/sbin"}
+      register: dns_addrs
+      changed_when: false
+      check_mode: false
+
+    - name: Who holds {{ dns.listen }}:{{ dns.port }}
+      ansible.builtin.script:
+        cmd: "{{ playbook_dir }}/dnsq.py holders {{ dns.listen }} {{ dns.port }} --proc {{ dns_proc }}"
+        executable: python3
+      register: dns_holders
+      changed_when: false
+      check_mode: false
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        dns_others: "{{ dns_holders.stdout | from_json | rejectattr('mine') | list }}"
+
+    - name: listen is the host's, and its port is free for this service
+      ansible.builtin.assert:
+        that:
+          - dns_addrs.stdout is search('\sinet ' ~ (dns.listen | regex_escape) ~ '/')
+          - dns_others | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}:
+          {%- if dns_addrs.stdout is not search('\sinet ' ~ (dns.listen | regex_escape) ~ '/') %}
+          listen: {{ dns.listen }} is not an address of the host's (ip -4 addr);
+          {%- endif %}
+          {%- for h in dns_others %}
+          {{ h.address }}:{{ dns.port }}/{{ h.proto }} is held by another process: {{ h.user }} (uid {{ h.uid }}),
+          running {{ h.processes | join(', ') or 'nothing it can see' }};
+          {%- endfor %}
+          {%- if dns_others | length > 0 %}
+          another resolver answers there (libvirt's dnsmasq on a pmm network's gateway, systemd-resolved,
+          a bind9): listen on another address of the host's, or turn that one off (pcm-dnsmasq's README,
+          "When the address is taken")
+          {%- endif %}
+        quiet: true
+
+    # 2. the containers outlive the account's sessions, and start at boot
+    - name: Lingering for {{ ansible_facts.user_id }}
+      ansible.builtin.stat:
+        path: "{{ dns_linger_dir | default('/var/lib/systemd/linger') }}/{{ ansible_facts.user_id }}"
+        get_checksum: false
+      register: dns_linger
+
+    - name: Its containers outlive its sessions (loginctl enable-linger)
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ ansible_facts.user_id }}"]
+      become: true
+      when: not dns_linger.stat.exists and dns.mode == 'apply'
+
+    - name: podman-restart.service, the account's (starts its `restart always` containers at boot)
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-enabled, podman-restart.service]
+      environment: {PATH: "{{ dns_path }}", XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"}
+      register: dns_restart
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Enable it
+      ansible.builtin.command:
+        argv: [systemctl, --user, enable, podman-restart.service]
+      environment: {PATH: "{{ dns_path }}", XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"}
+      when: dns_restart.stdout | trim != 'enabled' and dns.mode == 'apply'
+
+    # 3. rootless podman binds the port (the hosts layer's role)
+    - name: Rootless containers bind port {{ dns.port }}
+      ansible.builtin.include_role:
+        name: unprivileged_ports
+      vars:
+        unprivileged_ports_start: "{{ dns.port }}"
+        unprivileged_ports_apply: "{{ dns.mode == 'apply' }}"
+      when: dns.port < dns_privileged_below | int
+
+    # 4. and 5. its config and settings
+    - name: The config directory
+      ansible.builtin.file:
+        path: "{{ dns_conf_dir }}"
+        state: directory
+        mode: "0755"
+      check_mode: "{{ dns_look }}"
+
+    - name: dnsmasq.d/cim.conf, the site's names
+      ansible.builtin.copy:
+        dest: "{{ dns_conf_dir }}/cim.conf"
+        content: "{{ dns_conf }}"
+        mode: "0644"
+      register: dns_conf_set
+      check_mode: "{{ dns_look }}"
+
+    - name: The settings' directory
+      ansible.builtin.file:
+        path: "{{ dns_config }}"
+        state: directory
+        mode: "0700"
+      check_mode: "{{ dns_look }}"
+
+    - name: local.env, the site's settings
+      ansible.builtin.lineinfile:
+        path: "{{ dns_config }}/local.env"
+        regexp: "^DNSMASQ_DNS_PORT="
+        line: "DNSMASQ_DNS_PORT={{ dns.port }}"
+        create: true
+        mode: "0600"
+      register: dns_env_set
+      check_mode: "{{ dns_look }}"
+
+    # 6. up, or down and up
+    - name: What runs
+      ansible.builtin.command:
+        argv: ["{{ dns_pcm }}", ps, dnsmasq, --json]
+      environment: {PATH: "{{ dns_path }}"}
+      register: dns_ps
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Note it
+      ansible.builtin.set_fact:
+        dns_running: >-
+          {{ dns_ps.rc == 0 and 'dnsmasq' in ((dns_ps.stdout | default('[]', true) | from_json) | map(attribute='service') | list) }}
+        dns_why: >-
+          {{ (['cim.conf changed'] if dns_conf_set is changed else [])
+             + (['its settings changed'] if dns_env_set is changed else [])
+             + ([pcm_definition.what] if pcm_definition.changed else []) }}
+
+    - name: pcm down dnsmasq (it reads its config at start alone)
+      ansible.builtin.command:
+        argv: ["{{ dns_pcm }}", down, dnsmasq]
+      environment: {PATH: "{{ dns_path }}"}
+      when: dns.mode == 'apply' and dns_running and dns_why | length > 0
+
+    - name: pcm up dnsmasq
+      ansible.builtin.command:
+        argv: ["{{ dns_pcm }}", up, dnsmasq]
+      environment: {PATH: "{{ dns_path }}"}
+      when: dns.mode == 'apply' and (not dns_running or dns_why | length > 0)
+
+    - name: What was brought up, recorded
+      ansible.builtin.include_role:
+        name: pcm_definition
+        tasks_from: record
+      vars:
+        pcm_definition_name: dnsmasq
+      when: dns.mode == 'apply'
+
+    # 7. it answers
+    - name: It answers for the site's names (and, verify, one outside it)
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/dnsq.py query {{ dns.listen }} {{ dns.port }}
+          {{ ((dns.records | map(attribute=0) | list) + ([dns.lookup] if dns.mode == 'verify' else [])) | join(' ') }}
+        executable: python3
+      register: dns_answers
+      until: >-
+        dns.mode != 'apply' or (dns_answers.stdout | default('{}', true) | from_json).values()
+        | selectattr('rcode', 'equalto', 0) | list | length > 0
+      retries: "{{ 15 if dns.mode == 'apply' else 1 }}"
+      delay: 2
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: What it found to do
+      ansible.builtin.set_fact:
+        dns_lines: >-
+          {%- set l = [] -%}
+          {%- if not dns_linger.stat.exists -%}
+          {%- set _ = l.append(['+', 'loginctl enable-linger ' ~ ansible_facts.user_id ~ ' on ' ~ inventory_hostname ~ ': its containers outlive its sessions']) -%}
+          {%- endif -%}
+          {%- if dns_restart.stdout | trim != 'enabled' -%}
+          {%- set _ = l.append(['+', 'podman-restart.service enabled for ' ~ ansible_facts.user_id ~ ': dnsmasq starts at boot']) -%}
+          {%- endif -%}
+          {%- if dns.port < dns_privileged_below | int and unprivileged_ports.line | default('') -%}
+          {%- set _ = l.append(['~', unprivileged_ports.line ~ ': rootless podman binds :' ~ dns.port]) -%}
+          {%- endif -%}
+          {%- if dns_conf_set is changed -%}
+          {%- set _ = l.append(['~', 'dnsmasq.d/cim.conf: ' ~ dns.records | length ~ ' names in ' ~ dns.domain ~ ', forwarding to '
+                                     ~ dns.upstream | join(', ') ~ ', on ' ~ dns.listen ~ ':' ~ dns.port]) -%}
+          {%- endif -%}
+          {%- if dns_env_set is changed -%}
+          {%- set _ = l.append(['~', 'local.env: DNSMASQ_DNS_PORT=' ~ dns.port]) -%}
+          {%- endif -%}
+          {%- if not dns_running -%}
+          {%- set _ = l.append(['~', 'pcm up dnsmasq on ' ~ inventory_hostname ~ ': not running' ~ ((': ' ~ dns_why | join('; ')) if dns_why else '')]) -%}
+          {%- elif dns_why -%}
+          {%- set _ = l.append(['~', 'pcm down and up dnsmasq on ' ~ inventory_hostname ~ ': ' ~ dns_why | join('; ')]) -%}
+          {%- endif -%}
+          {{- l -}}
+        dns_problems: >-
+          {%- set p = [] -%}
+          {%- set got = dns_answers.stdout | default('{}', true) | from_json -%}
+          {%- for r in dns.records -%}
+          {%- set a = got[r[0]] | default({'rcode': none, 'addresses': []}) -%}
+          {%- if a.rcode is none -%}
+          {%- set _ = p.append(r[0] ~ ': no answer from ' ~ dns.listen ~ ':' ~ dns.port) -%}
+          {%- elif r[1] not in a.addresses -%}
+          {%- set _ = p.append(r[0] ~ ' is ' ~ (a.addresses | join(', ') or 'not found (rcode ' ~ a.rcode ~ ')') ~ ' at ' ~ dns.listen ~ ', not ' ~ r[1]) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- if dns.mode == 'verify' -%}
+          {%- set a = got[dns.lookup] | default({'rcode': none, 'addresses': []}) -%}
+          {%- if a.addresses | length == 0 -%}
+          {%- set _ = p.append(dns.lookup ~ ' does not resolve through ' ~ dns.listen ~ ' (rcode ' ~ (a.rcode if a.rcode is not none else 'none: no answer') ~ '; its upstream ' ~ dns.upstream | join(', ') ~ ')') -%}
+          {%- endif -%}
+          {%- endif -%}
+          {{- p -}}
+
+    - name: pcm's dnsmasq as declared, answering for every name and an outside one
+      ansible.builtin.assert:
+        that: (dns_lines + dns_problems) | length == 0
+        fail_msg: "{{ ((dns_lines | map(attribute=1) | list) + dns_problems) | join('; ') }}"
+        success_msg: >-
+          {{ inventory_hostname }} ({{ dns.listen }}:{{ dns.port }}): {{ dns.records | length }} names in {{ dns.domain }}
+          answered; {{ dns.lookup }} resolves (through {{ dns.upstream | join(', ') }})
+      when: dns.mode == 'verify'
+
+    - name: It answers (apply)
+      ansible.builtin.assert:
+        that: dns_problems | length == 0
+        fail_msg: "{{ dns_problems | join('; ') }}"
+        quiet: true
+      when: dns.mode == 'apply'
+
+- name: What was found, for cim
+  hosts: localhost
+  gather_facts: false
+  vars:
+    dns_on: "{{ hostvars[dns.entry.host] }}"
+  tasks:
+    - name: The plan (plan.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/plan.json"
+        content: >-
+          {{ {'lines': dns_on.dns_lines,
+              'notes': dns.notes + ([] if dns_on.dns_lines | length > 0 else dns_on.dns_problems)} | to_nice_json }}
+        mode: "0644"
+      check_mode: false
+      changed_when: false
+      when: dns.mode == 'plan'
+
+    - name: What it publishes (outputs.json)
+      ansible.builtin.copy:
+        dest: "{{ entry_dir }}/outputs.json"
+        content: >-
+          {{ {'host': dns.entry.host, 'address': dns.listen, 'port': dns.port, 'domain': dns.domain,
+              'upstream': dns.upstream, 'names': dns.records | length} | to_nice_json }}
+        mode: "0644"
+      changed_when: false
+      when: dns.mode == 'apply'

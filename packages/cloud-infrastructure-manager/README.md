@@ -25,7 +25,7 @@ unless `CIM_SSH_PRIVATE_KEY`), so the site's repo never holds a private key.
 | `inventory/hosts.yml`, `group_vars/` | the metal, and the site's facts (the IP plan) | `hosts` (`cim host`) |
 | `cluster.yml` | its name, members, corosync links (the site's networks), qdevice, the guests' replication and HA | `cluster` (`cim cluster`) |
 | `network.yml` | one entry per top-level key, naming its kind (`router: {kind: router, ...}`) | `network` (`cim network`) |
-| `services.yml` | the same, for the services (`telemetry: {kind: pcm-telemetry, host: node2}`, `openbao: {kind: pcm-openbao, ...}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
+| `services.yml` | the same, for the services (`telemetry: {kind: pcm-telemetry, host: node2}`, `openbao: {kind: pcm-openbao, ...}`, `dns: {kind: pcm-dnsmasq, ...}`, `nas: {kind: truenas, ...}`) | `services` (`cim service`) |
 | `ssh/authorized_keys` | the public keys the site's hosts allow | |
 
 **The IP plan** is `ip_blocks` in `inventory/group_vars/all.yml`: per role, the LAN's last
@@ -86,6 +86,19 @@ host that is a site resolver are left, and said. `cim host plan` names the tasks
 `cim host verify` checks the resolvers named and a lookup of deb.debian.org. apt's refresh
 (roles/apt_refresh) fails when it fails: `apt update failed: <its first error>`, or no lists
 (Proxmox's enterprise repository aside).
+
+**The site's DNS server** (0.13.0) can be cim's too: a `pcm-dnsmasq` entry in services.yml
+(`dns: {kind: pcm-dnsmasq, host: node2, listen: <address>, upstream: [..]}`), pcm's dnsmasq on the
+site host, bound to `listen` alone, a name in `site_domain` per host in hosts.yml, per VM a network
+entry put on the LAN, per router (its shared address) and per service with an address of its own
+(its entry name and `names:`), the rest forwarded to `upstream` (default: `lan_dns` as it is). Its
+apply declares `net.ipv4.ip_unprivileged_port_start` through the hosts layer's
+roles/unprivileged_ports (a sysctl drop-in) so rootless podman binds 53, and refuses an address
+whose port another resolver holds (libvirt's dnsmasq on a pmm network's gateway), naming it.
+`lan_dns` is not changed for it: once `cim service verify dns` passes, with `upstream:` set
+explicitly (else it would forward to itself), point the site at it, `lan_dns: [<listen>]` in
+group_vars/all.yml, then `cim host plan` and `cim host apply` (and `cim network apply <router>` for
+a router with `dnsmasq: true`, which forwards its legs to `lan.dns`). `kinds/pcm-dnsmasq/README.md`.
 
 **A Debian host's NFS mounts** are declared in hosts.yml, each mount point naming a share of a
 truenas entry (`nfs_mounts: {/mnt/nas/snapshots: nas/snapshots}`; or `<server>:/<export>`). cim
@@ -169,7 +182,7 @@ What each layer runs:
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests', the telemetry's and cim's API token's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key), and cim's API token authenticates |
 | network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
-| a kind that is a playbook (truenas, pcm-telemetry, pcm-openbao) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
+| a kind that is a playbook (truenas, pcm-telemetry, pcm-openbao, pcm-dnsmasq) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
 member at a time, in `members:` order (the backup before the master), then the rest. Each step is
@@ -343,5 +356,6 @@ A temp HOME with a link to anfs's libraries (`ANFS_TEST_LIB`, else `~/.local/lib
 agents in the test's `CIM_RUNTIME_DIR` (the live one is refused under bats), stand-ins for ssh,
 ansible-playbook, OpenTofu (through a mise stand-in), pikvm and sudo. The Ansible syntax checks
 and the plays run for real (the pcm-telemetry kind against a fake pcm and `tests/fake-telemetry.py`,
+the pcm-dnsmasq kind against a fake pcm and `tests/fake-dnsmasq.py`,
 the cluster's telemetry against `tests/fake-pvesh.py`, cim's API token against `tests/fake-pveum.py`) use `CIM_TEST_VENV` (and
 `CIM_TEST_COLLECTIONS`), else `~/.local/share/cim/venv`, when there is one; they run on a Mac too.

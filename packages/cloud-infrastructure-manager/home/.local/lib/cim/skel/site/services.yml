@@ -20,6 +20,12 @@
 #     snapshots: /mnt/nas/snapshots/openbao   # on the host's NFS mount of the NAS's snapshots share
 #                                 # (hosts.yml: node2's nfs_mounts: {/mnt/nas/snapshots: nas/snapshots})
 #
+#   dns:                          # pcm's dnsmasq on the site host (kinds/pcm-dnsmasq/README.md):
+#     kind: pcm-dnsmasq           # the site's DNS, a name per host and service in site_domain
+#     host: node2
+#     listen: 10.40.0.2           # required: the one address it answers on
+#     upstream: [10.40.0.1]       # its forwarders (default: lan_dns as it is); then lan_dns: [10.40.0.2]
+#
 #   nas:                          # a TrueNAS, adopted through its API (kinds/truenas/README.md)
 #     kind: truenas
 #     address: 10.40.0.20

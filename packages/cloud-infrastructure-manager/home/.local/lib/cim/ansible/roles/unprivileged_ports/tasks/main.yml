@@ -1,0 +1,54 @@
+# The running value, against what is wanted; the drop-in written and loaded when either differs
+- name: The running net.ipv4.ip_unprivileged_port_start
+  ansible.builtin.slurp:
+    src: "{{ unprivileged_ports_proc }}"
+  register: unprivileged_ports_now
+
+- name: cim's drop-in
+  ansible.builtin.slurp:
+    src: "{{ unprivileged_ports_dropin }}"
+  register: unprivileged_ports_was
+  failed_when: false
+
+- name: Against what is wanted
+  ansible.builtin.set_fact:
+    unprivileged_ports: >-
+      {%- set now = unprivileged_ports_now.content | b64decode | trim | int -%}
+      {%- set want = [now, unprivileged_ports_start | int] | min -%}
+      {%- set content = '# cim (roles/unprivileged_ports): rootless containers bind ports from ' ~ want ~ ' (pcm services)\nnet.ipv4.ip_unprivileged_port_start = ' ~ want ~ '\n' -%}
+      {%- set file_ok = (unprivileged_ports_was.content | default('') | b64decode) == content -%}
+      {{- {'now': now, 'want': want, 'content': content, 'file_ok': file_ok,
+           'changed': now > want or not file_ok,
+           'line': ('' if now <= want and file_ok
+                    else unprivileged_ports_dropin ~ ': net.ipv4.ip_unprivileged_port_start = ' ~ want
+                         ~ ((' (now ' ~ now ~ ')') if now > want else ''))} -}}
+
+- name: The drop-in
+  ansible.builtin.copy:
+    dest: "{{ unprivileged_ports_dropin }}"
+    content: "{{ unprivileged_ports.content }}"
+    mode: "0644"
+  become: "{{ unprivileged_ports_become | bool }}"
+  when: unprivileged_ports_apply | bool and not unprivileged_ports.file_ok
+
+- name: Loaded (sysctl -p)
+  ansible.builtin.command:
+    argv: ["{{ unprivileged_ports_sysctl }}", -p, "{{ unprivileged_ports_dropin }}"]
+  become: "{{ unprivileged_ports_become | bool }}"
+  when: unprivileged_ports_apply | bool and unprivileged_ports.now > unprivileged_ports.want
+
+- name: The running value, again
+  ansible.builtin.slurp:
+    src: "{{ unprivileged_ports_proc }}"
+  register: unprivileged_ports_after
+  when: unprivileged_ports_apply | bool and unprivileged_ports.changed
+
+- name: It took
+  ansible.builtin.assert:
+    that: unprivileged_ports_after.content | b64decode | trim | int <= unprivileged_ports.want
+    fail_msg: >-
+      {{ inventory_hostname }}: net.ipv4.ip_unprivileged_port_start is
+      {{ unprivileged_ports_after.content | b64decode | trim }} after {{ unprivileged_ports_sysctl }} -p
+      {{ unprivileged_ports_dropin }}, not {{ unprivileged_ports.want }}
+    quiet: true
+  when: unprivileged_ports_apply | bool and unprivileged_ports.changed

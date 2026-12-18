@@ -3,8 +3,9 @@
 #
 # pcm service, run by cim on the site's backplane. cim writes the config into
 # ${PCM_VOLUMES_HOME}/dnsmasq/dnsmasq.d (host records from the inventory, forwarders,
-# proxy-DHCP settings) and restarts this service when it changes. TFTP for PXE is served
-# by the netboot service.
+# proxy-DHCP settings) and restarts this service when it changes (cim's pcm-dnsmasq kind).
+# TFTP for PXE is served by the netboot service. restart: always, so the account's
+# podman-restart.service brings the site's DNS back at boot (it starts only `always`).
 #
 # DNS is off unless DNSMASQ_DNS_PORT is set (53 for a site resolver). DHCP needs the
 # host's network (broadcasts) and ports 67/udp and 4011/udp. Under rootless podman, binding
@@ -19,7 +20,7 @@ x-pcm:
 services:
   dnsmasq:
     image: ${DNSMASQ_IMAGE}:${DNSMASQ_TAG}
-    restart: unless-stopped
+    restart: always
     network_mode: host
     cap_add:
       - NET_ADMIN

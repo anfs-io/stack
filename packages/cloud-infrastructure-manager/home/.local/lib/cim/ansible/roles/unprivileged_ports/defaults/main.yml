@@ -1,0 +1,17 @@
+# unprivileged_ports: the hosts layer's declaration that an account's rootless containers may bind
+# a port below 1024 (net.ipv4.ip_unprivileged_port_start): a sysctl drop-in, cim's, applied when
+# the running value is above it; idempotent. A kind that needs one includes it (pcm-dnsmasq: 53).
+# Its interface:
+#   unprivileged_ports_start   the lowest port an account must bind (53); the drop-in sets it, or
+#                              the running value when that is lower already (never raised)
+#   unprivileged_ports_apply   false: look alone (a check run, verify); true: write and load it
+# It sets unprivileged_ports on the host: {now, want, file_ok, changed, line} (line: what a plan
+# says, '' when nothing).
+unprivileged_ports_start: 1024
+unprivileged_ports_apply: false
+
+# The files and the command, here so a test can point them elsewhere (and run without sudo)
+unprivileged_ports_proc: /proc/sys/net/ipv4/ip_unprivileged_port_start
+unprivileged_ports_dropin: /etc/sysctl.d/60-cim-unprivileged-ports.conf
+unprivileged_ports_sysctl: sysctl
+unprivileged_ports_become: true
