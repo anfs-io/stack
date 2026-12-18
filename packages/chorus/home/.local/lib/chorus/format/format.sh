@@ -547,11 +547,13 @@ _fmt_trailer_key() {
 # The project's settings beyond what it governs (FORMAT.md 2.6), from the source's chorus.yml:
 # CFG_PLANNED (the repos to come, space-separated), CFG_PRIO[0-4] (what each priority means),
 # CFG_ADR_DIR CFG_ADR_PATTERN (the decision records' directory and file-name glob; "" the
-# default), CFG_ERR (what is wrong in them: RS-joined lines "<key> <why>")
+# default: docs.adr, else its alias adr), CFG_STD_DIR (docs.standard.dir), CFG_TYPES (docs.types:
+# the project's own document types), CFG_STATUS[type] (docs.status: its words for a type),
+# CFG_HOME[type] (docs.<type>.dir: a home for a project's own type), CFG_ERR (what is wrong in them: RS-joined lines "<key> <why>")
 _fmt_config() {
   local kind a b json
-  CFG_PLANNED="" CFG_ADR_DIR="" CFG_ADR_PATTERN="" CFG_ERR=""
-  declare -gA CFG_PRIO=()
+  CFG_PLANNED="" CFG_ADR_DIR="" CFG_ADR_PATTERN="" CFG_STD_DIR="" CFG_TYPES="" CFG_ERR=""
+  declare -gA CFG_PRIO=() CFG_STATUS=() CFG_HOME=()
   [[ -f "$FMT_SRC/chorus.yml" ]] || return 0
   json=$(yq -o=json -I=0 '.' "$FMT_SRC/chorus.yml" 2>/dev/null) || return 0
   # shellcheck disable=SC2016
@@ -561,6 +563,10 @@ _fmt_config() {
       P) CFG_PRIO[$a]="$b" ;;
       D) CFG_ADR_DIR="$a" ;;
       G) CFG_ADR_PATTERN="$a" ;;
+      S) CFG_STD_DIR="$a" ;;
+      T) CFG_TYPES+="${CFG_TYPES:+ }$a" ;;
+      W) CFG_STATUS[$a]="$b" ;;
+      H) CFG_HOME[$a]="$b" ;;
       E) CFG_ERR+="${CFG_ERR:+$RS}$a $b" ;;
     esac
   done < <(jq -r '
@@ -571,12 +577,28 @@ _fmt_config() {
     (if .priorities == null then empty elif (.priorities|type) != "object" then "E\tpriorities\tnot a map of 0-4 to what each means"
      else .priorities | to_entries[] | if (.key|test("^[0-4]$")) and (.value|type) == "string" then "P\t\(.key)\t\(.value|gsub("[\t\n]"; " "))"
        else "E\tpriorities\t\(.key): a priority is 0-4, its meaning a string" end end),
-    (if .adr == null then empty elif (.adr|type) != "object" then "E\tadr\tnot a map ({dir: adrs, pattern: \"[0-9][0-9][0-9][0-9]-*.md\"})"
+    def dir($k; $v): if $v == null then empty elif ($v|type) == "string" and ($v|test("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$")) and ($v|test("(^|/)\\.\\.(/|$)")|not)
+      then "\($k)\t\($v|sub("/$"; ""))" else "E\t\(if $k == "D" then "adr" else "docs" end)\tdir: a directory of the source, relative" end;
+    # docs.adr (2.1), else adr (2.0, its alias)
+    ((.docs // {}) | if type == "object" then .adr else null end) as $dadr |
+    (if $dadr != null then $dadr else .adr end) as $adr |
+    (if $adr == null then empty elif ($adr|type) != "object" then "E\tadr\tnot a map ({dir: adrs, pattern: \"[0-9][0-9][0-9][0-9]-*.md\"})"
      else
-       (if .adr.dir == null then empty elif (.adr.dir|type) == "string" and (.adr.dir|test("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$")) and (.adr.dir|test("(^|/)\\.\\.(/|$)")|not)
-          then "D\t\(.adr.dir|sub("/$"; ""))" else "E\tadr\tdir: a directory of the source, relative" end),
-       (if .adr.pattern == null then empty elif (.adr.pattern|type) == "string" and (.adr.pattern|test("/")|not)
-          then "G\t\(.adr.pattern)" else "E\tadr\tpattern: a file-name glob, no /" end)
+       dir("D"; $adr.dir),
+       (if $adr.pattern == null then empty elif ($adr.pattern|type) == "string" and ($adr.pattern|test("/")|not)
+          then "G\t\($adr.pattern)" else "E\tadr\tpattern: a file-name glob, no /" end)
+     end),
+    (if .docs == null then empty elif (.docs|type) != "object" then "E\tdocs\tnot a map ({adr: {dir: adrs}, standard: {dir: standards}, types: [canon]})"
+     else
+       (if .docs.standard == null then empty elif (.docs.standard|type) != "object" then "E\tdocs\tstandard: a map ({dir: standards})"
+        else dir("S"; .docs.standard.dir) end),
+       (if .docs.types == null then empty elif (.docs.types|type) != "array" then "E\tdocs\ttypes: a list of type names"
+        else .docs.types[] | if type == "string" and test("^[a-z][a-z0-9-]*$") then "T\t" + . else "E\tdocs\ttypes: \(tostring) is not a type name" end end),
+       (if .docs.status == null then empty elif (.docs.status|type) != "object" then "E\tdocs\tstatus: a map of type to its words"
+        else .docs.status | to_entries[] | if (.value|type) == "array" and (.value|all(type == "string")) then "W\t\(.key)\t\(.value|join(" "))"
+          else "E\tdocs\tstatus: \(.key): a list of words" end end),
+       ((.docs | keys[]) as $k | select(["adr","standard","types","status"] | index($k) | not)
+        | if (.docs[$k]|type) == "object" then dir("X"; .docs[$k].dir) | sub("^X\t"; "H\t\($k)\t") else empty end)
      end)
     end' <<< "$json" 2>/dev/null)
 }
@@ -753,6 +775,13 @@ _fmt_lint() {
 
   # git: ids never change, and done is merged
   _fmt_lint_git
+
+  # documents (FORMAT.md 2.9): a source that declares chorus-format: 2.1
+  _doc_declared
+  if $FMT_V21; then
+    _doc_ready
+    _doc_lint
+  fi
 }
 
 # The feature catalogs (FORMAT.md 2.7), [lint: features]: an item a row names exists, belongs to
@@ -1142,9 +1171,13 @@ _fmt_cmd_show() {
   _fmt_source "${CLI_OPT[source]:-}"
   _fmt_require_v2
   _fmt_load
+  # a document's path (FORMAT.md 2.9): an item's attachment is shown as the document it is
+  if [[ "$ref" == */* || "$ref" == *.md ]]; then
+    _doc_ready
+    if _doc_find "$ref"; then _doc_show "$REPLY"; return 0; fi
+  fi
   if ! _fmt_find "$ref"; then
-    # a path: a file of the source that is no item or unit
-    fail "$EX_NOTFOUND" "$ref: no item or unit of $(anfs_display "$FMT_SRC") has that id, old name or path"
+    fail "$EX_NOTFOUND" "$ref: no item, unit or document of $(anfs_display "$FMT_SRC") has that id, old name or path"
   fi
   id="$REPLY"
   _fmt_progress
@@ -1159,6 +1192,7 @@ _fmt_cmd_show() {
     anfs_field path "$FMT_SRC/${U_FILE[$id]}"
     anfs_field state "${U_STATE[$id]}"
     anfs_field title "${U_OBJ[$id]}"
+    _doc_show_documents "$id" unit
     local -a its=()
     local it
     for it in "${ITEMS[@]}"; do
@@ -1178,6 +1212,8 @@ _fmt_cmd_show() {
       anfs_entry --text "${R_N[$r]}. ${R_PRIO[$r]:+P${R_PRIO[$r]} }${R_FEATURE[$r]}" features "${R_SLUG[$r]}" "$note" \
         "priority=${R_PRIO[$r]}" "feature=${R_FEATURE[$r]}" "item=${R_ITEM[$r]}" "state=$st" "progress=$pg"
     done
+    _fmt_body_of "$FMT_SRC/${U_FILE[$id]}"
+    anfs_block body "$REPLY"
   else
     i="${I_DOC[$id]}"
     _fmt_bodies
@@ -1228,6 +1264,7 @@ _fmt_cmd_show() {
     done
     _fmt_attachments "$id"
     anfs_items files ${ATTACH[@]+"${ATTACH[@]}"}
+    _doc_show_documents "$id" item
     _fmt_body_of "$FMT_SRC/${I_FILE[$id]}"
     local body="$REPLY"
     anfs_block body "$body"
@@ -1407,8 +1444,10 @@ _fmt_cmd_lint() {
   done
   if [[ ${#rows[@]} -gt 0 ]]; then
     printf '%s\n' "${rows[@]}" | LC_ALL=C sort -t"$US" -k1,1 -k2,2n | anfs_table
-  elif ! anfs_json_on; then
-    anfs_info "$(anfs_display "$FMT_SRC"): chorus format $FMT_VERSION, clean (${#UNITS[@]} units, ${#ITEMS[@]} items)"
+  elif anfs_json_on; then
+    anfs_table < /dev/null
+  else
+    anfs_info "$(anfs_display "$FMT_SRC"): chorus format ${FMT_DECLARED:-$FMT_VERSION}, clean (${#UNITS[@]} units, ${#ITEMS[@]} items$($FMT_V21 && _doc_count && printf ', %s documents' "$REPLY"))"
   fi
   if ! anfs_json_on && [[ ${#rows[@]} -gt 0 ]]; then
     anfs_summary "$(anfs_display "$FMT_SRC"): $errors errors, $warnings warnings (${#UNITS[@]} units, ${#ITEMS[@]} items)"
@@ -1495,3 +1534,7 @@ _fmt_cmd_github() {
   printf '# Generated by chorus format github: do not edit; run it again.\nblank_issues_enabled: false\n' > "$out/config.yml"
   for f in bug idea plan config; do anfs_item "$(anfs_display "$out/$f.yml")" written; done
 }
+
+# The documents (FORMAT.md 2.9): docs, decisions, show <path>, new doc, new item --attach, lint 2.1
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/docs.sh"

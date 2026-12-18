@@ -7,17 +7,21 @@ setup() { chorus_setup; report_fixture; }
 
 SINCE="2026-12-15 00:00 +08"
 
-@test "a tech report: the title, the Period line, the body; written and recorded" {
+@test "a tech report: its front matter (type report), the title, the Period line, the body; written and recorded" {
   run chorus report tech --since "$SINCE"
   [ "$status" -eq 0 ]
   f="$HOME/docs/reports/2026-12-15T0600-tech.md"
   [ -f "$f" ]
-  [ "$(sed -n 1p "$f")" = "# Report, technical" ]
-  [ "$(sed -n 3p "$f")" = "**Period: 15 Dec 2026, 00:00 → 15 Dec 2026, 06:00 (+08)**" ]
-  [ "$(sed -n 5p "$f")" = "## Done" ]
+  [ "$(sed -n 1,6p "$f")" = "$(printf -- '---\ntype: report\ntitle: "Report, technical"\ndate: 2026-12-15\n---\n')" ]
+  [ "$(sed -n 7p "$f")" = "# Report, technical" ]
+  [ "$(sed -n 9p "$f")" = "**Period: 15 Dec 2026, 00:00 → 15 Dec 2026, 06:00 (+08)**" ]
+  [ "$(sed -n 11p "$f")" = "## Done" ]
   [[ "$output" == *"~/docs/reports/2026-12-15T0600-tech.md"*"written"* ]]
   run jq -r '"\(.project) \(.kind) \(.start_epoch) \(.end_epoch) \(.findings)"' "$HOME/.local/state/chorus/reports.jsonl"
   [ "$output" = "anfs tech $T0 $(( T0 + 21600 )) 0" ]
+  # what report check reads: the front matter is not the report's text
+  run chorus report check "$f"
+  [ "$status" -eq 0 ]
 }
 
 @test "the next report starts where the last of its kind ended: no gap, no overlap" {
@@ -26,7 +30,7 @@ SINCE="2026-12-15 00:00 +08"
   commit_at core $(( 8 * 3600 )) "later work"
   run chorus report tech
   [ "$status" -eq 0 ]
-  [ "$(sed -n 3p "$HOME/docs/reports/2026-12-15T0900-tech.md")" = "**Period: 15 Dec 2026, 06:00 → 15 Dec 2026, 09:00 (+08)**" ]
+  [ "$(sed -n 9p "$HOME/docs/reports/2026-12-15T0900-tech.md")" = "**Period: 15 Dec 2026, 06:00 → 15 Dec 2026, 09:00 (+08)**" ]
   # another kind has its own start
   run chorus report summary
   [ "$status" -eq 64 ]
@@ -37,13 +41,15 @@ SINCE="2026-12-15 00:00 +08"
 
 @test "the narrative gets the spec, the previous report as the example and the facts; runs elsewhere" {
   mkdir -p reports
-  printf '# Report, technical\n\n**Period: x**\n\n## Needs you\n\nTHE EXAMPLE\n' > reports/2026-12-14-tech.md
+  printf -- '---\ntype: report\ndate: 2026-12-14\n---\n\n# Report, technical\n\n**Period: x**\n\n## Needs you\n\nTHE EXAMPLE\n' > reports/2026-12-14-tech.md
   run chorus report tech --since "$SINCE"
   [ "$status" -eq 0 ]
   p=$(cat "$BATS_TEST_TMPDIR/prompt-1")
   [[ "$p" == *"## The technical report"* ]]
   [[ "$p" == *"State nothing the facts do not support"* ]]
   [[ "$p" == *"THE EXAMPLE"* ]]
+  # the example's front matter is chorus's, not the format's
+  [[ "$p" != *"type: report"* ]]
   [[ "$p" == *'"subject": "anfs 0.2.0: cli/09, actions speak JSON"'* ]]
   [[ "$(cat "$BATS_TEST_TMPDIR/narrate-pwd")" != "$HOME/docs" ]]
 }
@@ -53,7 +59,7 @@ SINCE="2026-12-15 00:00 +08"
   run chorus report tech --since "$SINCE"
   [ "$status" -eq 0 ]
   run cat "$HOME/docs/reports/2026-12-15T0600-tech.md"
-  [ "$output" = "$(printf '# Report, technical\n\n**Period: 15 Dec 2026, 00:00 → 15 Dec 2026, 06:00 (+08)**\n\n## Done\n\n- One.')" ]
+  [ "$output" = "$(printf -- '---\ntype: report\ntitle: "Report, technical"\ndate: 2026-12-15\n---\n\n# Report, technical\n\n**Period: 15 Dec 2026, 00:00 → 15 Dec 2026, 06:00 (+08)**\n\n## Done\n\n- One.')" ]
 }
 
 @test "two kinds in one run; a summary with no internals passes" {

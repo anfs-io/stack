@@ -220,9 +220,9 @@ codemode script's tool calls reach `tool_call` too, and are checked the same way
 stack's `skills/chorus/SKILL.md` (psm), with the default format's method in its
 `references/method.md` (the old `skills/methodology.md`).
 
-## Chorus documents (format 2)
+## Chorus documents (format 2, 2.1)
 
-A project's source is in chorus format 2: [FORMAT.md](FORMAT.md) is the one source of its rules
+A project's source is in chorus format 2 (2.1 adds documents, below): [FORMAT.md](FORMAT.md) is the one source of its rules
 (versioned; `chorus lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
 `### D<n>.`, a generated list of its items), and `items/<id>-<slug>.md`, one file per piece of
 work, `kind` plan, bug, idea or task, `state` draft, ready, done or dropped. Ids are beads-style,
@@ -249,11 +249,17 @@ chorus verify <id> [--by actor]                      # the person's review: veri
 chorus lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
 chorus format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
 chorus migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
+chorus docs [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # PATH TYPE DATE STATUS UNIT TITLE (2.1)
+chorus decisions [dir]                               # every ADR and unit decision, newest first: DATE DECISION STATUS UNIT TITLE
+chorus show <path>                                   # a document: its fields, both directions of every relation
+chorus new doc --type adr|standard|guide|note [--unit u] [--items ids] [--description text] Title words   # at its type's home
+chorus new item --attach research|review|findings <id> [description]   # a typed attachment of an item
+chorus migrate --to 2.1 [-n] [--commit] [--move] [dir]   # 2 to 2.1: documents given front matter in place
 ```
 
 Every one of these takes `--repo <id>` or `--space <id>` in place of the current directory (the
 ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `features`, `units`, `new
-item`, `lint`, `state`, `promote`, `set`, `verify`, and `project list|show`. `--repo` is a wsm repository's id
+item`, `new doc`, `docs`, `decisions`, `lint`, `state`, `promote`, `set`, `verify`, and `project list|show`. `--repo` is a wsm repository's id
 (`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
 when exactly one of its repositories here is a chorus format 2 source (`items/`, or `chorus-format:
 2` in its README; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
@@ -287,8 +293,8 @@ else the heading above its table). `--json` adds `slug`, `what`, `ref`, `done`, 
 P cell as written), `file`, `line`. `show <unit>` adds `catalog` (the file) and `features` (the
 rows: slug, priority, feature, item, state, progress); `show <unit>#<slug>` is the row's item, or
 the row itself (`kind: feature`, its What as the body, its commits). `project show` adds
-`planned`, `priorities` (what each priority means) and `adr` (the ADRs' directory and names),
-chorus.yml's keys of FORMAT.md 2.6.
+`planned`, `priorities` (what each priority means) and `adr` (the ADRs' directory and names:
+`docs.adr`, else its alias `adr`), chorus.yml's keys of FORMAT.md 2.6.
 
 **The write commands** (`~/.local/lib/chorus/format/write.sh`; anfs-zr85) each change the one
 item's file, written atomically, rewrite the generated list of the units whose list changed, and
@@ -314,6 +320,64 @@ more, `-m` sets the subject, `--no-commit` commits nothing). `--json` is the res
 - `set`: `priority` 0 to 4, `assignee`, `unit` (a unit of the source), `after` (items of the
   source, comma-separated; an old name is written as its id), `tags` (comma-separated words); `-`
   or empty takes the field out.
+
+### Documents (format 2.1)
+
+A source that declares `chorus-format: 2.1` in its README has **documents** beside its work
+(FORMAT.md 2.9; `~/.local/lib/chorus/format/docs.sh`): every `.md` that is not a unit's or an
+item's own file and has a type, in its front matter or by its place (an item's `.research.md`,
+`.review.md`, `.findings.md`; `adr/`, `standards/`, `notes/`, `guides/`, `reports/`, `ROADMAP*.md`,
+`DELIVERABLE.md`). chorus derives the other side of each relation: a unit's and an item's
+documents, the standards an ADR or a unit's decision justifies, a superseded document's successor,
+and what links to a document. `lint` adds the 2.1 rules (`doc-type`, `doc-required`, `frozen`,
+`superseded`, `untyped`; `enum`, `ref`, `field` over documents); a source that declares 2 is
+linted as before.
+
+**`docs`** is a toolkit list, `PATH TYPE DATE STATUS UNIT TITLE`, every key a filter (`--type
+review,research`, `--unit chorus`, `--status accepted`, `--tags proposal`); logs and transcripts
+(records, by the hundred) only when `--type` names them, or with `--all`. Its `--json` keys:
+`path` (relative to the source: a document's id), `type`, `date`, `status`, `unit` (written, else
+its item's or its unit's), `title` (written, else its `#` heading), `description`, `items`,
+`attached_to` and `attached_kind` (`item`, `unit`; null: standalone), `decisions`, `supersedes`,
+`superseded_by` (written and derived), `justifies` (the standards and guides whose `decisions`
+name it), `linked_from`, `updated` (its last commit's date), `generated` (the actor), `verified`
+(the last review's time), `tags`, `typed` (false: typed by its place only), `frozen` (an accepted
+ADR), `file` (absolute).
+
+**`decisions`** is every ADR and every unit's decision (`### D<n>.`, and a list numbered under `##
+Decisions` before format 2, dated by its heading) as one list, newest first: `DATE DECISION STATUS
+UNIT TITLE`. A unit's decision is `accepted`, or `superseded` when a later one's `supersedes D<m>`
+names it. `--json` adds `ref` (an ADR's path; `units/<unit>.md#d<n>`), `kind` (`adr`, `unit`),
+`path`, `line`, `by`, `supersedes`, `superseded_by`, `justifies`.
+
+**`show <path>`** (relative to the source or the current directory, or absolute; an item's
+attachment is shown as the document it is) has `kind: document`, `type`, `title`, `description`,
+`date`, `updated`, `status`, `frozen`, `unit`, `attached_to`, `generated`, `verified`,
+`decision_makers`, and the lists `items`, `decisions`, `justifies`, `supersedes`,
+`superseded_by`, `linked_from`, `links_to`, `tags`, then `body`. `show <item|unit>` adds
+`documents` (`[{path, type, date, status, title, description, relation, attached_to}]`: relation
+`attached`, `names` (its `items` names it), `unit`, or `item` (a unit's item's)); `show <unit>`
+adds its `body` too.
+
+**`new doc`** writes `type`, `title`, the description, `unit`, `items`, `generated` (under
+`CHORUS_AGENT`) and by type: an ADR at `adr/<prefix>-NNN-<slug>.md` (one past the highest; with
+chorus.yml's `docs.adr.pattern` its numbering, `0009-<slug>.md`), `date` and `status: proposed`,
+and MADR's sections; a standard at `standards/` and a guide at `guides/`, `status: draft`; a note
+at `notes/`; a project's own type at its `docs.<type>.dir`. **`new item --attach <type> <id>
+[description]`** writes `items/<id>-<slug>.<type>.md` (research, review, findings) with `type`,
+`date` and the description (what it concluded); a second one of the same type is refused (73).
+
+**`migrate --to 2.1`** writes the front matter of every document that lacks it, in place: `type`
+(its place), `title` (its `#` heading; a standalone document's), `date` on the dated types (a
+`**Date:**` line, else a date in its heading or its first lines, else its first commit), an ADR's
+`status`, `decision-makers` (Deciders, Authors) and `supersedes` from its MADR or Nygard lines
+(left in the body), legacy status words mapped (proposed, in progress: `draft`; a snapshot's
+dropped), `objective` made `description`; README's line made `chorus-format: 2.1`. Logs are left
+as they are. `--move` then moves a document whose type has a home (a standard, an ADR) there with
+`git mv` and rewrites every link to it (format 1's link rewriting). `-n` says what it would do;
+`--commit` commits what it changed (`--trailer` adds trailers), refused while the source has
+changes not committed. What it cannot know (a note that is research, a proposal's tag) is the
+person's or an agent's edit after it.
 
 Format 1 (`units/<unit>/NN-name/plan.md`, BACKLOG.md) is not read: list, show and lint say to run
 `chorus migrate`, which is idempotent (MIGRATION.md keeps the ids) and makes a series of commits,
@@ -516,7 +580,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `write.bats` (state, promote, set), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

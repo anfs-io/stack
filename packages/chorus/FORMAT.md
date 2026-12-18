@@ -1,17 +1,20 @@
 ---
 type: note
-title: Chorus format 2
-format: 2
+title: Chorus format 2.1
+format: 2.1
 ---
 
-# Chorus format 2
+# Chorus format 2.1
 
 The one source of the rules for a project's docs that chorus reads (its *source*). Version 2,
-decided 2026-12-15 (anfs-io/docs `notes/doc-structure-review.md`, recommendation 0 and section 6).
+decided 2026-12-15 (anfs-io/docs `notes/doc-structure-review.md`, recommendation 0 and section 6);
+2.1, documents (2.9), decided 2026-12-18 (anfs-io/docs `items/anfs-v19zc-*`). 2.1 is additive: a
+source that declares 2 lints as before.
 `chorus lint` checks every rule marked **[lint]**; the rule's name is in brackets. MUST, SHOULD
 and MAY are normative.
 
-Four rules carry the format:
+Four rules carry the format (and 2.1 a fifth: **everything else is a document**, typed in its front
+matter, 2.9):
 
 1. **Write intent, derive progress.** A document says what is meant (`state`); whether work is
    active or merged comes from git (commit trailers, branches), never from prose.
@@ -25,16 +28,19 @@ Four rules carry the format:
 
 ```
 <source>/
-  README.md                       what the project is; names "chorus-format: 2" on a line of its own
+  README.md                       what the project is; names "chorus-format: 2.1" (or 2) on a line of its own
   chorus.yml                      the project: its name, prefix, level and repos, by id (2.6)
   units/<unit>.md                 a unit (2.2)
   units/<unit>.<part>.<ext>       a unit's attachment (a README, an old log): MAY
   units/<unit>.features.md        its feature catalog, when not a section of the unit (2.7): MAY
   items/<id>-<slug>.md            an item: every piece of work (2.3)
   items/<id>-<slug>.log.md        its log, when it is long (2.5)
-  items/<id>-<slug>.<part>[.<ext>]  its other attachments: a review, findings, a directory of
-                                  transcripts. Anything in items/ starting with "<id>-" is the item's
-  notes/ adr/ reviews/ reports/   as they are: evaluations, decision records, reviews, chorus report's
+  items/<id>-<slug>.<part>[.<ext>]  its other attachments: research, a review, findings, a directory
+                                  of transcripts (2.9). Anything in items/ starting with "<id>-" is the item's
+  adr/                            decision records, type adr only (3, 2.9)
+  standards/                      standards, type standard only (2.9)
+  reports/                        chorus report's (type report)
+  notes/ guides/                  loose documents: notes, guides; anywhere else the project's own (2.9)
   ROADMAP.md DELIVERABLE.md       optional: the order, the milestones (5)
   MIGRATION.md                    written once by `chorus migrate`: old path → id
 ```
@@ -46,7 +52,8 @@ Four rules carry the format:
 - **[lint: path]** nothing under `units/` or `items/` is a directory, but an item's attachment
   directory (`<id>-<slug>.<part>/`). The v1 layout (`units/<unit>/NN-name/plan.md`) is an error:
   `chorus migrate` moves it.
-- Files elsewhere are the project's own: chorus reads them only for links (**[lint: link]**).
+- Files elsewhere are the project's own: chorus reads them for links (**[lint: link]**) and, in 2.1,
+  as documents when they have a type (2.9).
 - Nothing generated is committed but a unit's item list (2.2) and `MIGRATION.md`.
 
 ## 2. Front matter
@@ -61,7 +68,7 @@ a document is).
 
 | Field | Type | Rule |
 |---|---|---|
-| `type` | `unit`, `item` (and `note`, `adr`, `roadmap`, `deliverable`, `report` where used) | required on a unit and an item **[lint: type]**: `unit` under `units/`, `item` under `items/` |
+| `type` | `unit`, `item`; a document's type (2.9) | required on a unit and an item **[lint: type]**: `unit` under `units/`, `item` under `items/`; on a document, 2.9 |
 | `generated` | map `{by: <actor>, at: <datetime>}` | SHOULD when an agent wrote the document; actor `<harness>/<version>` (`claude-code/2.3.1`), `human:<id>`, `process:<id>` |
 | `verified` | list of `{by, at}` | MAY: a person's review. A report marks a claim that rests on a document an agent generated and nobody verified since (`verified[].at` ≥ `generated.at`). `chorus verify <id>` adds one (the person's; refused for an agent) |
 | `tags` | list of strings | MAY; the namespaces chorus reads are 2.8's |
@@ -173,7 +180,12 @@ planned: [mail]                 # optional: repos to come, by the name they will
 priorities:                     # optional: what each priority (0-4) means in this project
   1: a small team misses it in week one
   2: wanted in the first months
-adr: {dir: adrs, pattern: "[0-9][0-9][0-9][0-9]-*.md"}   # optional: where its ADRs are (3)
+docs:                           # optional: its documents (2.9)
+  adr: {dir: adrs, pattern: "[0-9][0-9][0-9][0-9]-*.md"}   # where its ADRs are (3); adr: is its alias
+  standard: {dir: standards}    # where its standards are
+  types: [canon]                # its own document types
+  status: {canon: [ground-truth, decided, draft, proposed, superseded]}   # its own words, per type
+  canon: {dir: canon}           # a home for one of its own types
 ```
 
 - **Ids, never paths.** An id with a `/` is a wsm repository's, else a source's alias; each is
@@ -194,11 +206,14 @@ adr: {dir: adrs, pattern: "[0-9][0-9][0-9][0-9]-*.md"}   # optional: where its A
   it in week one", not beads' urgency). `P1` in a catalog's row is `priority: 1`. A key that is not
   0-4, or a meaning that is not a string, is **[lint: project]** an error. `chorus project show`
   prints them.
-- **`adr`**: the directory of the project's decision records (`dir`, relative to the source;
-  default `adr`) and their file names (`pattern`, a glob; default section 3's), for a project whose
-  ADRs were published before it adopted the format and are cited by their names ("ADR 0008"). A
-  record keeps its name and its own shape there; **[lint: adr]** the directory exists (error) and a
-  `.md` in it that does not match the pattern is a warning (a README or index.md aside).
+- **`docs`** (2.9): per type, its home (`dir`, relative to the source) and, for `adr`, its file
+  names (`pattern`, a glob; default section 3's), for a project whose ADRs were published before it
+  adopted the format and are cited by their names ("ADR 0008"); `types`, the project's own document
+  types; `status`, its own status words per type. **`adr`** at the top level, format 2's, is the
+  alias of `docs.adr` (`docs.adr` wins when both are there). A record keeps its name and its own
+  shape there; **[lint: adr]** the directory exists (error) and a `.md` in it that does not match
+  the pattern is a warning (a README or index.md aside). Anything else in `docs` that is not a map
+  is **[lint: project]** an error.
 - **What is the machine's** is only the level: `CHORUS_LEVEL` (chorus's setting: `chorus config
   set CHORUS_LEVEL='anfs=warn'`; a bare level is every project's) wins over the file's.
 
@@ -272,16 +287,146 @@ other tag is the project's own.
 
 `chorus list --tags area/records` filters by them; the ui's filter bar offers each.
 
+### 2.9 Documents (format 2.1)
+
+Everything in a source is either **work** (a unit or an item: it has a state, and progress from
+git) or a **document** (it has a type and, where it matters, a status, a date and relations). A
+source opts in by `chorus-format: 2.1` in its README; the rules below marked **[lint]** apply only
+then. `chorus migrate --to 2.1` writes the front matter (10 below).
+
+**A document** is a `.md` file of the source that is not a unit's or an item's own file and has a
+type: its front matter's `type`, else the one its place gives it (the table's Where), so one scan
+finds every document wherever it lives. Its path, relative to the source, is its identity (no ids:
+OKF); it is moved with `git mv`, and **[lint: link]** finds every link it broke. A file in an
+attachment's directory, or in the directory beside a document of the same name (`notes/x/` beside
+`notes/x.md`), is part of that one, never a document of its own.
+
+#### 2.9.1 The types
+
+| Class | `type` | What | Where | |
+|---|---|---|---|---|
+| decision | `adr` | a decision that crosses units, layers or projects (MADR 4) | `adr/` (`docs.adr`) | standalone; a unit's own decisions stay `### D<n>.` (3) |
+| norm | `standard` | a living rule builders follow: a convention, a contract, a style | `standards/` (`docs.standard`) | standalone, owned by its `unit` |
+| norm | `guide` | a builders' explanation: how something works inside, how the project is developed | anywhere but `units/`, `items/`; `guides/` suggested | standalone |
+| snapshot | `research` | an evaluation, a survey, a comparison, an inventory: things outside, options | `<id>-<slug>.research.md`; a unit's `<unit>.research-<topic>.md` | **attached** |
+| snapshot | `review` | an assessment of something of ours: a review, an audit, a critique | `<id>-<slug>.review.md` (`.critique.md`, `.audit-<x>.md`); `<unit>.review-<topic>-<date>.md` | **attached** |
+| snapshot | `findings` | what a piece of work turned up: residue, a bug hunt's results | `<id>-<slug>.findings.md` (`.inventory.md`, `.residue.md`) | attached |
+| snapshot | `report` | `chorus report`'s output | `reports/` | standalone, generated |
+| record | `log` | what happened, newest first (2.5) | `.log.md`, `-log.md` | attached; no front matter (OKF) |
+| record | `transcript` | raw evidence (sessions, interviews) | an attachment directory | attached; untyped files inside |
+| loose | `note` | a working note, a legacy proposal or plan, anything not yet one of the above | `notes/` | standalone |
+| project | `roadmap`, `deliverable` | 5 | `ROADMAP*.md`, `DELIVERABLE.md` | |
+
+- **A snapshot attaches to its work**: research (an evaluation, a survey) and a review are an
+  attachment of the item (or unit) they serve, typed by their front matter or, without it, by their
+  part name (the Where column). `chorus new item --attach research|review|findings <id>` writes one.
+- **A proposal is not a type**: it is a plan item with `needs: person`; its long form is the item's
+  `.research.md`, its decisions land in the item's log, then in a unit's `D<n>` or an ADR. A legacy
+  standalone proposal is `type: note` with `tags: [proposal]`.
+- A type not in the list is a warning, not an error (OKF: a consumer accepts unknown types); a
+  project adds its own in `docs.types` (2.6).
+
+#### 2.9.2 Front matter
+
+| Field | On | Rule |
+|---|---|---|
+| `type` | every document | 2.9.1's, or the project's; a document's place gives it when absent (an attachment's part name, a home) |
+| `title` | standalone | SHOULD; else its `#` heading, else its file name |
+| `description` | every typed document | SHOULD: one sentence. For research, a review or findings, **what it concluded**: the line the ui lists |
+| `date` | adr, research, review, findings, report | required on these: when it was decided or written. A living document's "updated" is derived from git, never written |
+| `status` | adr: `proposed`, `accepted`, `rejected`, `deprecated`, `superseded` (MADR); standard, guide, note (and roadmap, deliverable): `draft`, `stable`, `deprecated` (OKF; absent is stable); the project's words (`docs.status`) | a snapshot has none: its item's `state` is its lifecycle |
+| `unit` | any | the unit it belongs to; a standard's **owner**. An attachment's is its item's or its unit's (derived) |
+| `items` | standalone | the items it concerns or came from (ids; an old name resolves) |
+| `decisions` | standard, guide | what justifies it: ADR paths (`adr/anfs-001-x.md`) and unit decisions (`units/chorus.md#d20`) |
+| `supersedes` | adr, standard | the documents it replaces (paths from the source's root) |
+| `superseded_by` | adr, standard | MAY: derived from the newer one's `supersedes`, never required (an accepted ADR stays untouched), kept when written |
+| `decision-makers` | adr | MADR's: actors |
+| `generated`, `verified`, `tags` | any | 2.1 |
+| `x-<name>` | any | the project's own, never checked (OKF's extension prefix) |
+
+**Relations are written on one side and derived on the other**, as `after` and `blocks`. A document
+writes `unit`, `items`, `decisions` and `supersedes`; chorus derives for every unit and item its
+**documents** (those naming it, its attachments, and a unit's items' documents), for an ADR or a
+unit's decision **the standards it justifies**, for a superseded document **its successor**, and
+for every document **what links to it** (the relative links [lint: link] reads). Items get no new
+field: an item that follows a standard links it in prose, and the backlink makes the relation
+visible both ways.
+
+#### 2.9.3 Layout
+
+Only the types that are normative and looked up by kind have a home that lint enforces: `adr/`
+holds ADRs only and an ADR lives there; `standards/` holds standards only and a standard lives
+there (`docs.adr`, `docs.standard` name others). Every other type lives with its work (an
+attachment) or wherever the project puts it (`notes/`, `guides/`, the root): the type in its front
+matter is what chorus and the ui read. There is no single `docs/` directory.
+
+#### 2.9.4 Lifecycles
+
+| Type | Lifecycle | Edits |
+|---|---|---|
+| adr | proposed → accepted or rejected; accepted → deprecated or superseded (a newer ADR's `supersedes`) | **its body frozen once accepted**: only `status` (and the front matter) may change; a correction is a new ADR that supersedes it |
+| standard | draft → stable → deprecated (`supersedes` on its replacement) | **living**: edited in place, each change a commit with the trailer of the item that changed it, so `git log` is its history. A change of substance is a unit's `D<n>` or an ADR, named in `decisions` |
+| guide | draft → stable → deprecated | living |
+| research, review, findings | none of their own: written once, dated, then read-only | a correction is a log entry on the item, or a second dated review |
+| report | generated, never edited | |
+| log | appended, newest first | |
+| note | free | |
+
+A standard SHOULD open with one line naming who it is for ("For builders of anfs's web apps").
+Agents find standards by `chorus docs --type standard`.
+
+#### 2.9.5 Checks (2.1)
+
+- **[lint: doc-type]** a document's `type` is 2.9.1's or the project's (warning); `adr/` holds only
+  `adr` and an `adr` lives there, `standards/` only `standard` and a `standard` lives there
+  (errors); an attachment's front matter type agrees with its part name when both are known
+  (warning).
+- **[lint: doc-required]** `date` on an adr, research, review, findings or report that has front
+  matter (an attachment without any is typed by its name and not asked); a title or a `#` heading
+  on a standalone document (warnings).
+- **[lint: enum]** `status` by type (2.9.2), or the project's words (`docs.status`); a status on a
+  snapshot is a warning.
+- **[lint: ref]** `unit`, `items`, `decisions`, `supersedes` and `superseded_by` resolve (errors):
+  a unit, an item (or an old name), a file of the source, a unit's `### D<n>.`.
+- **[lint: frozen]** an accepted ADR's body (below its front matter, its Status, Date and Deciders
+  lines aside) changed since it was accepted, counted from the commit that declared 2.1 (warning).
+- **[lint: superseded]** an ADR with `status: superseded` is named by some document's `supersedes`;
+  a standard another's `supersedes` names is `deprecated` (warnings).
+- **[lint: untyped]** a `.md` under `notes/`, `adr/`, `standards/`, `guides/` or `reports/` (a
+  README or index.md aside) with no front matter (warning).
+- **[lint: field]** extends to documents: a key outside 2.9.2's table, but `x-*`, is a warning.
+  A log or a transcript is a record and is not checked.
+
+#### 2.9.6 The command line, and the ui
+
+- `chorus docs [--type t] [--unit u] [--status s] [--tags x]`: `PATH TYPE DATE STATUS UNIT TITLE`;
+  logs and transcripts only when `--type` names them (or `--all`). `--json` adds `description`,
+  `items`, `attached_to`, `attached_kind`, `decisions`, `supersedes`, `superseded_by`, `justifies`,
+  `linked_from`, `updated` (git), `generated`, `verified`, `tags`, `typed`, `frozen`, `file`.
+- `chorus decisions`: every ADR and every unit's decision (its `### D<n>.`, and a list numbered
+  under `## Decisions` before format 2) as one log, newest first.
+- `chorus show <path>`: a document, its fields and both directions of every relation; `chorus show
+  <item|unit>` lists its `documents`.
+- `chorus new doc --type adr|standard|guide|note "<title>"` writes the front matter at the type's
+  home; an ADR gets the next `<prefix>-NNN` (or the project's `docs.adr.pattern` numbering) and
+  `status: proposed`. `chorus new item --attach research|review|findings <id>` writes a typed
+  attachment of an item.
+- The ui's Documents pages (chorus's plugin): `/docs`, every document, filtered by type, status,
+  unit, tags and date, the description its second line; `/docs/decisions`; a document's page with
+  its relations both ways; an item's typed attachments; a unit's documents.
+
 ## 3. Decisions
 
 - In a unit, under `## Decisions`: `### D<n>. <title>`, n allocated as the highest + 1 and never
   reused, then a first line `*Decided YYYY-MM-DD by <actor>[ with <actor>][; supersedes D<m>].*`.
   **[lint: decisions]** the numbers are unique and increase; a superseded D<m> exists. Link one as
   `units/chorus.md#d20`. Decisions numbered in a list before format 2 stay as they are.
-- An ADR when a decision crosses units, layers or projects: `adr/<prefix>-NNN-<slug>.md`, MADR 4
-  (`type: adr`, `status: proposed|accepted|rejected|deprecated|superseded`, `superseded_by`). A
-  project whose ADRs are published under other names (`adrs/0008-sessions.md`, cited as "ADR 0008")
-  keeps them: `adr:` in its `chorus.yml` (2.6) names their directory and pattern.
+- An ADR when a decision crosses units, layers or projects: `adr/<prefix>-NNN-<slug>.md`, MADR 4, a
+  document of type `adr` (2.9: its front matter, its lifecycle, frozen once accepted). `chorus new
+  doc --type adr` numbers it. A project whose ADRs are published under other names
+  (`adrs/0008-sessions.md`, cited as "ADR 0008") keeps them: `docs.adr` in its `chorus.yml` (2.6)
+  names their directory and pattern.
+- `chorus decisions` lists both, one log, newest first.
 
 ## 4. Markers: exactly three
 
@@ -424,10 +569,21 @@ clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
 `marker`, `retired`, `link`, `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
 `features` (2.7), `tags` (2.8), `unmerged`
-(the last only when the source belongs to a project chorus manages: it reads the project's repos).
+(the last only when the source belongs to a project chorus manages: it reads the project's repos);
+in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped`, and `enum`,
+`ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
 
+- **2.1**, 2026-12-18 (chorus 0.19.0, anfs-v19zc): documents (2.9): one class beside work, typed in
+  front matter (`adr`, `standard`, `guide`, `research`, `review`, `findings`, `report`, `log`,
+  `transcript`, `note`, `roadmap`, `deliverable`, and a project's own), `description`, `date`,
+  `status` by type, relations (`unit`, `items`, `decisions`, `supersedes`) with their inverses
+  derived; `standards/` a home; `chorus.yml`'s `docs:` (`adr:` its alias); `[lint: doc-type]`,
+  `[lint: doc-required]`, `[lint: frozen]`, `[lint: superseded]`, `[lint: untyped]`; `chorus docs`,
+  `chorus decisions`, `chorus show <path>`, `chorus new doc`, `chorus new item --attach`, `chorus
+  migrate --to 2.1`; chorus report writes its front matter. Additive: opt in with `chorus-format:
+  2.1`.
 - **2**, 2026-12-16 (chorus 0.14.0, anfs-krnm): feature catalogs (2.7), rows addressed by slug
   (`<unit>#<slug>`, a trailer too), `chorus features`, `chorus promote <unit>#<slug>`; tags with a
   meaning (2.8: `area/`, `ref/`, `deferred`); `chorus.yml`'s `planned`, `priorities` and `adr`

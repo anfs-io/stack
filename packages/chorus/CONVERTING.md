@@ -19,12 +19,14 @@ One docs repo is the project's source (like anfs's `anfs-dev/docs`), holding eve
 
 ```
 <docs>/
-  chorus.yml                  the project: name, prefix, repos, planned, priorities, adr (2.6)
-  README.md                   "chorus-format: 2" on a line of its own
+  chorus.yml                  the project: name, prefix, repos, planned, priorities, docs (2.6)
+  README.md                   "chorus-format: 2.1" on a line of its own
   units/<engine>.md           a unit per engine (or gem, or app): objective, areas, boundary, decisions
   units/<engine>.features.md  its feature catalog: the FEATURES.md, moved (2.7)
   items/<id>-<slug>.md        a piece of work that needs more than a catalog row (2.3)
-  adrs/NNNN-title.md          the ADRs, under the names they were published with (adr: in chorus.yml)
+  adrs/NNNN-title.md          the ADRs, under the names they were published with (docs.adr in chorus.yml)
+  standards/                  the rules builders follow (2.9), if it has some
+  notes/                      everything else that is written down: typed documents (2.9)
   ROADMAP.md                  Now / Next / Later: links to items and units (5)
 ```
 
@@ -101,9 +103,9 @@ Each step is a commit in the docs repo (`git commit --only -- <paths>`); `chorus
 6. **The progress logs.** `<gem>/progress.md` moves to `units/<gem>.progress.md` as it is (an
    old log, its own front matter or none); new progress is git's (trailers), and what happened goes
    to the items' logs.
-7. **The ADRs.** Stay where they are, under their names; `adr:` in chorus.yml declares the
-   directory and pattern; `chorus lint` checks the names. Code comments citing "ADR 0008" stay
-   right.
+7. **The ADRs.** Stay where they are, under their names; `docs.adr` in chorus.yml declares the
+   directory and pattern (`adr:`, format 2's, is its alias); `chorus lint` checks the names. Code
+   comments citing "ADR 0008" stay right. The other documents: below.
 8. **The agents.** The project's AGENTS.md (or the subagents' briefs) say: plans are in the docs
    repo; a commit for a row carries `Chorus-Item: <unit>#<slug>`, for an item `Chorus-Item:
    <id>`; a new piece of work is `chorus new item` (it allocates the id) or a new catalog row; `✓`
@@ -111,6 +113,39 @@ Each step is a commit in the docs repo (`git commit --only -- <paths>`); `chorus
    work. The `chorus` skill says the rest.
 9. **Check.** `chorus lint` clean; `chorus features` and `chorus list` read as the old files did;
    the ui's Items pages show each unit's catalog.
+
+## Documents (format 2.1)
+
+Everything the project writes down that is not work is a **document** (FORMAT.md 2.9): typed in
+its front matter, so chorus and the ui find it wherever it lives. Converting them:
+
+1. **Declare 2.1.** `chorus migrate --to 2.1 -n`, then without `-n`: front matter written in place
+   on every document that lacks it (`type` from its place, `title` from its heading, `date`, an
+   ADR's status and deciders from its own lines), README's line made `chorus-format: 2.1`.
+2. **Type what a place cannot say.** An evaluation or a survey is `research`, an assessment of
+   your own thing a `review`; both belong to the work they served, as its attachment
+   (`items/<id>-<slug>.research.md`, `units/<unit>.review-<topic>-<date>.md`), written from now on
+   with `chorus new item --attach research <id>`. A legacy standalone one stays where it is, typed.
+   A legacy proposal is `type: note`, `tags: [proposal]` (an open one is an item, `needs: person`).
+   A builders' explanation is a `guide`; the rules builders follow, `standard`, owned by a unit.
+3. **Move the normative ones home.** A standard goes to `standards/` (`chorus migrate --to 2.1
+   --move`: `git mv`, every link rewritten). ADRs stay where `docs.adr` says.
+4. **Say what each concluded.** `description:`, one sentence, is the line the ui lists: written
+   over time, never required.
+5. **The project's own words.** A project with its own kinds and status words declares them, not
+   renames them:
+
+   ```yaml
+   docs:
+     adr: {dir: decisions, pattern: "[0-9][0-9][0-9][0-9]_*.md"}
+     types: [canon]
+     canon: {dir: canon}
+     status: {canon: [ground-truth, decided, draft, proposed, superseded]}
+   ```
+
+   cnfs: `adrs/` (`docs.adr`, as now), its archived ADRs `superseded` or `deprecated`, its units'
+   reviews (`<unit>.review-<topic>-<date>.md`) typed by their names, archived plans `note`s.
+6. **Check.** `chorus lint` clean at 2.1; `chorus docs` and the ui's Documents page list them.
 
 ## Why no importer
 

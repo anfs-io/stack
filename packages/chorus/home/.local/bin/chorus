@@ -109,18 +109,24 @@ unmerged, branches, commits, tasks_done, tasks_total." \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
   --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total#"
-cli_cmd show "One item or unit: its fields, what git says of it, its files
+cli_cmd show "One item, unit or document: its fields, what git says of it, its files
 
-REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, or a
-row of a unit's feature catalog (crm#deal-outcome: its item, else the row).
+REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, a row of
+a unit's feature catalog (crm#deal-outcome: its item, else the row), or a
+document's path (notes/x.md, an item's .research.md: FORMAT.md 2.9).
 --json: list's keys, then commit_log (each commit: sha, repo, subject,
-merged), files, body and sections (the body's ## sections as text, by
-heading: spec, plan, tasks, log, ...), fields (the front matter); a unit's
-catalog and features (its rows: chorus features has every column)." --arg "ref" \
+merged), files, documents (its typed attachments and the documents naming
+it: path, type, date, status, title, description, relation), body and
+sections (the body's ## sections as text, by heading: spec, plan, tasks,
+log, ...), fields (the front matter); a unit's catalog, features (its rows:
+chorus features has every column), documents and body. A document: type,
+title, description, date, updated, status, frozen, unit, attached_to, and
+both directions of every relation: items, decisions and justifies,
+supersedes and superseded_by, links_to and linked_from." --arg "ref" \
   --opt "--source dir: The source (default: the current directory's project's)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --detail "id kind path state progress title unit priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] catalog features[slug,priority,feature,item,state,progress] files[] body:- sections{}:- fields{}"
+  --detail "id kind path type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] body:- sections{}:- fields{}"
 cli_cmd features "A unit's feature catalog, one row per feature in build order
 
 # UNIT P STATE PROGRESS ITEM FEATURE AREA: the rows of the ## Features section
@@ -136,6 +142,34 @@ and line." \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
   --table "#:n# UNIT:unit P:priority# STATE:state PROGRESS:progress ITEM:item FEATURE:feature AREA:area :slug :what :ref :done? :deferred? :p :file :line#"
+
+cli_cmd docs "The source's documents: PATH TYPE DATE STATUS UNIT TITLE
+
+Every document of the source (FORMAT.md 2.9): a .md file with a type, in its
+front matter or by its place (an item's .research.md, adr/, standards/,
+notes/, reports/). Logs and transcripts only when --type names them, or with
+--all. Filter by any key, a comma list each: --type review --unit chorus
+--status accepted --tags proposal; --sort=-date. --json adds description,
+items, attached_to and attached_kind (the item or unit it is an attachment
+of), decisions, supersedes, superseded_by, justifies, linked_from, updated
+(its last commit), generated, verified, tags, typed (false: by its place
+only), frozen (an accepted ADR) and file." \
+  --arg "[dir]" \
+  --opt "--all: Logs and transcripts too" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --table "PATH:path TYPE:type DATE:date STATUS:status UNIT:unit TITLE:title :description :items[] :attached_to :attached_kind :decisions[] :supersedes[] :superseded_by[] :justifies[] :linked_from[] :updated :generated :verified :tags[] :typed? :frozen? :file"
+cli_cmd decisions "Every decision, newest first: DATE DECISION STATUS UNIT TITLE
+
+The source's ADRs (adr/, or chorus.yml's docs.adr) and every unit's
+decisions (### D<n>. under ## Decisions), one log (FORMAT.md 3). A unit's
+decision is accepted, or superseded when a later one supersedes it. --json
+adds ref (an ADR's path; units/<unit>.md#d<n>), kind (adr, unit), path, line,
+by, supersedes, superseded_by and justifies (the standards it justifies)." \
+  --arg "[dir]" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --table "DATE:date DECISION:id STATUS:status UNIT:unit TITLE:title :ref :kind :path :line# :by :supersedes[] :superseded_by[] :justifies[]"
 
 # The format's other commands: not on the hot path (check, brief)
 if ! $_CHORUS_HOT; then
@@ -155,7 +189,11 @@ cli_group new "A new record in the project's source"
 cli_cmd "new item" "A new item with a fresh id: items/<id>-<slug>.md
 
 Prints its path. Commit it with your other paths: git add -- <file>, then
-git commit --only -- <paths>, the commit carrying Chorus-Item: <id>." \
+git commit --only -- <paths>, the commit carrying Chorus-Item: <id>.
+--attach research|review|findings <id> [description]: a typed attachment of
+item <id> instead, items/<id>-<slug>.<type>.md, its front matter written
+(type, date, the description: one sentence, what it concluded)." \
+  --opt "--attach type: research, review or findings: an attachment of the item the argument names" \
   --opt "--kind kind: plan, bug, idea (the default) or task" \
   --opt "--unit unit: The unit it belongs to" \
   --opt "--state state: draft (the default), ready, done or dropped" \
@@ -165,7 +203,25 @@ git commit --only -- <paths>, the commit carrying Chorus-Item: <id>." \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
   --arg "title..." \
-  --example "chorus new item --kind bug --unit machines 'pmm show misses snapshots'"
+  --example "chorus new item --kind bug --unit machines 'pmm show misses snapshots'" \
+  --example "chorus new item --attach research anfs-7k3q 'Adopt X: it covers our gaps'"
+cli_cmd "new doc" "A new document at its type's home, its front matter written
+
+--type adr (adr/, or chorus.yml's docs.adr: the next number, <prefix>-NNN-
+<slug>.md or the project's pattern's, status proposed, today's date, MADR's
+sections), standard (standards/, status draft), guide (guides/), note
+(notes/), or one of the project's types (docs.types, at docs.<type>.dir).
+Prints its path (FORMAT.md 2.9)." \
+  --opt "--type type: adr, standard, guide, note (or the project's)" \
+  --opt "--unit unit: The unit it belongs to (a standard: its owner)" \
+  --opt "--items ids: The items it concerns or came from (comma-separated)" \
+  --opt "--description text: One sentence: what it says, or concluded" \
+  --opt "--source dir: The source (default: the current directory's project's)" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --arg "title..." \
+  --example "chorus new doc --type adr 'Sessions are leases'" \
+  --example "chorus new doc --type standard --unit toolkit-api 'Roda apps'"
 
 # An item's lifecycle, one commit each (anfs-zr85; ~/.local/lib/chorus/format/write.sh)
 _CHORUS_WRITE_OPTS=(
@@ -231,13 +287,24 @@ source's units. Run it again when the units change." --arg "[dir]" \
   --opt "--out dir: Where to write them" \
   --opt "--types: Also set each form's GitHub issue type (Bug, Task, Feature): only where the organization has them"
 
-cli_cmd migrate "Move a source from chorus format 1 to format 2
+cli_cmd migrate "Move a source from chorus format 1 to format 2, or 2 to 2.1
 
 Plans' directories are moved with git mv to items/<id>-<slug>.md (and
 .log.md, and their other files), BACKLOG.md's entries split into items,
 statuses mapped to state, links rewritten, units given their front matter
 and lists, MIGRATION.md written (old path → id, and what to review). It is
-idempotent: what MIGRATION.md maps keeps its id. -n says what it would do." \
+idempotent: what MIGRATION.md maps keeps its id. -n says what it would do.
+
+--to 2.1 (FORMAT.md 2.9): front matter written in place on every document
+that lacks it: type (its place: the directory, the part name), title (its #
+heading), date (a date in its heading or first lines, a **Date:** line, else
+its first commit), an ADR's status, date, decision-makers and supersedes
+(from its MADR or Nygard lines, left in the body), legacy status words
+mapped (a snapshot has none), objective made description; README's line
+made chorus-format: 2.1. Nothing moves but with --move: a document whose
+type has a home elsewhere (a standard to standards/), links to it rewritten." \
+  --opt "--to version: 2.1: documents, typed by front matter" \
+  --opt "--move: With --to 2.1: move a typed document to its type's home, rewriting links" \
   --opt "-n --dry-run: Say what it would do; change nothing" \
   --opt "--commit: Commit each step (a series of commits, only the paths it changed)" \
   --opt "--trailer text: A trailer for each commit's message (give it once per trailer)" \
@@ -409,7 +476,7 @@ cli_help_epilogue() {
 }
 
 cli_topic projects "A project's file, its repos, and the guard on their default branch"
-cli_topic documents "The source's format: units and items (chorus format 2)"
+cli_topic documents "The source's format: units, items and documents (chorus format 2.1)"
 cli_topic reports "The three reports, their period, the facts, the narrative, the checks"
 
 topic_projects() {
@@ -447,7 +514,15 @@ piece of work (kind: plan, bug, idea or task; state: draft, ready, done or
 dropped; unit, after, needs: person), its log in a "## Log" section or a
 sibling <id>-<slug>.log.md. Ids are <prefix>-<hash> (anfs-7k3q), the
 project's prefix and lowercase base36, as beads makes them; they never
-change. notes/, adr/, reports/ are as they were.
+change.
+
+Everything else is a document (format 2.1, opt-in by "chorus-format: 2.1"
+in the README): typed in its front matter (type: adr, standard, guide,
+research, review, findings, report, note, ...), with a description (what it
+concluded), a date, a status by type, and relations (unit, items, decisions,
+supersedes) whose other side chorus derives. A review or an evaluation is an
+attachment of its item (<id>-<slug>.research.md, .review.md); ADRs live in
+adr/, standards in standards/; the rest where the project puts them.
 
 Progress is not written: git says it. A commit for an item carries the
 trailer Chorus-Item: <id>; a branch named for it (anfs-7k3q-cloud-init) is
@@ -460,8 +535,14 @@ active work. chorus list shows STATE (written) and PROGRESS (derived).
   chorus promote <id>                      an idea made a plan
   chorus set <id> priority 1               priority, assignee, unit, after, tags
   chorus units [sync]                      the units; rewrite their lists
+  chorus docs [--type review]              the documents
+  chorus decisions                         every ADR and unit decision
+  chorus show <path>                       a document, its relations
+  chorus new doc --type adr "<title>"      a document at its home
+  chorus new item --attach research <id>   a typed attachment of an item
   chorus lint                              the source against FORMAT.md
   chorus migrate [-n]                      format 1 to 2, once
+  chorus migrate --to 2.1 [--move]         documents given front matter
 
 Each takes --repo <wsm repository id> (anfs-dev/docs, as wsm repo list prints
 it) or --space <wsm space id> (its one chorus source) in place of the current
@@ -616,6 +697,8 @@ declare -A DOC_VAL=() DOC_KIND=()
 _read_docs() {
   local file key kind val cur="" i=-1 keys=""
   local -A seen=()
+  # _READ_APPEND=1: after what was read before (the documents after the units and items)
+  [[ -z "${_READ_APPEND:-}" ]] || i="${_READ_LAST:--1}"
   while IFS="$US" read -r file key kind val; do
     if [[ -z "$key" ]]; then
       case "$kind" in
@@ -636,6 +719,7 @@ _read_docs() {
     DOC_VAL["$i$US$key"]="$val"
     DOC_KIND["$i$US$key"]="$kind"
   done < <(_frontmatter "$@")
+  _READ_LAST="$i"
 }
 
 # A document's value of <key> (a list's items separated by ", "; newlines restored) into REPLY
@@ -661,7 +745,13 @@ cmd_show() { _format_lib; _fmt_cmd_show "$@"; }
 cmd_features() { _format_lib; _fmt_cmd_features "$@"; }
 cmd_units_list() { _format_lib; _fmt_cmd_units_list "$@"; }
 cmd_units_sync() { _format_lib; _fmt_cmd_units_sync "$@"; }
-cmd_new_item() { _format_lib; _fmt_cmd_new_item "$@"; }
+cmd_new_item() {
+  _format_lib
+  if [[ -n "${CLI_OPT[attach]:-}" ]]; then _fmt_cmd_new_attach "$@"; else _fmt_cmd_new_item "$@"; fi
+}
+cmd_new_doc() { _format_lib; _fmt_cmd_new_doc "$@"; }
+cmd_docs() { _format_lib; _fmt_cmd_docs "$@"; }
+cmd_decisions() { _format_lib; _fmt_cmd_decisions "$@"; }
 cmd_lint() { _format_lib; _fmt_cmd_lint "$@"; }
 cmd_format_github() { _format_lib; _fmt_cmd_github "$@"; }
 _write_lib() {
@@ -1886,7 +1976,10 @@ _report_one() {
     anfs_note "$kind: $(grep -c . <<< "$findings") findings; writing it again ($n of $retries)"
   done
   mkdir -p -- "$RP_REPORTS" || anfs_fail 1 "cannot make $(anfs_display "$RP_REPORTS")"
-  anfs_write_atomic "$file" "$(cat "$tmp/report.md")"$'\n' || anfs_fail 1 "cannot write $(anfs_display "$file")"
+  # a document of the source (FORMAT.md 2.9): its front matter says so
+  local fmd
+  _rp_fmt "$RP_END" '%Y-%m-%d'; fmd="---"$'\n'"type: report"$'\n'"title: \"$title\""$'\n'"date: $REPLY"$'\n'"---"$'\n\n'
+  anfs_write_atomic "$file" "$fmd$(cat "$tmp/report.md")"$'\n' || anfs_fail 1 "cannot write $(anfs_display "$file")"
   local nf=0
   [[ -z "$findings" ]] || nf=$(grep -c . <<< "$findings")
   _rp_record "$kind" "$RP_START" "$RP_END" "$file" "$nf"

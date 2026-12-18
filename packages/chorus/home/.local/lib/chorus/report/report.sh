@@ -754,7 +754,8 @@ _rp_prompt() {
   cat "$REPORT_SPECS/common.md" "$REPORT_SPECS/$kind.md"
   if _rp_example "$kind"; then
     printf '\n## The format: the previous %s report of this project\n\nFollow its sections, order and tone (not its facts, which are of another period):\n\n<example>\n' "$kind"
-    cat "$REPLY"
+    # its front matter (FORMAT.md 2.9: type report) is chorus's, not the format's
+    awk 'NR == 1 && /^---[ \t]*$/ { fm = 1; next } fm && /^---[ \t]*$/ { fm = 0; next } !fm' "$REPLY"
     printf '\n</example>\n'
   fi
   printf '\n## The report you write\n\nIts title is "# %s" and its first line is the Period line; chorus writes both. You write the body: start at its first "## " heading.\n' "$title"
@@ -825,7 +826,7 @@ _rp_check() {
 _RP_JQ_CHECK='
 $f[0] as $F |
 ($F | tostring) as $FT |
-($text | split("\n") | map(select(test("^\\*\\*Period:") | not)) | join("\n")) as $body |
+($text | sub("\\A---\\n[\\s\\S]*?\\n---\\n"; "") | split("\n") | map(select(test("^\\*\\*Period:") | not)) | join("\n")) as $body |
 ($F.commits | if type == "array" then map(.sha) else [] end) as $shas |
 ($plain | split(" ") | map(select(length > 0))) as $plainw |
 (($F.sources | map(.repo)) + ($F.identifiers // []) + (($F.versions // []) | map(.package | split("/") | .[-1])) +

@@ -628,6 +628,12 @@ _mg_commit() {
 # --- The command ------------------------------------------------------------------------------
 
 _mg_cmd() {
+  case "${CLI_OPT[to]:-2}" in
+    2) ;;
+    2.1) _mg21_cmd "$@"; return ;;
+    *) cli_usage_err "--to: 2 (from format 1) or 2.1 (documents)" ;;
+  esac
+  [[ "${CLI_OPT[move]:-false}" != true ]] || cli_usage_err "--move: with --to 2.1"
   MG_DRY=${CLI_OPT[dry-run]:-false} MG_COMMIT=${CLI_OPT[commit]:-false}
   declare -gA MG_MOVED=() MG_DIRS=() MG_MAP=() MG_TAKEN=() MG_SLUG=() MG_KIND=() MG_ORIGIN=()
   MG_MOVES=() MG_ROWS=() MG_REVIEWS=() MG_NEWFILES=() MG_BACKLOG_FILES=() MG_LINKED=() MG_EXISTS=()
@@ -690,4 +696,201 @@ _mg_cmd() {
   fi
   anfs_summary "$( $MG_DRY && echo "would migrate" || echo migrated) $(anfs_display "$FMT_SRC"): $MG_COUNT_UNITS units, $(( MG_COUNT_PLANS + MG_COUNT_BACKLOG )) items ($kinds; $MG_COUNT_PLANS from plans, $MG_COUNT_BACKLOG from BACKLOG.md), ${#MG_MOVES[@]} files moved, $MG_COUNT_LINKS paths rewritten in $MG_COUNT_LINKED documents, ${#MG_REVIEWS[@]} states to review (MIGRATION.md)"
   $MG_DRY || anfs_next "chorus lint $(anfs_display "$FMT_SRC")"
+}
+
+# --- To 2.1: documents typed by front matter (FORMAT.md 2.9) -------------------------------------
+
+# A legacy status word of a living document (a note's, a guide's) as OKF's into REPLY: proposed, in
+# progress and the like are draft; "" when it is one already, or says nothing chorus maps
+_mg21_status_living() {
+  local s="${1,,}"
+  case "$s" in
+    draft|stable|deprecated) REPLY="$s" ;;
+    superseded*|deprecated*|obsolete*|historical*|replaced*|dropped*) REPLY=deprecated ;;
+    done*|accepted*|adopted*|final*|current*) REPLY=stable ;;
+    *) REPLY=draft ;;
+  esac
+}
+
+# An ADR's status as MADR's into REPLY ("" none it could read)
+_mg21_status_adr() {
+  local s="${1,,}"
+  s="${s#"${s%%[![:space:]]*}"}"
+  case "$s" in
+    accepted*|adopted*|decided*) REPLY=accepted ;;
+    proposed*|draft*) REPLY=proposed ;;
+    rejected*|declined*) REPLY=rejected ;;
+    deprecated*) REPLY=deprecated ;;
+    superseded*|replaced*) REPLY=superseded ;;
+    *) REPLY="" ;;
+  esac
+}
+
+# The date of <path>'s first commit (YYYY-MM-DD) into REPLY ("" none)
+_mg21_first_date() {
+  REPLY=$(git -C "$FMT_SRC" log --follow --diff-filter=A --format=%cs -- "$1" 2>/dev/null | tail -1)
+}
+
+# <file>'s text with its front matter made: ADD's lines (newline-separated, "key: value") first
+# (after the --- of the front matter it has, or a new one), each key in DROP (space-separated)
+# taken out, objective renamed description when RENAME=1; on stdout
+_mg21_rewrite() {
+  MG_ADD="$2" awk -v DROP=" $3 " -v RENAME="$4" '
+    BEGIN { add = ENVIRON["MG_ADD"] }
+    NR == 1 && /^---[ \t]*$/ { fm = 1; print; if (add != "") print add; next }
+    NR == 1 { print "---"; if (add != "") print add; print "---"; print ""; print; next }
+    fm && /^(---|\.\.\.)[ \t]*$/ { fm = 0; print; next }
+    fm {
+      if ($0 ~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*[ \t]*:/) {
+        k = $0; sub(/[ \t]*:.*$/, "", k); skip = (index(DROP, " " k " ") > 0)
+        if (!skip && RENAME == 1 && k == "objective") { sub(/^objective/, "description") }
+      }
+      if (!skip) print
+      next
+    }
+    { print }' "$1"
+}
+
+# chorus migrate --to 2.1 [dir] [-n] [--commit] [--move]
+_mg21_cmd() {
+  local p t i add drop rename v d st q n=0 moved=0 key mk sup date
+  local dry=${CLI_OPT[dry-run]:-false} commit=${CLI_OPT[commit]:-false} move=${CLI_OPT[move]:-false}
+  local -a changed=() rows=()
+  _fmt_source "${1:-}"
+  git -C "$FMT_SRC" rev-parse --git-dir >/dev/null 2>&1 ||
+    anfs_fail 1 "$(anfs_display "$FMT_SRC"): not a git repository"
+  _fmt_require_v2
+  _fmt_load
+  _doc_ready
+  if $commit && ! $dry; then
+    [[ -z "$(git -C "$FMT_SRC" status --porcelain 2>/dev/null)" ]] ||
+      anfs_fail 1 "the source has changes not committed: commit or put them aside first (--commit commits only what it changes)"
+  fi
+  for p in ${DOCS[@]+"${DOCS[@]}"}; do
+    t="${D_TYPE[$p]}" i="${D_DOC[$p]}"
+    case "$t" in log|transcript) continue ;; esac
+    add="" drop="" rename=0
+    local -a what=()
+    IFS="$US" read -r v st d mk sup <<< "${D_HEAD[$p]}"
+    if [[ -z "${D_TYPED[$p]}" ]]; then add+="type: $t"$'\n'; what+=("type $t"); fi
+    if [[ -z "${D_ATTKIND[$p]}" && -z "$(_doc_title_written "$p")" && -n "${D_H1[$p]}" ]]; then
+      _mg_q "${D_H1[$p]}"; add+="title: $REPLY"$'\n'; what+=(title)
+    fi
+    if _fmt_in "$t" "$FMT_DOC_DATED" && [[ -z "${i:+$(_val "$i" date; printf '%s' "$REPLY")}" ]]; then
+      if [[ "$t" == adr && -n "$d" ]]; then date="$d"
+      elif [[ -n "$d" ]]; then date="$d"
+      elif [[ -n "$v" ]]; then date="$v"
+      else _mg21_first_date "$p"; date="$REPLY"
+      fi
+      if [[ -n "$date" ]]; then add+="date: $date"$'\n'; what+=("date $date"); fi
+    fi
+    # status: an ADR's from its lines; a living document's legacy words mapped; a snapshot's dropped
+    local cur=""
+    [[ -z "$i" ]] || { _val "$i" status; cur="$REPLY"; }
+    if [[ "$t" == adr ]]; then
+      if [[ -n "$cur" ]]; then _mg21_status_adr "$cur"; else _mg21_status_adr "$st"; fi
+      if [[ -n "$REPLY" && "$REPLY" != "$cur" ]]; then
+        [[ -z "$cur" ]] || drop+=" status"
+        add+="status: $REPLY"$'\n'; what+=("status $REPLY")
+      fi
+      if [[ -n "$mk" && -z "${D_MAKERS[$p]}" ]]; then _mg_q "$mk"; add+="decision-makers: [$REPLY]"$'\n'; what+=(decision-makers); fi
+      if [[ -n "$sup" && -z "${D_SUPERSEDES[$p]}" && "$sup" =~ \]\(([^\)#]+) ]]; then
+        local s="${BASH_REMATCH[1]}" dir="${p%/*}"
+        [[ "$s" == */* ]] || s="$dir/$s"
+        if [[ -f "$FMT_SRC/$s" ]]; then add+="supersedes: [$s]"$'\n'; what+=(supersedes); fi
+      fi
+    elif [[ -n "$cur" ]]; then
+      if _fmt_in "$t" "$FMT_DOC_SNAPSHOTS report"; then
+        drop+=" status"; what+=("status dropped (was: $cur)")
+      else
+        _mg21_status_living "$cur"
+        if [[ "$REPLY" != "$cur" ]]; then drop+=" status"; add+="status: $REPLY"$'\n'; what+=("status $REPLY (was: $cur)"); fi
+      fi
+    fi
+    if [[ -n "$i" && -n "${DOC_VAL["$i$US"objective]+x}" ]]; then
+      if [[ -z "${D_DESC[$p]}" ]]; then rename=1; what+=("objective made description"); else drop+=" objective"; what+=("objective dropped"); fi
+    fi
+    [[ ${#what[@]} -gt 0 ]] || continue
+    n=$(( n + 1 ))
+    changed+=("$p")
+    local said
+    said=$(IFS=,; printf '%s' "${what[*]}"); said="${said//,/, }"
+    if $dry; then anfs_item "$p" "would write" "$said"; continue; fi
+    _mg21_rewrite "$FMT_SRC/$p" "${add%$'\n'}" "$drop" "$rename" > "$FMT_SRC/$p.chorus-tmp" &&
+      mv -- "$FMT_SRC/$p.chorus-tmp" "$FMT_SRC/$p" || anfs_fail 1 "cannot write $p"
+    anfs_item "$p" written "$said"
+  done
+  # README: chorus-format: 2.1
+  if [[ -f "$FMT_SRC/README.md" ]]; then
+    _doc_declared
+    if ! $FMT_V21; then
+      if $dry; then anfs_item README.md "would write" "chorus-format: 2.1"
+      else
+        if grep -q '^chorus-format:' "$FMT_SRC/README.md"; then
+          sed -i.chorus-bak 's/^chorus-format:.*$/chorus-format: 2.1/' "$FMT_SRC/README.md" && rm -f "$FMT_SRC/README.md.chorus-bak"
+        else
+          printf '\nchorus-format: 2.1\n' >> "$FMT_SRC/README.md"
+        fi
+        anfs_item README.md written "chorus-format: 2.1"
+      fi
+      changed+=(README.md)
+    fi
+  fi
+  if $commit && ! $dry && [[ ${#changed[@]} -gt 0 ]]; then
+    _mg21_commit "chorus format 2.1: documents typed by front matter" "${changed[@]}"
+  fi
+  # --move: a document whose type has a home, moved there (git mv), links to it rewritten
+  if $move; then
+    local home
+    declare -gA MG_MOVED=() MG_DIRS=() MG_ORIGIN=()
+    MG_MOVES=() MG_LINKED=() MG_EXISTS=() MG_DRY=$dry
+    mapfile -t MG_EXISTS < <(cd "$FMT_SRC" && find . \( -name .git -o -path ./reports \) -prune -o -print | sed 's|^\./||' | grep -v '^\.$')
+    for p in ${DOCS[@]+"${DOCS[@]}"}; do
+      case "${D_TYPE[$p]}" in adr) home="$DOC_ADR_DIR" ;; standard) home="$DOC_STD_DIR" ;; *) continue ;; esac
+      [[ "${p%/*}" != "$home" && -z "${D_ATTKIND[$p]}" ]] || continue
+      [[ ! -e "$FMT_SRC/$home/${p##*/}" ]] || { anfs_warn "$p: $home/${p##*/} exists: not moved"; continue; }
+      _mg_mv "$p" "$home/${p##*/}"
+      moved=$(( moved + 1 ))
+      anfs_item "$p" "$($dry && echo "would move" || echo moved)" "$home/${p##*/}"
+    done
+    if (( moved > 0 )); then
+      _mg_links
+      local l
+      $dry || for l in ${MG_LINKED[@]+"${MG_LINKED[@]}"}; do anfs_item "$l" "links rewritten"; done
+      if $commit && ! $dry; then
+        local -a paths=()
+        local row
+        for row in "${MG_MOVES[@]}"; do paths+=("${row%%"$US"*}" "${row#*"$US"}"); done
+        _mg21_commit "chorus format 2.1: documents moved to their type's home, links rewritten" "${paths[@]}" ${MG_LINKED[@]+"${MG_LINKED[@]}"}
+      fi
+    fi
+  fi
+  if anfs_json_on; then
+    anfs_result dry_run "$dry" documents# "${#DOCS[@]}" written# "$n" moved# "$moved"
+    return 0
+  fi
+  if (( n == 0 && moved == 0 )); then
+    anfs_info "$(anfs_display "$FMT_SRC"): every document has its front matter (chorus format 2.1)"
+    return 0
+  fi
+  anfs_summary "$($dry && echo "would migrate" || echo migrated) $(anfs_display "$FMT_SRC") to chorus format 2.1: $n of ${#DOCS[@]} documents given front matter$($move && printf ', %s moved' "$moved")"
+  $dry || anfs_next "chorus lint $(anfs_display "$FMT_SRC"); a description (one sentence, what it concluded) on each over time"
+}
+
+# Commit <message> with only <paths> (git add -A of them; the trailers given)
+_mg21_commit() {
+  local msg="$1" t tr=""
+  shift
+  [[ -n "$(git -C "$FMT_SRC" status --porcelain -- "$@" 2>/dev/null)" ]] || return 0
+  # a path moved away (git mv staged it) is not added again
+  local -a here=()
+  for t in "$@"; do [[ ! -e "$FMT_SRC/$t" ]] || here+=("$t"); done
+  [[ ${#here[@]} -eq 0 ]] || git -C "$FMT_SRC" add -A -- "${here[@]}" || anfs_fail 1 "git add failed"
+  local -a args=(-q -m "$msg")
+  if [[ -n "${CLI_OPT[trailer]:-}" ]]; then
+    while IFS= read -r t; do [[ -z "$t" ]] || tr+="$t"$'\n'; done <<< "${CLI_OPT[trailer]}"
+    args+=(-m "${tr%$'\n'}")
+  fi
+  git -C "$FMT_SRC" commit "${args[@]}" -- "$@" || anfs_fail 1 "git commit failed: $msg"
+  anfs_item "$(git -C "$FMT_SRC" log -1 --format='%h %s' | cut -c1-90)" committed
 }

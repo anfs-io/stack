@@ -1,4 +1,4 @@
-version: 0.18.1
+version: 0.19.0
 author: rjayroach
 description: "chorus, an agent-first project manager: projects, guard, brief, reports"
 categories: [ai]
@@ -6,12 +6,12 @@ categories: [ai]
 # opencode/chorus.ts, pi/chorus.ts) and the report (report/: report.sh, the kinds' specs, the
 # timer's templates)
 links: [.local/lib/chorus/]
-# The ui's Items pages (anfs-skck): ui/ is the plugin pcm mounts into core/ui (container.yml
+# The ui's Items and Documents pages (anfs-skck, anfs-v19zc): ui/ is the plugin pcm mounts into core/ui (container.yml
 # plugins: ui.plugin); its reads and writes go through anfs rpc, which runs only these verbs of
 # chorus (a write under the ui's write grant only)
 meta:
   ui: {plugin: ui}
   rpc:
     tool: chorus
-    read: [list, show, features, units, "project list", "project show"]
+    read: [list, show, features, units, docs, decisions, "project list", "project show"]
     write: [state, promote, set]
