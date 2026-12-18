@@ -13,7 +13,8 @@ stacks/<name>/       anfs (stack.yml: definitions installed together)
 **The `chorus` stack** (`stacks/chorus`) is how you scale up from the base install: when you want
 more than one machine, or agents run for you. `anfs install chorus` adds the bus (NATS and anfsd,
 as services of yours, carrying every space's events), the dashboard running at
-http://localhost:9292 and chorus (it manages your agent harnesses); `anfs remove chorus` takes them
+http://localhost:9292 and chorus (it manages your agent harnesses), with chorus's skill and core's
+`anfs-ui-page` (how to build a page of that dashboard); `anfs remove chorus` takes them
 away and leaves the toolkit. Your events are in the log files with or without it; installed later,
 the bus picks up their history.
 
