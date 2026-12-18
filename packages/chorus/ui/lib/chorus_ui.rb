@@ -8,13 +8,14 @@ require "date"
 module ChorusUi
   STATES = %w[draft ready done dropped].freeze
   PRIORITIES = (0..4).map(&:to_s).freeze
-  # An item's id, the one pattern routes, actions and links use
+  # An item's id, the one pattern routes (plugin.rb's matcher :item_id), actions and links use
   ID_PATTERN = "[a-z][a-z0-9]*-[a-z0-9]{4,}"
   ID = /\A#{ID_PATTERN}\z/
-  ROUTE_ID = /(#{ID_PATTERN})/ # a path segment (Roda anchors it)
-  # A unit's id (units/<unit>.md), as a path segment
-  ROUTE_UNIT = /([A-Za-z0-9_][A-Za-z0-9_.-]*)/
+  # A unit's id (units/<unit>.md): matcher :unit
+  UNIT_PATTERN = "[A-Za-z0-9_][A-Za-z0-9_.-]*"
   ITEM_FILE = %r{\Aitems/(#{ID_PATTERN})-[^./]+\.md\z}
+  # The writes PATCH /items/:id takes, each one param (state=done, priority=2): the plugin's actions
+  WRITES = %w[state priority].freeze
   # A wsm repository id: <space>/<path>, as chorus --repo takes it
   REPO = %r{\A[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+\z}
   # The board's columns, what is moving first: active is derived (a branch, or commits not merged),
@@ -73,8 +74,7 @@ module ChorusUi
   # The project setting, kept per browser for every page of the plugin
   COOKIE = "anfs_items_repo"
   # Where choosing a project goes back to: the page it was chosen on
-  PROJECT_BACK = [%r{\A/items(/[a-z]+)?\z}, %r{\A/docs(/decisions)?\z},
-                  %r{\A/units/[A-Za-z0-9_][A-Za-z0-9_.-]*\z}].freeze
+  PROJECT_BACK = [%r{\A/items(/[a-z]+)?\z}, %r{\A/docs(/decisions)?\z}, %r{\A/units/#{UNIT_PATTERN}\z}].freeze
 
   # A request's projects, a failed read, and the one it is about (?repo=, else the cookie's, else
   # the first): [projects, failed, project]

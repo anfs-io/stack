@@ -106,8 +106,9 @@ RSpec.describe "the Items plugin" do
 
       %w[s p mod+k mod+. mod+shift+.].each { expect(body).to include(%(data-key="#{it}")) }
       expect(body).to match(/class="items-toolbar [^"]*hidden[^"]*" data-items--items-target="bar"/)
-      expect(body).to include('id="items-state-form" method="post" action="/items/action"',
+      expect(body).to include('id="items-state-form" method="patch" action="/items" data-items--items-target="form"',
                               '<input type="hidden" name="repo" value="anfs-dev/docs">',
+                              'data-write="/items/anfs-skck"', '<meta name="csrf-token" content="',
                               'name="state" value="dropped" disabled', 'name="priority" value="0" disabled')
     end
 
@@ -598,9 +599,9 @@ RSpec.describe "the Items plugin" do
     end
   end
 
-  describe "writes, only as jobs running chorus state or set" do
+  describe "writes, PATCH /items/:id, only as jobs running chorus state or set" do
     it "sets a state" do
-      act "/items/action", verb: "state", subject: "anfs-skck", repo:, state: "done"
+      write "/items/anfs-skck", { repo:, state: "done" }
 
       expect(last_response).to be_ok
       expect(plugin_jobs.started).to eq([{ argv: ["chorus", "state", "anfs-skck", "done", "--repo", repo],
@@ -608,21 +609,47 @@ RSpec.describe "the Items plugin" do
     end
 
     it "sets a priority" do
-      act "/items/action", verb: "priority", subject: "anfs-1whd", repo:, priority: "2"
+      write "/items/anfs-1whd", { repo:, priority: "2" }
 
       expect(plugin_jobs.started.first[:argv]).to eq(["chorus", "set", "anfs-1whd", "priority", "2", "--repo", repo])
     end
 
-    it "refuses anything else: another state, a priority out of range, an id or a project it does not know" do
-      [{ verb: "state", subject: "anfs-skck", repo:, state: "active" },
-       { verb: "priority", subject: "anfs-skck", repo:, priority: "7" },
-       { verb: "state", subject: "anfs-skck; rm -rf", repo:, state: "done" },
-       { verb: "state", subject: "anfs-skck", repo: "other/docs", state: "done" },
-       { verb: "promote", subject: "anfs-skck", repo: }].each do |params|
-        act "/items/action", params
+    it "refuses anything else: another state, a priority out of range, a project it does not know, no write" do
+      [{ repo:, state: "active" }, { repo:, priority: "7" }, { repo: "other/docs", state: "done" },
+       { repo:, promote: "1" }, { repo:, state: "" }].each do |params|
+        write "/items/anfs-skck", params
         expect(last_response.status).to eq(422), params.inspect
       end
       expect(plugin_jobs.started).to be_empty
+    end
+
+    it "answers 400 to a param of the wrong shape, 404 to what is not an item's id" do
+      write "/items/anfs-skck", { repo:, state: %w[done ready] }
+      expect(last_response.status).to eq(400)
+      write "/items/anfs-skck;rm", { repo:, state: "done" }
+      expect(last_response.status).to eq(404)
+      expect(plugin_jobs.started).to be_empty
+    end
+
+    it "is refused (403) without the page's CSRF token, from another site, or another machine" do
+      custom_request("PATCH", "/items/anfs-skck", { repo:, state: "done" }, { "HTTP_ORIGIN" => "http://localhost" })
+      expect(last_response.status).to eq(403)
+      write "/items/anfs-skck", { repo:, state: "done" }, token: "x" * 84
+      expect(last_response.status).to eq(403)
+      token = csrf_token
+      custom_request("PATCH", "/items/anfs-skck", { repo:, state: "done" },
+                     { "HTTP_ORIGIN" => "http://evil.example", "HTTP_X_CSRF_TOKEN" => token })
+      expect(last_response.status).to eq(403)
+      ui.opts[:local_only] = false
+      remote = { "HTTP_ORIGIN" => "http://localhost", "REMOTE_ADDR" => "192.168.1.20", "HTTP_X_CSRF_TOKEN" => token }
+      custom_request("PATCH", "/items/anfs-skck", { repo:, state: "done" }, remote)
+      expect(last_response.status).to eq(403)
+      expect(plugin_jobs.started).to be_empty
+    end
+
+    it "has no POST /items/action any more" do
+      write "/items/action", { verb: "state", subject: "anfs-skck", repo:, state: "done" }, method: :post
+      expect(last_response.status).to eq(404)
     end
   end
 
@@ -630,7 +657,10 @@ RSpec.describe "the Items plugin" do
     it "takes an id of four characters or more (chorus's newer ids have five)" do
       expect(ChorusUi::ID).to match("anfs-skck").and match("anfs-m8dwu")
       expect(ChorusUi::ID).not_to match("anfs-abc")
-      expect("/anfs-m8dwu"[%r{\A/#{ChorusUi::ROUTE_ID}\z}, 1]).to eq("anfs-m8dwu")
+      get "/items/anfs-m8dwu"
+      expect(last_response).to be_ok
+      get "/items/anfs-abc"
+      expect(last_response.status).to eq(404)
     end
   end
 end

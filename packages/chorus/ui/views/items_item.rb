@@ -181,10 +181,10 @@ module Views
         @detail = project_detail
         @crumb = back
         @crumbs = crumbs
-        @back = ChorusUi::Paths.unit_path(unit) # an item's way back: the unit's page
       end
 
       def view_template
+        @back = paths.unit_path(@unit) # an item's way back: the unit's page
         render Views::Crumbs.new(trail: ChorusUi.trail(@crumb, "#{@unit}: features")) if @crumbs
         return failure(@result) unless @result&.ok?
 
@@ -246,7 +246,8 @@ module Views
       def row_keys(feature)
         return {} unless feature["item"]
 
-        { keys_row: "", href: item_href(feature["item"]), id: feature["item"], action: "click->items--items#pick" }
+        { keys_row: "", href: item_href(feature["item"]), id: feature["item"], write: paths.item_path(feature["item"]),
+          action: "click->items--items#pick" }
       end
 
       def priority(feature)

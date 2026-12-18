@@ -64,19 +64,25 @@ module Views
         end
       end
 
+      # The plugin's paths (plugin.rb's path: Roda's path plugin), on the app the view is rendered in
+      # (its context): item_path, unit_path, items_path(**query), docs_path, decisions_path, doc_path
+      def paths = context.fetch(:app)
+
       def item_link(id, repo: nil) = a(href: item_href(id, repo)) { id }
 
       # An item's page, carrying the page it was opened from (@back: a list as it is, for the item's
       # breadcrumb; Anfs::Back), none when that is the plain list
       def item_href(id, repo = nil)
-        Anfs::Back.link("#{ChorusUi::Paths.item_path(id)}#{"?repo=#{repo}" if repo}", @back, plain: "/items")
+        Anfs::Back.link("#{paths.item_path(id)}#{"?repo=#{repo}" if repo}", @back, plain: "/items")
       end
 
-      def unit_link(unit) = a(href: ChorusUi::Paths.unit_path(unit)) { unit }
+      def unit_link(unit) = a(href: paths.unit_path(unit)) { unit }
 
-      # What the keys need of a row or card: where Enter goes, its id and branch (⌘. and ⌘⇧.)
+      # What the keys need of a row or card: where Enter goes, its id and branch (⌘. and ⌘⇧.), and
+      # where a write to it goes (PATCH, the S and P menus' forms: items_controller.js)
       def row_data(item, repo: nil)
-        { keys_row: "", href: item_href(item["id"], repo), id: item["id"], branch: ChorusUi.branch(item) }
+        { keys_row: "", href: item_href(item["id"], repo), id: item["id"], branch: ChorusUi.branch(item),
+          write: paths.item_path(item["id"]) }
       end
 
       # Which project: a choice when there are several (a GET that sets the cookie), else its name;
@@ -138,9 +144,9 @@ module Views
       end
     end
 
-    # The frame: the views as tabs, the project, the selection bar and the menus. A write is a form
-    # posted to /items/action (the ui's action path: a job, in Activity), offered only to a viewer
-    # who may act; elsewhere the page says it only reads.
+    # The frame: the views as tabs, the project, the selection bar and the menus. A write is a PATCH
+    # of the selected item (PATCH /items/:id, state= or priority=: a job, in Activity), offered only
+    # to a viewer who may act; elsewhere the page says it only reads.
     class Page < Phlex::HTML
       include Parts
 
@@ -221,14 +227,14 @@ module Views
         palette
       end
 
-      # A popover with one form: each button a value of field; the subject is the selection's
+      # A popover with one form: each button a value of field; the item it writes is the selection
       def menu(id, title, field, values)
         div(id:, popover: true, class: "help-pop items-menu", role: "dialog", aria_label: title) do
           strong { title }
-          form(id: "#{id}-form", method: "post", action: "/items/action") do
-            input(type: "hidden", name: "verb", value: field)
+          # PATCH /items/<the selection> (its row's data-write, set by items_controller.js), sent by
+          # Turbo with the page's CSRF token (core/ui: route_csrf)
+          form(id: "#{id}-form", method: "patch", action: paths.items_path, data: { items__items_target: "form" }) do
             input(type: "hidden", name: "repo", value: @project.repo)
-            input(type: "hidden", name: "subject", value: "", data: { items__items_target: "subject" })
             values.each do |value|
               render RubyUI::Button.new(type: :submit, variant: :outline, size: :sm, name: field, value:,
                                         disabled: true, title: yield(value), data: { items__items_target: "write" }) do

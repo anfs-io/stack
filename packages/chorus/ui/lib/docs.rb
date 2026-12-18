@@ -4,40 +4,16 @@ require "rack/utils"
 require "uri"
 
 module ChorusUi
-  # Where things are (the Roda conventions' path helpers, standards/roda-apps.md): every URL the
-  # pages build comes from here, and the patterns the routes match are the constants beside them
-  # (ROUTE_ID, ROUTE_UNIT, ROUTE_DOC): change a path and its pattern together.
-  module Paths
-    module_function
-
-    def items_path(**query) = with_query("/items", query)
-    def item_path(id) = "/items/#{id}"
-    def unit_path(unit) = "/units/#{unit}"
-    def docs_path(**query) = with_query("/docs", query)
-    def decisions_path(**query) = with_query("/docs/decisions", query)
-    def doc_path(path) = "/docs/#{path}"
-
-    # A path in the source (chorus's relations: items/<id>-<slug>.md, units/<unit>.md#d2,
-    # notes/x.md) as the page that shows it: an item's, a unit's (its anchor kept), else the document's
-    def source_href(ref)
-      path, anchor = ref.to_s.split("#", 2)
-      href = if (id = path[ITEM_FILE, 1]) then item_path(id)
-             elsif (unit = path[%r{\Aunits/([^/.]+)\.md\z}, 1]) then unit_path(unit)
-             else doc_path(path)
-             end
-      anchor ? "#{href}##{anchor}" : href
-    end
-
-    def with_query(path, query)
-      pairs = query.flat_map { |key, values| Array(values).map { [key.to_s, it] } }
-      pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
-    end
+  # A path with its query (a filter's params): items_path(unit: "ui") is /items?unit=ui
+  def self.with_query(path, query)
+    pairs = query.flat_map { |key, values| Array(values).map { [key.to_s, it] } }
+    pairs.empty? ? path : "#{path}?#{URI.encode_www_form(pairs)}"
   end
 
   # A document's path in the source, as a route's rest (several segments, .md): no .., no dot
-  # files, the characters chorus's files use
-  ROUTE_DOC = %r{((?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.md)}
-  DOC_PATH = /\A#{ROUTE_DOC.source}\z/
+  # files, the characters chorus's files use (matcher :doc_path)
+  DOC_PATTERN = "(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\\.md"
+  UNIT_FILE = %r{\Aunits/([^/.]+)\.md\z}
 
   # The Documents pages' filters (chorus docs --json, chorus decisions --json): each a field whose
   # values are offered as a choice (from the rows), one value each (a select), and q, words in the

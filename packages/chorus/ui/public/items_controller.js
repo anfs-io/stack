@@ -1,12 +1,12 @@
 import { Controller } from "/vendor/stimulus.js"
 
 // The selection on an Items page (the ui's keys controller moves it, J/K; a click picks a row): the
-// menus' forms write to it (S, P, ⌘K: their subject is its id, their buttons enabled once there is
-// one), ⌘. copies its id, ⌘⇧. its branch name (<id>-<slug>: a branch chorus derives progress from).
+// menus' forms write to it (S, P, ⌘K: each form a PATCH of its row's data-write, /items/<id>, which
+// Turbo sends with the page's CSRF token; their buttons enabled once there is one), ⌘. copies its id, ⌘⇧. its branch name (<id>-<slug>: a branch chorus derives progress from).
 // The selection bar shows once a row is selected (Linear's; never on a touch screen: CSS). On an item's
 // page the item is the selection (data-item-page), without being drawn as a selected row.
 export default class extends Controller {
-  static targets = ["subject", "write", "label", "bar"]
+  static targets = ["form", "write", "label", "bar"]
   static values = { repo: String }
 
   connect() {
@@ -37,8 +37,10 @@ export default class extends Controller {
 
   adopt(row) {
     this.row = row
-    for (const input of this.subjectTargets) input.value = row.dataset.id
-    for (const button of this.writeTargets) button.disabled = false
+    // A row that is no item (a document's) has nothing to write to: the menus stay off
+    const write = row.dataset.write
+    if (write) for (const form of this.formTargets) form.action = write
+    for (const button of this.writeTargets) button.disabled = !write
     if (this.hasLabelTarget) this.labelTarget.textContent = row.dataset.id
     if (this.hasBarTarget && !("itemPage" in row.dataset)) this.barTarget.classList.remove("hidden")
   }

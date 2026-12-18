@@ -10,7 +10,11 @@
 # top-level resource (/units/<unit>: its objective, its items, its feature catalog in build order,
 # its documents; anfs-n5llj), as the documents are (/docs, /docs/decisions, /docs/<path>: chorus
 # docs, decisions and show <path>, format 2.1; anfs-v19zc): the plugin's branches (core/ui's
-# Anfs::Plugin#branch). Every URL is built by ChorusUi::Paths, every route matches its constant.
+# Anfs::Plugin#branch). Ids, units and documents' paths are Roda's named matchers (:item_id, :unit,
+# :doc_path) and every URL is one of Roda's paths (item_path, unit_path, ...), both defined here
+# once (core/ui 0.16's matcher and path: the standard "Roda apps"). A write is the verb on the
+# resource: PATCH /items/:id with state= or priority=, run as the ui's job (plugin_act: same
+# origin, the CSRF token, may act).
 #
 # The list and the board are filtered here, over the one list read (lib/filters.rb: the declared
 # filters, the URL is the view), not by passing chorus list its flags: chorus reads every item's
@@ -28,12 +32,22 @@ Anfs::Plugin.define("items", label: "Items") do
   nav "Waiting on you", "/items/waiting", count: -> { ChorusUi.waiting_everywhere(self).size }
   nav "Documents", "/docs"
 
+  matcher :item_id, /(#{ChorusUi::ID_PATTERN})/
+  matcher :unit, /(#{ChorusUi::UNIT_PATTERN})/
+  matcher :doc_path, /(#{ChorusUi::DOC_PATTERN})/
+  path(:items) { |**query| ChorusUi.with_query("/items", query) }
+  path(:item) { |id| "/items/#{id}" }
+  path(:unit) { |unit| "/units/#{unit}" }
+  path(:docs) { |**query| ChorusUi.with_query("/docs", query) }
+  path(:decisions) { |**query| ChorusUi.with_query("/docs/decisions", query) }
+  path(:doc) { |path| "/docs/#{path}" }
+
   # Home's first section: what waits on you, across every project, the longest waiting first (each
   # item's title: its ask is markdown, and on its page)
   attention "Waiting on you", "/items/waiting" do
     ChorusUi.waiting_everywhere(self).map do |project, item|
       Anfs::Plugin::Line.new(text: "#{item["id"]} #{item["title"]}",
-                             href: "#{ChorusUi::Paths.item_path(item["id"])}#{"?repo=#{project.repo}" if project}",
+                             href: "#{paths.item_path(item["id"])}#{"?repo=#{project.repo}" if project}",
                              note: ChorusUi.age(item["created"]))
     end
   end
@@ -70,10 +84,14 @@ Anfs::Plugin.define("items", label: "Items") do
                                                             at: r.params["at"].to_i, multi: projects.size > 1))
     end
     # A unit's catalog was its own page: the unit's page has it now
-    r.get("units", ChorusUi::ROUTE_UNIT) { |unit| r.redirect(ChorusUi::Paths.unit_path(unit), 301) }
-    r.get ChorusUi::ROUTE_ID do |id|
-      item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
-      page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"])))
+    r.get("units", :unit) { |unit| r.redirect(unit_path(unit), 301) }
+    r.is :item_id do |id|
+      r.get do
+        item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
+        page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"])))
+      end
+      # A change to it: the one write its params name (state=done, priority=2), as a job
+      r.patch { plugin_act(ChorusUi::WRITES.find { typecast_params.nonempty_str(it) }, id) }
     end
   end
 
@@ -82,7 +100,7 @@ Anfs::Plugin.define("items", label: "Items") do
   # project show) and its documents
   branch "units" do |r|
     projects, failed, project = ChorusUi.context(plugin, r)
-    r.get ChorusUi::ROUTE_UNIT do |unit|
+    r.get :unit do |unit|
       next plugin_page(unit, Views::Items::Page.new(project:, projects:, failed:, view: nil)) unless project
 
       read = ->(*argv) { plugin.read("chorus", *argv, "--repo", project.repo) }
@@ -113,7 +131,7 @@ Anfs::Plugin.define("items", label: "Items") do
                                          declared: ChorusUi::DocFilters::DECISIONS)
       page.call("Decisions", "/docs/decisions", Views::Docs::Decisions.new(result:, filters:, params: r.GET))
     end
-    r.get ChorusUi::ROUTE_DOC do |path|
+    r.get :doc_path do |path|
       next if path.split("/").include?("..")
 
       result = project && read.call("show", path)
@@ -122,7 +140,8 @@ Anfs::Plugin.define("items", label: "Items") do
     end
   end
 
-  # chorus state <id> <state>: draft, ready, done or dropped
+  # What a write runs (PATCH /items/:id: subject is the id): chorus state <id> <state>, draft, ready,
+  # done or dropped
   action "state" do |params|
     id, repo, state = params.values_at("subject", "repo", "state")
     next unless ChorusUi::ID.match?(id.to_s) && ChorusUi::STATES.include?(state)

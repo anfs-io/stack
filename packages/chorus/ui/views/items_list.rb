@@ -281,7 +281,7 @@ module Views
                 span(class: "items-continued font-normal text-muted-foreground") { "continued" } if continued
               end
               if @group == "unit" && !name.empty?
-                a(href: ChorusUi::Paths.unit_path(name),
+                a(href: paths.unit_path(name),
                   class: "items-catalog-link float-right font-normal text-primary") { "unit" }
               end
             end

@@ -19,10 +19,21 @@ module Views
 
       def status(value) = value ? badge(value, STATUS_TONES.fetch(value, "mute")) : nil
 
-      def source_link(ref, text = ref) = a(href: ChorusUi::Paths.source_href(ref)) { text }
+      # A path in the source (chorus's relations: items/<id>-<slug>.md, units/<unit>.md#d2,
+      # notes/x.md) as the page that shows it: an item's, a unit's (its anchor kept), else the document's
+      def source_href(ref)
+        path, anchor = ref.to_s.split("#", 2)
+        href = if (id = path[ChorusUi::ITEM_FILE, 1]) then paths.item_path(id)
+               elsif (unit = path[ChorusUi::UNIT_FILE, 1]) then paths.unit_path(unit)
+               else paths.doc_path(path)
+               end
+        anchor ? "#{href}##{anchor}" : href
+      end
+
+      def source_link(ref, text = ref) = a(href: source_href(ref)) { text }
 
       def doc_link(row)
-        a(href: ChorusUi::Paths.doc_path(row["path"]), class: "font-medium") { row["title"] || row["path"] }
+        a(href: paths.doc_path(row["path"]), class: "font-medium") { row["title"] || row["path"] }
       end
     end
 
@@ -148,9 +159,9 @@ module Views
       def row(doc)
         tr(class: "docs-row relative border-b border-border text-sm hover:bg-accent max-sm:flex max-sm:flex-wrap " \
                   "max-sm:gap-x-3 max-sm:px-3 max-sm:py-2",
-           data: { keys_row: "", href: ChorusUi::Paths.doc_path(doc["path"]) }) do
+           data: { keys_row: "", href: paths.doc_path(doc["path"]) }) do
           td(class: "#{CELL} max-sm:order-last max-sm:block max-sm:w-full") do
-            a(href: ChorusUi::Paths.doc_path(doc["path"]), title: doc["path"],
+            a(href: paths.doc_path(doc["path"]), title: doc["path"],
               class: "block truncate font-medium hover:no-underline after:absolute after:inset-0") do
               doc["title"] || doc["path"]
             end
@@ -209,7 +220,7 @@ module Views
       private
 
       def row(decision)
-        href = ChorusUi::Paths.source_href(decision["ref"])
+        href = source_href(decision["ref"])
         tr(class: "decision-row relative border-b border-border text-sm hover:bg-accent max-sm:flex max-sm:flex-wrap " \
                   "max-sm:gap-x-3 max-sm:px-3 max-sm:py-2",
            data: { keys_row: "", href:, kind: decision["kind"] }) do
@@ -302,7 +313,7 @@ module Views
           fact("Written by") { plain @doc["generated"].to_s } if @doc["generated"]
           fact("Verified") { plain @doc["verified"].to_s } if @doc["verified"]
           fact("Tags") { plain Array(@doc["tags"]).join(", ") } if Array(@doc["tags"]).any?
-          refs("Items", Array(@doc["items"]).map { ChorusUi::Paths.item_path(it) }, Array(@doc["items"]))
+          refs("Items", Array(@doc["items"]).map { paths.item_path(it) }, Array(@doc["items"]))
           sources("Decisions", @doc["decisions"])
           sources("Justifies", @doc["justifies"])
           sources("Supersedes", @doc["supersedes"])
@@ -315,7 +326,7 @@ module Views
       # The record it is attached to: an item's id, a unit's name
       def attached_href
         id = @doc["attached_to"]
-        ChorusUi::ID.match?(id) ? ChorusUi::Paths.item_path(id) : ChorusUi::Paths.unit_path(id)
+        ChorusUi::ID.match?(id) ? paths.item_path(id) : paths.unit_path(id)
       end
 
       def fact(term, &)

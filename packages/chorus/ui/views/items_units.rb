@@ -66,10 +66,10 @@ module Views
         section(class: "items-section units-items") do
           h2(class: "items-section-title flex items-baseline gap-3") do
             plain "Items"
-            a(href: ChorusUi::Paths.items_path(unit: @unit), class: "text-sm font-normal text-primary",
+            a(href: paths.items_path(unit: @unit), class: "text-sm font-normal text-primary",
               data: { turbo_frame: "_top" }) { "All of them, filtered ›" }
           end
-          render Views::Items::List.new(result: @list, filters: @filters, path: ChorusUi::Paths.unit_path(@unit),
+          render Views::Items::List.new(result: @list, filters: @filters, path: paths.unit_path(@unit),
                                         params: @params)
         end
       end
@@ -105,7 +105,7 @@ module Views
             dd(class: "m-0 min-w-0 [overflow-wrap:anywhere]") { value.to_s }
           end
           dt(class: "text-muted-foreground") { "Decisions" }
-          dd(class: "m-0") { a(href: ChorusUi::Paths.decisions_path(unit: @unit)) { "This unit's ›" } }
+          dd(class: "m-0") { a(href: paths.decisions_path(unit: @unit)) { "This unit's ›" } }
         end
       end
     end
