@@ -618,4 +618,12 @@ RSpec.describe "the Items plugin" do
       expect(plugin_jobs.started).to be_empty
     end
   end
+
+  describe "ids" do
+    it "takes an id of four characters or more (chorus's newer ids have five)" do
+      expect(ChorusUi::ID).to match("anfs-skck").and match("anfs-m8dwu")
+      expect(ChorusUi::ID).not_to match("anfs-abc")
+      expect("/anfs-m8dwu"[%r{\A/#{ChorusUi::ROUTE_ID}\z}, 1]).to eq("anfs-m8dwu")
+    end
+  end
 end

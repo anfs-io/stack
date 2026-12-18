@@ -8,8 +8,8 @@ require "date"
 module ChorusUi
   STATES = %w[draft ready done dropped].freeze
   PRIORITIES = (0..4).map(&:to_s).freeze
-  ID = /\A[a-z][a-z0-9]*-[a-z0-9]{4}\z/
-  ROUTE_ID = /([a-z][a-z0-9]*-[a-z0-9]{4})/ # a path segment (Roda anchors it)
+  ID = /\A[a-z][a-z0-9]*-[a-z0-9]{4,}\z/
+  ROUTE_ID = /([a-z][a-z0-9]*-[a-z0-9]{4,})/ # a path segment (Roda anchors it)
   # A unit's id (units/<unit>.md), as a path segment
   ROUTE_UNIT = /([A-Za-z0-9_][A-Za-z0-9_.-]*)/
   # A wsm repository id: <space>/<path>, as chorus --repo takes it
