@@ -20,6 +20,7 @@
 #   --cases a,b         only these cases (default all: word-rare word-common words-and words-or
 #                       phrase prefix filter regex)
 #   --grep              also time chorus search --grep (when this chorus has it) at the first limit
+#   --grep-only         only chorus search --grep
 #   --timeout S         a run's limit in seconds (default 60; a run that takes longer is >S)
 #   --work DIR          where the copies and caches are (default $TMPDIR/chorus-bench)
 #   --chorus PATH       the chorus to time (default the one on PATH; a checkout's
@@ -32,7 +33,7 @@ set -euo pipefail
 
 usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; exit "${1:-0}"; }
 
-scales=1,10 runs=5 limits=20,0 cases="" grep=false tmo=60 rebuild=false real=true
+scales=1,10 runs=5 limits=20,0 cases="" grep=false tmo=60 rebuild=false real=true grep_only=false
 work="${TMPDIR:-/tmp}"; work="${work%/}/chorus-bench"
 ch="$(command -v chorus || true)"
 store=""
@@ -43,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --limits) limits="$2"; shift 2 ;;
     --cases) cases="$2"; shift 2 ;;
     --grep) grep=true; shift ;;
+    --grep-only) grep=true grep_only=true; shift ;;
     --timeout) tmo="$2"; shift 2 ;;
     --work) work="$2"; shift 2 ;;
     --chorus) ch="$2"; shift 2 ;;
@@ -192,7 +194,8 @@ declare -A Q=(
 order="word-rare word-common words-and words-or phrase prefix filter regex"
 [[ -z "$cases" ]] || order="${cases//,/ }"
 has_grep=false
-"$ch" search --help 2>/dev/null | grep -q -- '--grep' && has_grep=true
+help=$("$ch" search --help 2>/dev/null || true)
+[[ "$help" != *--grep* ]] || has_grep=true
 IFS=, read -ra lim <<< "$limits"
 
 printf 'STORE\tCASE\tMODE\tMEDIAN_MS\tMIN_MS\tMAX_MS\tROWS\n'
@@ -213,7 +216,7 @@ for i in "${!labels[@]}"; do
     esac
     flt=()
     [[ "$c" != filter ]] || flt=(--kind plan --state done --unit chorus)
-    if [[ "$c" != regex ]]; then
+    if [[ "$c" != regex ]] && ! $grep_only; then
       for l in "${lim[@]}"; do row "$label" "$c" "limit$l" "${base[@]}" "${flt[@]}" --limit "$l" -- "${words[@]}"; done
     fi
     if $grep && $has_grep; then
