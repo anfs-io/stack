@@ -1,0 +1,102 @@
+{
+  "space": "anfs-dev/orig",
+  "status": null,
+  "dir": null,
+  "note": "no id",
+  "id": null,
+  "coordinator": null,
+  "files": [
+    {
+      "file": "space.yml",
+      "status": "missing"
+    }
+  ],
+  "links": [],
+  "containers": [],
+  "machines": [],
+  "skills": [],
+  "repos": [
+    {
+      "repository": "anfs-dev/orig/marketplace",
+      "status": "not installed",
+      "url": "git@github.com:anfs-io/marketplace",
+      "ahead": null,
+      "path": "marketplace",
+      "dir": null,
+      "role": "reference"
+    },
+    {
+      "repository": "anfs-dev/orig/ans",
+      "status": "not installed",
+      "url": "git@github.com:anfs-io/ans",
+      "ahead": null,
+      "path": "ans",
+      "dir": null,
+      "role": "reference"
+    }
+  ],
+  "roles": [
+    {
+      "role": "docs",
+      "repository": "anfs-dev/docs",
+      "from": "anfs-dev"
+    },
+    {
+      "role": "register",
+      "repository": "anfs-dev/docs",
+      "from": "default"
+    }
+  ],
+  "policy": [
+    {
+      "key": "guard",
+      "value": "block",
+      "from": "anfs-dev",
+      "space": "anfs-dev",
+      "line": "48",
+      "note": null
+    },
+    {
+      "key": "governs",
+      "value": null,
+      "from": "default",
+      "space": null,
+      "line": null,
+      "note": null
+    },
+    {
+      "key": "approvals.merge",
+      "value": "person",
+      "from": "default",
+      "space": null,
+      "line": null,
+      "note": null
+    },
+    {
+      "key": "approvals.install",
+      "value": "person",
+      "from": "default",
+      "space": null,
+      "line": null,
+      "note": null
+    },
+    {
+      "key": "approvals.push",
+      "value": "person",
+      "from": "default",
+      "space": null,
+      "line": null,
+      "note": null
+    },
+    {
+      "key": "notices.demand",
+      "value": null,
+      "from": "default",
+      "space": null,
+      "line": null,
+      "note": null
+    }
+  ],
+  "recorded": [],
+  "space_yml": "repositories: []\n"
+}

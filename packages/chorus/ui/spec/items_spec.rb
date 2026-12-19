@@ -45,12 +45,12 @@ RSpec.describe "the Items plugin" do
 
   def groups = body.scan(/<tbody class="[^"]*items-group[^"]*" data-group="([^"]*)"/).flatten
 
-  it "puts Items and Documents in the rail's Work, their pages as their trees (core/ui 0.25, anfs-nqwgb)" do
+  it "puts Items and Documents in the rail's Work after Spaces, their pages as their trees (core/ui 0.33)" do
     get "/docs/decisions"
 
     rail = body[%r{<nav aria-label="Places \(rail\)".*?</nav>}m]
-    expect(rail.scan(/<a href="([^"]+)" class="rail-link"[^>]* title="([^"]+)"/).first(3))
-      .to eq([["/", "Home"], ["/items", "Items"], ["/docs", "Documents"]])
+    expect(rail.scan(/<a href="([^"]+)" class="rail-link"[^>]* title="([^"]+)"/).first(4))
+      .to eq([["/", "Home"], ["/spaces", "Spaces"], ["/items", "Items"], ["/docs", "Documents"]])
     expect(rail).to include('href="/items/board"', 'href="/items/waiting"')
     expect(rail).to match(%r{<a href="/docs/decisions" class="rail-link" aria-current="page" data-depth="1">})
   end

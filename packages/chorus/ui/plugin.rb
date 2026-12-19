@@ -51,6 +51,16 @@ Anfs::Plugin.define("items", label: "Items") do
   nav "Register", "/register", section: :work, icon: ["m3 11 18-5v12L3 14v-3z", "M11.6 16.8a3 3 0 1 1-5.8-1.6"],
                                count: -> { ChorusUi::Notices.owed_everywhere(self).size }
 
+  # Chorus on a space's page (core/ui 0.33's space_section, anfs-qen3r; an older ui has none): the
+  # docs store the space resolves to, the guard in effect, its open items, the notices in force, links
+  # to Items, Register and Search on it. None for a space with no docs store, here or above.
+  if respond_to?(:space_section)
+    space_section("Chorus") do |space|
+      facts = ChorusUi::Space.facts(self, space)
+      Views::Items::SpaceSection.new(facts:) if facts
+    end
+  end
+
   matcher :item_id, /(#{ChorusUi::ID_PATTERN})/
   matcher :unit, /(#{ChorusUi::UNIT_PATTERN})/
   matcher :doc_path, /(#{ChorusUi::DOC_PATTERN})/
