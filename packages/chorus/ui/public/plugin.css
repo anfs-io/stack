@@ -7,11 +7,18 @@
   border-bottom: 1px solid var(--line); }
 .items-section:first-child .items-section-title { margin-top: 0; }
 .items-facts progress { accent-color: var(--accent); }
-.items-properties { position: sticky; top: 64px; align-self: start; padding: 12px 14px; border: 1px solid var(--line);
+.items-properties { padding: 12px 14px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--surface); }
 .items-properties-fold[open] > .items-facts { margin-top: 4px; padding: 12px 14px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--surface); }
 .items-needs .markdown p, .items-waiting .markdown p { margin: 0; }
+
+/* An item's questions (Views::Items::Answers): beside the document, each question a form */
+.items-qa { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.items-qa-q { padding: 10px 0; border-top: 1px solid var(--line); scroll-margin-top: 72px; }
+.items-qa-head + .items-qa-q, .items-qa-readonly + .items-qa-q { margin-top: 8px; }
+.items-qa-q:target { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.items-qa-prompt .markdown p { margin: 0; }
 
 /* The menus S, P and ⌘K open */
 .items-menu form { display: flex; flex-wrap: wrap; gap: 6px; }

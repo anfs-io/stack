@@ -256,7 +256,19 @@ chorus new doc --type adr|standard|guide|note [--unit u] [--items ids] [--descri
 chorus new item --attach research|review|findings <id> [description]   # a typed attachment of an item
 chorus migrate --to 2.1 [-n] [--commit] [--move] [dir]   # 2 to 2.1: documents given front matter in place
 chorus show <id|path|unit> --url                     # only its page in the anfs ui (CHORUS_UI_URL)
+chorus ask <id> --question TEXT [--type bool|select|multi|text] [--options a,b] | --from FILE   # questions beside it (2.10); its link
+chorus answer <id> <Q> [value] [--note TEXT] [--discuss|--withdraw]   # the ui's write path too; one commit, question.answered
+chorus wait <id> [--answered all|any] [--timeout S]  # in the background: 0 once answered, 1 at the timeout
+chorus questions [id] [--state open,...]             # ITEM Q STATE TYPE ANSWER PROMPT, every item's
 ```
+
+**Questions beside an item** (FORMAT.md 2.10, anfs-nvjor): a long proposal asks with `chorus ask`
+(its questions in `items/<id>.qa.yml`, never in the item's prose or the chat), gives the person the
+link it prints, and runs `chorus wait <id>` as a background command; the person answers in the ui's
+answer panel (or `chorus answer`), each answer a commit and a `question.answered` event that wakes
+the wait (which also sees the file change, a pull). `format/qa.sh` holds the four commands and
+lint's `qa` rule; `_qa_follow` is the one way chorus waits on the bus for an item (subject, types,
+the file).
 
 **Links to the ui** (FORMAT.md 2.9.7, anfs-xvz2x): `CHORUS_UI_URL` is the anfs ui's base URL on
 this machine (`chorus config set CHORUS_UI_URL=https://<host>.<tailnet>.ts.net`; empty, the
@@ -523,7 +535,7 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
 verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
-"project list" "project show"`, writes `state promote set`; nothing else of chorus is reachable over
+questions "project list" "project show"`, writes `state promote set answer`; nothing else of chorus is reachable over
 the API). Its routes are the Roda conventions' (anfs-dev's `standards/roda-apps.md`): a unit and the
 documents are top-level resources of their own (the plugin's branches), ids, units and documents'
 paths are Roda's named matchers (`:item_id`, `:unit`, `:doc_path`) and every URL one of Roda's
@@ -539,6 +551,7 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 | Documents | `/docs` | `chorus docs`: a row per document (logs left out), its title and under it its description, then type, date, status, unit; newest first, paged; a select per filter (type, status, unit, tag, month: the choices the documents have) and a search over the title, description and path, in the URL |
 | Decisions | `/docs/decisions` | `chorus decisions`: every ADR and every unit's decision, newest first: date, the decision (`<unit> D<n>`, ADR), status, unit, title (superseded by what); filtered by kind, status, unit, month; each opens where it is written (the ADR's page; the unit's page at `#d<n>`) |
 | Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
+| Questions | `/items/questions` | every project's open questions (`chorus questions`, FORMAT.md 2.10), the oldest asked first, beside the shared filter sidebar (state: open by default, project, unit, item, type, asked by) and sortable by question, item, type, asker and age; each opens its item's page at its form (`#qa-Q1`). Its count is the rail's under Items, and the questions are a section of Home (the plugin's `attention`). It reads the files through chorus now; the index once anfs-adru2 lands |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
 **The filter sidebar** (List and Board, the same filters; anfs-oyg9s): beside the list, core/ui's
@@ -572,6 +585,15 @@ paged (its columns; Done the latest 30). chorus is read whole and paged here: `c
 limit or offset, and one would save nothing, the cost being the read of every item and git's log,
 which the sidebar's counts and the groups need whole.
 
+**The answer panel** (anfs-nvjor): on an item's page, beside the document (above its properties
+in the side column; above the body on a phone), the item's questions (`chorus questions <id>`), each
+a form of its own: a checkbox for bool (unticked is No), a select, checkboxes for multi, a textarea
+for text, and a note. Save is `POST /items/<id>/answers` (q, value, note; act answer or discuss), a
+job running `chorus answer <id> <Q> --repo <repo> [--note ...] [--discuss] -- <value>` (the plugin's
+action `answer`, `ui/lib/questions.rb`): one commit, then `question.answered`, which wakes the
+asker's `chorus wait`. A question saved is saved alone (the rest stay open); answered ones say by
+whom and when and can be changed; Discuss sends one back to a conversation. Read-only elsewhere.
+
 Writes are offered only to a viewer who may act (the ui's `may_act?`: the machine running it,
 unless `ANFS_UI_REMOTE_ACTIONS=1`); elsewhere the pages say "Read-only here". The bar of verbs shows
 once a row is selected, never on a touch screen.
@@ -590,7 +612,7 @@ page says which; the same setting for the Items, the units' and the documents' p
 named its project (`?repo=`) keeps it in every link it has (the plugin's path declarations, and the
 filters, which keep it with the view), so another project's item opens that project's unit, list and
 documents; a page that named none links without it, the next page choosing the same project. Its specs
-(`items_spec.rb`, `docs_spec.rb`), with the ui's bundle and recorded `chorus`/`wsm` JSON
+(`items_spec.rb`, `docs_spec.rb`, `questions_spec.rb`), with the ui's bundle and recorded `chorus`/`wsm` JSON
 (`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui` (the sidebar's JS is
 core/ui's, tested there).
 
@@ -609,7 +631,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

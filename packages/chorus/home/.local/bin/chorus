@@ -274,6 +274,71 @@ changed rewrites both units' lists." \
   --example "chorus set anfs-7k3q priority 1" \
   --example "chorus set anfs-7k3q after anfs-0ld1,anfs-f1x0"
 
+# Questions beside an item, answered in the ui or here (anfs-nvjor; FORMAT.md 2.10;
+# ~/.local/lib/chorus/format/qa.sh): items/<id>.qa.yml, one commit per ask and per answer
+_CHORUS_SOURCE_OPTS=(
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs; default: the current directory's)"
+  --opt "--space id: The source: the one chorus source of this wsm space"
+)
+cli_cmd ask "Ask the person questions about an item, answered beside it in the ui
+
+A round of questions in items/<id>.qa.yml (FORMAT.md 2.10), numbered on
+from the item's last (Q1, Q2, ...: the item's prose refers to them): one
+from --question (--type bool, select, multi or text, the default; --options
+a,b,c for select and multi), or every one of --from FILE (- is stdin; YAML: a
+list of {prompt, type, options}, or {questions: [...]}). One commit of the
+file with Chorus-Item: <id>, then a question.asked event. Prints the ids and
+the item's link in the anfs ui (CHORUS_UI_URL), where the answer panel is;
+then run chorus wait <id> in the background. --json: {id, path, round,
+questions, commit, url}." \
+  --arg "id" "${_CHORUS_WRITE_OPTS[@]}" \
+  --opt "--question text: The question (one; more with --from)" \
+  --opt "--type type: bool, select, multi or text (the default)" \
+  --opt "--options list: select's and multi's choices, comma-separated" \
+  --opt "--from file: The questions as YAML (- is stdin)" \
+  --opt "--by actor: Who asks (default CHORUS_AGENT, else human:<user>)" \
+  --example "chorus ask anfs-7k3q --question 'Ship it behind a flag?' --type bool" \
+  --example "chorus ask anfs-7k3q --from questions.yml"
+cli_cmd answer "Answer an item's question: the one write path, the ui's and yours
+
+Writes the answer into items/<id>.qa.yml: value (bool true or false;
+select one of its options; multi a comma list of them, - for none; text
+any), answered_by and answered_at, state answered; --note a note (alone it
+changes only the note; - takes it out); --discuss sends it back to a
+conversation (state discuss, a value optional); --withdraw takes it back
+(the asker's). One commit with Chorus-Item: <id>, then a question.answered
+event (data: question, state, round), which wakes chorus wait. --json:
+{id, question, path, state, commit}." \
+  --arg "id" --arg "question" --arg "[value]" "${_CHORUS_WRITE_OPTS[@]}" \
+  --opt "--note text: A note with it (free text)" \
+  --opt "--discuss: Send it back to a conversation: state discuss" \
+  --opt "--withdraw: Take the question back: state withdrawn" \
+  --opt "--by actor: Who answers (default CHORUS_AGENT, else human:<user>)" \
+  --example "chorus answer anfs-7k3q Q1 yes --note 'behind ANFS_X'" \
+  --example "chorus answer anfs-7k3q Q2 --discuss --note 'neither: talk first'"
+cli_cmd wait "Wait until an item's questions are answered
+
+Waits for the questions open now: exit 0 once all of them (--answered any:
+one) are no longer open (answered, to discuss or withdrawn), 1 at the
+timeout; 0 at once when none is open. Built to run as a background
+command. Woken by the question.answered and question.asked events of the
+item (the source's space), any source.updated, and a change of the file (a
+pull); the file is read again then, never on a timer. Then prints those
+questions (--json: chorus questions' rows)." \
+  --arg "id" "${_CHORUS_SOURCE_OPTS[@]}" \
+  --opt "--answered which: all (the default) or any" \
+  --opt "--timeout secs: Give up after this long (default 3600)" \
+  --example "chorus wait anfs-7k3q --timeout 7200"
+cli_cmd questions "Questions of the source or an item: ITEM Q STATE TYPE ANSWER PROMPT
+
+Every items/<id>.qa.yml's questions, the oldest asked first. --state
+open,discuss filters. --json: a row per question: item, title, item_state,
+unit, url (the item's page), file, round, id, prompt, type, options, state,
+value (true/false, a string, a list), note, asked_by, session, asked_at,
+answered_by, answered_at." \
+  --alias qa --arg "[id]" "${_CHORUS_SOURCE_OPTS[@]}" \
+  --opt "--state states: Only these: open, answered, discuss, withdrawn (comma-separated)"
+
 cli_cmd lint "Check the source against chorus format 2 (FORMAT.md)
 
 FILE LINE RULE SEVERITY MESSAGE, a row per finding. Exit 0 clean, 1 an
@@ -769,6 +834,15 @@ cmd_state() { _write_lib; _fmt_cmd_state "$@"; }
 cmd_promote() { _write_lib; _fmt_cmd_promote "$@"; }
 cmd_set() { _write_lib; _fmt_cmd_set "$@"; }
 cmd_verify() { _write_lib; _fmt_cmd_verify "$@"; }
+_qa_lib() {
+  _format_lib
+  # shellcheck source=/dev/null
+  declare -F _qa_cmd_ask >/dev/null || source "$CHORUS_LIB/format/qa.sh"
+}
+cmd_ask() { _qa_lib; _qa_cmd_ask "$@"; }
+cmd_answer() { _qa_lib; _qa_cmd_answer "$@"; }
+cmd_wait() { _qa_lib; _qa_cmd_wait "$@"; }
+cmd_questions() { _qa_lib; _qa_cmd_questions "$@"; }
 cmd_migrate() {
   _format_lib
   anfs_require jq "ppm install core/anfs"

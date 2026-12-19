@@ -1,4 +1,4 @@
-version: 0.23.0
+version: 0.24.0
 author: rjayroach
 description: "chorus, an agent-first project manager: projects, guard, brief, reports"
 categories: [ai]
@@ -13,5 +13,5 @@ meta:
   ui: {plugin: ui}
   rpc:
     tool: chorus
-    read: [list, show, features, units, docs, decisions, "project list", "project show"]
-    write: [state, promote, set]
+    read: [list, show, features, units, docs, decisions, questions, "project list", "project show"]
+    write: [state, promote, set, answer]

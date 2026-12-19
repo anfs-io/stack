@@ -803,6 +803,13 @@ _fmt_lint() {
   _fmt_lint_tags
   _fmt_lint_config
 
+  # the items' questions (FORMAT.md 2.10: items/<id>.qa.yml; format/qa.sh)
+  if compgen -G "$FMT_SRC/items/*.qa.yml" >/dev/null; then
+    # shellcheck source=/dev/null
+    declare -F _fmt_lint_qa >/dev/null || source "$CHORUS_LIB/format/qa.sh"
+    _fmt_lint_qa
+  fi
+
   # the bodies: markers, decisions, links (one awk over the documents)
   _fmt_lint_bodies
 

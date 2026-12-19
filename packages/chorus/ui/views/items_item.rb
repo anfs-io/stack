@@ -11,10 +11,14 @@ module Views
     class Item < Phlex::HTML
       include Parts
 
-      def initialize(result:, id: nil, back: "/items")
+      # questions: chorus questions <id>'s result (the answer panel: Answers), nil none read
+      def initialize(result:, id: nil, back: "/items", questions: nil, repo: nil, may_act: true)
         @result = result
+        @repo = repo
         @id = id
         @back = back
+        @questions = questions
+        @may_act = may_act
       end
 
       def view_template
@@ -26,18 +30,27 @@ module Views
         article(class: "items-item", data: { **row_data(@item), item_page: "", keys_back: @back }) do
           heading
           needs
-          div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]") do
+          side = questions? ? "lg:grid-cols-[minmax(0,1fr)_22rem]" : "lg:grid-cols-[minmax(0,1fr)_17rem]"
+          div(class: "mt-4 grid gap-6 #{side}") do
             div(class: "min-w-0 max-w-3xl") do
               sections
               render Views::Docs::Section.new(record: @item)
               timeline
             end
-            aside(class: "items-properties hidden lg:block", aria_label: "Properties") { properties }
+            # Beside the document: its questions (on a phone above it), then its properties
+            # (it stays in view as the body scrolls, unless questions make it long)
+            div(class: "items-side flex min-w-0 flex-col gap-4 max-lg:order-first lg:self-start " \
+                       "#{"lg:sticky lg:top-16" unless questions?}") do
+              render Answers.new(result: @questions, id: @item["id"], repo: @repo, may_act: @may_act) if @questions
+              aside(class: "items-properties hidden lg:block", aria_label: "Properties") { properties }
+            end
           end
         end
       end
 
       private
+
+      def questions? = @questions&.ok? && Array(@questions.rows).any?
 
       def heading
         header(class: "items-item-head") do

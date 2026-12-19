@@ -34,6 +34,8 @@ Anfs::Plugin.define("items", label: "Items") do
   nav "Items", "/items", section: :work, icon: :work do
     nav "Board", "/items/board"
     nav "Waiting on you", "/items/waiting", count: -> { ChorusUi.waiting_everywhere(self).size }
+    # Every project's open questions (anfs-nvjor: chorus questions; the inbox)
+    nav "Questions", "/items/questions", count: -> { ChorusUi::Questions.open_everywhere(self).size }
   end
   nav "Documents", "/docs", section: :work, icon: :docs do
     nav "Decisions", "/docs/decisions"
@@ -47,6 +49,7 @@ Anfs::Plugin.define("items", label: "Items") do
   path(:items) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items", query), repo) }
   path(:board) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items/board", query), repo) }
   path(:item) { |id, repo: nil| ChorusUi.carry(self, "/items/#{id}", repo) }
+  path(:answers) { |id, repo: nil| ChorusUi.carry(self, "/items/#{id}/answers", repo) }
   path(:unit) { |unit, repo: nil| ChorusUi.carry(self, "/units/#{unit}", repo) }
   path(:docs) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/docs", query), repo) }
   path(:decisions) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/docs/decisions", query), repo) }
@@ -59,6 +62,15 @@ Anfs::Plugin.define("items", label: "Items") do
       Anfs::Plugin::Line.new(text: "#{item["id"]} #{item["title"]}",
                              href: paths.item_path(item["id"], repo: project&.repo),
                              note: ChorusUi.age(item["created"]))
+    end
+  end
+
+  # Home's: the questions asked of you, the longest waiting first (anfs-nvjor), each at its form
+  attention "Questions for you", "/items/questions" do
+    ChorusUi::Questions.open_everywhere(self).map do |project, row|
+      Anfs::Plugin::Line.new(text: "#{row["item"]} #{row["id"]}: #{row["prompt"]}",
+                             href: "#{paths.item_path(row["item"], repo: project&.repo)}##{ChorusUi::Questions.anchor(row)}",
+                             note: ChorusUi.age(ChorusUi::Questions.asked_on(row)))
     end
   end
 
@@ -93,6 +105,18 @@ Anfs::Plugin.define("items", label: "Items") do
       page.call("Waiting on you", Views::Items::Waiting.new(results: ChorusUi.lists(plugin, projects), inbox:,
                                                             at: r.params["at"].to_i, multi: projects.size > 1))
     end
+    # The inbox: every project's questions, open ones unless a state filter asks (lib/questions.rb)
+    r.get "questions" do
+      results = ChorusUi::Questions.results(plugin, projects)
+      rows = results.flat_map do |proj, result|
+        result&.ok? ? Array(result.rows).map { ChorusUi::Questions.with_project(proj, it) } : []
+      end
+      filters = ChorusUi::QuestionFilters.parse(r.query_string, rows)
+      plugin_page("Questions", Views::Items::Questions::Page.new(filters:, params: r.GET,
+                                                                 failures: results.map(&:last).reject { it&.ok? }))
+    end
+    # An answer from the item's panel: chorus answer, as a job (the one write path)
+    r.post(:item_id, "answers") { |id| plugin_act("answer", id) }
     # A unit's catalog was its own page: the unit's page has it now
     r.get("units", :unit) do |unit|
       query = r.query_string.to_s
@@ -101,7 +125,9 @@ Anfs::Plugin.define("items", label: "Items") do
     r.is :item_id do |id|
       r.get do
         item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
-        page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"], items_path)))
+        questions = project && plugin.read("chorus", "questions", id, "--repo", project.repo)
+        page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"], items_path),
+                                             questions:, repo: project&.repo, may_act:))
       end
       # A change to it: the one write its params name (state=done, priority=2), as a job
       r.patch { plugin_act(ChorusUi::WRITES.find { typecast_params.nonempty_str(it) }, id) }
@@ -161,6 +187,14 @@ Anfs::Plugin.define("items", label: "Items") do
     next unless ChorusUi.projects(self).first.any? { it.repo == repo }
 
     ["chorus", "state", id, state, "--repo", repo]
+  end
+
+  # chorus answer <id> <q> [--note] [--discuss] [-- value]: the answer panel's form (POST
+  # /items/:id/answers); chorus checks the value against the question
+  action "answer" do |params|
+    next unless ChorusUi.projects(self).first.any? { it.repo == params["repo"] }
+
+    ChorusUi::Questions.argv(params)
   end
 
   # chorus set <id> priority <0-4>

@@ -433,6 +433,63 @@ format.sh: change them together):
 `?repo=<id>` follows when the project's source is a wsm repository (`<space>/<path>`): the ui's
 choice of project. A link is always the one chorus prints, never built by hand.
 
+### 2.10 Questions: `items/<id>.qa.yml`
+
+A question for the person about an item is a record beside it, not prose in it and not a chat
+message (anfs-nvjor): asked with `chorus ask`, answered in the ui's answer panel on the item's
+page or with `chorus answer` (the one write path; the ui's is it), waited on with `chorus wait`.
+The item's prose refers to its questions by id (Q1, Q2); the document never holds form state.
+
+The sidecar `items/<id>.qa.yml` is YAML that only chorus writes (a header comment says so), its
+own lifecycle beside the item's file (an answer does not change the item):
+
+```yaml
+type: qa
+item: anfs-7k3q
+rounds:                        # one per chorus ask, oldest first; round: its place, from 1
+  - round: 1
+    asked_by: {harness: claude-code, session: <id>}   # CHORUS_AGENT (else human:<user>); the session:
+    asked_at: "2026-12-19T14:00:00+08:00"             # CHORUS_SESSION, else CLAUDE_CODE_SESSION_ID
+    questions:
+      - id: Q1                 # Q<n>, unique in the file, numbered on across rounds, never reused
+        prompt: Ship it behind a flag?    # markdown
+        type: bool             # bool | select | multi | text
+        options: [a, b]        # select and multi only: two or more, unique, no commas
+        state: answered        # open | answered | discuss | withdrawn
+        value: true            # bool true/false; select an option; multi a list of options (in
+                               # their order; [] none); text a string. Absent while open
+        note: "..."            # free text, any state
+        answered_by: human:rj  # who answered, sent it to discuss, or withdrew it
+        answered_at: "2026-12-19T15:02:11+08:00"
+```
+
+A key with no value is left out. `discuss` sends the question back to a conversation (the asker
+takes it up there; a value may stand); `withdrawn` is the asker's taking it back. Each ask and each
+answer is one commit of the sidecar alone, with `Chorus-Item: <id>`; after the commit, an event in
+the source's space (anfs events, `io.anfs.question.asked`: data `round`, `questions`;
+`io.anfs.question.answered`: data `question`, `state`, `round`; the subject the item's id). Git is
+the truth; the event is only what wakes a waiter. What can be rebuilt from git may be indexed
+(anfs-adru2); a half-typed answer is the browser's, never the file's.
+
+- `chorus ask <id> --question TEXT [--type t] [--options a,b]`, or `--from FILE` (a list of
+  `{prompt, type, options}`, or `{questions: [...]}`): a round; prints the ids and the item's link.
+- `chorus answer <id> <Q> [value] [--note TEXT] [--discuss | --withdraw]`: the value checked
+  against the question (multi a comma list, `-` none; a value starting with `-` after `--`).
+- `chorus wait <id> [--answered all|any] [--timeout S]`: for the questions open when it starts;
+  exit 0 when all (or any) are no longer open, 1 at the timeout; woken by the item's
+  `question.*` events, any `source.updated`, and the file changing. Built to run in the background.
+- `chorus questions [id] [--state s,...]`: `ITEM Q STATE TYPE ANSWER PROMPT`, the oldest asked
+  first; `--json` a row per question (item, title, item_state, unit, url, file, round, id, prompt,
+  type, options, state, value, note, asked_by, session, asked_at, answered_by, answered_at).
+- The ui: the answer panel beside the item's document (a form per question, saved one at a time),
+  and the inbox `/items/questions` (every project's open questions; the rail's count, Home).
+
+**[lint: qa]** the file is YAML, `type: qa`, `item:` its file's id and an item; `rounds` a list,
+each with its `round`, `asked_by.harness`, `asked_at` and questions; each question has an id
+`Q<n>` unique in the file, a prompt, a type and a state of the sets above, options exactly as its
+type needs; open has no value, answered has one, and anything not open has `answered_by` and
+`answered_at`; a value is of its type (an option, a list of options, true/false, a string).
+
 ## 3. Decisions
 
 - In a unit, under `## Decisions`: `### D<n>. <title>`, n allocated as the highest + 1 and never
@@ -586,12 +643,16 @@ RULE SEVERITY MESSAGE`; `--json` an array of `{file, line, rule, severity, messa
 clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter`, `type`, `id`,
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
 `marker`, `retired`, `link`, `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
-`features` (2.7), `tags` (2.8), `unmerged`
+`features` (2.7), `tags` (2.8), `qa` (2.10), `unmerged`
 (the last only when the source belongs to a project chorus manages: it reads the project's repos);
 in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped`, and `enum`,
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.1**, 2026-12-19 (chorus 0.24.0, anfs-nvjor): questions beside an item (2.10):
+  `items/<id>.qa.yml`, `chorus ask`, `answer`, `wait`, `questions`, the `question.asked` and
+  `question.answered` events, `[lint: qa]`. Additive: a source without a sidecar is unchanged.
 
 - **2.1**, 2026-12-18 (chorus 0.20.0, anfs-xvz2x): links to the ui (2.9.7): `CHORUS_UI_URL`,
   `chorus show --url`, `url` in `--json`. Nothing in a source changes.

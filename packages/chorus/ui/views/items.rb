@@ -155,7 +155,8 @@ module Views
       register_element :turbo_frame
 
       HEAD = "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2"
-      TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"]].freeze
+      TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"],
+              ["Questions", "/items/questions"]].freeze
       FILTERED = ["/items", "/items/board"].freeze
       # The tabs' paths (plugin.rb's), with the project when the page named one
       TAB_PATHS = { "/items" => :items_path, "/items/board" => :board_path }.freeze

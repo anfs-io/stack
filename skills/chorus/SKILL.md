@@ -55,6 +55,12 @@ project you are in; its check stops (or warns about) a change on a governed repo
   on a phone too. Report it in ONE line, what it is, then its link, then the numbered decisions
   or questions the person must answer: not a summary of it. Add a one-line recommendation only
   where your view differs from the document's.
+- **Questions for the person are asked, not listed in chat**: `chorus ask <id> --from q.yml` (or
+  `--question TEXT --type bool|select|multi|text [--options a,b]`) writes them beside the item
+  (`items/<id>.qa.yml`, FORMAT.md 2.10) and prints its link; the item's prose refers to them as
+  Q1, Q2. Report the link in one line, then run `chorus wait <id>` as a background command (exit 0
+  once answered) and carry on; when it ends, read the answers (`chorus questions <id>`) and act.
+  A question in `discuss` is the person's wish to talk it over: take it up in the conversation.
 - **Links are chorus's**: `chorus new item` and `new doc` print the record's ui link after its
   path, `chorus show <id|path> --url` prints it alone (`url` in `--json`). Give the person that
   link; never build one by hand. None printed: the machine has no `CHORUS_UI_URL` (`chorus
