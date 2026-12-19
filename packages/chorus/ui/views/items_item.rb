@@ -12,8 +12,10 @@ module Views
       include Parts
 
       # questions: chorus questions <id>'s result (the answer panel: Answers), nil none read
-      def initialize(result:, id: nil, back: "/items", questions: nil, repo: nil, may_act: true)
+      # graph: chorus graph <id>'s result (its Dependencies section), nil none read
+      def initialize(result:, id: nil, back: "/items", questions: nil, repo: nil, may_act: true, graph: nil)
         @result = result
+        @graph = graph
         @repo = repo
         @id = id
         @back = back
@@ -34,6 +36,7 @@ module Views
           div(class: "mt-4 grid gap-6 #{side}") do
             div(class: "min-w-0 max-w-3xl") do
               sections
+              render Graph.new(result: @graph, id: @item["id"], back: @back) if @graph
               render Views::Docs::Section.new(record: @item)
               render Refs.new(record: @item, repo: @repo, back: @back)
               timeline
@@ -99,8 +102,10 @@ module Views
           end
           fact("Tags") { plain Array(@item["tags"]).join(", ") } if Array(@item["tags"]).any?
           tasks
-          links("Blocked by", @item["after"])
+          links("After", @item["after"])
+          links("Blocked by", @item["blocked_by"])
           links("Blocks", @item["blocks"])
+          graph_facts
           fact("Branch") { code(class: "text-xs [overflow-wrap:anywhere]") { ChorusUi.branch(@item) } }
           fact("Branches") { plain @item["branches"].join(", ") } if Array(@item["branches"]).any?
           fact("Repos") { plain Array(@item["repos"]).join(", ") } if Array(@item["repos"]).any?
@@ -121,15 +126,26 @@ module Views
         end
       end
 
+      # Ids, each its page; one of another store written <store id>:<id> is its id's (chorus show
+      # finds an id of any store by its prefix)
       def links(term, ids)
         return if Array(ids).empty?
 
         fact(term) do
           ids.each_with_index do |id, index|
             plain ", " if index.positive?
-            item_link(id)
+            id.to_s.include?(":") ? a(href: item_href(id.split(":").last)) { id } : item_link(id)
           end
         end
+      end
+
+      # What chorus derives from after: (anfs-rbv2c), an open item's
+      def graph_facts
+        return if @item["depth"].nil?
+
+        start = @item["depth"].zero? && !ChorusUi.blocked?(@item)
+        fact("Depth") { plain(start ? "0, can start" : @item["depth"].to_s) }
+        fact("Unblocks") { plain @item["unblocks"].to_s } if @item["unblocks"].to_i.positive?
       end
 
       # The body's sections, its needs paragraph left out (shown above, once)

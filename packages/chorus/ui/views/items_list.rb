@@ -40,6 +40,8 @@ module Views
           next if @filters.known(facet).empty?
           # the stores (its own and those above it, anfs-hw0r8): a choice only when there are two
           next if facet.key == "store" && @filters.known(facet).size < 2
+          # what chorus derives from after: (0.31): none said, no choice
+          next if facet.key == "blocked" && (@filters.known(facet) - [Anfs::Facets::NONE]).empty?
 
           facet_list(facet, find: "Find a #{facet.label.downcase}…", find_over: FIND) { choice_label(facet, it) }
         end
@@ -200,13 +202,16 @@ module Views
         end
       end
 
-      # Its icon, and its word (on a phone for a screen reader only)
+      # Its icon, and its word (on a phone for a screen reader only); blocked, on an open item that is
+      # not ready, beside it (what it waits on in the tooltips)
       def state(item)
-        span(class: "flex items-center gap-1.5") do
+        span(class: "flex items-center gap-1.5",
+             title: (ChorusUi.waits_on(item) if ChorusUi.blocked?(item))) do
           state_icon(item)
           span(class: "text-xs text-muted-foreground max-sm:sr-only", aria_hidden: "true") do
             ChorusUi::GROUP_LABELS.fetch(ChorusUi.column(item), item["state"].to_s)
           end
+          blocked_mark(item)
         end
       end
 
@@ -274,10 +279,13 @@ module Views
         return failure(@result) unless @result&.ok?
 
         board = ChorusUi.board(@filters.apply)
+        # Blocked only when an item is (chorus 0.31 says which)
+        board.delete("blocked") if board["blocked"].empty? && @column != "blocked"
         @back = column_href(@column) # an item's way back: this board as it is
         phone_columns(board)
         folding do
-          div(class: "items-board grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4") do
+          wide = board.size > 4 ? "lg:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4"
+          div(class: "items-board grid items-start gap-3 sm:grid-cols-2 #{wide}") do
             board.each { |column, items| column(column, items) }
           end
         end
@@ -312,6 +320,8 @@ module Views
           end
           if column == "active"
             p(class: "m-0 mb-2 px-1 text-xs text-muted-foreground") { "Derived from git: read only." }
+          elsif column == "blocked"
+            p(class: "m-0 mb-2 px-1 text-xs text-muted-foreground") { "Ready, but waiting on an open item: read only." }
           end
           shown = column == "done" ? latest(items) : items
           shown.each { card(it, column) }
@@ -343,6 +353,7 @@ module Views
             span(class: "font-mono") { item["id"] }
             priority_mark(item)
             needs_mark(item)
+            blocked_mark(item)
           end
           a(href: item_href(item["id"], item["repo"]),
             class: "items-card-title text-sm font-medium hover:no-underline after:absolute after:inset-0") do
@@ -352,6 +363,18 @@ module Views
             plain item["unit"].to_s
             span(class: "tabular-nums") { ChorusUi.tasks(item) } if ChorusUi.tasks(item)
             progress_badge(item) unless column == "done"
+          end
+          waits_on(item) if ChorusUi.blocked?(item)
+        end
+      end
+
+      # What a blocked card waits on: the open items of its after:
+      def waits_on(item)
+        p(class: "items-waits-on relative z-10 m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]") do
+          plain "Waits on "
+          Array(item["blocked_by"]).each_with_index do |id, index|
+            plain ", " if index.positive?
+            id.to_s.include?(":") ? code { id } : item_link(id, repo: item["repo"])
           end
         end
       end

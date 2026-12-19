@@ -293,15 +293,18 @@ _fmt_cmd_set() {
       [[ -z "$value" || -n "${U_FILE[$value]:-}" ]] || anfs_fail_next 1 "chorus units list" "unit $value: no such unit"
       units=("$from" "$value") ;;
     after) from="${I_AFTER[$W_ID]}"
-      for a in $value; do
-        [[ "$a" != "$W_ID" ]] || anfs_fail 1 "after: $a is the item itself"
-        [[ -n "${I_FILE[$a]:-}" ]] || { _fmt_find "$a" && [[ "$FOUND" == item ]]; } ||
-          anfs_fail_next 1 "chorus list" "after: $a: no such item"
-      done
-      # old names resolved to ids
+      # each an item of the store (an old name resolved to its id) or of another store on this
+      # machine (anfs-rbv2c: <store id>:<id>, or an id whose prefix is another store's)
       v=""
-      for a in $value; do _fmt_find "$a"; _fmt_in "$REPLY" "$v" || v+="${v:+ }$REPLY"; done
-      value="$v" ;;
+      for a in $value; do
+        _gr_after_entry "$a"
+        [[ "$REPLY" != "$W_ID" ]] || anfs_fail 1 "after: $a is the item itself"
+        _fmt_in "$REPLY" "$v" || v+="${v:+ }$REPLY"
+      done
+      value="$v"
+      # [lint: cycle], refused at write as beads refuses one
+      ! _gr_would_cycle "$W_ID" "$value" ||
+        anfs_fail 1 "after: a cycle: $W_ID after $REPLY: no order could finish them" ;;
     tags) from="${I_TAGS[$W_ID]}" ;;
   esac
   if [[ "$from" == "$value" ]]; then

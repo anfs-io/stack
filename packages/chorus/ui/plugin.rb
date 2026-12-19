@@ -175,8 +175,10 @@ Anfs::Plugin.define("items", label: "Items") do
       r.get do
         item = project && plugin.read("chorus", "show", id, "--repo", project.repo)
         questions = project && plugin.read("chorus", "questions", id, "--repo", project.repo)
+        # its dependency graph both ways (anfs-rbv2c; chorus 0.31's graph)
+        graph = project && plugin.read("chorus", "graph", id, "--repo", project.repo)
         page.call(id, Views::Items::Item.new(result: item, id:, back: ChorusUi.back(r.params["back"], items_path),
-                                             questions:, repo: project&.repo, may_act:))
+                                             questions:, repo: project&.repo, may_act:, graph:))
       end
       # A change to it: the one write its params name (state=done, priority=2), as a job
       r.patch { plugin_act(ChorusUi::WRITES.find { typecast_params.nonempty_str(it) }, id) }
@@ -196,7 +198,8 @@ Anfs::Plugin.define("items", label: "Items") do
       filters = ChorusUi::Filters.parse(r.query_string, list.ok? ? Array(list.rows).select { it["unit"] == unit } : [])
       plugin_page(unit, Views::Units::Show.new(unit:, record: read.call("show", unit), list:, filters:,
                                                features: read.call("features", unit),
-                                               detail: read.call("store", "show"), params: r.GET))
+                                               detail: read.call("store", "show"), params: r.GET,
+                                               graph: read.call("graph", "--unit", unit)))
     end
   end
 

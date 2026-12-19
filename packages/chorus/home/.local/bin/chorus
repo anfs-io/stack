@@ -109,14 +109,16 @@ default branch), - (nothing). Filter by any key, a comma list each:
 'claude*'; --sort=priority, --columns. --json has every key: priority,
 assignee, closed, tags, needs and needs_line, after and blocks, merged,
 unmerged, branches, commits, tasks_done, tasks_total, url (its page in the
-anfs ui: CHORUS_UI_URL; empty when that is), store (the docs store's label).
+anfs ui: CHORUS_UI_URL; empty when that is), store (the docs store's label),
+blocked, blocked_by, depth and unblocks (derived from after:, FORMAT.md 7.1).
 --up: the stores above too (its parent spaces' docs, up to the top), nearest
 first, STORE after ID." \
   --alias ls --arg "[dir]" \
+  --opt "--unblocked: Only what nothing open is in the way of (chorus next)" \
   --opt "--up: The stores above it too, up to the top (each row's store)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total# :url :store"
+  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total# :url :store :blocked? :blocked_by[] :depth# :unblocks#"
 cli_cmd show "One item, unit or document: its fields, what git says of it, its files
 
 REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, a row of
@@ -142,7 +144,7 @@ text, its links to items), backlinks: what names it, from every store's index
   --opt "--source dir: The source (default: the current directory's project's)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --detail "id kind path url:URL type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] refs[id,type,store,store_id,repo,path,title,state,via,resolved?,ambiguous?,url]:References backlinks[id,type,store,store_id,repo,path,title,state,via,url] body:- sections{}:- fields{}"
+  --detail "id kind path url:URL type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] blocked? blocked_by[]:Blocked_by depth# unblocks# aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] refs[id,type,store,store_id,repo,path,title,state,via,resolved?,ambiguous?,url]:References backlinks[id,type,store,store_id,repo,path,title,state,via,url] body:- sections{}:- fields{}"
 cli_cmd features "A unit's feature catalog, one row per feature in build order
 
 # UNIT P STATE PROGRESS ITEM FEATURE AREA: the rows of the ## Features section
@@ -186,6 +188,40 @@ by, supersedes, superseded_by and justifies (the standards it justifies)." \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
   --table "DATE:date DECISION:id STATUS:status UNIT:unit TITLE:title :ref :kind :path :line# :by :supersedes[] :superseded_by[] :justifies[]"
+
+cli_cmd next "What can start now: ID P UNBLOCKS UNIT TITLE, the first first
+
+The items whose state is ready and that nothing open is in the way of: every
+item in their after: is done or dropped (FORMAT.md 7.1; an id of another store
+is read from its clone, and one not on this machine is in the way). By
+priority (P0 first, none last), then by how many open items each unblocks,
+directly or through others (most first), then the oldest. --json adds kind,
+state, created, path, url and store." \
+  --arg "[dir]" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --table "ID:id P:priority# UNBLOCKS:unblocks# UNIT:unit TITLE:title :kind :state :created :path :url :store"
+cli_cmd graph "The dependency graph of after: as layers: DEPTH ID STATE UNBLOCKS TITLE
+
+A row per item, by DEPTH (the open items before it: 0 can start, and a
+layer's items may run side by side), then by UNBLOCKS (the open items waiting
+on it, directly or through others; most first). ID: that item's graph both
+ways (what it waits on and what waits on it, through every edge), its closed
+items last with no depth; --unit: the unit's open items with an after: edge,
+and the open items they wait on (the list flag --unit chooses the graph, not
+its rows); neither: every open item with an edge.
+--format mermaid: the same as a Mermaid flowchart (an edge from what is first
+to what is after it; blocked items dashed, closed ones faded, another store's
+entry a node of its own). --json adds after, blocked_by, blocked, cycle (in a
+loop of after:), unit, priority, root, path, url and store. No durations: no
+critical path is weighed." \
+  --arg "[id]" \
+  --example "chorus graph anfs-rbv2c" --example "chorus graph --unit chorus --format mermaid" \
+  --opt "--format form: text (the default: the rows) or mermaid" \
+  --opt "--source dir: The source (default: the current directory's project's)" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --table "DEPTH:depth# ID:id STATE:state UNBLOCKS:unblocks# TITLE:title :after[] :blocked_by[] :blocked? :cycle? :unit :priority# :root? :path :url :store"
 
 # The format's other commands: not on the hot path (check, brief)
 if ! $_CHORUS_HOT; then
@@ -1053,6 +1089,12 @@ cmd_new_item() {
 cmd_new_doc() { _format_lib; _fmt_cmd_new_doc "$@"; }
 cmd_docs() { _format_lib; _fmt_cmd_docs "$@"; }
 cmd_decisions() { _format_lib; _fmt_cmd_decisions "$@"; }
+cmd_next() { _format_lib; _gr_cmd_next "$@"; }
+cmd_graph() {
+  _format_lib
+  if [[ "${CLI_OPT[format]:-text}" == mermaid ]] && anfs_json_on; then cli_usage_err "--format mermaid is text: drop --json"; fi
+  _gr_cmd_graph "$@"
+}
 cmd_lint() { _format_lib; _fmt_cmd_lint "$@"; }
 cmd_format_github() { _format_lib; _fmt_cmd_github "$@"; }
 _write_lib() {

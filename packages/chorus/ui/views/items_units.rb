@@ -14,7 +14,9 @@ module Views
 
       # unit: the record (chorus show <unit>); list: the items read and filtered to it (ChorusUi::Filters);
       # features: chorus features <unit>; detail: store show (what each priority means)
-      def initialize(unit:, record:, list:, filters:, features:, detail: nil, params: {})
+      # graph: chorus graph --unit <unit>'s result (the unit's open items and what they wait on)
+      def initialize(unit:, record:, list:, filters:, features:, detail: nil, params: {}, graph: nil)
+        @graph = graph
         @unit = unit
         @record = record
         @list = list
@@ -35,6 +37,7 @@ module Views
             div(class: "mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]") do
               div(class: "min-w-0") do
                 items
+                graph
                 catalog
                 render Views::Docs::Section.new(record: @rows, of: "unit")
                 about
@@ -72,6 +75,11 @@ module Views
           render Views::Items::List.new(result: @list, filters: @filters, path: paths.unit_path(@unit, repo: false),
                                         params: @params)
         end
+      end
+
+      def graph
+        @back = paths.unit_path(@unit) # its links' way back: the unit's page
+        render Views::Items::Graph.new(result: @graph, back: @back, title: "Dependencies of its open items") if @graph
       end
 
       def catalog

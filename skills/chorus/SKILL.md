@@ -15,7 +15,9 @@ project you are in; its check stops (or warns about) a change on a governed repo
    started there). Nothing printed: chorus does not manage it; this skill does not apply.
 2. The project's source holds the work. Find the item for what you are asked to change
    (`chorus list --unit <unit>`, `chorus show <id>`) and read it before changing code; when there
-   is none, say so to the person rather than inventing one.
+   is none, say so to the person rather than inventing one. Asked to pick work, take it from
+   `chorus next` (ready, and nothing open in its `after:`), not `--state ready`: a ready item may
+   still be blocked (`chorus show <id>`'s Blocked by; `chorus graph <id>`).
 3. `chorus check <path>` says whether a path may be changed now, and why.
 4. What the stores above it say holds here too (the brief's "Above it"): first what is in force
    from the register (`chorus notice list --in-force`: notices to the organisation, FORMAT.md

@@ -1051,6 +1051,28 @@ CREATE TEMP TABLE out AS
     $src || it.path AS abs, $base || '/items/' || it.id || $q AS url
   FROM it LEFT JOIN (SELECT key, sum(merged = 1) AS m, sum(merged = 0) AS u FROM cnt GROUP BY key) m ON m.key = it.id;
 SQL
+  printf '%s\n' "${IDX_DRV_SQL:-CREATE TEMP TABLE drv(id TEXT PRIMARY KEY, blocked TEXT, bys TEXT, bys_json TEXT, depth TEXT, unblocks TEXT);}"
+}
+
+# What the graph derives of each item (graph.sh: blocked, blocked_by, depth, unblocks), read from
+# the index's items, as the SQL of a temp table drv for the list's query: IDX_DRV_SQL. Never
+# stored: another store's item an after: names changes without this index knowing
+_idx_derived() {
+  local id sql
+  IDX_DRV_SQL=""
+  _gr_from_index nofresh || return 0
+  _gr_derive
+  sql="CREATE TEMP TABLE drv(id TEXT PRIMARY KEY, blocked TEXT, bys TEXT, bys_json TEXT, depth TEXT, unblocks TEXT);"
+  local vals="" q1 q2 q3
+  for id in ${GR_IDS[@]+"${GR_IDS[@]}"}; do
+    _idx_q "$id"; q1="$REPLY"
+    _idx_q "${DV_BY[$id]}"; q2="$REPLY"
+    _idx_json_words "${DV_BY[$id]}"; _idx_q "$REPLY"; q3="$REPLY"
+    vals+="${vals:+,}($q1, '${DV_BLOCKED[$id]:-false}', $q2, $q3, '${DV_DEPTH[$id]}', '${DV_UNBLOCKS[$id]}')"
+  done
+  [[ -z "$vals" ]] || sql+=$'
+'"INSERT OR IGNORE INTO drv VALUES $vals;"
+  IDX_DRV_SQL="$sql"
 }
 
 # chorus list from the index: brought current first. With --json and no list flags, the JSON is
@@ -1074,7 +1096,11 @@ SELECT json_object('id', id, 'kind', NULLIF(kind, ''), 'state', NULLIF(state, ''
   'commits', (SELECT json_group_array(w) FROM (SELECT label || '@' || short AS w FROM cnt WHERE cnt.key = out.id ORDER BY rord, merged DESC, pos, k)),
   'tasks_done', CASE WHEN tasks_done = '' THEN NULL ELSE json(tasks_done) END,
   'tasks_total', CASE WHEN tasks_total = '' THEN NULL ELSE json(tasks_total) END,
-  'url', NULLIF(url, ''), 'store', NULLIF($IDX_LSTORE, ''))
+  'url', NULLIF(url, ''), 'store', NULLIF($IDX_LSTORE, ''),
+  'blocked', json(COALESCE((SELECT blocked FROM drv WHERE drv.id = out.id), 'false')),
+  'blocked_by', json(COALESCE((SELECT bys_json FROM drv WHERE drv.id = out.id), '[]')),
+  'depth', (SELECT CASE WHEN depth = '' THEN NULL ELSE json(depth) END FROM drv WHERE drv.id = out.id),
+  'unblocks', (SELECT CASE WHEN unblocks = '' THEN NULL ELSE json(unblocks) END FROM drv WHERE drv.id = out.id))
 FROM out ORDER BY path;"
     local rows
     if rows=$(_idx_sql -noheader -list <<< "$sql" 2>/dev/null); then
@@ -1110,6 +1136,7 @@ _idx_list_ready() {
   [[ -n "${CHORUS_UI_URL:-}" ]] || IDX_LBASE="NULL"
   [[ -z "${FMT_PI:-}" ]] || store="${P_NAME[$FMT_PI]}"
   _idx_q "$store"; IDX_LSTORE="$REPLY"
+  _idx_derived
 }
 
 # chorus list's rows from the index (as _fmt_list_rows reads them from the files), on stdout; 1 when
@@ -1123,7 +1150,9 @@ SELECT id, kind, state, progress, unit, title, abs, needs, needs_line, after,
   aka, created, closed, priority, assignee, tags, repos, m, u,
   (SELECT group_concat(word, ' ') FROM (SELECT word FROM br WHERE br.id = out.id ORDER BY o)),
   (SELECT group_concat(w, ' ') FROM (SELECT label || '@' || short AS w FROM cnt WHERE cnt.key = out.id ORDER BY rord, merged DESC, pos, k)),
-  tasks_done, tasks_total, url, $IDX_LSTORE
+  tasks_done, tasks_total, url, $IDX_LSTORE,
+  COALESCE((SELECT blocked FROM drv WHERE drv.id = out.id), 'false'), (SELECT bys FROM drv WHERE drv.id = out.id),
+  (SELECT depth FROM drv WHERE drv.id = out.id), (SELECT unblocks FROM drv WHERE drv.id = out.id)
 FROM out ORDER BY path;"
   _idx_sql -noheader -list -separator "$US" -nullvalue '' <<< "$sql"
 }

@@ -812,7 +812,7 @@ _fmt_lint() {
     u="${I_UNIT[$id]}"
     [[ -z "$u" || -n "${U_FILE[$u]:-}" ]] || _lint "$rel" 1 ref error "unit: $u is no unit (units/$u.md)"
     for a in ${I_AFTER[$id]}; do
-      [[ -n "${I_FILE[$a]:-}" ]] || _lint "$rel" 1 ref error "after: $a is no item"
+      [[ -n "${I_FILE[$a]:-}" ]] || _fmt_lint_after_ref "$rel" "$a"
     done
     for a in ${I_NEEDS[$id]}; do
       [[ "$a" == person || -n "${I_FILE[$a]:-}" ]] || _lint "$rel" 1 enum error "needs: $a is neither person nor an item"
@@ -822,6 +822,11 @@ _fmt_lint() {
       _fmt_in "$key" "$FMT_ITEM_FIELDS" || _lint "$rel" 1 field warning "unknown field: $key"
     done
   done
+
+  # the graph of after: (graph.sh): [lint: cycle], [lint: after]
+  _gr_from_items
+  _gr_derive
+  _gr_lint
 
   # the feature catalogs, tags with a meaning, the project's other settings
   _fmt_lint_catalogs
@@ -971,6 +976,33 @@ _fmt_lint_config() {
       _lint "$CFG_ADR_DIR/$base" 0 adr warning "not named as adr.pattern says ($CFG_ADR_PATTERN)"
   done
   shopt -u nullglob
+}
+
+# [lint: ref] an after: entry <a> of <rel> that is not one of the store's items: another store's
+# item (2.11: <store id>:<id>, or an id whose prefix is another store's) resolves (a store not on
+# this machine, or an id found in several: a warning; it reads as blocked), else no item (error)
+_fmt_lint_after_ref() {
+  local rel="$1" a="$2" home="${FMT_PI:-}"
+  if ! _ref_entry "$a"; then _lint "$rel" 1 ref error "after: $a is no item"; return; fi
+  if [[ -n "$RE_Q" && -n "$home" ]] && [[ "$RE_Q" == "${P_STORE[$home]:-}" || "$RE_Q" == "${P_SID[$home]:-}" ]]; then
+    [[ -n "${I_FILE[$RE_T]:-}" ]] || _lint "$rel" 1 ref error "after: $a is no item"
+    return
+  fi
+  if [[ -z "$RE_Q" && "${RE_T%-*}" == "${FMT_PREFIX:-}" ]] || [[ ! "$RE_T" =~ $FMT_ID_RE ]]; then
+    _lint "$rel" 1 ref error "after: $a is no item"
+    return
+  fi
+  if _ref_resolve "$RE_Q" "$RE_T" "$home"; then
+    if [[ "$RR_I" == "$home" ]]; then return 0; fi
+    if [[ "$RR_TYPE" != item ]]; then _lint "$rel" 1 ref error "after: $a is no item of store ${P_NAME[$RR_I]} (a $RR_TYPE)"; return; fi
+    [[ -z "$RR_ALSO" ]] || _lint "$rel" 1 ref warning "after: $a is in several stores: qualify it, <store id>:$RE_T (it reads as blocked)"
+    return 0
+  fi
+  case "$RR_STATUS" in
+    nostore) _lint "$rel" 1 ref warning "after: $a: store $RE_Q is not on this machine (chorus store list): it reads as blocked" ;;
+    noprefix) _lint "$rel" 1 ref error "after: $a is no item (no store here has the prefix ${RE_T%-*})" ;;
+    *) _lint "$rel" 1 ref error "after: $a is no item of store ${P_NAME[$RR_I]:-?}" ;;
+  esac
 }
 
 # The bodies of units, items and every other document of the source (not reports/, MIGRATION.md)
@@ -1188,6 +1220,8 @@ _fmt_commit_words() {
 _fmt_cmd_list() {
   _fmt_source "${1:-}"
   _fmt_require_v2
+  # --unblocked: the derived blocked false (graph.sh), as --blocked false would
+  if [[ "${CLI_OPT[unblocked]:-false}" == true ]]; then CLI_FILTER[blocked]="${CLI_FILTER[blocked]:+${CLI_FILTER[blocked]}$'\n'}false"; fi
   if [[ "${CLI_OPT[up]:-false}" == true ]]; then _fmt_list_up; return; fi
   # from the source's index when it can be (index/index.sh, anfs-adru2): the same rows
   ! _index_lib || ! _idx_list || return 0
@@ -1229,6 +1263,8 @@ _fmt_list_rows() {
   _fmt_progress
   _fmt_bodies
   _fmt_blocks
+  _gr_from_items
+  _gr_derive
   for id in ${ITEMS[@]+"${ITEMS[@]}"}; do
     _fmt_progress_of "$id"; progress="$REPLY"
     [[ "$progress" != - ]] || progress=""
@@ -1238,7 +1274,8 @@ _fmt_list_rows() {
       "$FMT_SRC/${I_FILE[$id]}" "${I_NEEDS[$id]}" "${B_NEEDS[$id]:-}" "${I_AFTER[$id]}" "${BLOCKS[$id]:-}" \
       "${I_AKA[$id]}" "${I_CREATED[$id]}" "${I_CLOSED[$id]}" "${I_PRIORITY[$id]}" "${I_ASSIGNEE[$id]}" \
       "${I_TAGS[$id]}" "${I_REPOS[$id]}" "${PG_MERGED[$id]:-0}" "${PG_OPEN[$id]:-0}" "${PG_BRANCH[$id]:-}" \
-      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}" "$url" "$store"
+      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}" "$url" "$store" \
+      "${DV_BLOCKED[$id]}" "${DV_BY[$id]}" "${DV_DEPTH[$id]}" "${DV_UNBLOCKS[$id]}"
   done
 }
 
@@ -1407,6 +1444,8 @@ _fmt_cmd_show() {
     i="${I_DOC[$id]}"
     _fmt_bodies
     _fmt_blocks
+    _gr_from_items
+    _gr_derive
     anfs_field id "$id"
     anfs_field kind "${I_KIND[$id]}"
     anfs_field path "$FMT_SRC/${I_FILE[$id]}"
@@ -1422,6 +1461,20 @@ _fmt_cmd_show() {
     anfs_field unit "${I_UNIT[$id]}"
     anfs_field priority "${I_PRIORITY[$id]}"
     anfs_field assignee "${I_ASSIGNEE[$id]}"
+    # derived from after: (graph.sh): an open item's blocked, depth and unblocks N
+    if [[ -n "${DV_DEPTH[$id]}" ]]; then
+      local bn
+      bn=$(wc -w <<< "${DV_BY[$id]}")
+      if [[ "${DV_BLOCKED[$id]}" == true ]]; then anfs_field --text yes blocked true "by ${bn// /}"
+      else anfs_field --text no blocked false
+      fi
+      if [[ "${DV_DEPTH[$id]}" == 0 && "${DV_BLOCKED[$id]}" == false ]]; then anfs_field depth 0 "can start"
+      else anfs_field depth "${DV_DEPTH[$id]}"
+      fi
+      anfs_field unblocks "${DV_UNBLOCKS[$id]}"
+    else
+      anfs_field --label - blocked false
+    fi
     anfs_field needs "${I_NEEDS[$id]}"
     anfs_field needs_line "${B_NEEDS[$id]:-}"
     anfs_field created "${I_CREATED[$id]}"
@@ -1436,6 +1489,8 @@ _fmt_cmd_show() {
     {
       anfs_items after ${I_AFTER[$id]}
       anfs_items blocks ${BLOCKS[$id]:-}
+      local e
+      for e in ${DV_BY[$id]}; do _gr_why "$e"; anfs_entry blocked_by "$e" "$REPLY"; done
       anfs_items aka ${I_AKA[$id]}
       anfs_items tags ${I_TAGS[$id]}
       anfs_items repos ${I_REPOS[$id]}
@@ -1611,7 +1666,9 @@ _fmt_cmd_new_item() {
   _fmt_load
   [[ -z "$unit" || -n "${U_FILE[$unit]:-}" ]] || anfs_fail_next 1 "chorus units list" "$unit: no such unit"
   after="${after//,/ }"
-  for a in $after; do [[ -n "${I_FILE[$a]:-}" ]] || anfs_fail_next 1 "chorus list" "--after $a: no such item"; done
+  local aa=""
+  for a in $after; do _gr_after_entry "$a"; _fmt_in "$REPLY" "$aa" || aa+="${aa:+ }$REPLY"; done
+  after="$aa"
   _fmt_new_id; id="$REPLY"
   _fmt_slug "$title"
   file="$FMT_SRC/items/$id-$REPLY.md"
@@ -1753,3 +1810,6 @@ _fmt_cmd_github() {
 source "${BASH_SOURCE[0]%/*}/docs.sh"
 # shellcheck source=/dev/null
 source "${BASH_SOURCE[0]%/*}/refs.sh"
+# The dependency graph (anfs-rbv2c): blocked, chorus next, chorus graph, [lint: cycle] and [lint: after]
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/graph.sh"

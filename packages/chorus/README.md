@@ -256,7 +256,9 @@ crm#deal-outcome`). Tags with a meaning (2.8): `area/<x>` (a unit's product area
 [CONVERTING.md](CONVERTING.md).
 
 ```bash
-chorus ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a]   # ID KIND STATE PROGRESS UNIT TITLE
+chorus ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a] [--unblocked]   # ID KIND STATE PROGRESS UNIT TITLE
+chorus next [dir]                                    # what can start: ready, nothing open in its after:; by priority, then unblocks
+chorus graph [<id>] [--unit u] [--format mermaid]    # the after: graph as layers: DEPTH ID STATE UNBLOCKS TITLE, or Mermaid
 chorus show <id|old name|path|unit|unit#slug>       # an item's fields, its progress, its files
 chorus features [unit]                               # a unit's feature catalog: # UNIT P STATE PROGRESS ITEM FEATURE AREA
 chorus units [ls|sync [-n]]                          # the units; rewrite their generated lists
@@ -335,7 +337,27 @@ person:**` paragraph, its lines joined), `after`, `blocks` (the items whose `aft
 `closed`, `priority` (a number), `assignee`, `tags`, `repos`, `merged`, `unmerged` (numbers: its
 trailered commits on a default branch, on a branch not merged), `branches` (`repo:branch`, named
 for it), `commits` (`repo@sha`), `tasks_done`, `tasks_total` (the `## Tasks` checkboxes; null: no
-such section). Lists are arrays, always.
+such section), `url`, `store`, and what `after` derives (FORMAT.md 7.1, `format/graph.sh`; 0.31.0):
+`blocked` (an open item with an `after` entry that is not done or dropped), `blocked_by` (those
+entries), `depth` and `unblocks` (an open item's: the longest chain of open items before it, 0
+when it can start; how many open items wait on it, directly or through others; null for a closed
+one). Lists are arrays, always. `--unblocked` is `--blocked false`.
+
+**The ready queue** (anfs-rbv2c, from anfs-ha6fp's evaluation: beads' `bd ready`, Backlog.md 2.0's
+`--ready` and Flow). Derived at every read, never written, from each item's `state` and `after`
+over the index's rows (or the files'): one awk pass in `format/graph.sh` that both readers share,
+so the index and the files say the same. An `after` entry of another store (`<store id>:<id>`, or
+an id whose prefix is another store's: FORMAT.md 2.11) is read from that store's clone; one whose
+store is not on this machine, one found in several stores, and one that names nothing are never
+satisfied. Not stored in the index: another store's item changes without this index knowing.
+`chorus next` lists what can start (ready, not blocked) by priority, then `unblocks` (most first),
+then the oldest. `chorus graph` prints the graph as layers (a row per item, by depth: layer 0 can
+start, a layer's items may run side by side; `<id>`: both ways from it, through every edge, closed
+items last; `--unit`: the unit's open items with an edge and what they wait on), or
+`--format mermaid`. No critical path is weighed: chorus has no durations. `chorus set <id> after`
+and `new item --after` take another store's item (written bare when its prefix is that store's
+alone, else qualified) and refuse a loop; `[lint: cycle]` finds one written by hand and
+`[lint: after]` a done item whose `after` is still open.
 
 **`show --json`** has the list's keys, then `commit_log` (`[{sha, repo, subject, merged}]`),
 `items` (a unit's), `files` (the item's attachments), `body` (below the front matter), `sections`
@@ -375,8 +397,9 @@ more, `-m` sets the subject, `--no-commit` commits nothing). `--json` is the res
   none), `by` `--by`'s, else `human:<user>`. The person's review: refused under `CHORUS_AGENT`
   (77), as `skip` is.
 - `set`: `priority` 0 to 4, `assignee`, `unit` (a unit of the source), `after` (items of the
-  source, comma-separated; an old name is written as its id), `tags` (comma-separated words); `-`
-  or empty takes the field out.
+  source, comma-separated; an old name is written as its id; an item of another store on this
+  machine, `<store id>:<id>` or its id; a loop refused), `tags` (comma-separated words); `-` or
+  empty takes the field out.
 
 ### Documents (format 2.1)
 
@@ -583,7 +606,9 @@ unchanged: each code repo is still governed by the nearest store only.
 - `chorus search <word>...` (anfs-yntw1): the words in the store's index and each store above's,
   ATTACHed to one SQLite query: items (title, body), units, documents, Q&A questions and commit
   subjects through FTS5, the event log's lines by their words. A word is a phrase as written
-  (`anfs-7k3q` is its two tokens in order), all of them; `word*` a prefix; `OR`, `NOT` FTS5's. The
+  (`anfs-7k3q` is its two tokens in order), all of them; `word*` a prefix; `OR`, `NOT` FTS5's (one
+  quoted argument of several words is one phrase: when it finds nothing, a note on stderr says so
+  and gives the words unquoted; anfs-rbv2c). The
   work first (items, units, documents, questions), then the history (commits, events), each by
   bm25, the nearest store first on a tie; a result in two stores is the nearer's. `REF TYPE STORE
   SNIPPET` (what matched in « »), `--json` adds title, kind, state, unit, date, path, url, store_id.
@@ -698,10 +723,10 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 | Page | Path | What |
 |---|---|---|
 | List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the sidebar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below); the store's items and those of the stores above it (`chorus list --up`, anfs-hw0r8), a Store facet when there are two, each item linked (and written) in its own store |
-| Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
+| Board | `/items/board` | the filtered items: active (derived from git: read only), ready (what can start), blocked (ready, but an item of its `after` is open: chorus list's derived `blocked`, read only, each card saying what it waits on; the column only when one is), draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default). A blocked draft is marked on its card |
 | Search | `/items/search?q=` | `chorus search` over the store and those above it (anfs-hw0r8): Ref, what was found (its title, the snippet under it, what matched marked), Type, Store; each linked to its page in its own store (a commit or an event has none); a sidebar of what it found (Type, Store when there are two, Kind, State, Unit), the words kept by Clear; the top bar's box (core/ui 0.31's `search`) sends its words here |
-| Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or unit it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its documents (its typed attachments, the documents naming it: type, title, what it concluded); its commits folded to a line ("11 commits, all merged"), then its Log |
-| Unit | `/units/<unit>` | its objective and state, its items (the List's component over the items of the unit: open ones, sorted and paged in its own address; a link to `/items?unit=<unit>`), its feature catalog in build order (`chorus features <unit>`: #, P, feature and what, area, state, the item or the row's slug; what each priority means), its documents (its own, its items' attachments, those naming its items) and its file's text; `/items/units/<unit>` redirects here |
+| Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or unit it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its documents (its typed attachments, the documents naming it: type, title, what it concluded); its commits folded to a line ("11 commits, all merged"), then its Log. Its properties say After, Blocked by (the open ones), Blocks, Depth and Unblocks; its **Dependencies** (`chorus graph <id>`, anfs-rbv2c) are a Mermaid flowchart, both ways (core/ui's diagram), then the same as layers, each item linked (mermaid's strict security makes no node a link), none when it has no graph |
+| Unit | `/units/<unit>` | its objective and state, its items (the List's component over the items of the unit: open ones, sorted and paged in its own address; a link to `/items?unit=<unit>`), its feature catalog in build order (`chorus features <unit>`: #, P, feature and what, area, state, the item or the row's slug; what each priority means), its documents (its own, its items' attachments, those naming its items) and its file's text; the dependencies of its open items (`chorus graph --unit <unit>`, as on an item's page); `/items/units/<unit>` redirects here |
 | Documents | `/docs` | `chorus docs`: a row per document (logs left out), its title and under it its description, then type, date, status, unit; newest first, paged; a select per filter (type, status, unit, tag, month: the choices the documents have) and a search over the title, description and path, in the URL |
 | Decisions | `/docs/decisions` | `chorus decisions`: every ADR and every unit's decision, newest first: date, the decision (`<unit> D<n>`, ADR), status, unit, title (superseded by what); filtered by kind, status, unit, month; each opens where it is written (the ADR's page; the unit's page at `#d<n>`) |
 | Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
@@ -721,7 +746,7 @@ page's header with the tabs, fixed above the sidebar and the list on a desktop. 
 arrow then brings it back), kept per browser for every page that has one; on a phone it is a sheet
 the Filters button opens. Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`, core/ui's `Anfs::Facets`: the parse, match, counts and links Events' filters share), not by passing chorus
 its flags: the choices and counts need every item anyway, and one cached read serves every change.
-The filters are declared once (state, kind, unit, priority, needs, assignee, tags), only declared
+The filters are declared once (state, kind, unit, priority, needs, blocked: yes or no for an open item, chorus's derived `blocked`; assignee, tags), only declared
 params are read and a value must be one of its filter's choices (from the items; `none`: no value),
 so nothing else reaches a match or a link. **The URL is the view** (share it, bookmark it: saved
 views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit&sort=updated&dir=desc` (repeated or comma lists;
@@ -730,7 +755,7 @@ rides along in the form and every link. The sidebar is a GET form reloading the 
 with `data-turbo-action="advance"` (the address bar and Back follow); a box sends it as it is ticked,
 the search after a pause, and the focus comes back after; without JS its Apply button sends it.
 
-**Order** (anfs-6vcb): a header of the List is a link (the ui's `Views::SortHead`: `aria-sort` and an arrow on the sorted one) to `?sort=<column>&dir=asc|desc`, its first click A to Z (Updated's the newest first), the sorted one's the other way, from page 1; the whole filtered list is sorted (the ui's `Anfs::Sort` over `ui/lib/sorting.rb`'s columns) before it is paged, and grouped, within each group. State sorts as the board reads (active, ready, draft, done, dropped), Priority as a number (none last either way), Waiting on with you first, Updated by date; ties the latest changed first, then by id. The default is Priority, the most urgent first, and is left out of links. On a phone the headers are hidden and a Sort select (the column and the order) makes the same choice. Every item link carries the page it is on as `?back=` (the ui's `Anfs::Back`; `ChorusUi.back` takes only an Items page), so the item's breadcrumb goes back to it as it was.
+**Order** (anfs-6vcb): a header of the List is a link (the ui's `Views::SortHead`: `aria-sort` and an arrow on the sorted one) to `?sort=<column>&dir=asc|desc`, its first click A to Z (Updated's the newest first), the sorted one's the other way, from page 1; the whole filtered list is sorted (the ui's `Anfs::Sort` over `ui/lib/sorting.rb`'s columns) before it is paged, and grouped, within each group. State sorts as the board reads (active, ready, blocked, draft, done, dropped), Priority as a number (none last either way), Waiting on with you first, Updated by date; ties the latest changed first, then by id. The default is Priority, the most urgent first, and is left out of links. On a phone the headers are hidden and a Sort select (the column and the order) makes the same choice. Every item link carries the page it is on as `?back=` (the ui's `Anfs::Back`; `ChorusUi.back` takes only an Items page), so the item's breadcrumb goes back to it as it was.
 
 **Pages** (anfs-i1rk): the List shows 50 items a page with the ui's pager (`Anfs::Pager`, pagy's
 maths; `Views::Pager`, ruby_ui's Pagination: core/containers/ui's README), `?page=2`, `?per=` 1 to
@@ -790,7 +815,7 @@ else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode
 `TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `org.bats` (an organisation end to end, anfs-kkeka, over `fixtures/org-tree.bash`'s LGAT-shaped
 tree, reusable by `load fixtures/org-tree`: governance by the nearest store, inherited reads, a
 reference and its backlink, a notice with its responses and the in-force view of a space made
-later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `graph.bats` (the ready queue, anfs-rbv2c: a temp machine of two stores; blocked, depth and unblocks from the index and the files, another store's entry, `next`, `graph` as layers and Mermaid, `[lint: cycle]`, `[lint: after]`, `set after` refusing a loop, the search's one-phrase note), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

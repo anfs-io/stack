@@ -1,18 +1,19 @@
 ---
 type: note
-title: Chorus format 2.3
-format: 2.3
+title: Chorus format 2.4
+format: 2.4
 ---
 
-# Chorus format 2.3
+# Chorus format 2.4
 
 The one source of the rules for a project's docs that chorus reads (its *source*). Version 2,
 decided 2026-12-15 (anfs-io/docs `notes/doc-structure-review.md`, recommendation 0 and section 6);
 2.1, documents (2.9), decided 2026-12-18 (anfs-io/docs `items/anfs-v19zc-*`); 2.2, references
 across stores (2.11), 2026-12-19 (anfs-ivt4w); 2.3, the register's notices (2.12), 2026-12-19
-(anfs-zil8n). 2.1, 2.2 and 2.3 are additive: a source that declares 2 lints as before (2.11's and
-2.12's checks apply to every source: they find nothing in one that names no other store and holds
-no `notices/`).
+(anfs-zil8n); 2.4, what `after` derives (7.1: blocked, the ready queue, the graph) and `after`
+across stores, 2026-12-19 (anfs-rbv2c). 2.1 to 2.4 are additive: a source that declares 2 lints as
+before (2.11's and 2.12's checks apply to every source: they find nothing in one that names no
+other store and holds no `notices/`; 7.1's find what its `after` already says).
 `chorus lint` checks every rule marked **[lint]**; the rule's name is in brackets. MUST, SHOULD
 and MAY are normative.
 
@@ -115,7 +116,7 @@ Body: the case; `## Features`, its feature catalog (2.7), when it keeps one; `##
 | `kind` | `plan`, `bug`, `idea`, `task` | yes | **[lint: enum]**. Promoting an idea to a plan changes `kind`, never the file or the id |
 | `state` | `draft`, `ready`, `done`, `dropped` | yes | **[lint: enum]**: the only status written by hand |
 | `unit` | a unit's id | no | **[lint: ref]** resolves |
-| `after` | list of item ids | no | what must be done first **[lint: ref]** |
+| `after` | list of item ids: the store's own, or another store's (`<store id>:<id>`, or an id whose prefix is another store's: 2.11) | no | what must be done first **[lint: ref]**; what it derives (blocked, depth, unblocks) and its checks (**[lint: cycle]**, **[lint: after]**): 7.1 |
 | `needs` | `person` (or a list holding it) | no | a step only the person can take (4) |
 | `created` | date | SHOULD | |
 | `closed` | date | no | when it became `done` or `dropped` |
@@ -378,7 +379,7 @@ attachment's directory, or in the directory beside a document of the same name (
 | `superseded_by` | adr, standard | MAY: derived from the newer one's `supersedes`, never required (an accepted ADR stays untouched), kept when written |
 | `decision-makers` | adr | MADR's: actors |
 | `generated`, `verified`, `tags` | any | 2.1 |
-| `x-<name>` | any | the project's own, never checked (OKF's extension prefix) |
+| `x-<name>` | any | the project's own, never checked (OKF's extension prefix; OKF v0.3 SHOULDs `x-<producer>-<name>`, which is one of these: a key shared with other tools SHOULD name its producer, `x-anfs-<name>`) |
 
 **Relations are written on one side and derived on the other**, as `after` and `blocks`. A document
 writes `unit`, `items`, `decisions` and `supersedes`; chorus derives for every unit and item its
@@ -700,37 +701,62 @@ unit. These three, and nothing else:
 Format 2 holds the data of the tools below, so `chorus export|import <tool>` is a mapping when a
 tool is adopted (an item of anfs's docs, kind idea). None is built.
 
-| Format 2 | beads | spec-kit | Backlog.md | Linear | OKF |
+**The decision** (anfs-ha6fp, 2026-12-19, the person): compatibility is a rule of the format, not
+code. No adapter is built until a project here adopts one of these tools (a unit's decision 17;
+anfs-941c and anfs-9lut stay ideas): Backlog.md broke its format the day it was reviewed (2.0) and
+beads' JSON changes shape at 2.0, so an adapter now is maintenance with no user. If one is ever
+wanted, **beads export comes first**: beads syncs Linear, GitHub, GitLab, Jira, Notion and Azure
+DevOps both ways itself, so one export reaches all of them. **Linear is watched only**: no direct
+integration (it is an agent platform of its own now: Linear Code, Workbench, Documents). What a
+tool adds is checked against this table when a project brings it.
+
+| Format 2 | beads (1.4) | spec-kit (1.5) | Backlog.md (2.0) | Linear | OKF (0.3) |
 |---|---|---|---|---|---|
-| a source | a `.beads` database | a repo's `.specify/` and `specs/` | `backlog/` | a team | a bundle |
-| unit | an epic (`parent-child`) or a label | | a milestone or a label | Project | a directory of concepts |
-| item, its id `anfs-7k3q` | issue, the same id (`<prefix>-<base36 hash>`) | `specs/NNN-feature/` (a plan item) | `backlog/tasks/` task (`id` kept in `aka`, or ours as its id) | Issue (the id as external id) | a concept file; its path is its id |
-| `kind` plan, bug, idea, task | `issue_type` feature, bug, feature + label `idea`, task | a plan is a feature | `type` | issue type or label | `type: item` |
-| `state` draft, ready, done, dropped | `status` deferred, open, closed, closed + label `dropped` | `**Status**: Draft` in spec.md | `status` To Do (draft: `backlog/drafts/`), To Do, Done, archived | Backlog, Todo, Done, Canceled | `status` draft, stable, -, deprecated |
-| progress (7) | `in_progress` while active | | In Progress | started (from activity) | |
-| `after` | `blocks` dependencies | phase order in tasks.md | `dependencies` | blocked-by relations | links |
-| `needs: person` | `assignee` the person, or a `human` gate | | `assignee` | assignee (the agent as delegate) | |
-| `priority`, `assignee`, `tags` | `priority` 0-4, `assignee`, `labels` | P1, P2 of a user story | `priority` high/medium/low, `assignee`, `labels` | priority, assignee, labels | `tags` |
+| a source | a `.beads` database (a rig) | a repo's `.specify/` and `specs/` | a project's `backlog/` (a workspace holds several: a store each) | a team | a bundle |
+| unit | an epic (`parent-child`) or a label | | a milestone (`backlog/milestones/m-<n> - <title>.md`) or a label | Project | a directory of concepts |
+| item, its id `anfs-7k3q` | issue, the same id (`<prefix>-<base36 hash>`) | `specs/NNN-feature/` (a plan item) | `backlog/tasks/` task (`BACK-<n>`, a counter: kept in `aka`, or ours as its id) | Issue (the id as external id) | a concept file; its path is its id |
+| `kind` plan, bug, idea, task | `issue_type` feature, bug, feature + label `idea`, task; theirs `story` a plan, `spike` an idea, `decision` a document, `gate`, `message`, `molecule` skipped | a plan is a feature | `type` | issue type or label | `type: item` |
+| `state` draft, ready, done, dropped | `status` deferred, open, closed, closed + label `dropped`; `in_progress`, `blocked`, `pinned`, `hooked` read as progress or ignored | `**Status**: Draft` in spec.md | `status` To Do (draft: `backlog/drafts/`), To Do, Done (`backlog/completed/`), archived (`backlog/archive/`: dropped) | Backlog, Todo, Done, Canceled | `status` draft, stable, -, deprecated |
+| progress (7) | `in_progress` while active | | In Progress; `workflow_history`, `field_updated_at`, `modified_files` (ours from git: dropped on import) | started (from activity) | |
+| `after` | `blocks` dependencies (its other edge types, `related`, `discovered-from`, `supersedes`, ..., lost one way); `external:<project>:<capability>` across rigs | phase order in tasks.md | `dependencies` | blocked-by relations | links |
+| blocked, the ready queue (7.1, derived) | `bd ready`, `bd blocked`, `bd graph` (its layers) | | `--ready`, `task flow` (step: our depth; `downstreamCount`: our unblocks) | the blocked flag | |
+| `needs: person` | `assignee` the person, or a `human` gate | | `assignee`; its "Waiting for you" inbox | assignee (the agent as delegate) | |
+| `priority`, `assignee`, `tags` | `priority` 0-4, `assignee` (claims: `--claim`, leases with `--ttl`), `labels` | P1, P2 of a user story | `priority` high/medium/low, `assignee` (`--take-over`), `labels` | priority, assignee, labels | `tags` |
+| `refs` (2.11) | | | `references` | | links |
 | `created`, `closed` | `created_at`, `closed_at` | `**Created**` | `created_date`, `updated_date` | created, completed | `generated.at` |
-| `## Spec` | `description`, `acceptance_criteria` | `spec.md` | `## Description`, `## Acceptance Criteria` | description | the body |
+| `## Spec` | `description`, `acceptance_criteria` | `spec.md` | `## Description`, `## Acceptance Criteria` (between `<!-- SECTION:...:BEGIN -->` markers) | description | the body |
 | `## Plan` | `design` | `plan.md`, `research.md`, `data-model.md`, `contracts/` | `## Implementation Plan` | description | |
 | `## Tasks` | child issues `anfs-7k3q.1` | `tasks.md` (`T001 [P] [US1]`) | `## Definition of Done`, `subtasks` | sub-issues | |
 | `## Log`, `.log.md` | comments, `notes` | | `## Implementation Notes`, `## Final Summary`, `## Comments` | comments | `log.md` (date headings) |
+| questions (2.10: `items/<id>.qa.yml`) | a `human` gate | `clarify` (in chat) | `## Questions & answers` in the body (text: ours of `bool`, `select`, `multi` go back as text); `promote-answer` (an answer to an ADR) | elicitation | |
 | a unit's `### D<n>.`, `adr/` | `decision` issues | | `backlog/decisions/` (Context, Decision, Consequences, Alternatives) | project documents | concepts |
-| notes/ | | | `backlog/docs/` | documents | concepts |
-| AGENTS.md, the project's principles | | `.specify/memory/constitution.md` | AGENTS.md's managed block | | |
-| DELIVERABLE milestones | `milestone` issues | | `milestone` | initiatives, milestones | |
+| notes/ | | | `backlog/docs/` | Documents | concepts |
+| AGENTS.md, the project's principles | | `.specify/memory/constitution.md` | AGENTS.md's and CLAUDE.md's managed block (`backlog agent-instructions`) | | |
+| DELIVERABLE milestones | `milestone` issues | | milestones | initiatives, milestones | |
 | `generated`, `verified` | | | | | the same fields |
+| front matter's own keys | | | | | `x-<producer>-<name>` (2.9.2) |
 
-Sources (read 2026-12-15): beads, [README](https://github.com/gastownhall/beads) and
-[docs/core-concepts](https://github.com/gastownhall/beads/tree/main/docs/core-concepts) (hash ids,
-adaptive ids, issues, dependencies, labels); spec-kit,
-[README](https://github.com/github/spec-kit) and its
-[templates](https://github.com/github/spec-kit/tree/main/templates) (spec, plan, tasks);
-Backlog.md, [README](https://github.com/MrLesk/Backlog.md),
-[serializer.ts](https://github.com/MrLesk/Backlog.md/blob/main/src/markdown/serializer.ts) and
-[structured-sections.ts](https://github.com/MrLesk/Backlog.md/blob/main/src/markdown/structured-sections.ts);
+What changed since 2026-12-15 (anfs-ha6fp's research, read 2026-12-19): **Backlog.md 2.0** (a
+breaking release) dropped its MCP server for the CLI and `agent-instructions`, made a project a
+folder of a multi-repo workspace (the old `project:` field a label), added `completed/` beside
+`archive/`, `references`, `modified_files`, `type`, `workflow_history`, `field_updated_at`, the
+SECTION markers, a Q&A inbox (`task ask`, `answer`, `promote-answer`), Dependency Flow and
+`--ready`, and JSON schema 2. **beads 1.4** added claim leases, a JSON envelope (the default at
+2.0), two-way sync with six trackers, and the statuses and types above. **Spec Kit 1.5**'s files
+are unchanged; it reaches trackers through extensions (Linear and Jira mirrors). **GitHub** issue
+dependencies are generally available (`blockedBy`, `blocking`: 6.1). **OKF** is still v0.3.
+
+Sources: beads, [README](https://github.com/gastownhall/beads),
+[docs/core-concepts](https://github.com/gastownhall/beads/tree/main/docs/core-concepts) and its
+CHANGELOG (1.4.0, 2026-12-10); spec-kit, [README](https://github.com/github/spec-kit) and its
+[templates](https://github.com/github/spec-kit/tree/main/templates) (1.5.1); Backlog.md,
+[README](https://github.com/MrLesk/Backlog.md), MIGRATING-TO-2.0.md,
+[serializer.ts](https://github.com/MrLesk/Backlog.md/blob/main/src/markdown/serializer.ts),
+[structured-sections.ts](https://github.com/MrLesk/Backlog.md/blob/main/src/markdown/structured-sections.ts)
+and src/core/task-flow.ts (2.0.0); GitHub,
+[issue dependencies](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies);
 OKF v0.3 ([SPEC.md](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md)).
+Read 2026-12-15, again 2026-12-19 (anfs-io/docs `items/anfs-ha6fp-*.research.md`).
 
 ### 6.1 GitHub issues
 
@@ -755,6 +781,7 @@ issue parseable back into an item (`chorus import gh`, an item of anfs's docs, k
 | Needs the person (checkbox; the label `needs-person`) | `needs: person` |
 | the issue's title, number, labels, state (open, closed as completed, as not planned) | `title`, `issue: <owner>/<repo>#<n>`, `tags`, `state` (open: `draft`; completed: `done`; not planned: `dropped`) |
 | the issue's comments | `## Log` |
+| the issue's dependencies (`gh issue view --json blockedBy`) | `after` (the issues' items) |
 
 An item imported from an issue keeps `issue:`; a second import of the same issue updates that
 item, never a new one (the report's GitHub facts dedupe by it too). `--types` also sets GitHub's
@@ -784,6 +811,35 @@ issue types (Bug, Task, Feature), only for an organization that has them.
   (`machines/09` in the message), an id in the message, or an item's path; such a group is
   `inferred: true`.
 
+### 7.1 Blocked, the ready queue, the graph (format 2.4), derived
+
+Like progress, what `after` means for an item is derived at every read and never written
+(anfs-rbv2c; beads' `bd ready`, Backlog.md's `--ready` and Flow). `state: ready` stays intent
+("specified, may start"); whether it *can* start is this.
+
+- **Open** is `draft` or `ready`. An `after` entry is **satisfied** when the item it names is
+  `done` or `dropped`. An entry that names no item, a bare id found in several stores, and an
+  entry of a store not on this machine are **never satisfied** (unknown is not done).
+- **`blocked_by`**: an item's unsatisfied entries; **`blocked`**: an open item with any.
+- **`depth`** (an open item's): the longest chain of open items before it; 0 when none (it can
+  start, if ready); an unsatisfied entry of another store, or a missing one, counts as one step.
+  **`unblocks`** (an open item's): how many open items of its store wait on it, directly or through
+  others. A closed item has neither. Nothing is weighed by duration: chorus has no estimates.
+- **Another store's entry** is read from that store's clone (2.11's resolution): `<store id>:<id>`,
+  or an id whose prefix is another store's alone; `chorus set <id> after` writes it so, and
+  refuses one that names nothing here or is ambiguous.
+- `chorus list` and `show --json` have `blocked`, `blocked_by`, `depth`, `unblocks` (`list
+  --unblocked`); `chorus next` is the ready queue (ready and not blocked, by priority, then
+  unblocks, then the oldest); `chorus graph [<id>|--unit u] [--format mermaid]` the graph as layers
+  (layer 0 can start; a layer's items may run side by side) or a Mermaid flowchart; the ui's List,
+  Board (a Blocked column: Ready is what can start), an item's and a unit's pages.
+
+**[lint: cycle]** a loop of `after` edges among the store's items, whatever their states (error,
+once per loop, on its first item); `chorus set` refuses to write one. **[lint: after]** a `done`
+item whose `after` holds an entry not satisfied (warning: it was closed before what it waited on).
+**[lint: ref]** an entry of another store: its store not on this machine, or the id in several
+stores, is a warning (it reads as blocked); an id no store has is an error.
+
 ## 8. Links
 
 **[lint: link]** a relative Markdown link (`[x](path)`) and a backticked path that starts with
@@ -810,13 +866,20 @@ id is the stable part, so a title change that renames the slug is a rename the l
 RULE SEVERITY MESSAGE`; `--json` an array of `{file, line, rule, severity, message}`. Exit 0
 clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter`, `type`, `id`,
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
-`marker`, `retired`, `link`, `xref` (2.11), `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
+`marker`, `retired`, `link`, `xref` (2.11), `cycle` and `after` (7.1), `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
 `features` (2.7), `tags` (2.8), `qa` (2.10), `notice` (2.12), `unmerged`
 (the last only when the source belongs to a project chorus manages: it reads the project's repos);
 in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped`, and `enum`,
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.4**, 2026-12-19 (chorus 0.31.0, anfs-rbv2c): what `after` derives (7.1): `blocked`,
+  `blocked_by`, `depth`, `unblocks`; `chorus next`, `chorus graph`, `list --unblocked`; `after`
+  across stores (2.11's references; one not on this machine reads as blocked); `[lint: cycle]` and
+  `[lint: after]`; FORMAT 6 refreshed for Backlog.md 2.0, beads 1.4, Spec Kit 1.5, GitHub issue
+  dependencies and OKF's `x-<producer>-<name>`, and the decision: no adapter until a project
+  adopts a tool, beads export first, Linear watched. Additive.
 
 - **2.3**, 2026-12-19 (chorus 0.29.0, anfs-zil8n): the register (2.12): notices in
   `notices/<id>.yml` of the store a space's `register` role resolves to, their responses in

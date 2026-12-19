@@ -23,6 +23,8 @@ module ChorusUi
     facet "unit", "Unit"
     facet "priority", "Priority", fixed: PRIORITIES
     facet "needs", "Needs"
+    # What chorus derives from after: (anfs-rbv2c): an open item waiting on an open one, or not
+    facet "blocked", "Blocked", value: ->(item) { ChorusUi.blocked_value(item) }
     facet "assignee", "Assignee"
     facet "tags", "Tags"
     # Which docs store: the page's own and each above it (chorus list --up, anfs-hw0r8)

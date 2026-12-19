@@ -20,12 +20,14 @@ module ChorusUi
   # A wsm repository id: <space>/<path>, as chorus --repo takes it
   REPO = %r{\A[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+\z}
   # The board's columns, what is moving first: active is derived (a branch, or commits not merged),
-  # never set
-  COLUMNS = { "active" => "Active", "ready" => "Ready", "draft" => "Draft", "done" => "Done" }.freeze
-  # The list's groups by state: what is moving, what is next, what is thought of; then history
-  GROUP_ORDER = %w[active ready draft done dropped].freeze
-  GROUP_LABELS = { "active" => "Active", "ready" => "Ready", "draft" => "Draft", "done" => "Done",
-                   "dropped" => "Dropped" }.freeze
+  # never set; blocked too (anfs-rbv2c: ready, but an item of its after: is open; chorus list's
+  # blocked), so Ready is what can start
+  COLUMNS = { "active" => "Active", "ready" => "Ready", "blocked" => "Blocked", "draft" => "Draft",
+              "done" => "Done" }.freeze
+  # The list's groups by state: what is moving, what is next, what waits, what is thought of; then history
+  GROUP_ORDER = %w[active ready blocked draft done dropped].freeze
+  GROUP_LABELS = { "active" => "Active", "ready" => "Ready", "blocked" => "Blocked", "draft" => "Draft",
+                   "done" => "Done", "dropped" => "Dropped" }.freeze
   # Done and dropped are history: hidden unless a state filter asks for them
   CLOSED = %w[done dropped].freeze
   NEEDS = /\A\*\*Needs the person:\*\*\s*/
@@ -125,9 +127,11 @@ module ChorusUi
     order.filter_map { |key| [key, groups[key]] if groups[key] }
   end
 
-  # The board's column for an item: active when chorus derives it so (and it is not done)
+  # The board's column for an item: active when chorus derives it so (and it is not done), blocked
+  # when it is ready but waits on an open item (chorus 0.31's derived blocked)
   def column(item)
     return "active" if item["progress"] == "active" && %w[draft ready].include?(item["state"])
+    return "blocked" if item["state"] == "ready" && blocked?(item)
 
     item["state"]
   end
@@ -181,3 +185,4 @@ require_relative "questions"
 require_relative "notices"
 require_relative "search"
 require_relative "space"
+require_relative "graph"

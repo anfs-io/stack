@@ -207,6 +207,12 @@ _sr_cmd() {
     anfs_fail 1 "chorus search: $(head -3 <<< "$out")"
   }
   rm -f "${TMPDIR:-/tmp}/chorus-search.$$.sql"
+  # nothing found for one quoted argument of several words: it was one phrase (anfs-rbv2c)
+  if [[ -z "${out//[[:space:]]/}" && ${#words[@]} -eq 1 && "${words[0]}" == *[[:space:]]* ]]; then
+    local -a split=()
+    read -ra split <<< "${words[0]}"
+    anfs_note "nothing has \"${words[0]}\" as one phrase, its words in that order: drop the quotes to look for each word (chorus search ${split[*]})"
+  fi
   # REF TYPE STORE SNIPPET, then the keys: the table's order (type was first for the dedupe)
   local type ref store snippet title kind state unit date path url sid2
   {
