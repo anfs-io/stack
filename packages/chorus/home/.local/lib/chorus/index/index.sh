@@ -47,7 +47,7 @@
 #
 # CHORUS_INDEX=off: no index; chorus list reads the files (what the index is tested against).
 
-IDX_SCHEMA=4
+IDX_SCHEMA=5
 # What a row's field may not hold: a newline, a list's separator
 IDX_NLRS=$'\n'$'\x1e'
 # The event log's month files (lib/anfs/events.sh): <scope>/<YYYY-MM>[.bus].jsonl
@@ -61,7 +61,7 @@ IDX_MONTH_RE='^[0-9]{4}-[0-9]{2}(\.bus)?\.jsonl$'
 # chorus 0.25, as it was named then), else <directory>-<hash of its path>.sqlite3 (a worktree of
 # it, a source no store has)
 _idx_usable() {
-  local name top
+  local name top base
   IDX_DB=""
   [[ "${CHORUS_INDEX:-}" != off ]] || return 1
   command -v sqlite3 >/dev/null 2>&1 || return 1
@@ -73,8 +73,9 @@ _idx_usable() {
       rm -f -- "$CHORUS_CACHE_HOME/${P_NAME[$FMT_PI]}.sqlite3" "$CHORUS_CACHE_HOME/${P_NAME[$FMT_PI]}.sqlite3-journal" 2>/dev/null || true
     fi
   else
-    name="${FMT_SRC##*/}-$(printf '%s' "$FMT_SRC" | git hash-object --stdin)"
-    name="${name:0:$(( ${#FMT_SRC##*/} + 9 ))}"
+    base="${FMT_SRC##*/}"
+    name="$base-$(printf '%s' "$FMT_SRC" | git hash-object --stdin)"
+    name="${name:0:$(( ${#base} + 9 ))}"
   fi
   IDX_DB="$CHORUS_CACHE_HOME/$name.sqlite3"
   # the source is a work tree's top: checked once, when its index is made (meta's top)
@@ -103,7 +104,7 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE items(n INTEGER PRIMARY KEY, path TEXT UNIQUE, id TEXT, title TEXT, kind TEXT, state TEXT,
   unit TEXT, after TEXT, needs TEXT, aka TEXT, created TEXT, closed TEXT, priority TEXT, assignee TEXT,
   tags TEXT, repos TEXT, after_json TEXT, aka_json TEXT, tags_json TEXT, repos_json TEXT,
-  needs_line TEXT, tasks_done TEXT, tasks_total TEXT, body TEXT, blob TEXT, "commit" TEXT);
+  needs_line TEXT, tasks_done TEXT, tasks_total TEXT, body TEXT, ids TEXT, blob TEXT, "commit" TEXT);
 CREATE INDEX items_id ON items(id);
 CREATE TABLE units(n INTEGER PRIMARY KEY, path TEXT UNIQUE, id TEXT, state TEXT, objective TEXT,
   tags TEXT, body TEXT, blob TEXT, "commit" TEXT);
@@ -137,7 +138,7 @@ CREATE INDEX links_target ON links(target);
 CREATE INDEX links_path ON links(path);
 CREATE INDEX events_id ON events(id);
 CREATE INDEX events_time ON events(time);
-CREATE VIRTUAL TABLE items_fts USING fts5(title, body, content=items, content_rowid=n);
+CREATE VIRTUAL TABLE items_fts USING fts5(title, body, ids, content=items, content_rowid=n);
 CREATE VIRTUAL TABLE units_fts USING fts5(objective, body, content=units, content_rowid=n);
 CREATE VIRTUAL TABLE docs_fts USING fts5(title, body, content=docs, content_rowid=n);
 CREATE VIRTUAL TABLE questions_fts USING fts5(prompt, note, content=questions, content_rowid=n);
@@ -147,7 +148,7 @@ CREATE VIRTUAL TABLE commits_fts USING fts5(subject, content=commits, content_ro
 # The FTS5 tables follow their tables (rows are deleted and inserted, never updated)
 _idx_fts_triggers() {
   local t cols c new old
-  for t in "items:title body" "units:objective body" "docs:title body" "questions:prompt note" "notices:title summary" "commits:subject"; do
+  for t in "items:title body ids" "units:objective body" "docs:title body" "questions:prompt note" "notices:title summary" "commits:subject"; do
     cols="${t#*:}" t="${t%%:*}" new="" old=""
     for c in $cols; do new+=", new.$c"; old+=", old.$c"; done
     printf 'CREATE TRIGGER %s_ai AFTER INSERT ON %s BEGIN INSERT INTO %s_fts(rowid, %s) VALUES (new.n%s); END;\n' \
@@ -344,7 +345,7 @@ _idx_ev_list() {
 # IDX_DID: what was read again ("" nothing), for chorus index. 1 when it could not be (sqlite3 or
 # git failed: the reason on stderr)
 _idx_refresh() {
-  local full="${1:-}" _try
+  local full="${1:-}" _try t0="$EPOCHREALTIME" kind ms
   IDX_DID=""
   mkdir -p "$CHORUS_CACHE_HOME" || return 1
   for _try in 1 2; do
@@ -352,7 +353,15 @@ _idx_refresh() {
     [[ -z "$full" ]] || IDX_OK=false
     _idx_now || return 1
     ! _idx_current || return 0
-    if _idx_apply; then return 0; fi
+    kind=update
+    $IDX_OK || kind=full
+    if _idx_apply; then
+      # how long it took (chorus index stats): kept beside what it was built from, which this does
+      # not change
+      ms=$(( (${EPOCHREALTIME/./} - ${t0/./}) / 1000 ))
+      _idx_sql "INSERT OR REPLACE INTO meta VALUES ('build_ms', '$ms'), ('build_kind', '$kind'), ('build_at', '$EPOCHSECONDS');" 2>/dev/null || true
+      return 0
+    fi
     # another refresh finished first (the guard): again, from what it wrote
     [[ "${IDX_RACED:-}" == 1 ]] || return 1
   done
@@ -643,7 +652,12 @@ _idx_items_script() {
       printf '%s\n' "${v//[$IDX_NLRS]/ }"
     done
   } > "$IDX_TMP/items"
-  awk -v US="$US" "$_FMT_AWK_ITEMBODY" "${abs[@]}" > "$IDX_TMP/item_bodies"
+  # the paths in batches (xargs: one awk's arguments are limited, ~8k paths on macOS); a batch that
+  # fails stops the build (its script exits) rather than lose the items' bodies
+  if ! printf '%s\0' "${abs[@]}" | xargs -0 awk -v US="$US" "$_FMT_AWK_ITEMBODY" > "$IDX_TMP/item_bodies"; then
+    anfs_warn "chorus index: the items' bodies could not be read"
+    printf '.exit 1\n'
+  fi
   _idx_bodies "${abs[@]}" > "$IDX_TMP/item_texts"
   {
     printf 'CREATE TEMP TABLE it_in(path, id, title, kind, state, unit, after, needs, aka, created, closed, priority, assignee, tags, repos, after_json, aka_json, tags_json, repos_json, blob, "commit");\n'
@@ -653,10 +667,10 @@ _idx_items_script() {
   } | _idx_ascii_rs $'\n'
   printf ".import --ascii '%s' it_txt\n" "$IDX_TMP/item_texts" | _idx_ascii_rs "$RS"
   _idx_q "$FMT_SRC/"
-  printf 'INSERT INTO items(path, id, title, kind, state, unit, after, needs, aka, created, closed, priority, assignee, tags, repos, after_json, aka_json, tags_json, repos_json, needs_line, tasks_done, tasks_total, body, blob, "commit")
+  printf 'INSERT INTO items(path, id, title, kind, state, unit, after, needs, aka, created, closed, priority, assignee, tags, repos, after_json, aka_json, tags_json, repos_json, needs_line, tasks_done, tasks_total, body, ids, blob, "commit")
   SELECT i.path, i.id, i.title, i.kind, i.state, i.unit, i.after, i.needs, i.aka, i.created, i.closed, i.priority, i.assignee, i.tags, i.repos,
-    i.after_json, i.aka_json, i.tags_json, i.repos_json, b.needs_line, b.tasks_done, b.tasks_total, t.body, i.blob, NULLIF(i."commit", %s)
-  FROM it_in i LEFT JOIN ib_in b ON b.file = %s || i.path LEFT JOIN it_txt t ON t.file = %s || i.path;\n' "''" "$REPLY" "$REPLY"
+    i.after_json, i.aka_json, i.tags_json, i.repos_json, b.needs_line, b.tasks_done, b.tasks_total, t.body, trim(i.id || char(32) || COALESCE(i.aka, %s)), i.blob, NULLIF(i."commit", %s)
+  FROM it_in i LEFT JOIN ib_in b ON b.file = %s || i.path LEFT JOIN it_txt t ON t.file = %s || i.path;\n' "''" "''" "$REPLY" "$REPLY"
   printf 'DROP TABLE it_in; DROP TABLE ib_in; DROP TABLE it_txt;\n'
 }
 
@@ -1197,4 +1211,105 @@ _idx_cmd() {
   if [[ -n "$IDX_DID" ]]; then printf '  read again: %s (%d ms)\n' "$IDX_DID" "$ms"
   else printf '  current (%d ms)\n' "$ms"
   fi
+}
+
+# --- chorus index stats -----------------------------------------------------------------------
+
+# chorus index stats [dir] [--here]: per store (the source's, then each above it, as search reads
+# them; --here its own), its rows by type, size, when it was built and how long that took, whether
+# it is current, and one sample query's time: its items' most common word (fts5vocab), ranked
+# (bm25), the top 20 with snippets, as search makes them; --json an array of those
+_idx_stats() {
+  local -a chain=() rows=()
+  local k j db cur bytes built ms kind at age word n t0 qms sql json=false
+  anfs_require sqlite3 "ppm install stack/chorus: its system packages"
+  ! anfs_json_on || json=true
+  if [[ "${CLI_OPT[here]:-false}" == true ]]; then CHAIN=(); else _store_chain "${FMT_PI:-}"; fi
+  chain=(${CHAIN[@]+"${CHAIN[@]}"})
+  [[ ${#chain[@]} -gt 0 ]] || chain=("${FMT_PI:-}")
+  for k in "${!chain[@]}"; do
+    j="${chain[$k]}"
+    if (( k > 0 )); then
+      FMT_SRC="${P_SCANON[$j]}" FMT_PI="$j"
+      [[ -d "$FMT_SRC/items" ]] || continue
+    fi
+    local label="" sid=""
+    [[ -z "$j" ]] || label="${P_NAME[$j]}" sid="${P_STORE[$j]}"
+    if ! _idx_usable; then
+      (( k > 0 )) && continue
+      anfs_fail 1 "$(anfs_display "$FMT_SRC") is not the top of a git work tree: it has no index"
+    fi
+    db="$IDX_DB"
+    if [[ ! -f "$db" ]]; then
+      if $json; then
+        _idx_q "$label"; local ql="$REPLY"; _idx_q "$sid"; local qs="$REPLY"; _idx_q "$db"
+        rows+=("$(sqlite3 :memory: "SELECT json_object('store', $ql, 'store_id', $qs, 'db', $REPLY, 'exists', json('false'));")")
+      else
+        printf '%s  %s  no index yet (chorus index builds it)
+' "${label:-$(anfs_display "$FMT_SRC")}" "$(anfs_display "$db")"
+      fi
+      continue
+    fi
+    _idx_state
+    cur=false
+    if _idx_now && _idx_current; then cur=true; fi
+    bytes=$(wc -c < "$db"); bytes="${bytes// /}"
+    built="${IDX_M[built]:-}" ms="${IDX_M[build_ms]:-}" kind="${IDX_M[build_kind]:-}" at="${IDX_M[build_at]:-}"
+    age=""
+    [[ -z "$at" ]] || age=$(( EPOCHSECONDS - at ))
+    # the sample: the items' bodies' most common word of four letters or more, then the query timed
+    word=$(IDX_TARGET="$db" _idx_sql "CREATE VIRTUAL TABLE temp.v USING fts5vocab(main, items_fts, col); SELECT term FROM temp.v WHERE col = 'body' AND length(term) >= 4 AND term NOT GLOB '*[^a-z]*' ORDER BY doc DESC, term LIMIT 1;" 2>/dev/null) || word=""
+    n="" qms=""
+    if [[ -n "$word" ]]; then
+      _idx_q "\"$word\""
+      sql="CREATE TEMP TABLE top AS SELECT rowid AS rid, bm25(items_fts, 4.0, 1.0, 8.0) AS r FROM items_fts WHERE items_fts MATCH $REPLY ORDER BY r LIMIT 20;
+SELECT count(*) FROM (SELECT snippet(items_fts, -1, '«', '»', '…', 14) FROM items_fts WHERE items_fts MATCH $REPLY AND rowid IN (SELECT rid FROM temp.top));
+SELECT count(*) FROM items_fts WHERE items_fts MATCH $REPLY;"
+      t0="$EPOCHREALTIME"
+      n=$(IDX_TARGET="$db" _idx_sql <<< "$sql" 2>/dev/null | tail -1) || n=""
+      qms=$(( (${EPOCHREALTIME/./} - ${t0/./}) / 1000 ))
+    fi
+    local counts
+    counts=$(IDX_TARGET="$db" _idx_sql -separator ' ' "SELECT (SELECT count(*) FROM items), (SELECT count(*) FROM units), (SELECT count(*) FROM docs), (SELECT count(*) FROM attachments), (SELECT count(*) FROM questions), (SELECT count(*) FROM notices), (SELECT count(*) FROM commits), (SELECT count(*) FROM events), (SELECT count(*) FROM links);" 2>/dev/null) || counts=""
+    local ni nu nd na nq nn nc ne nl
+    read -r ni nu nd na nq nn nc ne nl <<< "$counts"
+    if $json; then
+      local -a lit=()
+      local v
+      for v in "$label" "$sid" "$db" "$built" "$kind" "$word"; do _idx_q "$v"; lit+=("$REPLY"); done
+      rows+=("$(sqlite3 :memory: "SELECT json_object('store', NULLIF(${lit[0]}, ''), 'store_id', NULLIF(${lit[1]}, ''), 'db', ${lit[2]}, 'exists', json('true'),
+        'current', json('$cur'), 'bytes', ${bytes:-0}, 'schema', ${IDX_M[schema]:-0},
+        'rows', json_object('item', ${ni:-0}, 'unit', ${nu:-0}, 'doc', ${nd:-0}, 'attachment', ${na:-0}, 'qa', ${nq:-0}, 'notice', ${nn:-0}, 'commit', ${nc:-0}, 'event', ${ne:-0}, 'link', ${nl:-0}),
+        'built', NULLIF(${lit[3]}, ''), 'age_s', ${age:-NULL}, 'build_ms', ${ms:-NULL}, 'build_kind', NULLIF(${lit[4]}, ''),
+        'sample', CASE WHEN ${lit[5]} = '' THEN NULL ELSE json_object('word', ${lit[5]}, 'matches', ${n:-0}, 'ms', ${qms:-0}) END);")")
+      continue
+    fi
+    local state=stale
+    ! $cur || state=current
+    printf '%s  %s  %s\n' "${label:-$(anfs_display "$FMT_SRC")}" "$(anfs_display "$db")" "$state"
+    printf '  rows: %s items, %s units, %s documents, %s attachments, %s questions, %s notices, %s commits, %s events, %s links\n' \
+      "${ni:-?}" "${nu:-?}" "${nd:-?}" "${na:-?}" "${nq:-?}" "${nn:-?}" "${nc:-?}" "${ne:-?}" "${nl:-?}"
+    local size
+    if (( bytes >= 1048576 )); then size="$(( bytes / 1048576 )).$(( bytes % 1048576 * 10 / 1048576 )) MB"
+    else size="$(( bytes / 1024 )) KB"
+    fi
+    local when="built ${built:-?}"
+    if [[ -n "$age" ]]; then
+      if (( age < 120 )); then when+=" (${age} s ago)"
+      elif (( age < 7200 )); then when+=" ($(( age / 60 )) min ago)"
+      elif (( age < 172800 )); then when+=" ($(( age / 3600 )) h ago)"
+      else when+=" ($(( age / 86400 )) d ago)"
+      fi
+    fi
+    [[ -z "$ms" ]] || when+=", in $ms ms (${kind:-update})"
+    printf '  %s, schema %s; %s\n' "$size" "${IDX_M[schema]:-?}" "$when"
+    if [[ -n "$word" ]]; then
+      printf '  sample: "%s" in %s items, the top 20 ranked with snippets in %s ms\n' "$word" "${n:-?}" "$qms"
+    fi
+  done
+  if $json; then
+    local IFS=,
+    printf '[%s]\n' "${rows[*]}"
+  fi
+  return 0
 }

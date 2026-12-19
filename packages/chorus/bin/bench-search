@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# bin/bench-search: the benchmark of chorus search (anfs-h6hz7, anfs-k5trr). A builder's script, not
+# a chorus verb: run it by hand before and after a change to search (index/search.sh, the index's
+# FTS5 tables) and compare the tables.
+#
+#   bin/bench-search [options] <store dir>
+#
+# It times `chorus search` over the store itself ("real": its code repos' commits and its events
+# too) and over synthetic copies of it at each scale: its committed files, its items, attachments
+# and documents repeated N times (each copy's ids renamed consistently, ~3% of its words swapped for
+# others of the store; units once). Each copy is a git repository of its own under the work
+# directory, built once and kept (--rebuild: again); a copy is a source no store owns, read with
+# --source. Each index is built first (chorus index, timed as BUILD, no timeout). Every index is in a cache of the bench's (one per chorus version: the schema may
+# differ), never the person's: the real store is only read.
+#
+# Options:
+#   --scales 1,10,100   the copies (default 1,10; 0: none, only the real store)
+#   --runs N            runs per case, the median printed (default 5)
+#   --limits 20,0       chorus search's --limit per case (default 20,0; 0 is all rows)
+#   --cases a,b         only these cases (default all: word-rare word-common words-and words-or
+#                       phrase prefix filter regex)
+#   --grep              also time chorus search --grep (when this chorus has it) at the first limit
+#   --timeout S         a run's limit in seconds (default 60; a run that takes longer is >S)
+#   --work DIR          where the copies and caches are (default $TMPDIR/chorus-bench)
+#   --chorus PATH       the chorus to time (default the one on PATH; a checkout's
+#                       packages/chorus/home/.local/bin/chorus runs its own lib)
+#   --rebuild           build the copies again
+#   --no-real           not the store itself, only its copies
+#
+# Prints STORE CASE MODE MEDIAN_MS MIN_MS MAX_MS ROWS, a line a case, tab-separated.
+set -euo pipefail
+
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; exit "${1:-0}"; }
+
+scales=1,10 runs=5 limits=20,0 cases="" grep=false tmo=60 rebuild=false real=true
+work="${TMPDIR:-/tmp}"; work="${work%/}/chorus-bench"
+ch="$(command -v chorus || true)"
+store=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --scales) scales="$2"; shift 2 ;;
+    --runs) runs="$2"; shift 2 ;;
+    --limits) limits="$2"; shift 2 ;;
+    --cases) cases="$2"; shift 2 ;;
+    --grep) grep=true; shift ;;
+    --timeout) tmo="$2"; shift 2 ;;
+    --work) work="$2"; shift 2 ;;
+    --chorus) ch="$2"; shift 2 ;;
+    --rebuild) rebuild=true; shift ;;
+    --no-real) real=false; shift ;;
+    -h|--help) usage ;;
+    -*) echo "bench-search: unknown option $1" >&2; usage 64 >&2 ;;
+    *) store="$1"; shift ;;
+  esac
+done
+[[ -n "$store" && -d "$store" ]] || { echo "bench-search: give a docs store's directory" >&2; exit 64; }
+[[ -n "$ch" && -x "$ch" ]] || { echo "bench-search: no chorus to time (--chorus)" >&2; exit 69; }
+store=$(cd "$store" && pwd -P)
+git -C "$store" rev-parse --show-toplevel >/dev/null 2>&1 || { echo "bench-search: $store is not a git work tree" >&2; exit 64; }
+command -v timeout >/dev/null 2>&1 || tmo=0
+
+version=$("$ch" --version 2>/dev/null | awk '{ print $NF; exit }')
+mkdir -p "$work"
+work=$(cd "$work" && pwd -P)
+export CHORUS_CACHE_HOME="$work/cache-${version:-unknown}"
+mkdir -p "$CHORUS_CACHE_HOME"
+prefix=$(awk -F: '$1 == "prefix" { gsub(/[ \t"'\'']/, "", $2); print $2; exit }' "$store/chorus.yml" 2>/dev/null || true)
+[[ -n "$prefix" ]] || prefix="[a-z][a-z0-9]*"
+
+# --- The copies ---------------------------------------------------------------------------------
+
+# A copy of the store at scale <n> in <dest>: its committed files, then n-1 more copies of its items
+# (renamed: <id><k in base 36, two digits>) and of its documents outside units/ (under copies/<k>/)
+build() {
+  local n="$1" dest="$2" k
+  rm -rf -- "$dest"
+  mkdir -p "$dest"
+  git -C "$store" archive HEAD | tar -x -C "$dest"
+  local list="$dest.files"
+  ( cd "$dest" && find items -type f 2>/dev/null; find . -name '*.md' -not -path './units/*' -not -path './items/*' \
+      -not -name README.md -not -path './.*' | sed 's|^\./||' | awk -F/ 'NF > 1' ) > "$list"
+  for (( k = 1; k < n; k++ )); do
+    ( cd "$dest" && LC_ALL=C awk -v K="$k" -v PFX="$prefix" -f <(synth_awk) < "$list" )
+  done
+  rm -f -- "$list"
+  git -C "$dest" init -q
+  git -C "$dest" add -A
+  git -C "$dest" -c user.name=bench -c user.email=bench@localhost commit -q -m "bench: x$n"
+}
+
+# The awk that writes copy K of the files listed on stdin (relative to the current directory)
+synth_awk() {
+  cat <<'AWK'
+function b36(x,  a, s) { a = "0123456789abcdefghijklmnopqrstuvwxyz"; s = substr(a, int(x / 36) % 36 + 1, 1) substr(a, x % 36 + 1, 1); return s }
+function ids(t,  out, s, m) {
+  out = ""
+  while (match(t, IDRE)) {
+    s = substr(t, RSTART, RLENGTH)
+    out = out substr(t, 1, RSTART - 1) ((s in id) ? s SUF : s)
+    t = substr(t, RSTART + RLENGTH)
+  }
+  return out t
+}
+function words(t,  n, i, w, out) {
+  match(t, /^[ \t]*/); out = substr(t, 1, RLENGTH); t = substr(t, RLENGTH + 1)
+  n = split(t, w, " ")
+  for (i = 1; i <= n; i++) {
+    if (w[i] ~ /^[a-z][a-z][a-z][a-z]+$/) { if (nv < 5000) v[++nv] = w[i]; if (nv > 50 && rand() < 0.03) w[i] = v[int(rand() * nv) + 1] }
+    out = out (i > 1 ? " " : "") w[i]
+  }
+  return out
+}
+BEGIN { srand(K); SUF = b36(K); IDRE = PFX "-[a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9]*" }
+{ f[++nf] = $0; if (match($0, "^items/" IDRE)) id[substr($0, 7, RLENGTH - 6)] = 1 }
+END {
+  for (i = 1; i <= nf; i++) {
+    p = f[i]
+    if (p ~ /^items\//) {
+      if (!match(p, "^items/" IDRE)) continue
+      out = "items/" substr(p, 7, RLENGTH - 6) SUF substr(p, RLENGTH + 1)
+    } else out = "copies/" K "/" p
+    d = out; sub(/\/[^\/]*$/, "", d)
+    if (!(d in made)) { system("mkdir -p '" d "'"); made[d] = 1 }
+    text = (p ~ /\.(md|yml)$/); fm = 0; ln = 0
+    while ((getline line < p) > 0) {
+      ln++
+      if (!text) { print line > out; continue }
+      if (ln == 1 && line ~ /^---[ \t]*$/) fm = 1
+      else if (fm && line ~ /^(---|\.\.\.)[ \t]*$/) fm = 0
+      line = ids(line)
+      if (!fm && p ~ /\.md$/) line = words(line)
+      print line > out
+    }
+    close(p); close(out)
+  }
+}
+AWK
+}
+
+declare -a labels=() dirs=()
+! $real || { labels+=(real) dirs+=("$store"); }
+IFS=, read -ra sc <<< "$scales"
+for n in "${sc[@]}"; do
+  [[ "$n" =~ ^[0-9]+$ && "$n" -gt 0 ]] || continue
+  d="$work/x$n"
+  if $rebuild || [[ ! -d "$d/.git" ]]; then
+    echo "bench-search: building x$n in $d" >&2
+    build "$n" "$d"
+  fi
+  labels+=("x$n") dirs+=("$d")
+done
+
+# --- The timing ---------------------------------------------------------------------------------
+
+# One run of <args...> (chorus search's), its time into T_MS and its rows into T_ROWS
+once() {
+  local t0 t1 out rc=0
+  t0="$EPOCHREALTIME"
+  if (( tmo > 0 )); then out=$(timeout "$tmo" "$ch" search "$@" 2>/dev/null) || rc=$?
+  else out=$("$ch" search "$@" 2>/dev/null) || rc=$?
+  fi
+  t1="$EPOCHREALTIME"
+  T_MS=$(( (${t1/./} - ${t0/./}) / 1000 ))
+  T_ROWS=$(printf '%s' "$out" | grep -c . || true)
+  (( rc != 124 )) || T_MS=">$(( tmo * 1000 ))"
+}
+
+# <label> <case> <mode> <args...>: the median of the runs, one line
+row() {
+  local label="$1" case="$2" mode="$3" i
+  shift 3
+  local -a ts=()
+  for (( i = 0; i < runs; i++ )); do
+    once "$@"
+    [[ "$T_MS" != ">"* ]] || { printf '%s\t%s\t%s\t%s\t-\t-\t-\n' "$label" "$case" "$mode" "$T_MS"; return 0; }
+    ts+=("$T_MS")
+  done
+  mapfile -t ts < <(printf '%s\n' "${ts[@]}" | sort -n)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$case" "$mode" "${ts[$(( ${#ts[@]} / 2 ))]}" "${ts[0]}" "${ts[-1]}" "$T_ROWS"
+}
+
+declare -A Q=(
+  [word-rare]="ripgrep"
+  [word-common]="index"
+  [words-and]="sqlite index refresh"
+  [words-or]="sqlite OR ripgrep OR tokenizer"
+  [phrase]="git stays the single truth"
+  [prefix]="orient*"
+  [filter]="index"
+  [regex]="chorus (search|list) --[a-z]+"
+)
+order="word-rare word-common words-and words-or phrase prefix filter regex"
+[[ -z "$cases" ]] || order="${cases//,/ }"
+has_grep=false
+"$ch" search --help 2>/dev/null | grep -q -- '--grep' && has_grep=true
+IFS=, read -ra lim <<< "$limits"
+
+printf 'STORE\tCASE\tMODE\tMEDIAN_MS\tMIN_MS\tMAX_MS\tROWS\n'
+for i in "${!labels[@]}"; do
+  label="${labels[$i]}" d="${dirs[$i]}"
+  base=(--here --source "$d")
+  t0="$EPOCHREALTIME"
+  "$ch" index "$d" >/dev/null 2>&1 || echo "bench-search: chorus index $d failed" >&2
+  printf '%s\t-\tBUILD\t%s\t-\t-\t-\n' "$label" "$(( (${EPOCHREALTIME/./} - ${t0/./}) / 1000 ))"
+  for c in $order; do
+    [[ -n "${Q[$c]:-}" ]] || { echo "bench-search: no case $c" >&2; continue; }
+    q="${Q[$c]}"
+    words=()
+    case "$c" in
+      phrase) words=("$q") ;;
+      regex) words=() ;;
+      *) read -ra words <<< "$q" ;;
+    esac
+    flt=()
+    [[ "$c" != filter ]] || flt=(--kind plan --state done --unit chorus)
+    if [[ "$c" != regex ]]; then
+      for l in "${lim[@]}"; do row "$label" "$c" "limit$l" "${base[@]}" "${flt[@]}" --limit "$l" -- "${words[@]}"; done
+    fi
+    if $grep && $has_grep; then
+      gq=("${words[@]}")
+      [[ "$c" != regex ]] || gq=("$q")
+      [[ "$c" != phrase ]] || gq=("$q")
+      [[ "$c" != prefix ]] || gq=("orient")
+      [[ "$c" != words-or ]] || gq=("sqlite|ripgrep|tokenizer")
+      row "$label" "$c" "grep${lim[0]}" "${base[@]}" "${flt[@]}" --grep --limit "${lim[0]}" -- "${gq[@]}"
+    fi
+  done
+done

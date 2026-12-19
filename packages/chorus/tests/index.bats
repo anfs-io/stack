@@ -21,7 +21,7 @@ event() { mkdir -p "$HOME/.local/state/anfs/events/host"; printf '%s' "$2" >> "$
 dump() {
   DB <<'SQL'
 .mode list
-SELECT 'items', path, id, title, kind, state, unit, after, needs, aka, created, closed, priority, assignee, tags, repos, after_json, aka_json, tags_json, repos_json, needs_line, tasks_done, tasks_total, body, blob, "commit" FROM items ORDER BY path;
+SELECT 'items', path, id, title, kind, state, unit, after, needs, aka, created, closed, priority, assignee, tags, repos, after_json, aka_json, tags_json, repos_json, needs_line, tasks_done, tasks_total, body, ids, blob, "commit" FROM items ORDER BY path;
 SELECT 'units', path, id, state, objective, tags, body, blob, "commit" FROM units ORDER BY path;
 SELECT 'features', unit, n, uord, ref, item, priority, feature, path, line FROM features ORDER BY unit, n;
 SELECT 'docs', path, item, type, title, description, body, blob, "commit" FROM docs ORDER BY path;
@@ -35,7 +35,7 @@ SELECT 'branch_ids', * FROM branch_ids ORDER BY repo, name, k;
 SELECT 'event_files', * FROM event_files ORDER BY file;
 SELECT 'events', * FROM events ORDER BY file, off;
 SELECT 'fts', (SELECT count(*) FROM items_fts), (SELECT count(*) FROM docs_fts), (SELECT count(*) FROM questions_fts), (SELECT count(*) FROM commits_fts), (SELECT count(*) FROM units_fts);
-SELECT 'meta', key, value FROM meta WHERE key NOT IN ('gen', 'built') ORDER BY key;
+SELECT 'meta', key, value FROM meta WHERE key NOT IN ('gen', 'built', 'build_at', 'build_kind', 'build_ms') ORDER BY key;
 SQL
 }
 

@@ -289,7 +289,7 @@ _ref_scan() {
         printf '%s\n' "$file$US$ln${US}link$US$s$US$rest"
         ;;
     esac
-  done < <(awk -v PFX="$REPLY" -v US="$US" "$_REFS_AWK" "$@")
+  done < <(printf '%s\0' "$@" | xargs -0 awk -v PFX="$REPLY" -v US="$US" "$_REFS_AWK")
 }
 
 # [lint: xref] (FORMAT.md 2.11): every `refs:` entry is a reference and resolves (a store not on

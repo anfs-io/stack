@@ -229,16 +229,27 @@ cli_cmd search "Look for words in the stores you see: REF TYPE STORE SNIPPET
 
 The source's store (DIR's, --repo's, --space's, the current directory's) and
 each store above it (its parent spaces' docs, up to the top; --here: only
-its own), read from their indexes (FTS5): items (title, body), units,
-documents, Q&A questions, commit subjects; and the event log's lines. Each
-word is looked for as written (anfs-hw0r8 is a phrase), all of them; word*
-is a prefix; OR and NOT in capitals are FTS5's. The best matches first; what
+its own), read from their indexes (FTS5): items (title, body, id and aka),
+units, documents, Q&A questions, commit subjects; and the event log's lines.
+Each word is looked for as written (anfs-hw0r8 is a phrase), all of them;
+word* is a prefix; OR and NOT in capitals are FTS5's; title:word and
+body:word look in that field only. Letters and digits are what the index
+holds: a word of neither (->>) is left out. The best matches first; what
 matched is marked « » in SNIPPET. TYPE is item, unit, doc, qa, notice (the
-register's, FORMAT.md 2.12), commit or event; filter by any key (--type item,doc --kind bug --store anfs --state
-ready), --since (2026-12-01, 7d: what has a date). --json adds title, kind,
-state, unit, date, path, url (its page in the anfs ui) and store_id." \
+register's, FORMAT.md 2.12), commit or event; filter by any key (--type
+item,doc --kind bug --store anfs --state ready), --since (2026-12-01, 7d:
+what has a date). --json adds title, kind, state, unit, date, path, url (its
+page in the anfs ui) and store_id.
+--grep: the words are one regular expression (rg's, smart case), looked for
+in the stores' files (items, units, documents, Q&A, notices; no commits or
+events), unranked: each file once, its first matching line the SNIPPET, the
+nearest store first. For regex, substrings and code tokens. With no index
+(CHORUS_INDEX=off, no sqlite3) search reads the files so too, each word as
+written, every one. ripgrep (rg) is needed then." \
   --arg "word..." --example "chorus search orient skill" --example "chorus search --type item,doc --json 'register*'" \
+  --example "chorus search title:index" --example "chorus search --grep -- 'chorus (search|list) --[a-z]+'" \
   --opt "--here: Only the source's own store, not the stores above it" \
+  --opt "--grep: The words as a regular expression, over the files (rg)" \
   --opt "--since date: Only what is dated since: 2026-12-01, or an age (7d, 2w)" \
   --opt "--limit n: At most this many (default 20; 0: all)" \
   --opt "--source dir: The source (default: the current directory's project's)" \
@@ -258,8 +269,13 @@ read (chorus list, the ui's lists) brings it current first, reading only what
 changed; this does so now and says what it read. --rebuild builds it from
 nothing; --check says whether it is current (exit 1 when not), changing
 nothing; --path prints its file. CHORUS_INDEX=off: no index, the files are
-read." \
-  --arg "[dir]" \
+read.
+chorus index stats [dir]: per store (the source's and each above it; --here:
+its own), its rows by type, its size, when it was built and how long that
+took, whether it is current, and one sample query's time (its most common
+word, ranked, the top 20 with snippets); --json." \
+  --arg "[stats]" --arg "[dir]" --example "chorus index stats --json" \
+  --opt "--here: With stats: only the source's own store" \
   --opt "--rebuild: Build it from nothing" \
   --opt "--check: Only say whether it is current: exit 1 when it is not" \
   --opt "--path: Print its database's path" \
@@ -1065,17 +1081,25 @@ _index_lib() {
   _IDX_LOADED=1
 }
 cmd_index() {
+  local stats=false
+  [[ "${1:-}" != stats ]] || { stats=true; shift; }
   _format_lib
   _index_lib || anfs_fail 69 "CHORUS_INDEX is off: chorus reads the files"
   _fmt_source "${1:-}"
   _fmt_require_v2
-  _idx_cmd
+  if $stats; then _idx_stats; else _idx_cmd; fi
 }
+# chorus search: the index's (FTS5); --grep, or no index here (CHORUS_INDEX=off, no sqlite3), the
+# files' (rg)
 cmd_search() {
   _format_lib
-  _index_lib || anfs_fail 69 "CHORUS_INDEX is off: chorus search reads the index"
   # shellcheck source=/dev/null
   source "$CHORUS_LIB/index/search.sh"
+  if [[ "${CLI_OPT[grep]:-false}" == true ]]; then _sr_grep_cmd "$@"; return; fi
+  if ! _index_lib || ! command -v sqlite3 >/dev/null 2>&1; then
+    SR_FALLBACK=1 _sr_grep_cmd "$@"
+    return
+  fi
   _sr_cmd "$@"
 }
 cmd_show() { _format_lib; _fmt_cmd_show "$@"; }

@@ -157,8 +157,9 @@ tree() {
   [ "$(jf "$output" '[.[].ref] | sort | join(",")')" = "org-br4n,tech-r41l" ]
   run chorus search --json --type item typef*
   [ "$(jf "$output" '[.[].ref] | join(",")')" = "org-br4n" ]
+  # an item's id is indexed (anfs-k5trr): the item first, then what names it
   run chorus search --json org-br4n
-  [ "$(jf "$output" '[.[] | .ref] | join(",")')" = "tech-r41l" ]
+  [ "$(jf "$output" '[.[] | .ref] | join(",")')" = "org-br4n,tech-r41l" ]
   # --here: its own store only
   run chorus search --here --json brand
   [ "$(jf "$output" '[.[].store] | unique | join(",")')" = "tech" ]
@@ -189,4 +190,12 @@ tree() {
   # the ui's link: each row's store
   CHORUS_UI_URL=http://ui.test run chorus search --json --type item brand guideline
   [ "$(jf "$output" '[.[].url] | sort | join(",")')" = "http://ui.test/items/org-br4n?repo=org/docs,http://ui.test/items/tech-r41l?repo=org/tech/docs" ]
+  # --grep (anfs-k5trr): the same stores' files, the nearest first, each row's store and link
+  if command -v rg >/dev/null; then
+    CHORUS_UI_URL=http://ui.test run chorus search --json --grep --type item,unit '[Bb]rand'
+    [ "$(jf "$output" '[.[] | .ref + "@" + .store + ":" + .store_id] | join(",")')" = "tech-r41l@tech:f6g7h8i9j0,org-0ld1@org:a1b2c3d4e5,org-br4n@org:a1b2c3d4e5,brand@org:a1b2c3d4e5" ]
+    [ "$(jf "$output" '.[0].url')" = "http://ui.test/items/tech-r41l?repo=org/tech/docs" ]
+    run chorus search --json --grep --here brand
+    [ "$(jf "$output" '[.[].store] | unique | join(",")')" = "tech" ]
+  fi
 }

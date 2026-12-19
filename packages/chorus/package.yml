@@ -1,4 +1,4 @@
-version: 0.31.1
+version: 0.32.0
 author: rjayroach
 description: "chorus, an agent-first project manager: docs stores, guard, brief, reports"
 categories: [ai]
@@ -8,6 +8,7 @@ categories: [ai]
 links: [.local/lib/chorus/]
 # The index of a source (anfs-adru2; ~/.local/lib/chorus/index): sqlite3 3.38 or later, with FTS5 and
 # JSON. macOS's own /usr/bin/sqlite3 is one; Debian's and Fedora's packages are
+# ripgrep (rg) is optional: chorus search --grep, and search with no index, need it (anfs_require)
 system:
   debian: [sqlite3]
   fedora: [sqlite]

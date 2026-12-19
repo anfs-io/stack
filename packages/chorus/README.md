@@ -604,17 +604,40 @@ unchanged: each code repo is still governed by the nearest store only.
 - `chorus show <id>`: an id with the prefix of a store above is read from that store (its link
   names it: `?repo=`); `--up` looks for any ref (a unit, a document's path) up the tree.
 - `chorus search <word>...` (anfs-yntw1): the words in the store's index and each store above's,
-  ATTACHed to one SQLite query: items (title, body), units, documents, Q&A questions and commit
-  subjects through FTS5, the event log's lines by their words. A word is a phrase as written
-  (`anfs-7k3q` is its two tokens in order), all of them; `word*` a prefix; `OR`, `NOT` FTS5's (one
-  quoted argument of several words is one phrase: when it finds nothing, a note on stderr says so
-  and gives the words unquoted; anfs-rbv2c). The
-  work first (items, units, documents, questions), then the history (commits, events), each by
-  bm25, the nearest store first on a tie; a result in two stores is the nearer's. `REF TYPE STORE
-  SNIPPET` (what matched in « »), `--json` adds title, kind, state, unit, date, path, url, store_id.
-  `--here` (its store only), `--since` (a date or an age: what has one), `--limit` (20; 0 all), and
-  every key as the list's filter (`--type item,doc --kind bug --store anfs`), applied before the
-  limit. The ui's search reads it through anfs rpc (`meta.rpc`'s `search`).
+  ATTACHed to one SQLite query: items (title, body, and their id and aka: `chorus search h6hz7`
+  finds the item, then what names it), units, documents, Q&A questions and commit subjects through
+  FTS5, the event log's lines by their words. A word is a phrase as written (`anfs-7k3q` is its two
+  tokens in order), all of them; `word*` a prefix; `OR`, `NOT` FTS5's, for the events too (`a NOT
+  b`: a without b; anfs-r06oj); `title:word` and `body:word` that field only (a unit's title is
+  its objective, a question's its prompt, a commit's its subject and it has no body). Exact words,
+  no stemming (`index*` for its forms). The index holds letters and digits only: a word of neither
+  (`->>`) is left out with a note, and a query of nothing else is a usage error that names
+  `--grep`; two operators in a row (`a NOT NOT b`) are one, named. One quoted argument of several
+  words is one phrase: when it finds nothing, a note on stderr says so and gives the words unquoted
+  (anfs-rbv2c). The work first (items, units, documents, questions), then the history (commits,
+  events), each by bm25, the nearest store first on a tie; a result in two stores is the nearer's.
+  `REF TYPE STORE SNIPPET` (what matched in « »), `--json` adds title, kind, state, unit, date,
+  path, url, store_id. `--here` (its store only), `--since` (a date or an age: what has one),
+  `--limit` (20; 0 all), and every key as the list's filter (`--type item,doc --kind bug --store
+  anfs`), applied before the limit. The ui's search reads it through anfs rpc (`meta.rpc`'s
+  `search`).
+  - **What it costs** (chorus 0.32.0, anfs-k5trr; `bin/bench-search`): the matches are ranked
+    first and only the rows kept get a snippet (`chorus -d search` says how many of each); the
+    filters on ref, type, store, title, kind, state, unit, date and store_id are SQL, before the
+    limit (a glob SQL cannot say, `[...]` or a non-ASCII one, is also matched in bash over at most
+    2,000 rows, as before); the rows go to the table as SQLite writes them, no fork a row; the
+    one-phrase note tests emptiness without a pass over the output. `bin/bench-search <store dir>` (a builder's script
+    in this package, not installed) times search over the store and synthetic copies of it (1x,
+    10x, 100x: `--scales`) and prints a table: run it before and after a change to search.
+  - **`--grep`**: the words are one regular expression (rg's, smart case) over the stores' files,
+    the same walk: items, units, documents, Q&A and notices (no commits, no events), unranked, each
+    file once (the nearest store's), its first matching line the snippet (what matched in « »),
+    the row's keys read from its front matter (a document's title else its first heading; a
+    question the one the line is in). For regex, substrings, punctuation and code tokens (`chorus
+    search --grep -- '->>'`). With no index here (`CHORUS_INDEX=off`, or no sqlite3) search reads
+    the files so too, each word as written (fixed, any case), every one in the file, none after
+    `NOT` (no `OR`, ranking, `--since`, commits or events; a note says so). ripgrep is needed then
+    (`rg`: its system package; chorus does not install it).
 
 **References across stores** (FORMAT.md 2.11, anfs-ivt4w; `~/.local/lib/chorus/format/refs.sh`): a
 reference is `{store: <store id>, id: <item id or doc path>}`, listed in front matter under
@@ -683,7 +706,8 @@ say, the bodies), the units and their catalogs' rows, every other document, the 
 (`items/<id>.qa.yml`), the project's repos' commits with their `Chorus-Item` trailers and branches,
 and the event log's lines of the spaces the project lives in (its source's and repos'; `host` for a
 repo in none). Titles, bodies, questions and commit subjects are in FTS5 (`items_fts`, `units_fts`,
-`docs_fts`, `questions_fts`, `commits_fts`: external content, so `snippet()` works). Each file's row
+`docs_fts`, `questions_fts`, `commits_fts`: external content, so `snippet()` works; `items_fts`
+has the item's id and aka as a third column, schema 5). Each file's row
 is stamped with its blob (git's hash of it as read) and the last commit that changed it (none: read
 from a working tree that differs).
 
@@ -694,7 +718,13 @@ HEAD (now, or when it was indexed), a repo's commits since its default branch wa
 them after a rewrite) and its other branches when they moved, each month file from the offset
 reached (a line not yet whole waits). One guarded transaction: a refresh another finished first is
 done again from what that one wrote. `chorus index` does it now and says what it read; `--rebuild`
-from nothing; `--check` exits 1 when it is stale; `--path` prints the file. sqlite3 (3.38 or later,
+from nothing; `--check` exits 1 when it is stale; `--path` prints the file. `chorus index stats
+[dir]` (chorus 0.32.0) says per store, the source's and each above it (`--here` its own): its rows
+by type, its size and schema, when it was last built and how long that took (a full build or an
+update), whether it is current, and one sample query's time (the items' most common word, ranked,
+the top 20 with snippets); `--json` an array of those. A build reads its paths in batches (one
+awk's arguments are limited: ~8k paths on macOS), and stops when a batch fails rather than go on
+without the items' bodies (anfs-939eo). sqlite3 (3.38 or later,
 with FTS5 and JSON: macOS's own, Debian's `sqlite3`, a system package of this one) is needed; without
 it, or with `CHORUS_INDEX=off`, or for a source that is not the top of a git work tree, chorus reads
 the files as it did.
@@ -815,7 +845,7 @@ else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode
 `TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `org.bats` (an organisation end to end, anfs-kkeka, over `fixtures/org-tree.bash`'s LGAT-shaped
 tree, reusable by `load fixtures/org-tree`: governance by the nearest store, inherited reads, a
 reference and its backlink, a notice with its responses and the in-force view of a space made
-later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `graph.bats` (the ready queue, anfs-rbv2c: a temp machine of two stores; blocked, depth and unblocks from the index and the files, another store's entry, `next`, `graph` as layers and Mermaid, `[lint: cycle]`, `[lint: after]`, `set after` refusing a loop, the search's one-phrase note), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `graph.bats` (the ready queue, anfs-rbv2c: a temp machine of two stores; blocked, depth and unblocks from the index and the files, another store's entry, `next`, `graph` as layers and Mermaid, `[lint: cycle]`, `[lint: after]`, `set after` refusing a loop, the search's one-phrase note), `search.bats` (search's work, anfs-k5trr: snippets only for the rows kept and the filters in SQL, counted with `-d`, the one-phrase note over 300 rows; an item's id and aka, `title:` and `body:`, the parse's errors, the events' OR and NOT, `--grep` and the fallback with no index, `index stats`, a source no store owns), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is
