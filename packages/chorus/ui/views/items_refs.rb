@@ -38,25 +38,32 @@ module Views
         ul(class: "m-0 list-none space-y-1 p-0", data: { refs: key }) { refs.each { entry(it) } }
       end
 
+      # The kind on the left; the link (its id, then its title, two lines at most), then a line of
+      # what is known of it: its store (another's), not found, ambiguous, how it is named
       def entry(ref)
-        li(class: "items-ref flex flex-wrap items-baseline gap-x-2 text-sm",
+        li(class: "items-ref grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 text-sm",
            data: { store: ref["store"], type: ref["type"], via: ref["via"] }) do
-          span(class: "text-xs font-medium text-muted-foreground") { TYPES.fetch(ref["type"], ref["type"].to_s) }
-          target(ref)
-          store(ref)
-          badge("not found", "warn") if ref["resolved"] == false
-          badge("ambiguous prefix", "warn", title: "Its prefix is several stores': qualify it") if ref["ambiguous"]
-          span(class: "text-xs text-muted-foreground") { VIA.fetch(ref["via"].to_s.split(",").first, ref["via"].to_s) }
+          span(class: "pt-0.5 text-xs font-medium text-muted-foreground") { TYPES.fetch(ref["type"], ref["type"].to_s) }
+          div(class: "min-w-0") do
+            target(ref)
+            div(class: "flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground") do
+              store(ref)
+              badge("not found", "warn") if ref["resolved"] == false
+              badge("ambiguous prefix", "warn", title: "Its prefix is several stores': qualify it") if ref["ambiguous"]
+              span { VIA.fetch(ref["via"].to_s.split(",").first, ref["via"].to_s) }
+            end
+          end
         end
       end
 
       def target(ref)
         href = href_of(ref)
-        label = ref["type"] == "doc" ? ref["id"] : ref["id"].to_s
+        label = ref["id"].to_s
+        title = ref["title"] if ref["title"] && ref["title"] != label
         if href
-          a(href:, class: "min-w-0 [overflow-wrap:anywhere]") do
+          a(href:, class: "line-clamp-2 [overflow-wrap:anywhere]") do
             code(class: "font-mono text-xs") { label }
-            plain " #{ref["title"]}" if ref["title"] && ref["title"] != label
+            plain " #{title}" if title
           end
         else
           code(class: "font-mono text-xs [overflow-wrap:anywhere]") { label }
@@ -67,7 +74,7 @@ module Views
       def store(ref)
         return if ref["repo"].nil? || ref["repo"] == @repo
 
-        span(class: "text-xs text-muted-foreground", title: ref["store_id"].to_s) { ref["store"].to_s }
+        span(title: ref["store_id"].to_s) { ref["store"].to_s }
       end
 
       def href_of(ref)

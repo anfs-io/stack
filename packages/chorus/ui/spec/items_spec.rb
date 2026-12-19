@@ -625,7 +625,7 @@ RSpec.describe "the Items plugin" do
       expect(names).to include("Beta plan", "The guide", "front matter", "text", "ambiguous prefix", "not found",
                                '<code class="font-mono text-xs [overflow-wrap:anywhere]">rws-nope</code>')
       # its own store is not named; another's is
-      expect(names).to include('title="rws0000000">rws</span>')
+      expect(names).to include('<span title="rws0000000">rws</span>')
       expect(names).not_to include(">anfs</span>")
       expect(refs[%r{data-refs="named-by".*?</ul>}m]).to include("/items/rws-b2b2?repo=rws/docs", "Beta base", "text")
     end
