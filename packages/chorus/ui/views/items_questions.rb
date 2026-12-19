@@ -128,7 +128,7 @@ module Views
         render RubyUI::NativeSelect.new(name: "value", class: "h-9 bg-background",
                                         aria_label: "#{row["id"]}: choose") do
           option(value: "", selected: row["value"].nil?) { "Choose…" }
-          Array(row["options"]).each { option(value: it, selected: row["value"] == it) { it } }
+          Array(row["options"]).each { |choice| option(value: choice, selected: row["value"] == choice) { choice } }
         end
       end
 

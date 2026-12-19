@@ -46,7 +46,7 @@ RSpec.describe "the Items plugin's questions" do
                                         'type="checkbox" name="value" value="true"',
                                         'name="q" value="Q1"', 'name="repo" value="anfs-dev/docs"',
                                         'action="/items/anfs-skck/answers"', 'value="discuss"', "Asked by claude-code")
-      expect(question("Q2")).to match(/<option value="files" selected/)
+      expect(question("Q2")).to match(%r{<option value="files" selected>files</option>})
       expect(question("Q2")).to include("Answered by human:tester", "for now")
       expect(question("Q3")).to match(/name="value\[\]" value="mac" checked/)
       expect(question("Q3")).to match(/name="value\[\]" value="linux" class/)
