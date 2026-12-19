@@ -194,6 +194,8 @@ derived() { jf "$1" '[sort_by(.id)[] | "\(.id):\(.blocked):\(.blocked_by | join(
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [[ "$stderr" == *'nothing has "beads backlog kit" as one phrase'*"chorus search beads backlog kit"* ]]
+  run --separate-stderr chorus search --repo gamma/docs --here '"beads backlog kit"'
+  [[ "$stderr" == *'nothing has "beads backlog kit" as one phrase'*"chorus search beads backlog kit)"* ]]
   run --separate-stderr chorus search --repo gamma/docs --here beads backlog kit
   [[ "$output" == *gam-g1g1* ]] && [ -z "$stderr" ]
   # one word, nothing found: no note
