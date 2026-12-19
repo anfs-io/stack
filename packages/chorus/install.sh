@@ -1,7 +1,7 @@
 # stack/chorus
 #
 # Installs chorus (~/.local/bin/chorus), an agent-first project manager (units/chorus.md): the
-# projects it finds (each defined in its docs repo by chorus.yml), whether a path in one may be
+# docs stores it finds (a space's repository of role docs, through wsm), whether a path may be
 # changed now (chorus check), what an agent should know on starting there (chorus brief), and the
 # person's way past the guard (chorus skip). It still lists chorus documents (chorus ls, show), as
 # it did in stack/obsidian.
@@ -15,7 +15,7 @@
 # stack/pi) and run `chorus hooks install` again.
 #
 # ~/.config/chorus/chorus.env (the settings) is linked; nothing else is written into
-# ~/.config/chorus: a project is declared in its docs repo (chorus.yml). `chorus timer install`
+# ~/.config/chorus: a docs store is declared in its space's space.yml. `chorus timer install`
 # (the daily reports) is the person's to run: an install loads no timer.
 #
 # chorus-notify (chorus notify: the bus's events from every host as OS notifications) is a user
@@ -30,12 +30,12 @@ post_install() {
   if [[ -f "${NATS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/nats}/port" ]]; then
     _chorus notify install || ppm_fail "stack/chorus could not write chorus-notify (above): fix that, then chorus notify install" || true
   fi
-  user_message "chorus finds a project in its docs repo (chorus.yml; chorus project list). To declare one:\n" \
-               "  chorus project add <name> --source <repo id> --repo <id>... [--level warn]"
+  user_message "chorus finds a docs store in each space whose space.yml gives a repository role: docs (chorus store list).\n" \
+               "  Its guard and what it governs beyond the space's tree: the space's policy: (chorus help stores)"
 }
 
 post_remove() {
   _chorus hooks remove || true
   _chorus notify remove || true
-  user_message "Left in place: each docs repo's chorus.yml (your projects) and \$XDG_STATE_HOME/chorus (the skips' record)."
+  user_message "Left in place: each docs store's chorus.yml and .anfs/id, and \$XDG_STATE_HOME/chorus (the skips' record)."
 }

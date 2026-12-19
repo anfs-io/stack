@@ -237,7 +237,7 @@ installed_claude() {
     source "$1/install.sh"; post_install' _ "$PKG"
   [ "$status" -eq 0 ]
   [[ "$output" == *"chorus claude settings: written"* && "$output" != *FAIL* ]]
-  [[ "$output" == *"MSG: chorus finds a project in its docs repo (chorus.yml"* ]]
+  [[ "$output" == *"MSG: chorus finds a docs store in each space whose space.yml gives a repository role: docs"* ]]
   [ -f "$S" ]
   [ ! -e .config/chorus ]
   run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
