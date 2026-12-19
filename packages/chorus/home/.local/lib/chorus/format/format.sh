@@ -613,7 +613,7 @@ _fmt_in() { [[ " $2 " == *" $1 "* ]]; }
 
 # --- The ui's links ---------------------------------------------------------------------------
 
-# A record's page in the anfs ui into REPLY: item <id>, unit <unit>, or doc <path> (relative to
+# A record's page in the anfs ui into REPLY: item <id>, notice <id> (FORMAT.md 2.12), unit <unit>, or doc <path> (relative to
 # the source; an item's own file is its item's page, a unit's file its unit's). Empty when
 # CHORUS_UI_URL is. The routes are the ui plugin's (ui/plugin.rb's path declarations), the mapping
 # FORMAT.md 2.9.7's: change them together. ?repo= names the project (the plugin's choice of
@@ -632,6 +632,7 @@ _fmt_url() {
   fi
   case "$kind" in
     item) REPLY="$base/items/$ref$q" ;;
+    notice) REPLY="$base/register/$ref$q" ;;
     unit) REPLY="$base/units/$ref$q" ;;
     doc) REPLY="$base/docs/$ref$q" ;;
   esac
@@ -832,6 +833,15 @@ _fmt_lint() {
     # shellcheck source=/dev/null
     declare -F _fmt_lint_qa >/dev/null || source "$CHORUS_LIB/format/qa.sh"
     _fmt_lint_qa
+  fi
+
+  # the register's notices and their responses (FORMAT.md 2.12: notices/; format/notice.sh)
+  if [[ -d "$FMT_SRC/notices" ]]; then
+    # shellcheck source=/dev/null
+    declare -F _fmt_lint_qa >/dev/null || source "$CHORUS_LIB/format/qa.sh"
+    # shellcheck source=/dev/null
+    declare -F _fmt_lint_notices >/dev/null || source "$CHORUS_LIB/format/notice.sh"
+    _fmt_lint_notices
   fi
 
   # the bodies: markers, decisions, links (one awk over the documents)

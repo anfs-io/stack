@@ -83,7 +83,8 @@ module ChorusUi
   # The project setting, kept per browser for every page of the plugin
   COOKIE = "anfs_items_repo"
   # Where choosing a project goes back to: the page it was chosen on
-  PROJECT_BACK = [%r{\A/items(/[a-z]+)?\z}, %r{\A/docs(/decisions)?\z}, %r{\A/units/#{UNIT_PATTERN}\z}].freeze
+  PROJECT_BACK = [%r{\A/items(/[a-z]+)?\z}, %r{\A/docs(/decisions)?\z}, %r{\A/units/#{UNIT_PATTERN}\z},
+                  %r{\A/register\z}].freeze
 
   # A request's projects, a failed read, and the one it is about (?repo=, else the cookie's, else
   # the first): [projects, failed, project]
@@ -177,4 +178,5 @@ require_relative "filters"
 require_relative "texts"
 require_relative "docs"
 require_relative "questions"
+require_relative "notices"
 require_relative "search"

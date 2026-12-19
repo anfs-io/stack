@@ -10,7 +10,7 @@ module Views
     class Refs < Phlex::HTML
       include Parts
 
-      TYPES = { "item" => "item", "unit" => "unit", "doc" => "doc" }.freeze
+      TYPES = { "item" => "item", "unit" => "unit", "doc" => "doc", "notice" => "notice" }.freeze
       VIA = { "refs" => "front matter", "prose" => "text", "link" => "link" }.freeze
 
       # record: chorus show --json's; repo: the page's store; back: the way back the links carry
@@ -84,6 +84,7 @@ module Views
         case ref["type"]
         when "item" then Anfs::Back.link(paths.item_path(ref["id"], repo:), @back, plain: paths.items_path)
         when "unit" then paths.unit_path(ref["id"], repo:)
+        when "notice" then paths.notice_path(ref["id"], repo:)
         else paths.doc_path(ref["id"], repo:)
         end
       end

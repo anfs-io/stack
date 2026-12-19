@@ -107,6 +107,7 @@ STUBEOF
 case "\$1 \${2:-}" in
   "repo list") cat "$STUB/wsm.json" ;;
   "role list") [[ -f "$STUB/roles.json" ]] || exit 64; cat "$STUB/roles.json" ;;
+  "ls "*|"list "*) [[ -f "$STUB/spaces.json" ]] || exit 64; cat "$STUB/spaces.json" ;;
   *) exit 64 ;;
 esac
 STUBEOF
@@ -143,6 +144,16 @@ wsm_role() {
     '. + [{space: $s, role: "docs", repository: $r, from: $f, dir: "", parent: (if $p == "" then null else $p end)}]' \
     "$STUB/roles.json" > "$STUB/roles.tmp" && mv "$STUB/roles.tmp" "$STUB/roles.json"
   rm -f "$HOME/.cache/chorus/projects.tsv"
+}
+
+# What wsm ls says of an installed space: <space> <dir, ~-relative or absolute> (its space.yml's
+# directory); the stub answers ls only once one is given
+wsm_space() {
+  local d="$2"
+  [[ "$d" == /* ]] || d="$HOME/${d#\~/}"
+  [[ -f "$STUB/spaces.json" ]] || printf '[]\n' > "$STUB/spaces.json"
+  jq --arg s "$1" --arg d "$d" '. + [{space: $s, status: "installed", dir: $d}]' "$STUB/spaces.json" > "$STUB/spaces.tmp" &&
+    mv "$STUB/spaces.tmp" "$STUB/spaces.json"
 }
 
 # The id of the repo at <dir> (absolute) the stubs know, else it is made a source: its path under

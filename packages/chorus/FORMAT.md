@@ -1,17 +1,18 @@
 ---
 type: note
-title: Chorus format 2.2
-format: 2.2
+title: Chorus format 2.3
+format: 2.3
 ---
 
-# Chorus format 2.2
+# Chorus format 2.3
 
 The one source of the rules for a project's docs that chorus reads (its *source*). Version 2,
 decided 2026-12-15 (anfs-io/docs `notes/doc-structure-review.md`, recommendation 0 and section 6);
 2.1, documents (2.9), decided 2026-12-18 (anfs-io/docs `items/anfs-v19zc-*`); 2.2, references
-across stores (2.11), 2026-12-19 (anfs-ivt4w). 2.1 and 2.2 are additive: a source that declares 2
-lints as before (2.11's check applies to every source: it finds nothing in one that names no other
-store).
+across stores (2.11), 2026-12-19 (anfs-ivt4w); 2.3, the register's notices (2.12), 2026-12-19
+(anfs-zil8n). 2.1, 2.2 and 2.3 are additive: a source that declares 2 lints as before (2.11's and
+2.12's checks apply to every source: they find nothing in one that names no other store and holds
+no `notices/`).
 `chorus lint` checks every rule marked **[lint]**; the rule's name is in brackets. MUST, SHOULD
 and MAY are normative.
 
@@ -45,6 +46,8 @@ matter, 2.9):
   reports/                        chorus report's (type report)
   notes/ guides/                  loose documents: notes, guides; anywhere else the project's own (2.9)
   ROADMAP.md DELIVERABLE.md       optional: the order, the milestones (5)
+  notices/<id>.yml                a notice, in a store that is a register: written by chorus notice only (2.12)
+  notices/<id>.qa.yml             its responses (2.12, 2.10's shape)
   MIGRATION.md                    written once by `chorus migrate`: old path → id
 ```
 
@@ -533,7 +536,7 @@ links.
 - **The canonical form** is a map, `{store: <store id>, id: <item id or doc path>}`: the store's id
   is its `.anfs/id` (the one that names its index; its wsm repository id, `rws/docs`, is read too),
   the id an item's id, a unit's id, or a document's path from the store's root. It is what a key
-  holding a reference to another store takes (anfs-zil8n's notices use it).
+  holding a reference to another store takes (a notice's `document`, 2.12).
 - **`refs:`** is the list of an item's, a unit's or a document's references, in front matter. An
   entry is the map, `<store id>:<id>` (the same, one string), or an id alone (resolved by its
   prefix, as in prose):
@@ -567,6 +570,93 @@ links.
 warning: it may be cloned elsewhere) and has the id (error); a bare entry's prefix is a store's
 (error); a qualified id in prose resolves (as an entry does); a bare id whose prefix is several
 stores' is a warning (qualify it). `refs` is a field of items, units and documents ([lint: field]).
+
+### 2.12 The register: notices (format 2.3)
+
+What the organisation is expected to know is announced, not promoted into a shared store: a space
+publishes a **notice** to the **register**, read in order like the Federal Register, and what of it
+is **in force** is what a newcomer reads first (anfs-ici0c, "Announcements instead of promotion",
+"The register"; anfs-zil8n).
+
+- **Where.** A space's register is its space.yml's `register` role, found up the tree (`wsm role
+  ls`; none declared anywhere: the top's docs store). The register is a docs store chorus reads
+  (`chorus store list`); its notices are files of its own, `notices/<id>.yml`, ids with its prefix
+  (2.4), written only by `chorus notice`. A store that is no register has no `notices/`.
+- **Who asks.** Every `chorus notice` command acts for an asking space: `--space`, else the space of
+  `--repo`'s store, else the space the current directory is in. It is the publisher, the responder,
+  and the one a list is read for (its role, its status, what it may see).
+- **Self-contained.** A notice says what it means without its document: a title and a summary
+  (markdown) enough to act on, who owes what and by when; `document` points at the canonical one,
+  `{store, id}` (2.11), for those who can read that store.
+
+```yaml
+# A notice of the register (chorus FORMAT.md 2.12). Written by chorus notice ...: not by hand.
+type: notice
+id: org-ffud                   # the register's prefix; the file is notices/<id>.yml
+title: Brand guideline v2
+summary: Use the new logo from 1 February.   # markdown
+publisher: org/marketing       # the publishing space (Accountable)
+published_at: "2027-01-05T20:00:00+08:00"
+published_by: human:rj         # CHORUS_AGENT, else human:<user>
+state: proposed                # as written: proposed | final | withdrawn
+document: {store: m1m2m3m4m5, id: mkt-br4n}  # MAY: the canonical document (2.11)
+audience: all                  # all (the default), or a list of spaces
+raci:                          # each role a list of spaces; a space in one role only
+  responsible: [org/tech]      # must act: an item of theirs whose refs: names the notice
+  accountable: [org/marketing] # the publisher
+  consulted: [org/product]     # must respond
+  informed: []                 # told; nothing owed
+comment_by: "2027-01-20"       # MAY: a proposal's comment period, through that day
+supersedes: org-a1b2           # MAY: the notice this one replaces
+expires: "2027-12-31"          # MAY: in force through that day
+final_at: "..."                # when a proposal was made final (chorus notice final)
+withdrawn: {at: "...", by: human:rj, space: org/marketing, reason: "..."}  # withdrawn only
+```
+
+- **States.** Written: `proposed` (`--comment-by` or `--proposed`), `final` (the default, or
+  `chorus notice final`), `withdrawn` (`chorus notice withdraw`). Read: `superseded` (a final
+  notice names it in `supersedes`; a withdrawn or proposed successor does not, so withdrawing v2
+  puts v1 back in force), `expired` (the day after `expires`). Withdrawn wins over superseded,
+  superseded over expired.
+- **In force**: the state is final (not withdrawn, superseded or expired) and the notice is visible
+  to the asking space: the audience is all, it is the publisher, or it, a space above it or a space
+  below it is named in the audience or the RACI.
+- **Responses** are a Q&A sidecar (2.10's shape), `notices/<id>.qa.yml` (`item:` the notice's id),
+  written at publish when the notice names Responsible or Consulted spaces: one `bool` question per
+  such space, with `space` and `role` (keys of its own beside 2.10's). `chorus notice respond`
+  answers the asking space's question (or `--question Q<n>`): `--ack yes|no`, `--comment TEXT` (the
+  note), `--discuss`; the ui's answer panel on the notice's page is it. A response is one commit of
+  the sidecar with `Chorus-Item: <notice id>`.
+- **Each addressed space's status is computed, never kept**: Responsible `done` (an item naming
+  the notice in its `refs:`, in that space's docs store, is done), `acting` (one is draft or
+  ready), `commented` (a note, or sent to discuss), `acknowledged`, else `pending`; Consulted
+  `commented`, `acknowledged`, `pending`; Informed and Accountable none. The items are the index's
+  `links` (2.11), every store's ATTACHed: who has not acted is a space with no such row.
+- **Who may publish.** Anyone may inform: any space may publish to the whole organisation, and name
+  spaces Informed. Naming a space Responsible or Consulted needs authority over it: the publisher
+  is that space or above it, or the space's space.yml, or one above it, grants the publisher (or a
+  space above the publisher) `policy.notices.demand: [<space>...]`, or `[all]`. Otherwise the
+  publish is refused, naming the spaces. Making final and withdrawing are the publisher's, or a
+  space's above it. A final notice is held while its comment period is open and a Consulted space
+  has not responded.
+- **Commits and events.** Each write is one commit in the register (the notice and, at publish, its
+  sidecar) with `Chorus-Item: <notice id>`; then an event in the register's space (anfs events:
+  `notice.published`, `notice.responded`, `notice.final`, `notice.withdrawn`; the subject the id).
+- The command line: `chorus notice publish|list|show|respond|final|withdraw` (`chorus help
+  notices`). `list` is the register as published, oldest first (`ID STATE DATE PUBLISHER ROLE
+  STATUS TITLE`; `--in-force`); `show` one notice, its statuses, its responses and what names it.
+  `chorus brief` names `chorus notice list --in-force` on its Above line; the orient skill reads it
+  first. `chorus search` finds notices (type `notice`); `chorus show <id>` and `refs:` resolve them
+  (2.11). The ui: the Register page (`/register`), a notice's page with its RACI and the answer
+  panel, the rail's count and Home's "Notices for you".
+
+**[lint: notice]** `notices/` holds `<id>.yml` and `<id>.qa.yml` only; a notice is YAML, `type:
+notice`, `id:` its file's and of the store's prefix, with `title`, `summary`, `publisher` (a space
+id), `published_at` and a written `state`; `audience` all or spaces; `raci` only the four roles,
+each a list of spaces, `accountable` the publisher; `comment_by` and `expires` dates; `supersedes`
+a notice of this register, not itself; `document` a `{store, id}` that resolves (a store not here:
+a warning); a withdrawn notice has `withdrawn.at`. A sidecar belongs to a notice and is 2.10's
+shape (`[lint: qa]`'s checks, `item:` the notice).
 
 ## 3. Decisions
 
@@ -721,12 +811,18 @@ RULE SEVERITY MESSAGE`; `--json` an array of `{file, line, rule, severity, messa
 clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter`, `type`, `id`,
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
 `marker`, `retired`, `link`, `xref` (2.11), `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
-`features` (2.7), `tags` (2.8), `qa` (2.10), `unmerged`
+`features` (2.7), `tags` (2.8), `qa` (2.10), `notice` (2.12), `unmerged`
 (the last only when the source belongs to a project chorus manages: it reads the project's repos);
 in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped`, and `enum`,
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.3**, 2026-12-19 (chorus 0.29.0, anfs-zil8n): the register (2.12): notices in
+  `notices/<id>.yml` of the store a space's `register` role resolves to, their responses in
+  `notices/<id>.qa.yml` (2.10's shape, a question per Responsible and Consulted space), RACI,
+  computed states (superseded, expired) and statuses, in force, who may publish
+  (`policy.notices.demand`); `chorus notice`; `[lint: notice]`. Additive.
 
 - **2.2**, 2026-12-19 (chorus 0.28.0, anfs-ivt4w): references across stores (2.11): the
   `{store, id}` shape, `refs:`, ids in prose resolved by prefix through every store on the machine

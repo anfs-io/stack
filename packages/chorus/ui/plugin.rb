@@ -46,6 +46,10 @@ Anfs::Plugin.define("items", label: "Items") do
   nav "Documents", "/docs", section: :work, icon: :docs do
     nav "Decisions", "/docs/decisions"
   end
+  # The register (anfs-zil8n: chorus notice): what the organisation is expected to know; the count,
+  # what the stores' spaces owe a response or an action (a megaphone, Lucide's)
+  nav "Register", "/register", section: :work, icon: ["m3 11 18-5v12L3 14v-3z", "M11.6 16.8a3 3 0 1 1-5.8-1.6"],
+                               count: -> { ChorusUi::Notices.owed_everywhere(self).size }
 
   matcher :item_id, /(#{ChorusUi::ID_PATTERN})/
   matcher :unit, /(#{ChorusUi::UNIT_PATTERN})/
@@ -61,6 +65,9 @@ Anfs::Plugin.define("items", label: "Items") do
   path(:docs) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/docs", query), repo) }
   path(:decisions) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/docs/decisions", query), repo) }
   path(:doc) { |path, repo: nil| ChorusUi.carry(self, "/docs/#{path}", repo) }
+  path(:register) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/register", query), repo) }
+  path(:notice) { |id, repo: nil| ChorusUi.carry(self, "/register/#{id}", repo) }
+  path(:responses) { |id, repo: nil| ChorusUi.carry(self, "/register/#{id}/responses", repo) }
 
   # Home's first section: what waits on you, across every project, the longest waiting first (each
   # item's title: its ask is markdown, and on its page)
@@ -78,6 +85,15 @@ Anfs::Plugin.define("items", label: "Items") do
       Anfs::Plugin::Line.new(text: "#{row["item"]} #{row["id"]}: #{row["prompt"]}",
                              href: "#{paths.item_path(row["item"], repo: project&.repo)}##{ChorusUi::Questions.anchor(row)}",
                              note: ChorusUi.age(ChorusUi::Questions.asked_on(row)))
+    end
+  end
+
+  # Home's: the notices the stores' spaces owe a response or an action, the oldest first
+  attention "Notices for you", "/register" do
+    ChorusUi::Notices.owed_everywhere(self).map do |project, row|
+      Anfs::Plugin::Line.new(text: "#{row["id"]} #{row["title"]} (#{row["asker"]}: #{row["role"]})",
+                             href: paths.notice_path(row["id"], repo: project&.repo),
+                             note: ChorusUi.age(row["date"]))
     end
   end
 
@@ -174,6 +190,25 @@ Anfs::Plugin.define("items", label: "Items") do
     end
   end
 
+  # The register: its notices as published (chorus notice list, read for the store's space), one
+  # notice (chorus notice show) with its RACI statuses and the answer panel, whose form posts a
+  # response (chorus notice respond, as a job)
+  branch "register" do |r|
+    projects, failed, project = ChorusUi.context(plugin, r)
+    read = ->(*argv) { plugin.read("chorus", "notice", *argv, "--repo", project.repo) }
+    r.is do
+      result = project && read.call("list")
+      filters = ChorusUi::NoticeFilters.parse(r.query_string, result&.ok? ? Array(result.rows) : [])
+      plugin_page("Register", Views::Register::Page.new(project:, projects:, failed:, result:, filters:, params: r.GET,
+                                                        may_act: may_act?))
+    end
+    r.post(:item_id, "responses") { |id| plugin_act("respond", id) }
+    r.get :item_id do |id|
+      result = project && read.call("show", id)
+      plugin_page(id, Views::Register::Notice.new(result:, id:, repo: project&.repo, may_act: may_act?))
+    end
+  end
+
   # The documents: the list (chorus docs), the decisions log (chorus decisions), a document (chorus
   # show <path>), filtered here over the one read as the items are
   branch "docs" do |r|
@@ -218,6 +253,14 @@ Anfs::Plugin.define("items", label: "Items") do
     next unless ChorusUi.projects(self).first.any? { it.repo == params["repo"] }
 
     ChorusUi::Questions.argv(params)
+  end
+
+  # chorus notice respond <id> --question Q --ack yes|no [--comment] [--discuss]: the answer panel's
+  # form on a notice's page (POST /register/:id/responses)
+  action "respond" do |params|
+    next unless ChorusUi.projects(self).first.any? { it.repo == params["repo"] }
+
+    ChorusUi::Notices.argv(params)
   end
 
   # chorus set <id> priority <0-4>

@@ -197,8 +197,8 @@ its own), read from their indexes (FTS5): items (title, body), units,
 documents, Q&A questions, commit subjects; and the event log's lines. Each
 word is looked for as written (anfs-hw0r8 is a phrase), all of them; word*
 is a prefix; OR and NOT in capitals are FTS5's. The best matches first; what
-matched is marked « » in SNIPPET. TYPE is item, unit, doc, qa, commit or
-event; filter by any key (--type item,doc --kind bug --store anfs --state
+matched is marked « » in SNIPPET. TYPE is item, unit, doc, qa, notice (the
+register's, FORMAT.md 2.12), commit or event; filter by any key (--type item,doc --kind bug --store anfs --state
 ready), --since (2026-12-01, 7d: what has a date). --json adds title, kind,
 state, unit, date, path, url (its page in the anfs ui) and store_id." \
   --arg "word..." --example "chorus search orient skill" --example "chorus search --type item,doc --json 'register*'" \
@@ -390,6 +390,101 @@ value (true/false, a string, a list), note, asked_by, session, asked_at,
 answered_by, answered_at." \
   --alias qa --arg "[id]" "${_CHORUS_SOURCE_OPTS[@]}" \
   --opt "--state states: Only these: open, answered, discuss, withdrawn (comma-separated)"
+
+# The register (anfs-zil8n; FORMAT.md 2.12; ~/.local/lib/chorus/format/notice.sh): notices to the
+# organisation in the register the asking space resolves to, one commit each write
+_CHORUS_ASKER_OPTS=(
+  --opt "--space id: The space that asks (default: the one the current directory is in)"
+  --opt "--repo id: A docs store's wsm repository id: its space asks"
+)
+cli_group notice "The register: notices to the organisation, and what is in force" --default list
+cli_cmd "notice publish" "Publish a notice to the register: what everyone is expected to know
+
+Written to the register the asking space resolves to (its register role, up
+the tree; the top's docs store by default) as notices/<id>.yml, an id with
+the register's prefix; one commit with Chorus-Item: <id>, then a
+notice.published event. --summary is what it says, enough to act on without
+the document; --document the canonical one, {store, id} (FORMAT.md 2.11).
+--audience all (the default) or spaces; RACI: --responsible must act (an item
+of theirs whose refs: names the notice), --consulted must respond (chorus
+notice respond), --informed are told; the publisher is accountable. Anyone
+may inform; naming a space Responsible or Consulted needs authority over it:
+the publisher is it or above it, or its space.yml (or one above it) grants it
+(policy.notices.demand). --comment-by (or --proposed): a proposal, final with
+chorus notice final; else final now. --supersedes: an earlier notice, out of
+force once this one is final. --expires: in force through that day." \
+  --arg "title..." "${_CHORUS_ASKER_OPTS[@]}" \
+  --opt "--summary text: What it says (markdown)" \
+  --opt "--document ref: The canonical document: {store: S, id: X}, S:X or an id" \
+  --opt "--audience spaces: all (the default), or spaces, comma-separated" \
+  --opt "--responsible spaces: Must act on it (comma-separated)" \
+  --opt "--consulted spaces: Must respond to it (comma-separated)" \
+  --opt "--informed spaces: Told; nothing owed (comma-separated)" \
+  --opt "--comment-by date: A proposal, open for comment until then (YYYY-MM-DD)" \
+  --opt "--proposed: A proposal with no comment period" \
+  --opt "--supersedes id: The notice this one replaces" \
+  --opt "--expires date: In force through this day (YYYY-MM-DD)" \
+  --opt "--no-commit: Write the files; commit nothing" \
+  --opt "-m --message text: The commit's subject" \
+  --opt "--trailer text: Another trailer for the commit (give it once per trailer)" \
+  --example "chorus notice publish 'Brand guideline v2' --summary 'Use the new logo from 1 Feb' --document org-br4n --responsible org/tech --consulted org/product"
+cli_cmd "notice list" "The register, in order: ID STATE DATE PUBLISHER ROLE STATUS TITLE
+
+Every notice of the asking space's register as published, oldest first:
+proposals, final notices, withdrawals, supersessions. STATE is proposed,
+final, withdrawn, superseded (a final notice supersedes it) or expired (past
+its expires). ROLE and STATUS are the asking space's: responsible (pending,
+acknowledged, commented, acting, done), consulted (pending, acknowledged,
+commented), informed, accountable (the publisher). --in-force: final, not
+superseded or expired, and visible to the asking space (the audience is all,
+or it, a space above it or below it is named): what a newcomer reads first.
+--json adds summary, audience, responsible, consulted, informed, comment_by,
+expires, supersedes, superseded_by, document, visible, in_force, owed (a
+response or action due from the asking space), pending (the addressed
+spaces still pending), written (the state as written), path, url, asker
+(the asking space) and register." \
+  --alias ls "${_CHORUS_ASKER_OPTS[@]}" \
+  --opt "--in-force: Only what is in force for the asking space" \
+  --table "ID:id STATE:state DATE:date PUBLISHER:publisher ROLE:role STATUS:status TITLE:title :summary :published_at :audience[] :responsible[] :consulted[] :informed[] :comment_by :expires :supersedes :superseded_by[] :document :visible? :in_force? :owed? :pending# :written :path :url :asker :register"
+cli_cmd "notice show" "One notice: what it says, and each addressed space's status
+
+Its fields, its summary, then RACI: each space, its role and its status, read
+from the responses (notices/<id>.qa.yml) and the items whose refs: name it
+(every store's index), never kept by hand; Named by: everything that names
+it. --json: list's keys, plus statuses (space, role, status, question,
+response, items), questions, uptake, file, register, register_repo." \
+  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
+  --opt "--url: Print only its link in the anfs ui (CHORUS_UI_URL)"
+cli_cmd "notice respond" "Respond to a notice as a Responsible or Consulted space
+
+Acknowledges it (--ack no takes that back) with --comment, a comment (- takes
+it out); --discuss asks to talk it over. Written into notices/<id>.qa.yml
+(the question of the asking space, or --question's: the ui's answer panel),
+one commit with Chorus-Item: <id>, then a notice.responded event. A
+Responsible space acts through an item of its own whose refs: names the
+notice: that is its acting and done." \
+  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
+  --opt "--comment text: A comment with it (- takes it out)" \
+  --opt "--ack yesno: Acknowledged: yes (the default) or no" \
+  --opt "--discuss: Ask to talk it over" \
+  --opt "--question q: The question answered (Q<n>), in place of the asking space's" \
+  --opt "--no-commit: Write the file; commit nothing" \
+  --opt "--trailer text: Another trailer for the commit (give it once per trailer)" \
+  --example "chorus notice respond anfs-x1y2 --space org/product --comment 'fine by us; the icons need a week'"
+cli_cmd "notice final" "Make a proposal final: in force from now
+
+The publisher's (or a space above it). Held while its comment period is open
+and a Consulted space has not responded. One commit, then notice.final." \
+  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
+  --opt "--no-commit: Write the file; commit nothing" \
+  --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
+cli_cmd "notice withdraw" "Withdraw a notice: out of force, kept in the register
+
+The publisher's (or a space above it). One commit, then notice.withdrawn." \
+  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
+  --opt "--reason text: Why" \
+  --opt "--no-commit: Write the file; commit nothing" \
+  --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
 
 cli_cmd lint "Check the source against chorus format 2 (FORMAT.md)
 
@@ -587,12 +682,13 @@ cli_standard
 # The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
   echo "A docs store: chorus help stores. A document: chorus help documents."
-  echo "Reports: chorus help reports."
+  echo "The register: chorus help notices. Reports: chorus help reports."
 }
 
 cli_topic stores "A docs store, what it governs, and the guard on their default branch"
 cli_topic documents "The source's format: units, items and documents (chorus format 2.1)"
 cli_topic reports "The three reports, their period, the facts, the narrative, the checks"
+cli_topic notices "The register: notices, RACI, in force, who may publish what"
 
 topic_stores() {
   cat <<'TOPIC'
@@ -631,6 +727,38 @@ cached ($XDG_CACHE_HOME/chorus/projects.tsv), found again when the source
 lists, a space, a clone, a space.yml or a chorus.yml changes. A chorus.yml
 with name:, level: and repos: (a project, chorus 0.11-0.25) is read for a
 while; chorus lint says what to move.
+TOPIC
+}
+
+topic_notices() {
+  cat <<'TOPIC'
+The register is where an organisation says what everyone is expected to
+know (FORMAT.md 2.12): one place, in order of publication, as the Federal
+Register is. A space publishes to, and reads from, the register its space.yml
+resolves (role: register, up the tree; the top's docs store by default):
+
+  repositories:
+    - {url: git@github.com:org/register, role: register}   (optional)
+
+A notice is notices/<id>.yml in it, written only by chorus notice: a title,
+a summary enough to act on, the canonical document as {store, id}, the
+audience, RACI (responsible: must act, through an item of theirs whose refs:
+names it; accountable: the publisher; consulted: must respond, chorus notice
+respond; informed: told), a comment period (a proposal), supersedes, expires.
+Each addressed space's status is computed from its response and its items,
+never kept by hand. In force: final, not superseded or expired, visible to
+the asking space; chorus notice list --in-force, what orientation reads
+first.
+
+Who may publish, by default: any space may inform the whole organisation;
+naming a space Responsible or Consulted needs authority over it (the
+publisher is that space or above it) or a grant in the policy of it or a
+space above it:
+
+  policy:
+    notices:
+      demand: [org/marketing]     may name this space and those below it
+                                  Responsible or Consulted ([all]: anyone)
 TOPIC
 }
 
@@ -945,6 +1073,17 @@ cmd_ask() { _qa_lib; _qa_cmd_ask "$@"; }
 cmd_answer() { _qa_lib; _qa_cmd_answer "$@"; }
 cmd_wait() { _qa_lib; _qa_cmd_wait "$@"; }
 cmd_questions() { _qa_lib; _qa_cmd_questions "$@"; }
+_notice_lib() {
+  _qa_lib
+  # shellcheck source=/dev/null
+  declare -F _nt_cmd_list >/dev/null || source "$CHORUS_LIB/format/notice.sh"
+}
+cmd_notice_publish() { _notice_lib; _nt_cmd_publish "$@"; }
+cmd_notice_list() { _notice_lib; _nt_cmd_list "$@"; }
+cmd_notice_show() { _notice_lib; _nt_cmd_show "$@"; }
+cmd_notice_respond() { _notice_lib; _nt_cmd_respond "$@"; }
+cmd_notice_final() { _notice_lib; _nt_cmd_final "$@"; }
+cmd_notice_withdraw() { _notice_lib; _nt_cmd_withdraw "$@"; }
 cmd_migrate() {
   _format_lib
   anfs_require jq "ppm install core/anfs"
@@ -1507,7 +1646,9 @@ _brief() {
   if [[ ${#CHAIN[@]} -gt 1 ]]; then
     local c above=""
     for c in "${CHAIN[@]:1}"; do above+="${above:+, }${P_NAME[$c]}${P_SPACE[$c]:+ (space ${P_SPACE[$c]})}"; done
-    printf -- '- Above it, and read with it: %s. What they say holds here too: chorus list --up, chorus show <their id>, chorus search <words> (all of them).\n' "$above"
+    printf -- '- Above it, and read with it: %s. What they say holds here too: chorus list --up, chorus show <their id>, chorus search <words> (all of them); what is in force from the register first: chorus notice list --in-force.\n' "$above"
+  elif [[ -d "$src/notices" ]]; then
+    printf -- '- It keeps the register: what is in force, read first: chorus notice list --in-force.\n'
   fi
   if [[ -n "${P_UNRES[$i]}" ]]; then
     local u out=""

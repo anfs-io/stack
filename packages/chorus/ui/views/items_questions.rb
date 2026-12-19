@@ -15,12 +15,15 @@ module Views
 
       FIELD = "w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
 
-      # repo: the project's (the form names it, as the S and P menus' do)
-      def initialize(result:, id:, repo: nil, may_act: true)
+      # repo: the project's (the form names it, as the S and P menus' do); action: where a form
+      # posts (an item's answers; a notice's responses: Views::Register::Notice), title: the heading
+      def initialize(result:, id:, repo: nil, may_act: true, action: nil, title: "Questions")
         @result = result
         @id = id
         @repo = repo
         @may_act = may_act
+        @action = action
+        @title = title
       end
 
       def view_template
@@ -35,9 +38,9 @@ module Views
         return if rows.empty?
 
         open = rows.count { ChorusUi::Questions::OPEN.include?(it["state"]) }
-        section(id: "qa", class: "items-qa", aria_label: "Questions") do
+        section(id: "qa", class: "items-qa", aria_label: @title) do
           header(class: "items-qa-head flex items-baseline gap-2") do
-            h2(class: "m-0 text-[15px] font-semibold") { "Questions" }
+            h2(class: "m-0 text-[15px] font-semibold") { @title }
             span(class: "items-qa-count text-xs text-muted-foreground tabular-nums") do
               open.zero? ? "all answered" : "#{open} of #{rows.size} open"
             end
@@ -85,7 +88,8 @@ module Views
       end
 
       def form_of(row)
-        form(method: "post", action: paths.answers_path(@id), class: "items-qa-form mt-2 flex flex-col gap-2") do
+        form(method: "post", action: @action || paths.answers_path(@id),
+             class: "items-qa-form mt-2 flex flex-col gap-2") do
           input(type: "hidden", name: "repo", value: @repo) if @repo
           input(type: "hidden", name: "q", value: row["id"])
           field(row)

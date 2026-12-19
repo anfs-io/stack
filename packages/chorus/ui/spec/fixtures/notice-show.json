@@ -1,0 +1,127 @@
+{
+  "id": "org-v921",
+  "state": "final",
+  "date": "2027-01-05",
+  "publisher": "org/marketing",
+  "role": "responsible",
+  "status": "acting",
+  "title": "Brand guideline v2",
+  "summary": "Use the **new logo** from 1 February.",
+  "published_at": "2027-01-05T20:00:00+08:00",
+  "published_by": "human:tester",
+  "audience": [
+    "all"
+  ],
+  "responsible": [
+    "org/tech"
+  ],
+  "consulted": [
+    "org/product"
+  ],
+  "informed": [],
+  "comment_by": null,
+  "comment_open": false,
+  "expires": null,
+  "supersedes": "org-ee78",
+  "superseded_by": [],
+  "document": "m1m2m3m4m5:mkt-br4n",
+  "written": "final",
+  "final_at": "2027-01-05T20:00:00+08:00",
+  "withdrawn": null,
+  "visible": true,
+  "in_force": true,
+  "owed": false,
+  "pending": 0,
+  "statuses": [
+    {
+      "space": "org/tech",
+      "role": "responsible",
+      "question": "Q1",
+      "response": null,
+      "items": [
+        {
+          "id": "tech-a1a1",
+          "state": "ready",
+          "title": "Apply the brand",
+          "store": "tech",
+          "repo": "org/tech/docs",
+          "url": null
+        }
+      ],
+      "status": "acting"
+    },
+    {
+      "space": "org/product",
+      "role": "consulted",
+      "question": "Q2",
+      "response": {
+        "state": "answered",
+        "value": true,
+        "note": "Fine by us, after the launch.",
+        "by": "human:tester",
+        "at": "2027-01-05T20:01:40+08:00"
+      },
+      "items": [],
+      "status": "commented"
+    },
+    {
+      "space": "org/marketing",
+      "role": "accountable",
+      "question": null,
+      "response": null,
+      "items": [],
+      "status": null
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "prompt": "**org/tech** (Responsible): acknowledge this notice, and act on it through an item of yours whose refs: names org-v921. A note is a comment.",
+      "type": "bool",
+      "state": "open",
+      "space": "org/tech",
+      "role": "responsible",
+      "round": 1,
+      "asked_by": "human:tester",
+      "asked_at": "2027-01-05T20:00:00+08:00"
+    },
+    {
+      "id": "Q2",
+      "prompt": "**org/product** (Consulted): acknowledge this notice. A note is your comment on it.",
+      "type": "bool",
+      "state": "answered",
+      "space": "org/product",
+      "role": "consulted",
+      "value": true,
+      "answered_by": "human:tester",
+      "answered_at": "2027-01-05T20:01:40+08:00",
+      "note": "Fine by us, after the launch.",
+      "round": 1,
+      "asked_by": "human:tester",
+      "asked_at": "2027-01-05T20:00:00+08:00"
+    }
+  ],
+  "uptake": [
+    {
+      "id": "tech-a1a1",
+      "type": "item",
+      "store": "tech",
+      "store_id": "f6g7h8i9j0",
+      "repo": "org/tech/docs",
+      "path": "/home/me/spaces/org/tech/docs/items/tech-a1a1-apply-the-brand.md",
+      "title": "Apply the brand",
+      "state": "ready",
+      "via": "refs",
+      "url": null,
+      "spaces": [
+        "org/tech"
+      ]
+    }
+  ],
+  "path": "notices/org-v921.yml",
+  "url": null,
+  "asker": "org/tech",
+  "register": "org",
+  "register_repo": "org/docs",
+  "file": "/home/me/spaces/org/docs/notices/x.yml"
+}

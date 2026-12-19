@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034,SC2153 # the globals are chorus's, format.sh's and index.sh's (P_*, FMT_*, IDX_*, CHAIN)
 # chorus search (anfs-yntw1, anfs-hw0r8): words looked for in the index's FTS5 tables (items, units,
-# documents, Q&A questions, commit subjects) and in the event log's lines, across the stores a
+# documents, Q&A questions, the register's notices, commit subjects) and in the event log's lines, across the stores a
 # reader sees: the source's store, then each store above it (its parent spaces' docs, up to the
 # top), nearest first. Federated: each store's own index, brought current, ATTACHed to one query;
 # nothing is copied. The work first (items, units, documents, questions), then the history (commits,
@@ -15,7 +15,7 @@
 # are FTS5's. A snippet marks what matched with « and ».
 
 # The search's result types, and the tables each is read from
-SR_TYPES="item unit doc qa commit event"
+SR_TYPES="item unit doc qa notice commit event"
 SR_LIMIT=20
 # What a filtered search reads before it is filtered (anfs_list_match), at most
 SR_FILTER_MAX=2000
@@ -93,6 +93,11 @@ _sr_store_sql() {
         printf "SELECT 'qa', x.item || '#' || x.qid, x.prompt, snippet(questions_fts, -1, %s), bm25(questions_fts), x.type, x.state, NULL, substr(x.asked_at, 1, 10), %s || x.path, %s || '/items/' || x.item || %s, %s FROM %s.questions_fts JOIN %s.questions x ON x.n = questions_fts.rowid WHERE questions_fts MATCH %s" \
           "$snip" "$src" "$base" "$q" "$cols" "$s" "$s" "$SR_MQ"
         [[ -z "$SR_SINCE" ]] || printf ' AND substr(x.asked_at, 1, 10) >= %s' "$SR_SINCE" ;;
+      notice)
+        # a notice of the register (FORMAT.md 2.12): its page is the register's
+        printf "SELECT 'notice', x.id, x.title, snippet(notices_fts, -1, %s), bm25(notices_fts, 4.0, 1.0), NULL, x.state, NULL, substr(x.published_at, 1, 10), %s || x.path, %s || '/register/' || x.id || %s, %s FROM %s.notices_fts JOIN %s.notices x ON x.n = notices_fts.rowid WHERE notices_fts MATCH %s" \
+          "$snip" "$src" "$base" "$q" "$cols" "$s" "$s" "$SR_MQ"
+        [[ -z "$SR_SINCE" ]] || printf ' AND substr(x.published_at, 1, 10) >= %s' "$SR_SINCE" ;;
       commit)
         printf "SELECT 'commit', COALESCE(r.label, '') || '@' || c.short, c.subject, snippet(commits_fts, 0, %s), bm25(commits_fts), NULL, CASE c.merged WHEN 1 THEN 'merged' ELSE 'unmerged' END, NULL, date(c.time, 'unixepoch'), c.repo, NULL, %s FROM %s.commits_fts JOIN %s.commits c ON c.n = commits_fts.rowid LEFT JOIN %s.repos r ON r.path = c.repo WHERE commits_fts MATCH %s" \
           "$snip" "$cols" "$s" "$s" "$s" "$SR_MQ"

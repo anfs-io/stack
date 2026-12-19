@@ -17,12 +17,18 @@ project you are in; its check stops (or warns about) a change on a governed repo
    (`chorus list --unit <unit>`, `chorus show <id>`) and read it before changing code; when there
    is none, say so to the person rather than inventing one.
 3. `chorus check <path>` says whether a path may be changed now, and why.
-4. What the stores above it say holds here too (the brief's "Above it"): `chorus list --up`,
-   `chorus search <words>` (this store and every one above), `chorus show <their id>`. In a space
-   you have not seen, load the orient skill first.
+4. What the stores above it say holds here too (the brief's "Above it"): first what is in force
+   from the register (`chorus notice list --in-force`: notices to the organisation, FORMAT.md
+   2.12), then `chorus list --up`, `chorus search <words>` (this store and every one above),
+   `chorus show <their id>`. In a space you have not seen, load the orient skill first.
 
 ## Working
 
+- **What is owed to the register is done through chorus**: a notice naming your space Consulted is
+  answered with `chorus notice respond <id>` (or the notice's page in the ui); one naming it
+  Responsible is acted on through an item whose `refs:` names the notice (`{store: <register id>,
+  id: <notice id>}`). What applies to everyone is published as a notice (`chorus notice publish`),
+  never copied into other stores.
 - **Work off the default branch**: on a branch, or in a job's worktrees where the project uses
   them. A governed repo's default branch is not changed in place, and every worktree of a governed
   clone is governed too.

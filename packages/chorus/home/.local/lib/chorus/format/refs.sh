@@ -143,8 +143,9 @@ _ref_entry() {
   RE_T="$s"
 }
 
-# Whether store <i> has <target>: an item (its own file, items/<id>[-<slug>].md), a unit
-# (units/<id>.md) or a document's path. REPLY its path (relative), RR_TYPE item, unit or doc
+# Whether store <i> has <target>: an item (its own file, items/<id>[-<slug>].md), a notice of
+# its register (notices/<id>.yml, FORMAT.md 2.12), a unit (units/<id>.md) or a document's path.
+# REPLY its path (relative), RR_TYPE item, notice, unit or doc
 _ref_exists() {
   local src="${P_SCANON[$1]}" t="$2" f b
   REPLY="" RR_TYPE=""
@@ -157,6 +158,7 @@ _ref_exists() {
       REPLY="items/$b" RR_TYPE=item
       return 0
     done
+    if [[ -f "$src/notices/$t.yml" ]]; then REPLY="notices/$t.yml" RR_TYPE=notice; return 0; fi
     return 1
   fi
   if [[ "$t" == */* || "$t" == *.md ]]; then
@@ -346,17 +348,23 @@ _ref_record() {
   local i="$1" id="$2" type="$3" path="$4" via="$5" ok="$6" amb="$7" asked="${8:-}" title="" state="" url=""
   local file key kind val
   if [[ -n "$i" && -n "$path" && "$ok" == true ]]; then
-    while IFS="$US" read -r file key kind val; do
-      case "$key" in
-        title) title="${val//$GS/ }" ;;
-        objective) [[ -n "$title" ]] || title="${val//$GS/ }" ;;
-        state|status) [[ -n "$state" ]] || state="$val" ;;
-      esac
-    done < <(_frontmatter "${P_SCANON[$i]}/$path")
+    if [[ "$type" == notice ]]; then
+      # a notice is YAML chorus writes: its title and its state as written (FORMAT.md 2.12)
+      IFS=$'\t' read -r title state < <(yq -r '[.title // "", .state // ""] | @tsv' "${P_SCANON[$i]}/$path" 2>/dev/null) || true
+    else
+      while IFS="$US" read -r file key kind val; do
+        case "$key" in
+          title) title="${val//$GS/ }" ;;
+          objective) [[ -n "$title" ]] || title="${val//$GS/ }" ;;
+          state|status) [[ -n "$state" ]] || state="$val" ;;
+        esac
+      done < <(_frontmatter "${P_SCANON[$i]}/$path")
+    fi
     local pi="${FMT_PI:-}"
     FMT_PI="$i"
     case "$type" in
       item) _fmt_url item "$id" ;;
+      notice) _fmt_url notice "$id" ;;
       unit) _fmt_url unit "$id" ;;
       *) _fmt_url doc "$path" ;;
     esac
@@ -396,15 +404,23 @@ _ref_show() {
     _ref_record "$RR_I" "$t" "$type" "$RR_PATH" "$via" "$([[ "$RR_STATUS" == ok ]] && echo true || echo false)" "$RR_AMBIG" "$( [[ "$q" == . ]] || printf '%s' "$q")"
   done < <(_ref_scan "$home" "$FMT_SRC" "$file")
   # in: the backlinks
-  [[ -n "$home" ]] || return 0
+  _ref_backlinks "$home" "${file#"$FMT_SRC"/}" "$id" | while IFS= read -r rec; do printf 'I%s%s\n' "$US" "${rec#*"$US"}"; done
+}
+
+# What names <target>... (ids, units or paths of store <home>), from every store's index ATTACHed
+# (index.sh's links, each refreshed; up to 10 stores, <home> first), each source file once a
+# target: one record a line, <target> US _ref_record's. <exclude> is a path of <home> left out
+# ("" none: a record does not name itself). Sets FMT_SRC and FMT_PI as it goes, and puts them back
+_ref_backlinks() {
+  local home="$1" rel0="$2" d dp n=0 sql="" out cond tc t p s ts tk tsid tq
+  shift 2
+  [[ -n "$home" && $# -gt 0 ]] || return 0
   _index_lib 2>/dev/null || return 0
   command -v sqlite3 >/dev/null 2>&1 || return 0
-  local p="${id%-*}" tp="${P_PREFIX[$home]:-${P_NAME[$home]}}" d dp n=0 cond sql="" out
-  local -a dbs=() ord=()
+  local tp="${P_PREFIX[$home]:-${P_NAME[$home]}}" src0="$FMT_SRC" pi0="${FMT_PI:-}"
+  local -a dbs=() ord=() targets=("$@")
   ord=("$home")
   for d in "${!P_NAME[@]}"; do [[ "$d" == "$home" || "${P_STATUS[$d]}" != ok ]] || ord+=("$d"); done
-  local tq tk ts tsid rel0="${file#"$FMT_SRC"/}"
-  _idx_q "$id"; tq="$REPLY"
   _idx_q "${P_STORE[$home]}"; tk="$REPLY"
   _idx_q "${P_SID[$home]}"; tsid="$REPLY"
   for d in "${ord[@]}"; do
@@ -414,21 +430,30 @@ _ref_show() {
     _idx_usable || continue
     _idx_refresh 2>/dev/null || continue
     dp="${P_PREFIX[$d]:-${P_NAME[$d]}}"
-    cond="l.store IN ($tk, $tsid)"
-    if [[ "$d" == "$home" ]]; then
-      cond+=" OR l.store = '.'"
-      [[ "$id" =~ $FMT_ID_RE && "$p" != "$tp" ]] || cond+=" OR l.store = ''"
-    elif [[ "$id" =~ $FMT_ID_RE && "$dp" != "$p" && "$tp" == "$p" ]]; then
-      cond+=" OR l.store = ''"
-    fi
-    local s="main"
+    # each target: written with <home>'s id, or its own store's way (".", bare) in <home>, or bare
+    # elsewhere when its prefix is <home>'s and not the reading store's
+    cond=""
+    for t in "${targets[@]}"; do
+      p="${t%-*}"
+      tc="l.store IN ($tk, $tsid)"
+      if [[ "$d" == "$home" ]]; then
+        tc+=" OR l.store = '.'"
+        [[ "$t" =~ $FMT_ID_RE && "$p" != "$tp" ]] || tc+=" OR l.store = ''"
+      elif [[ "$t" =~ $FMT_ID_RE && "$dp" != "$p" && "$tp" == "$p" ]]; then
+        tc+=" OR l.store = ''"
+      fi
+      _idx_q "$t"; tq="$REPLY"
+      cond+="${cond:+ OR }(l.target = $tq AND ($tc))"
+    done
+    s="main"
     (( ${#dbs[@]} == 0 )) || s="s${#dbs[@]}"
     _idx_q "$d"; ts="$REPLY"
-    sql+="${sql:+$'\nUNION ALL\n'}SELECT $ts AS d, l.path AS path, group_concat(DISTINCT l.via) AS via, COALESCE(i.id, u.id, '') AS rid, CASE WHEN i.id IS NOT NULL THEN 'item' WHEN u.id IS NOT NULL THEN 'unit' ELSE 'doc' END AS type FROM $s.links l LEFT JOIN $s.items i ON i.path = l.path LEFT JOIN $s.units u ON u.path = l.path WHERE l.target = $tq AND ($cond)"
-    if [[ "$d" == "$home" ]]; then _idx_q "$rel0"; sql+=" AND l.path IS NOT $REPLY"; fi
-    sql+=" GROUP BY l.path"
+    sql+="${sql:+$'\nUNION ALL\n'}SELECT $ts AS d, l.target AS target, l.path AS path, group_concat(DISTINCT l.via) AS via, COALESCE(i.id, u.id, '') AS rid, CASE WHEN i.id IS NOT NULL THEN 'item' WHEN u.id IS NOT NULL THEN 'unit' ELSE 'doc' END AS type FROM $s.links l LEFT JOIN $s.items i ON i.path = l.path LEFT JOIN $s.units u ON u.path = l.path WHERE ($cond)"
+    if [[ "$d" == "$home" && -n "$rel0" ]]; then _idx_q "$rel0"; sql+=" AND l.path IS NOT $REPLY"; fi
+    sql+=" GROUP BY l.target, l.path"
     dbs+=("$IDX_DB")
   done
+  FMT_SRC="$src0" FMT_PI="$pi0"
   [[ ${#dbs[@]} -gt 0 ]] || return 0
   out=$({
     printf '.timeout 10000\n'
@@ -436,14 +461,14 @@ _ref_show() {
       (( n > 0 )) || continue
       _idx_q "${dbs[$n]}"; printf 'ATTACH %s AS s%d;\n' "$REPLY" "$n"
     done
-    printf 'SELECT * FROM (\n%s\n) ORDER BY d = %s DESC, d, path;\n' "$sql" "'$home'"
+    printf 'SELECT * FROM (\n%s\n) ORDER BY d = %s DESC, d, path, target;\n' "$sql" "'$home'"
   } | sqlite3 -batch -noheader -list -separator "$US" "${dbs[0]}" 2>/dev/null) || return 0
-  local path vias rid rtype
-  while IFS="$US" read -r d path vias rid rtype; do
+  local path vias rid rtype target
+  while IFS="$US" read -r d target path vias rid rtype; do
     [[ -n "$path" ]] || continue
     if [[ "$rtype" == doc ]]; then rid="$path"; fi
     [[ "$rtype" != unit ]] || [[ -n "$rid" ]] || rid="${path##*/}"
-    printf 'I%s' "$US"
+    printf '%s%s' "$target" "$US"
     _ref_record "$d" "$rid" "$rtype" "$path" "$vias" true false
   done <<< "$out"
 }

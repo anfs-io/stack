@@ -276,6 +276,11 @@ chorus ask <id> --question TEXT [--type bool|select|multi|text] [--options a,b] 
 chorus answer <id> <Q> [value] [--note TEXT] [--discuss|--withdraw]   # the ui's write path too; one commit, question.answered
 chorus wait <id> [--answered all|any] [--timeout S]  # in the background: 0 once answered, 1 at the timeout
 chorus questions [id] [--state open,...]             # ITEM Q STATE TYPE ANSWER PROMPT, every item's
+chorus notice publish TITLE --summary TEXT [--document REF] [--audience S] [--responsible S] [--consulted S] [--informed S] [--comment-by D|--proposed] [--supersedes ID] [--expires D]   # to the register (2.12)
+chorus notice list [--in-force] [--space S]          # the register, oldest first: ID STATE DATE PUBLISHER ROLE STATUS TITLE
+chorus notice show <id>                              # one notice: RACI and each space's status, its responses, what names it
+chorus notice respond <id> [--question Q] [--ack yes|no] [--comment TEXT] [--discuss]   # the asking space's response
+chorus notice final <id> | withdraw <id> [--reason TEXT]   # the publisher's, or a space's above it
 ```
 
 **Questions beside an item** (FORMAT.md 2.10, anfs-nvjor): a long proposal asks with `chorus ask`
@@ -285,6 +290,16 @@ answer panel (or `chorus answer`), each answer a commit and a `question.answered
 the wait (which also sees the file change, a pull). `format/qa.sh` holds the four commands and
 lint's `qa` rule; `_qa_follow` is the one way chorus waits on the bus for an item (subject, types,
 the file).
+
+**The register** (FORMAT.md 2.12, anfs-zil8n): `chorus notice` publishes a notice to the register
+the asking space resolves to (its `register` role up the tree; the top's docs store by default):
+`notices/<id>.yml`, one commit with `Chorus-Item: <id>`, then a `notice.published` event. RACI per
+notice; Consulted spaces respond through a Q&A sidecar (`notices/<id>.qa.yml`, the answer panel on
+the notice's page), Responsible ones act through an item whose `refs:` names the notice; each
+space's status is computed from those, never kept. Naming a space Responsible or Consulted needs
+authority over it (the publisher is it or above it, or `policy.notices.demand` in a space.yml on its
+way up). `chorus notice list --in-force` is what the brief's Above line names and the orient skill
+reads first. `format/notice.sh` holds the commands and lint's `notice` rule.
 
 **Links to the ui** (FORMAT.md 2.9.7, anfs-xvz2x): `CHORUS_UI_URL` is the anfs ui's base URL on
 this machine (`chorus config set CHORUS_UI_URL=https://<host>.<tailnet>.ts.net`; empty, the
@@ -649,6 +664,7 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 | Decisions | `/docs/decisions` | `chorus decisions`: every ADR and every unit's decision, newest first: date, the decision (`<unit> D<n>`, ADR), status, unit, title (superseded by what); filtered by kind, status, unit, month; each opens where it is written (the ADR's page; the unit's page at `#d<n>`) |
 | Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
 | Questions | `/items/questions` | every project's open questions (`chorus questions`, FORMAT.md 2.10), the oldest asked first, beside the shared filter sidebar (state: open by default, project, unit, item, type, asked by) and sortable by question, item, type, asker and age; each opens its item's page at its form (`#qa-Q1`). Its count is the rail's under Items, and the questions are a section of Home (the plugin's `attention`). It reads the files through chorus now; the index once anfs-adru2 lands |
+| Register | `/register` | the register of the store's space (`chorus notice list --repo`, FORMAT.md 2.12): a row per notice, newest first, its state, publisher, the space's role and status, beside the shared filter sidebar (state, published by, my role) and sortable by each column. A notice's page (`/register/<id>`) is what it says, each addressed space's role and status with its response and the items acting on it, what names it, and the answer panel (the responses, posted as `chorus notice respond`). Its count, what the stores' spaces owe a response or an action, is the rail's under Work, and the notices are a section of Home ("Notices for you") |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
 **The filter sidebar** (List and Board, the same filters; anfs-oyg9s): beside the list, core/ui's
@@ -728,7 +744,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is
