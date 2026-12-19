@@ -134,7 +134,7 @@ a second `ppm install` reconciles settings rather than re-authenticating.
 `tsm serve list` (`ls`) reads `tailscale serve status --json` (and `tailscale status --json` for
 this node's name and whether it is online): one row per URL, its target, and whether it is on
 funnel (the public internet). `--json` adds `port` (the target's local port, when it is on this
-host), `host`, `path`, `kind` (proxy, path, text, tcp) and `online`. It never fails: no tailscale,
+host), `host`, `path`, `kind` (proxy, unix, path, text, tcp) and `online`. It never fails: no tailscale,
 a daemon that does not answer, or nothing served is an empty list.
 
 ```console
@@ -153,7 +153,7 @@ What a host serves is declared in `~/.config/tailscale/serve.yml` (`TSM_SERVE`) 
 repo's `config.yml`, which every host shares, because what one host serves is not another's.
 
 ```yaml
-# HTTPS port -> path -> the local target (127.0.0.1, localhost or [::1] only)
+# HTTPS port -> path -> the local target: http(s)://127.0.0.1, localhost or [::1], or unix:/abs/path
 443:
   /: http://127.0.0.1:9292                    # the anfs ui
   /grafana: http://127.0.0.1:8080/grafana     # telemetry's Grafana (its README, "On the tailnet")
@@ -178,9 +178,47 @@ $ tsm serve apply
 - Targets are on this host. Serve adds the tailnet identity (`Tailscale-User-Login`, `-Name`,
   `-Profile-Pic`) for a user's device and replaces a copy the client sent, so an app behind it
   may sign people in by that header; only an app that nothing but this host reaches can trust it.
-- A bad entry (a port, a path not starting with `/`, a target off this host) refuses the whole
-  file: nothing changes.
+- A bad entry (a port, a path not starting with `/`, a target off this host, a `unix:` target
+  that fails a check below) refuses the whole file: nothing changes.
 - `ppm install stack/tailscale` runs it when the file exists.
+
+#### A unix socket target
+
+A target may be a socket on this host, `unix:/abs/path`, so the app behind it needs no TCP port
+that every local process and container can reach:
+
+```yaml
+443:
+  /grafana: unix:/home/me/.local/share/pcm/volumes/telemetry/grafana-run/grafana.sock
+```
+
+Before anything changes, tsm checks each `unix:` target:
+
+| Check | Why |
+|---|---|
+| Linux only; refused on macOS, with the reason | The Mac's tailscaled cannot reach a socket inside the podman machine, and the standalone app dropped serving Unix sockets in 1.106.5. |
+| tailscale >= 1.104.4; the error names the version found | `unix:` is in serve from 1.94.1, but 1.98.9 (TS-2026-005) and 1.104.4 (TS-2026-016) fixed serve's handling of exactly this path. |
+| The path is absolute, exists, and is a socket | stat as this user, else as root (`sudo stat`): a socket dir is often `0700` and owned by a container's uid. |
+| The path is not a symlink | tailscaled follows one, so a link would proxy tailnet requests to whatever it names. It follows links in the directories above it too: keep the socket's dir owned by the app alone, and have no root HTTP API socket on the host (rootful `podman.socket`, `docker.sock`). |
+
+`tsm serve apply` then runs `sudo tailscale serve ...` (or plain `tailscale` as root) and says so
+(`set ... (with sudo)`; `-n` prints the `sudo`). tailscaled takes a serve config holding a socket
+only from root, or from its operator when that user may also run `sudo tailscale`
+(`ipn/localapi/serve.go`): the operator alone is not enough. It checks the whole config each change
+sends, so once a socket is served every `tailscale serve` change on the host needs root, a loopback
+one too; apply uses sudo for all of them then.
+
+What the app behind the socket sees differs from a loopback target:
+
+- **The mount path is stripped.** `/grafana/api/user` reaches the socket as `/api/user`, and a
+  `unix:` target has no path of its own to add back. An app that serves from a sub-path must
+  stop (Grafana: `serve_from_sub_path = false`, keeping `root_url = https://<host>/grafana/`).
+- **`Host: localhost`.** The real name is in `X-Forwarded-Host`; an app that checks the origin
+  needs that name trusted (Grafana: `csrf_trusted_origins`).
+- **No client IP**, so an IP allowlist matches nothing (Grafana's `auth.proxy` whitelist must be
+  empty). The identity headers are set as for any target.
+
+`tsm serve list` shows it with `kind` unix and no `port`.
 - The first serve on a tailnet needs Serve enabled once in the admin console: `tailscale serve`
   prints the link and waits.
 

@@ -8,6 +8,13 @@
 #   ts_privileged ARGS   run the CLI with whatever privilege the platform needs
 #   ts_needs_sudo        0 when ts_privileged goes through sudo
 #   ts_operator          root, operator, none (tailscaled refuses its changes) or n/a
+#   ts_unix_serve_refusal  0 and the reason when a unix: serve target cannot be served here
+#
+# and where ts_unix_serve_refusal says yes (Linux only, so far):
+#
+#   ts_serve_admin ARGS  run the CLI as root, for a serve config holding a unix: target
+#   ts_serve_admin_how   how ts_serve_admin runs it: root or sudo
+#   ts_stat_type PATH    the file type stat gives PATH (socket, symbolic link, ...)
 #
 # macOS differs from Linux in two ways that matter here. The cask installs the GUI app
 # and has no `binary` stanza, so nothing lands on PATH and the CLI has to be found inside
@@ -51,3 +58,10 @@ ts_needs_sudo() { return 1; }
 ts_operator() { printf 'n/a\n'; }
 
 ts_privileged() { "$TAILSCALE_BIN" "$@"; }
+
+# serve's unix: target is refused here. The sockets tsm would serve (telemetry's Grafana)
+# live inside the podman machine's VM, which the Mac's tailscaled cannot reach, and the
+# standalone app dropped serving Unix sockets in 1.106.5.
+ts_unix_serve_refusal() {
+  printf 'macOS: tailscale serve cannot reach a socket inside the podman machine (and the app stopped serving Unix sockets in 1.106.5)\n'
+}

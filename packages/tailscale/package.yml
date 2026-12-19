@@ -1,4 +1,4 @@
-version: 0.5.2
+version: 0.6.0
 author: rjayroach
 description: Tailscale, and tsm, which joins this host to a tailnet from config
 categories: [utils]

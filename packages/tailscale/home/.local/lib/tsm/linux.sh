@@ -71,3 +71,35 @@ ts_privileged() {
     "$TAILSCALE_BIN" "$@"
   fi
 }
+
+# A unix: serve target can be served from here; see darwin.sh
+ts_unix_serve_refusal() { return 1; }
+
+# tailscaled takes a serve config that holds a unix: target (or a path) only from root, or from
+# its operator when that user may also run `sudo tailscale` (ipn/localapi/serve.go,
+# authorizeServeConfigForGOOSAndUserContext; connIsLocalAdmin runs `sudo --list tailscale` for
+# them). The operator alone is never enough, and one who passes can run sudo anyway, so
+# everything but root goes through sudo. The check covers the whole config sent, so once a
+# unix: target is served every serve change needs it.
+ts_serve_admin_how() {
+  if [[ "$(id -u)" == "0" ]]; then printf 'root\n'; else printf 'sudo\n'; fi
+}
+
+ts_serve_admin() {
+  if [[ "$(id -u)" == "0" ]]; then
+    "$TAILSCALE_BIN" "$@"
+  else
+    command -v sudo >/dev/null 2>&1 || { echo "tsm: sudo is not installed: a unix: serve target needs root" >&2; return 1; }
+    sudo -- "$TAILSCALE_BIN" "$@"
+  fi
+}
+
+# The file type of $1, as stat names it (socket, symbolic link, ...), without following a
+# link. A socket dir is often 0700 and owned by a container's uid, so what this user cannot
+# stat is asked of root (sudo stat). Nothing printed, non-zero: it does not exist.
+ts_stat_type() {
+  local t
+  t="$(stat -c %F -- "$1" 2>/dev/null)" && { printf '%s\n' "$t"; return 0; }
+  [[ "$(id -u)" != "0" ]] && command -v sudo >/dev/null 2>&1 || return 1
+  sudo -- stat -c %F -- "$1" 2>/dev/null
+}

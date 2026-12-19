@@ -660,6 +660,137 @@ YAML
   ! grep -q funnel "$TMP/argv.log"
 }
 
+# --- serve apply: unix: targets (anfs-1gpkt) ---------------------------------
+
+# stub_apply, plus: `tailscale version` is STUB_VERSION; stat answers `-c %F -- <path>` from
+# stat.map (<path><TAB><type>), and only for root when the path is marked root-only (it fails
+# for this user, as a 0700 socket dir does); sudo records itself, then runs what follows its --
+# as root (SUDO_AS_ROOT=1) unless STUB_SUDO=fail.
+stub_unix() {
+  stub_apply
+  cat > "$TMP/bin/tailscale" <<EOF2
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/argv.log"
+case "\$1 \$2" in
+  "serve status") cat "$TMP/serve.json" ;;
+  "serve --bg") [ -z "\${STUB_SERVE_FAIL:-}" ] || { echo "serve: refused" >&2; exit 1; } ;;
+  "status "*|"status") echo "100.1.2.3 box" ;;
+  "version ") echo "\${STUB_VERSION:-1.106.5}"; echo "  tailscale commit: abc" ;;
+  *) exit 1 ;;
+esac
+EOF2
+  cat > "$TMP/bin/stat" <<EOF2
+#!/usr/bin/env bash
+echo "stat \$*" >> "$TMP/argv.log"
+[ "\$1 \$2 \$3" = "-c %F --" ] || exit 2
+while IFS=\$'\t' read -r p t who; do
+  [ "\$p" = "\$4" ] || continue
+  [ "\$who" != root ] || [ -n "\${SUDO_AS_ROOT:-}" ] || { echo "stat: Permission denied" >&2; exit 1; }
+  echo "\$t"; exit 0
+done < "$TMP/stat.map"
+echo "stat: No such file or directory" >&2; exit 1
+EOF2
+  cat > "$TMP/bin/sudo" <<EOF2
+#!/usr/bin/env bash
+echo "sudo \$*" >> "$TMP/argv.log"
+[ "\${STUB_SUDO:-ok}" = ok ] || exit 1
+[ "\$1" = -- ] && shift
+SUDO_AS_ROOT=1 exec "\$@"
+EOF2
+  chmod +x "$TMP/bin/stat" "$TMP/bin/sudo"
+  printf '/run/grafana/grafana.sock\tsocket\troot\n/run/open.sock\tsocket\n/run/link.sock\tsymbolic link\n/run/file\tregular file\n' > "$TMP/stat.map"
+  printf '443:\n  /: http://127.0.0.1:9292\n  /grafana: unix:/run/grafana/grafana.sock\n' > "$XDG_CONFIG_HOME/tailscale/serve.yml"
+  export TSM_PLATFORM=linux
+}
+
+@test "serve apply, linux: a unix: socket is checked as root and served with sudo, named" {
+  stub_unix
+  run "$TSM" serve apply -n </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"would run: sudo tailscale serve --bg --https=443 --set-path=/grafana unix:/run/grafana/grafana.sock"* ]]
+  ! grep -q '^serve --bg' "$TMP/argv.log"
+  # this user could not stat it (a 0700 dir): root did
+  grep -qx 'sudo -- stat -c %F -- /run/grafana/grafana.sock' "$TMP/argv.log"
+  : > "$TMP/argv.log"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  grep -qx "sudo -- $TAILSCALE_BIN serve --bg --https=443 --set-path=/grafana unix:/run/grafana/grafana.sock" "$TMP/argv.log"
+  [[ "$output" == *":443/grafana"*"set"*"unix:/run/grafana/grafana.sock (with sudo)"* ]]
+  [[ "$output" == *":443/ "*"ok"* ]]
+}
+
+@test "serve apply, linux: served as the operator too, and every change once a unix: target is live" {
+  stub_unix
+  export STUB_OPERATOR="$(id -un)"
+  printf '443:\n  /: http://127.0.0.1:9393\n' > "$XDG_CONFIG_HOME/tailscale/serve.yml"
+  printf '{"Web":{"box.tail.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9292"},"/grafana":{"Proxy":"unix:/run/grafana/grafana.sock"}}}}}\n' > "$TMP/serve.json"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  grep -qx "sudo -- $TAILSCALE_BIN serve --bg --https=443 --set-path=/ http://127.0.0.1:9393" "$TMP/argv.log"
+  [[ "$output" == *":443/grafana"*"kept"* ]]
+}
+
+@test "serve apply, linux: a unix: target that matches is ok, with nothing run" {
+  stub_unix
+  printf '{"Web":{"box.tail.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9292"},"/grafana":{"Proxy":"unix:/run/grafana/grafana.sock"}}}}}\n' > "$TMP/serve.json"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *":443/grafana"*"ok"*"unix:/run/grafana/grafana.sock"* ]]
+  ! grep -q 'serve --bg' "$TMP/argv.log"
+}
+
+@test "serve apply, linux: a relative, missing, symlinked or plain-file unix: path refuses the file" {
+  stub_unix
+  printf '443:\n  /a: unix:run/x.sock\n  /b: unix:/run/none.sock\n  /c: unix:/run/link.sock\n  /d: unix:/run/file\n  /e: unix:/run/open.sock\n' \
+    > "$XDG_CONFIG_HOME/tailscale/serve.yml"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -ne 0 ]
+  ! grep -q 'serve --bg' "$TMP/argv.log"
+  [[ "$output" == *"unix:run/x.sock is not unix:/abs/path"* ]]
+  [[ "$output" == *"/run/none.sock does not exist"* ]]
+  [[ "$output" == *"/run/link.sock is a symlink"* ]]
+  [[ "$output" == *"/run/file is a regular file, not a socket"* ]]
+  [[ "$output" != *"/e:"* ]]
+  [[ "$output" == *"nothing changed"* ]]
+  # a socket this user can stat is not asked of root
+  ! grep -q 'sudo -- stat -c %F -- /run/open.sock' "$TMP/argv.log"
+}
+
+@test "serve apply, linux: tailscale older than 1.104.4 refuses a unix: target, naming the version" {
+  stub_unix
+  STUB_VERSION=1.104.2 run "$TSM" serve apply </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs tailscale >= 1.104.4 (TS-2026-005, TS-2026-016); this host has 1.104.2"* ]]
+  ! grep -q 'serve --bg' "$TMP/argv.log"
+  STUB_VERSION=1.110.0 run "$TSM" serve apply -n </dev/null
+  [ "$status" -eq 0 ]
+  STUB_VERSION=garbage run "$TSM" serve apply </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"this host has no version tsm can read"* ]]
+}
+
+@test "serve apply, macOS: a unix: target is refused with the reason, nothing run" {
+  stub_unix
+  export TSM_PLATFORM=darwin
+  run "$TSM" serve apply </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unix:/run/grafana/grafana.sock: refused on macOS: tailscale serve cannot reach a socket inside the podman machine"* ]]
+  ! grep -q -e 'serve --bg' -e '^sudo' -e '^stat' "$TMP/argv.log"
+}
+
+@test "serve list: a unix: target is kind unix, with no port" {
+  stub_serve
+  printf '{"TCP":{"443":{"HTTPS":true}},"Web":{"box.tail.ts.net:443":{"Handlers":{"/grafana":{"Proxy":"unix:/run/grafana/grafana.sock"}}}}}\n' > "$TMP/serve.json"
+  run "$TSM" serve list --json </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -r '.[0].kind' <<< "$output")" = unix ]
+  [ "$(yq -p json -r '.[0].url' <<< "$output")" = "https://box.tail.ts.net/grafana" ]
+  [ "$(yq -p json -r '.[0].target' <<< "$output")" = "unix:/run/grafana/grafana.sock" ]
+  [ "$(yq -p json -r '.[0].port' <<< "$output")" = null ]
+  run "$TSM" serve list </dev/null
+  [[ "$output" == *"https://box.tail.ts.net/grafana"*"unix:/run/grafana/grafana.sock"* ]]
+}
+
 @test "serve list is the only tsm verb the toolkit API may run (package.yml meta.rpc)" {
   [ "$(yq -r '.meta.rpc.tool' "$PKG/package.yml")" = tsm ]
   [ "$(yq -r '.meta.rpc.read | join(",")' "$PKG/package.yml")" = "serve list" ]
