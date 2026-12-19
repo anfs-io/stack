@@ -1,0 +1,3 @@
+# TELEMETRY_SCRAPE_HOST=false (the default, and a site's): this machine is not scraped. The
+# other half is scrape-host.true.yml.
+[]

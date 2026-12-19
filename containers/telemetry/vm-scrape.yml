@@ -3,12 +3,15 @@
 # The stack's own jobs are here. Others add theirs as files in scrape.d
 # ($PCM_VOLUMES_HOME/telemetry/scrape.d/*.yml, a list of scrape configs, no top-level key):
 # the bind hook writes pcm-<dependent>.yml for a dependent's scrape=, cim writes its hosts'
-# (node_exporter :9100). VictoriaMetrics re-reads them every 30 s (-promscrape.configCheckInterval).
+# (node_exporter :9100). This machine's own node_exporter is scrape-host.yml (TELEMETRY_SCRAPE_HOST).
+# VictoriaMetrics re-reads them every 30 s (-promscrape.configCheckInterval).
 global:
   scrape_interval: 30s
 
 scrape_config_files:
   - /etc/victoriametrics/scrape.d/*.yml
+  # This machine's node_exporter (TELEMETRY_SCRAPE_HOST=true), else an empty list
+  - /etc/victoriametrics/scrape-host.yml
 
 scrape_configs:
   - job_name: victoriametrics

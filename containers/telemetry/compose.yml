@@ -46,8 +46,14 @@ services:
       - -promscrape.config=/etc/victoriametrics/scrape.yml
       # Picks up a file added to (or removed from) scrape.d without a restart
       - -promscrape.configCheckInterval=30s
+    environment:
+      # scrape-host.true.yml's %{...}: this machine's node_exporter and its host label
+      TELEMETRY_HOST_TARGET: ${TELEMETRY_HOST_TARGET}
+      TELEMETRY_HOST_LABEL: ${TELEMETRY_HOST_LABEL}
     volumes:
       - ./vm-scrape.yml:/etc/victoriametrics/scrape.yml:ro
+      # This machine's node_exporter, or nothing: TELEMETRY_SCRAPE_HOST (true, false) picks the file
+      - ./scrape-host.${TELEMETRY_SCRAPE_HOST}.yml:/etc/victoriametrics/scrape-host.yml:ro
       - ${PCM_VOLUMES_HOME}/telemetry/victoriametrics:/storage:U
       # Scrape jobs others add: the bind hook's (scrape=), cim's
       - ${PCM_VOLUMES_HOME}/telemetry/scrape.d:/etc/victoriametrics/scrape.d:ro

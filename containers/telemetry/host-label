@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# host-label: TELEMETRY_HOST_LABEL's default (.env.schema, exec): ANFS_HOST (anfs.env) when set,
+# else the short host name; before the first dot, lower-cased, other characters -, as the event
+# log writes a host (lib/anfs/events.sh).
+set -eu
+h="${ANFS_HOST:-}"
+[ -n "$h" ] || h=$(hostname -s 2>/dev/null || hostname)
+h=${h%%.*}
+printf '%s' "$h" | tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c 'a-z0-9-' '-' | sed 's/^-*//; s/-*$//'

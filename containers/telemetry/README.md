@@ -68,6 +68,25 @@ unchanged. It takes:
 A scrape target must be reachable from the victoriametrics container: another pcm service by
 its container name on the shared network (telemetry attached, below), a host by its address.
 
+## This machine
+
+A dev machine can show itself in its own Grafana: node_exporter on the host (macOS:
+`ppm install stack/node-exporter`, brew's node_exporter as a launchd agent on `127.0.0.1:9100`
+alone), scraped as the job `host-node` with the label `host`. Off by default, and a site leaves
+it off (cim scrapes its hosts). Turn it on in `~/.config/pcm/containers/telemetry/local.env`,
+then `pcm up telemetry`:
+
+```sh
+TELEMETRY_SCRAPE_HOST=true
+# TELEMETRY_HOST_LABEL=mac      # default: ANFS_HOST (anfs.env), else the short host name, lower-cased
+# TELEMETRY_HOST_TARGET=host.containers.internal:9100   # the default: the host's loopback
+```
+
+compose mounts `scrape-host.true.yml` (or `scrape-host.false.yml`, an empty list) at
+`/etc/victoriametrics/scrape-host.yml`; VictoriaMetrics fills its `%{TELEMETRY_HOST_*}` from its
+environment. Site / Node Exporter Full shows it: job `host-node`, the host's name as `nodename`.
+Check it without Grafana: `curl -s 'http://127.0.0.1:8428/api/v1/query?query=up{job="host-node"}'`.
+
 ## Logs (VictoriaLogs)
 
 VictoriaLogs single-node (Apache-2.0) stores every log; Grafana queries it (LogsQL) through the
@@ -355,6 +374,7 @@ and the syslog listener.
 | `otel-collector-config.yaml` | OTLP in; traces to Tempo, metrics to VictoriaMetrics (remote write), logs to VictoriaLogs. |
 | `tempo.yaml` | Monolithic Tempo 3.0: filesystem storage, `TEMPO_RETENTION`, live-store metrics. |
 | `vm-scrape.yml` | VictoriaMetrics' scrape config: its own jobs, `scrape.d/*.yml` added. |
+| `scrape-host.{true,false}.yml`, `host-label`, `tests/scrape-host.bats` | This machine's node_exporter, or nothing (`TELEMETRY_SCRAPE_HOST`); its `host` label's default ("This machine"). |
 | `grafana-datasource-{tempo,victoriametrics,victorialogs}.yaml` | The datasources, wired on boot. |
 | `grafana-dashboards.yaml` | The providers: site (`dashboards/`) and a project's (`GRAFANA_DASHBOARDS_DIR`). |
 | `dashboards/` | The shipped dashboards (`site/`, `telemetry/`), `sources.json` (the pins), `vendor`, `check`; `tests/dashboards.bats`. |
