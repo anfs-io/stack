@@ -1,4 +1,4 @@
-version: 0.5.1
+version: 0.5.2
 author: rjayroach
 description: Tailscale, and tsm, which joins this host to a tailnet from config
 categories: [utils]
@@ -22,8 +22,13 @@ depends:
   # fnox lives in pde, a lower-priority repo than utils, so this edge is legal.
   - fnox
 
+# The oldest core/anfs tsm runs on: 0.45.0 has anfs_run_masked (lib/anfs/mask.sh), which keeps
+# the key out of tailscale's output (ts_relay). A reader asks `ppm list --meta anfs.min --json`;
+# tsm join says so on an older one
 # anfs-ui reads this host's tailnet address through the toolkit API (anfs rpc): a read only
 meta:
+  anfs:
+    min: 0.45.0
   rpc:
     tool: tsm
     read: ["serve list"]

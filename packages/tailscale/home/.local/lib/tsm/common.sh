@@ -139,24 +139,17 @@ authkey_mode() {
   if "$TAILSCALE_BIN" up --help 2>&1 | grep -q 'file:'; then printf 'file\n'; else printf 'argv\n'; fi
 }
 
-# Each line of stdin with the key $1 replaced by <TS_AUTHKEY>. The key stays in a bash
-# variable: handing it to sed or awk would put it in their argv.
-mask_key() {
-  local key="$1" line
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ -z "$key" ]] || line="${line//"$key"/<TS_AUTHKEY>}"
-    printf '%s\n' "$line"
-  done
-}
-
-# ts_relay KEY ERRFILE ARGS: `ts_privileged ARGS` with its stdout and stderr each relayed
-# through mask_key, whatever the key handoff (tailscale's own hints quote the command line,
-# --auth-key included). The masked stderr is also appended to ERRFILE, for the caller to
-# read. The exit is tailscale's (pipefail).
+# ts_relay KEY ERRFILE ARGS: `ts_privileged ARGS` through core's anfs_run_masked (lib/anfs/mask.sh),
+# its stdout and stderr each with the key as <TS_AUTHKEY>, whatever the key handoff (tailscale's
+# own hints quote the command line, --auth-key included). The masked stderr is also appended to
+# ERRFILE, for the caller to read. The exit is tailscale's. The local is the name the mask shows
+# (a local of an exported variable stays exported: tailscale's environment is as it was).
 ts_relay() {
-  local key="$1" errfile="$2"
+  local TS_AUTHKEY="$1" errfile="$2"
   shift 2
-  { ts_privileged "$@" 2>&1 1>&4 4>&- | mask_key "$key" | tee -a "$errfile" >&2; } 4>&1 | mask_key "$key"
+  declare -F anfs_run_masked >/dev/null ||
+    anfs_die_next "anfs src update core" "tsm needs core/anfs 0.45.0 or newer (anfs_run_masked, to keep the key out of tailscale's output)"
+  anfs_run_masked --stderr-copy "$errfile" TS_AUTHKEY -- ts_privileged "$@"
 }
 
 # tailscaled refused the change because this user is neither root nor its operator

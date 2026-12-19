@@ -51,7 +51,8 @@ Where the CLI reads `--auth-key=file:` (its `up --help` says so; `tsm info` show
 *Key handoff*), the key goes over an anonymous pipe and never enters argv; otherwise, or with
 `TSM_AUTHKEY_MODE=argv`, it is passed directly. The choice is made once: a failed `tailscale up`
 is never retried another way. Whatever `tailscale` prints is relayed with the key masked as
-`<TS_AUTHKEY>`, stdout and stderr, since its hints quote the command line it was given.
+`<TS_AUTHKEY>`, stdout and stderr, since its hints quote the command line it was given (core's
+`anfs_run_masked`, core/anfs 0.45.0 or newer: package.yml's `meta.anfs.min`).
 
 ### Who may join: root, or tailscaled's operator
 
