@@ -15,6 +15,11 @@ x-pcm:
   allow_mounts:
     # Dashboard JSON, possibly from a project dir outside pcm's volumes
     - ${GRAFANA_DASHBOARDS_DIR}
+  # Grafana's listener: its published port (false, the default), or a unix socket and no port
+  # (true: README.md, "On a unix socket"). Compose cannot take a port away by a variable, so
+  # the port lives in grafana-socket.false.yml, not here (pcm 0.18: x-pcm.overrides)
+  overrides:
+    - grafana-socket.${GRAFANA_SOCKET}.yml
 
 services:
   # Trace storage. Receives OTLP from the collector on :4317 (in-network only),
@@ -117,6 +122,7 @@ services:
   # GRAFANA_AUTH_PROXY=true: behind `tailscale serve` at a sub path (README.md, "On the
   # tailnet"), signed in by the tailnet identity header; grafana-start turns password login off
   # and makes ANFS_UI_OPERATORS Admins. Off by default: then grafana-start only runs /run.sh.
+  # GRAFANA_SOCKET=true: on a unix socket in grafana-run/, no published port (README.md).
   grafana:
     image: ${GRAFANA_IMAGE}:${GRAFANA_TAG}
     restart: unless-stopped
@@ -160,11 +166,5 @@ services:
       - ./dashboards/telemetry/victorialogs.json:/var/lib/grafana/anfs-dashboards/Telemetry/victorialogs.json:ro
       # Installed plugins survive a recreate (no download on every up); :U for uid 472
       - ${PCM_VOLUMES_HOME}/telemetry/grafana-plugins:/var/lib/grafana/plugins:U
-    ports:
-      - "${TELEMETRY_LISTEN}:${GRAFANA_PORT}:3000"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
+    # Its port (or socket) and its healthcheck: grafana-socket.${GRAFANA_SOCKET}.yml
     depends_on: [tempo, victoriametrics, victorialogs]

@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # grafana-start, Grafana's entrypoint: off by default (the image's /run.sh, nothing changed);
 # GRAFANA_AUTH_PROXY=true turns password login off, checks CSRF on every request, fills in the
-# whitelist's `self` and makes the operators Admins. curl, hostname and /run.sh are stand-ins.
+# whitelist's `self` and makes the operators Admins; GF_SERVER_PROTOCOL=socket (GRAFANA_SOCKET)
+# makes the socket's dir 0700 and syncs over the socket. curl, hostname and /run.sh are stand-ins.
 # Run: bats containers/telemetry/tests/grafana-start.bats </dev/null
 
 bats_require_minimum_version 1.5.0
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
     -X) method="$2"; shift ;;
     -H) case "$2" in Tailscale-User-Login:*) hdr="$2" ;; esac; shift ;;
     -d|-o) shift ;;
+    --unix-socket) echo "$2" > "$STUB_DIR/socket"; shift ;;
     -*) ;;
     *) url="$1" ;;
   esac
@@ -49,7 +51,8 @@ STUB
   chmod +x "$T/run.sh" "$T/bin/hostname" "$T/bin/curl"
   export PATH="$T/bin:$PATH"
   unset ANFS_AUTH_PROXY ANFS_OPERATORS GF_SERVER_ROOT_URL GF_SERVER_SERVE_FROM_SUB_PATH \
-    GF_AUTH_PROXY_WHITELIST GF_AUTH_PROXY_HEADER_NAME GF_SECURITY_ADMIN_USER
+    GF_AUTH_PROXY_WHITELIST GF_AUTH_PROXY_HEADER_NAME GF_SECURITY_ADMIN_USER \
+    GF_SERVER_PROTOCOL GF_SERVER_SOCKET GF_SERVER_SOCKET_MODE
 }
 
 proxy_on() {
@@ -115,4 +118,46 @@ calls() {
   run --separate-stderr sh "$DEF/grafana-start"
   calls 3
   grep -q '^PATCH http://127.0.0.1:3000/api/org/users/7 ' "$T/calls"
+}
+
+# GRAFANA_SOCKET=true's environment (grafana-socket.true.yml), the socket's dir in the temp dir
+socket_on() {
+  mkdir -p "$T/run"
+  chmod 0755 "$T/run"
+  export GF_SERVER_PROTOCOL=socket GF_SERVER_SOCKET="$T/run/grafana.sock" GF_SERVER_SOCKET_MODE=0600
+  export GF_SERVER_SERVE_FROM_SUB_PATH=false GF_AUTH_PROXY_WHITELIST=
+}
+
+@test "socket: its dir made 0700 before Grafana starts, the proxy off" {
+  socket_on
+  run --separate-stderr sh "$DEF/grafana-start"
+  [ "$status" -eq 0 ]
+  [ "$(ls -ld "$T/run" | cut -c1-10)" = drwx------ ]
+  [[ "$stderr" == *"listening on the socket $T/run/grafana.sock (mode 0600)"* ]]
+  grep -qx 'GF_SERVER_PROTOCOL=socket' "$T/env"
+  sleep 0.3
+  [ ! -e "$T/calls" ]
+}
+
+@test "socket: a dir it cannot chmod stops it before Grafana" {
+  socket_on
+  export GF_SERVER_SOCKET="$T/none/grafana.sock"
+  run --separate-stderr sh "$DEF/grafana-start"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"could not make $T/none 0700: not starting"* ]]
+  [ ! -e "$T/env" ]
+}
+
+@test "socket, proxy on: the whitelist stays empty, the operators synced over the socket at the root" {
+  proxy_on
+  socket_on
+  export ANFS_OPERATORS=known
+  run --separate-stderr sh "$DEF/grafana-start"
+  [ "$status" -eq 0 ]
+  grep -qx 'GF_AUTH_PROXY_WHITELIST=' "$T/env"
+  [[ "$stderr" != *"header believed from"* ]]
+  calls 3
+  grep -q '^GET http://localhost/api/health' "$T/calls"
+  grep -q '^PATCH http://localhost/api/org/users/7 \[Tailscale-User-Login: admin\]' "$T/calls"
+  [ "$(cat "$T/socket")" = "$T/run/grafana.sock" ]
 }

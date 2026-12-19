@@ -1,0 +1,11 @@
+# GRAFANA_SOCKET=false (the default): Grafana on its published port, as before 0.8.0.
+# compose.yml's x-pcm.overrides merges this file or grafana-socket.true.yml after it.
+services:
+  grafana:
+    ports:
+      - "${TELEMETRY_LISTEN}:${GRAFANA_PORT}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6

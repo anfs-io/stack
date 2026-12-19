@@ -1,0 +1,27 @@
+# GRAFANA_SOCKET=true: Grafana on a unix socket, no TCP listener and no published port, for
+# `tailscale serve` (tailscaled, root, dials the socket) on a site host (README.md, "On a unix
+# socket"; the spike anfs-cbis5). compose.yml's x-pcm.overrides merges it after compose.yml.
+#
+# The socket is mode 0600 in grafana-run/, which grafana-start makes 0700 before Grafana starts:
+# root and a container of this account that mounts the dir can open it, nobody else. Only this
+# file mounts it; a foreign definition would need it in its x-pcm.allow_mounts.
+services:
+  grafana:
+    environment:
+      GF_SERVER_PROTOCOL: "socket"
+      GF_SERVER_SOCKET: "/run/grafana/grafana.sock"
+      GF_SERVER_SOCKET_MODE: "0600"
+      # serve strips its mount path and a socket target has none of its own: /grafana/api/x
+      # arrives as /api/x. GRAFANA_ROOT_URL keeps /grafana/ (links, CSRF's trusted origin)
+      GF_SERVER_SERVE_FROM_SUB_PATH: "false"
+      # A socket request has no client address: an address whitelist refuses every one
+      # (auth-proxy.invalid-ip). The socket is the only way in, so the header is believed on it
+      GF_AUTH_PROXY_WHITELIST: ""
+    volumes:
+      # :U chowns the dir to Grafana's uid 472 (its subuid on the host)
+      - ${PCM_VOLUMES_HOME}/telemetry/grafana-run:/run/grafana:U
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null --unix-socket /run/grafana/grafana.sock http://localhost/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6

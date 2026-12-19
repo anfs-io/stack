@@ -37,7 +37,7 @@ site's management address on a site. None of them takes auth.
 |---|---|---|---|
 | 4317 | otel-collector | OTLP/gRPC | apps |
 | 4318 | otel-collector | OTLP/HTTP | apps; Proxmox VE 9's OpenTelemetry metric server (`/v1/metrics`, JSON) |
-| 8080 | grafana | HTTP | the UI |
+| 8080 | grafana | HTTP | the UI; none with `GRAFANA_SOCKET=true` (a unix socket instead: "On a unix socket") |
 | 8428 | victoriametrics | HTTP | PromQL query API, Prometheus remote write (`/api/v1/write`), Influx over HTTP (`/write`, `/api/v2/write`) |
 | 2003 | victoriametrics | Graphite plaintext, TCP and UDP | TrueNAS's reporting exporter |
 | 8089 | victoriametrics | Influx line protocol, TCP and UDP | Proxmox's InfluxDB metric server (UDP) |
@@ -178,6 +178,36 @@ core's docs/guides/grafana-on-the-tailnet.md is the walk-through. What it does:
   on the published port comes from the container's own address; `self` is that address,
   filled in at every start. A request from another container is refused.
 
+### On a unix socket (a site host)
+
+`GRAFANA_SOCKET=true` puts Grafana on a unix socket, `grafana-run/grafana.sock` under
+`${PCM_VOLUMES_HOME}/telemetry`, and publishes no port: nothing on loopback to forge a header to
+(anfs-sakp8). tailscaled (root) dials the socket. Off by default; a site host's `local.env`:
+
+```sh
+GRAFANA_SOCKET=true
+GRAFANA_ANONYMOUS=false
+GRAFANA_ROOT_URL=https://<host>.<tailnet>.ts.net/grafana/
+GRAFANA_AUTH_PROXY=true
+ANFS_UI_OPERATORS=you@example.com
+```
+
+with the serve entry `/grafana: unix:<PCM_VOLUMES_HOME>/telemetry/grafana-run/grafana.sock`
+(tailscale 1.94.1 or later has `unix:` targets, 1.104.4 their security fixes; the research for
+anfs-cbis5). What `GRAFANA_SOCKET=true` changes (`grafana-socket.true.yml`, which compose.yml's
+`x-pcm.overrides` merges in place of `grafana-socket.false.yml`, the port; pcm 0.18 or later):
+
+- `[server] protocol = socket`, the socket mode 0600; `grafana-start` makes its dir 0700 before
+  Grafana starts (the mount is `:U`: Grafana's uid owns it). No TCP listener, no `ports:`.
+- `serve_from_sub_path` off, whatever `GRAFANA_SERVE_FROM_SUB_PATH` says: serve strips the mount
+  path and a socket target has none, so `/grafana/api/x` arrives as `/api/x`. `GRAFANA_ROOT_URL`
+  keeps `/grafana/`, for links and CSRF's trusted origin.
+- The auth.proxy whitelist is empty, whatever `GRAFANA_AUTH_PROXY_WHITELIST` says: a socket
+  request has no address, so any whitelist refuses all of them. The socket is the only way in.
+- The healthcheck and the operator sync call `/api/health` and the API over the socket.
+
+Grafana still reaches its datasources by name on the compose network: only its listener moves.
+
 ### Who can sign in as whom (checked 2026-12-19 on a Mac, podman machine)
 
 | Request | Result |
@@ -192,7 +222,23 @@ core's docs/guides/grafana-on-the-tailnet.md is the walk-through. What it does:
 | A process on this host, `127.0.0.1:8080` with a forged header | **Signed in as that login** |
 | Any container on this host, `host.containers.internal:8080` with a forged header | **Signed in as that login** |
 
-The last two are the limit of a header on loopback: the port forwarder presents every request on
+With `GRAFANA_SOCKET=true` (checked on Linux, rootless podman, for anfs-cbis5 and again for
+anfs-v7yph), the mount is the gate: root and a container of telemetry's account that mounts
+`grafana-run` can open the socket; only telemetry mounts it, and a foreign definition would need
+it in its `x-pcm.allow_mounts`.
+
+| Request (socket on) | Result |
+|---|---|
+| Through serve, from a tailnet user's device | Signed in as that user's login |
+| Root on the host (tailscaled's part), with the header / without | Signed in as that login / `401` |
+| Another local user | Cannot list the 0700 dir or open the socket |
+| The account itself, from the host | Cannot open it (the dir is Grafana's subuid's); `podman unshare` can, as it owns the containers anyway |
+| Another container on telemetry's network, `grafana:3000` | No listener: connection refused |
+| Any container, `host.containers.internal:8080` | Nothing of Grafana's there: no published port |
+| A container that does not mount `grafana-run` | The socket is not in it |
+| A container of the account that mounts `grafana-run` | **Signed in as any login**: the mount is the gate |
+
+The last two of the table above are the limit of a header on loopback: the port forwarder presents every request on
 the published port the same way, serve's or not, so nothing in Grafana tells them apart. A process
 of the host's user already holds more than Grafana gives; a container reaching the host's
 loopback through podman machine's `host.containers.internal` is the open gap (anfs-sakp8). Check
@@ -379,7 +425,8 @@ and the syslog listener.
 | `grafana-dashboards.yaml` | The providers: site (`dashboards/`) and a project's (`GRAFANA_DASHBOARDS_DIR`). |
 | `dashboards/` | The shipped dashboards (`site/`, `telemetry/`), `sources.json` (the pins), `vendor`, `check`; `tests/dashboards.bats`. |
 | `bind`, `unbind`, `tests/bind.bats` | The endpoints for a dependent; its scrape job. |
-| `grafana-start`, `tests/grafana-start.bats` | Grafana's entrypoint: with `GRAFANA_AUTH_PROXY=true`, password login off, CSRF, the whitelist's `self`, the operators ("On the tailnet"). |
+| `grafana-start`, `tests/grafana-start.bats` | Grafana's entrypoint: with `GRAFANA_AUTH_PROXY=true`, password login off, CSRF, the whitelist's `self`, the operators ("On the tailnet"); with the socket, its dir 0700 and the sync over it. |
+| `grafana-socket.{false,true}.yml`, `tests/grafana-socket.bats` | Grafana's listener, picked by `GRAFANA_SOCKET` (`x-pcm.overrides`): its published port and TCP healthcheck, or the unix socket ("On a unix socket"). |
 
 Config is mounted file by file: ppm stows files as relative symlinks, and a directory mount
 would pass those into the container unresolved.

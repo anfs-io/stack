@@ -18,17 +18,31 @@
 # The sync calls the API on 127.0.0.1 inside this container, signed in through the proxy header as
 # the admin user (GF_SECURITY_ADMIN_USER): 127.0.0.1 is in GF_AUTH_PROXY_WHITELIST, and nothing but
 # this container's own processes has that address.
+#
+# GF_SERVER_PROTOCOL=socket (GRAFANA_SOCKET=true, grafana-socket.true.yml): the socket's dir is
+# made 0700 before Grafana starts (its mount is :U, so this container's uid owns it), and the sync
+# calls the API over the socket (the whitelist is empty: a socket request has no address).
 set -eu
 
 log() { echo "grafana-start: $*" >&2; }
 
+# curl to Grafana: over its socket when it listens on one
+gcurl() {
+  if [ "${GF_SERVER_PROTOCOL:-}" = socket ]; then
+    curl --unix-socket "$GF_SERVER_SOCKET" "$@"
+  else
+    curl "$@"
+  fi
+}
+
 operators() {
   base="http://127.0.0.1:3000${ANFS_SUB_PATH}"
+  [ "${GF_SERVER_PROTOCOL:-}" != socket ] || base="http://localhost"
   admin="${GF_SECURITY_ADMIN_USER:-admin}"
   header="${GF_AUTH_PROXY_HEADER_NAME:-X-WEBAUTH-USER}"
-  api() { curl -fsS -H "$header: $admin" -H 'Content-Type: application/json' "$@"; }
+  api() { gcurl -fsS -H "$header: $admin" -H 'Content-Type: application/json' "$@"; }
   i=0
-  until curl -fsS -o /dev/null "$base/api/health" 2>/dev/null; do
+  until gcurl -fsS -o /dev/null "$base/api/health" 2>/dev/null; do
     i=$((i + 1))
     [ "$i" -lt 120 ] || { log "Grafana did not answer in 120s: operators not applied"; return 1; }
     sleep 1
@@ -52,6 +66,13 @@ operators() {
     fi
   done
 }
+
+if [ "${GF_SERVER_PROTOCOL:-}" = socket ]; then
+  : "${GF_SERVER_SOCKET:?GF_SERVER_PROTOCOL=socket needs GF_SERVER_SOCKET}"
+  dir=$(dirname "$GF_SERVER_SOCKET")
+  chmod 0700 "$dir" || { log "could not make $dir 0700: not starting"; exit 1; }
+  log "listening on the socket $GF_SERVER_SOCKET (mode ${GF_SERVER_SOCKET_MODE:-0660}), no TCP port"
+fi
 
 if [ "${ANFS_AUTH_PROXY:-false}" = true ]; then
   export GF_AUTH_BASIC_ENABLED=false GF_AUTH_DISABLE_LOGIN_FORM=true
