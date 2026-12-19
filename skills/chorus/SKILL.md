@@ -17,6 +17,9 @@ project you are in; its check stops (or warns about) a change on a governed repo
    (`chorus list --unit <unit>`, `chorus show <id>`) and read it before changing code; when there
    is none, say so to the person rather than inventing one.
 3. `chorus check <path>` says whether a path may be changed now, and why.
+4. What the stores above it say holds here too (the brief's "Above it"): `chorus list --up`,
+   `chorus search <words>` (this store and every one above), `chorus show <their id>`. In a space
+   you have not seen, load the orient skill first.
 
 ## Working
 

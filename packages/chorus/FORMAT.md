@@ -207,6 +207,11 @@ docs:                           # optional: its documents (2.9)
   up the tree, the nearest; `wsm role ls`). Then what its space's `policy.governs` names. A repo
   is governed with every worktree of its clone (its git common directory). The store itself is
   governed only when `policy.governs` names it; a `reference` repository never is.
+- **Read up the tree** (chorus 0.27.0, anfs-hw0r8). A reader in a store reads it, then the store
+  above it (the docs its space's parent resolves to), up to the top: `chorus list --up`, `chorus
+  search`, and `chorus show` of an id whose prefix is a store's above. Reading is not governing: a
+  code repo is governed by the nearest store only. So prefixes stay unique along a branch of the
+  tree: an id's prefix says which store it is.
 - **Ids, never paths.** An id with a `/` is a wsm repository's, else a source's alias; each is
   resolved through anfs (`anfs src ls`, `wsm repo list`), never by guessing a path.
 - **The name** of a store is its prefix (its label in briefs, `chorus store list`, skips,
@@ -674,6 +679,10 @@ in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.1**, 2026-12-19 (chorus 0.27.0, anfs-hw0r8): read up the tree (2.6): the stores above a
+  store (its parent spaces' docs) are read with it (`list --up`, `search`, `show` of their ids).
+  Nothing in a source changes.
 
 - **2.1**, 2026-12-19 (chorus 0.26.0, anfs-49apq): a source is a docs store, a space's
   `role: docs` (2.6), found through wsm; what it governs is its space's tree and `policy.governs`,

@@ -38,7 +38,11 @@ Anfs::Plugin.define("items", label: "Items") do
     nav "Waiting on you", "/items/waiting", count: -> { ChorusUi.waiting_everywhere(self).size }
     # Every project's open questions (anfs-nvjor: chorus questions; the inbox)
     nav "Questions", "/items/questions", count: -> { ChorusUi::Questions.open_everywhere(self).size }
+    # chorus search over the store and those above it (anfs-yntw1, anfs-hw0r8)
+    nav "Search", "/items/search"
   end
+  # The top bar's search box (core/ui 0.31's search; an older ui has none): its words to the page
+  search "/items/search", label: "Search items and documents" if respond_to?(:search)
   nav "Documents", "/docs", section: :work, icon: :docs do
     nav "Decisions", "/docs/decisions"
   end
@@ -50,6 +54,7 @@ Anfs::Plugin.define("items", label: "Items") do
   # names another, repo: false none (a list's own base path, to which its view adds the query)
   path(:items) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items", query), repo) }
   path(:board) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items/board", query), repo) }
+  path(:search) { |repo: nil, **query| ChorusUi.carry(self, ChorusUi.with_query("/items/search", query), repo) }
   path(:item) { |id, repo: nil| ChorusUi.carry(self, "/items/#{id}", repo) }
   path(:answers) { |id, repo: nil| ChorusUi.carry(self, "/items/#{id}/answers", repo) }
   path(:unit) { |unit, repo: nil| ChorusUi.carry(self, "/units/#{unit}", repo) }
@@ -82,11 +87,14 @@ Anfs::Plugin.define("items", label: "Items") do
     page = lambda do |title, view, bar = nil|
       plugin_page(title, Views::Items::Page.new(project:, projects:, failed:, view:, bar:, may_act:))
     end
-    list = -> { project && plugin.read("chorus", "list", "--repo", project.repo) }
+    # The store's items and those of each store above it (its parent spaces' docs: anfs-hw0r8), each
+    # row its store's (a facet when there are two)
+    list = -> { project && plugin.read("chorus", "list", "--repo", project.repo, "--up") }
     # The filter sidebar's view of the list (lib/filters.rb): the query string, over the items read
     filtered = lambda do |path, title, view|
       result = list.call
-      filters = ChorusUi::Filters.parse(r.query_string, result&.ok? ? Array(result.rows) : [])
+      rows = result&.ok? ? ChorusUi.with_repos(Array(result.rows), project, projects) : []
+      filters = ChorusUi::Filters.parse(r.query_string, rows)
       page.call(title, view.new(result:, filters:, path:, column: r.params["column"], params: r.GET, fold: true),
                 Views::Items::Sidebar.new(filters:, path:))
     end
@@ -101,6 +109,19 @@ Anfs::Plugin.define("items", label: "Items") do
     end
 
     r.is { filtered.call("/items", "Items", Views::Items::List) }
+    # chorus search: the words in the store's index and its ancestors' (chorus reads them; the ui
+    # never opens an index), each row in its own store; the facets narrow what it found
+    r.get "search" do
+      query = r.params["q"].to_s.strip[0, Anfs::Facets::QUERY_MAX]
+      words = ChorusUi.search_words(query)
+      result = if project && !words.empty?
+                 plugin.read("chorus", "search", "--repo", project.repo, "--limit", ChorusUi::SEARCH_LIMIT.to_s, *words)
+               end
+      rows = result&.ok? ? ChorusUi.with_repos(Array(result.rows), project, projects) : []
+      filters = ChorusUi::SearchFilters.parse(r.query_string, rows)
+      page.call("Search", Views::Items::Search.new(result:, filters:, query: words.join(" "), params: r.GET),
+                Views::Items::SearchSidebar.new(filters:))
+    end
     r.get("board") { filtered.call("/items/board", "Board", Views::Items::Board) }
     r.get "waiting" do
       inbox = plugin.read("anfs", "inbox", "ls")

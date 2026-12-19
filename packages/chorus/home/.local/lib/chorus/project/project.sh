@@ -18,7 +18,8 @@
 #   _pj_lists               the lists, into PJ_DIR[id] (its clone here; "" not cloned), PJ_SRC
 #                           (the source aliases), PJ_WSM (the wsm ids), PJ_ID_OF[canonical dir],
 #                           PJ_ROLE[id], PJ_SPACE[id] (a wsm repo's), PJ_SPDIR[space] (installed)
-#   _pj_roles               PJ_DOCS_OF[space]: the docs store each space resolves to (wsm role ls)
+#   _pj_roles               PJ_DOCS_OF[space]: the docs store each space resolves to (wsm role ls);
+#                           PJ_PARENT[space]: its parent (wsm 0.21's parent; "" at the top)
 #   _pj_discover            the cache's content (bin/chorus's _projects_load: CACHE_HEAD, the
 #                           watched paths, a line per store), on stdout
 #
@@ -28,7 +29,7 @@
 
 PJ_FILE=chorus.yml
 
-declare -gA PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=() PJ_ROLE=() PJ_SPACE=() PJ_SPDIR=() PJ_DOCS_OF=()
+declare -gA PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=() PJ_ROLE=() PJ_SPACE=() PJ_SPDIR=() PJ_DOCS_OF=() PJ_PARENT=()
 declare -ga PJ_SRC=() PJ_WSM=() PJ_WATCH=()
 _PJ_LISTED=false _PJ_ROLES=false
 # The repository id of a docs store (lib/anfs/repo.sh, core/anfs 0.46.0): an older core has none
@@ -95,21 +96,40 @@ _pj_lists() {
 }
 
 # The docs store each space resolves to, up the tree (wsm role ls --role=docs: a space with none
-# asks its parent), into PJ_DOCS_OF[space] (a wsm repository id). _PJ_ROLES_OK false when wsm
-# cannot say (a wsm before 0.20.0): a store then governs its own space's code repos only
+# asks its parent), into PJ_DOCS_OF[space] (a wsm repository id), and each space's parent into
+# PJ_PARENT[space] (wsm 0.21.0's parent; an older wsm says none: every store is then at the top).
+# _PJ_ROLES_OK false when wsm cannot say (a wsm before 0.20.0): a store then governs its own
+# space's code repos only
 _PJ_ROLES_OK=false
 _pj_roles() {
-  local out space repo
+  local out space repo parent
   $_PJ_ROLES && return 0
   _PJ_ROLES=true
-  PJ_DOCS_OF=()
+  PJ_DOCS_OF=() PJ_PARENT=()
   command -v wsm >/dev/null 2>&1 || return 0
   out=$(wsm role list --json --role=docs </dev/null 2>/dev/null) || return 0
   _PJ_ROLES_OK=true
-  while IFS=$'\t' read -r space repo; do
-    [[ -n "$space" && -n "$repo" ]] || continue
+  while IFS=$'\t' read -r space repo parent; do
+    [[ -n "$space" ]] || continue
+    PJ_PARENT[$space]="$parent"
+    [[ -n "$repo" ]] || continue
     PJ_DOCS_OF[$space]="$repo"
-  done < <(jq -r '.[] | select(.role == "docs") | [.space // "", .repository // ""] | @tsv' <<< "$out" 2>/dev/null)
+  done < <(jq -r '.[] | select(.role == "docs") | [.space // "", .repository // "", .parent // ""] | @tsv' <<< "$out" 2>/dev/null)
+}
+
+# The store above store <sid> (a wsm repository id) into REPLY: the docs its space's parent
+# resolves to (the nearest store up the tree past its own space), "" at the top (anfs-hw0r8). A
+# store never names itself (a parent that resolves back to it), so a walk up always ends
+_pj_up() {
+  local sid="$1" sp parent
+  REPLY=""
+  _pj_roles
+  sp="${PJ_SPACE[$sid]:-}"
+  [[ -n "$sp" ]] || return 0
+  parent="${PJ_PARENT[$sp]:-}"
+  [[ -n "$parent" ]] || return 0
+  REPLY="${PJ_DOCS_OF[$parent]:-}"
+  [[ "$REPLY" != "$sid" ]] || REPLY=""
 }
 
 # The code repositories store <sid> (a wsm repository id) governs by the tree, RS-joined into REPLY:
@@ -278,10 +298,13 @@ _pj_line() {
     else _pj_sev "$PJ_WHY"; unres+=("$REPLY $id report.repos: $PJ_WHY"); fi
   done
   [[ "$mode" == store ]] || dep="project"
+  # the store above it (its parent space's docs: anfs-hw0r8), a store's only
+  local up=""
+  if [[ "$mode" == store ]]; then _pj_up "$sid"; up="$REPLY"; fi
   local deffile="$file"
   [[ "$mode" != store || -z "$spfile" ]] || deffile="$spfile"
   local IFS="$RS"
-  printf '%s\n' "$name$US$deffile$US${status:-ok}$US$level${US}chorus$US$sdir$US$scanon$US$scommon$US${rpaths[*]}$US${rcanon[*]}$US${rcommon[*]}$US$prefix$US$sid$US${ids[*]}$US${unres[*]}$US${report[*]}$US${rids[*]}$US$store$US$space$US$dep"
+  printf '%s\n' "$name$US$deffile$US${status:-ok}$US$level${US}chorus$US$sdir$US$scanon$US$scommon$US${rpaths[*]}$US${rcanon[*]}$US${rcommon[*]}$US$prefix$US$sid$US${ids[*]}$US${unres[*]}$US${report[*]}$US${rids[*]}$US$store$US$space$US$dep$US$up"
 }
 
 # The cache's content (see the header): every wsm repository of role docs cloned here is a store;

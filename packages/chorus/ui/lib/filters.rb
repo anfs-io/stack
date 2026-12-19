@@ -25,6 +25,8 @@ module ChorusUi
     facet "needs", "Needs"
     facet "assignee", "Assignee"
     facet "tags", "Tags"
+    # Which docs store: the page's own and each above it (chorus list --up, anfs-hw0r8)
+    facet "store", "Store"
     sorts SORT_COLUMNS, default: SORT_DEFAULT
 
     # The list's groupings (anfs-6vcb: a choice, none by default): none, by state, by unit, by product

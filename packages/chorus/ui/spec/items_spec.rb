@@ -33,7 +33,9 @@ RSpec.describe "the Items plugin" do
   before do
     plugin_app(dir) do |argv|
       reads << argv
-      fixtures.fetch(argv) { { "exit" => 1, "error" => "no fixture for #{argv.join(" ")}" } }
+      # a list read up the tree (--up) is the store's own list where a test gives no other
+      missing = { "exit" => 1, "error" => "no fixture for #{argv.join(" ")}" }
+      fixtures.fetch(argv) { fixtures.fetch(argv - ["--up"], missing) }
     end
   end
 
@@ -67,7 +69,7 @@ RSpec.describe "the Items plugin" do
       expect(body).to include('data-href="/items/anfs-skck"',
                               'data-branch="anfs-skck-a-linear-style-ui-over-chorus-items-for"',
                               "All done and dropped (3) ›", "9 of 12 items")
-      expect(reads).to include(["chorus", "list", "--repo", repo])
+      expect(reads).to include(["chorus", "list", "--repo", repo, "--up"])
     end
 
     it "shows the done and dropped when a state filter asks for them" do
@@ -443,6 +445,107 @@ RSpec.describe "the Items plugin" do
       expect(columns).to eq("active" => "0", "ready" => "2", "draft" => "0", "done" => "1")
       expect(body).to include('action="/items/board" class="filter-sidebar-form', "3 of 12 items", "filter-fold")
       expect(body).not_to include('aria-label="Group"')
+    end
+  end
+
+  # anfs-hw0r8: the store's items and those of the stores above it (its parent spaces' docs)
+  describe "the stores above (chorus list --up)" do
+    let(:org) { "org/docs" }
+    let(:above) do
+      { "id" => "org-br4n", "kind" => "plan", "state" => "ready", "unit" => "brand", "title" => "Brand guideline",
+        "path" => "/home/me/spaces/org/docs/items/org-br4n-brand-guideline.md", "created" => "2026-12-01",
+        "store" => "org" }
+    end
+
+    before do
+      fixtures[%w[chorus store list]] += [fixture("store-list.json").first.merge("store" => "org", "space" => "org",
+                                                                                 "source_id" => org)]
+      fixtures[%w[wsm repo list]] += [{ "repository" => org, "dir" => "/home/me/spaces/org/docs" }]
+      fixtures[["chorus", "list", "--repo", repo, "--up"]] =
+        fixture("list.json").map { it.merge("store" => "anfs") } + [above]
+    end
+
+    it "lists them with its own, a Store facet when there are two, each row linked in its own store" do
+      get "/items"
+
+      expect(ids).to include("org-br4n", "anfs-skck")
+      aside = body[%r{<aside id="item-filters".*?</aside>}m]
+      expect(aside).to include(">Store<")
+      expect(aside).to match(/name="store" value="org"/)
+      expect(body).to include('data-href="/items/org-br4n?repo=org/docs"', 'data-write="/items/org-br4n?repo=org/docs"',
+                              'href="/items/org-br4n?repo=org/docs"')
+      expect(body).to include('data-href="/items/anfs-skck"')
+
+      get "/items", store: "org"
+      expect(ids).to eq(["org-br4n"])
+    end
+
+    it "offers no Store facet for a store at the top (one store)" do
+      fixtures[["chorus", "list", "--repo", repo, "--up"]] = fixture("list.json").map { it.merge("store" => "anfs") }
+      get "/items"
+
+      expect(body[%r{<aside id="item-filters".*?</aside>}m]).not_to include(">Store<")
+    end
+  end
+
+  # anfs-yntw1, anfs-hw0r8: chorus search over the store and those above it
+  describe "search" do
+    let(:found) do
+      [{ "ref" => "anfs-skck", "type" => "item", "store" => "anfs", "snippet" => "A Linear-style «ui» over items",
+         "title" => "A Linear-style ui", "kind" => "plan", "state" => "ready", "unit" => "chorus" },
+       { "ref" => "notes/ui.md", "type" => "doc", "store" => "anfs", "snippet" => "The «ui» <b>notes</b>",
+         "title" => "Ui notes", "kind" => "note" },
+       { "ref" => "anfs-skck#Q1", "type" => "qa", "store" => "anfs", "snippet" => "Which «ui»?",
+         "title" => "Which ui?" },
+       { "ref" => "core@abc1234", "type" => "commit", "store" => "anfs", "snippet" => "ui 0.31: the «ui» search",
+         "title" => "ui 0.31: the ui search", "state" => "merged" }]
+    end
+
+    before { fixtures[["chorus", "search", "--repo", repo, "--limit", "200", "ui"]] = found }
+
+    def rows_found = body.scan(/<tr class="search-row[^"]*"([^>]*)>/).flatten
+
+    it "is a tab of Items and the top bar's box: what to type, before any word" do
+      get "/items/search"
+
+      expect(last_response).to be_ok
+      expect(body).to include("Type words to look for", '<form action="/items/search" method="get" role="search"')
+      expect(body).to match(%r{<a href="/items/search"[^>]*aria-current="page"})
+      expect(reads.map { it.first(2) }).not_to include(%w[chorus search])
+    end
+
+    it "lists what chorus found, in its order, each linked to its page, what matched marked, the text escaped" do
+      get "/items/search", q: "ui"
+
+      expect(reads).to include(["chorus", "search", "--repo", repo, "--limit", "200", "ui"])
+      expect(rows_found.size).to eq(4)
+      expect(body).to include('data-href="/items/anfs-skck"', 'data-href="/docs/notes/ui.md"',
+                              'data-href="/items/anfs-skck#qa-Q1"')
+      expect(body).to include('<mark class="rounded-sm bg-warning/30 px-0.5 text-foreground">ui</mark>',
+                              "The <mark", "&lt;b&gt;notes&lt;/b&gt;")
+      expect(rows_found.last).not_to include("data-href") # a commit has no page
+      expect(body).to include("4 results")
+      # a facet of what it found; Store only when there are two
+      aside = body[%r{<aside id="search-filters".*?</aside>}m]
+      expect(aside).to include('name="q" value="ui"', ">Type<")
+      expect(aside).not_to include(">Store<")
+    end
+
+    it "narrows by a facet, keeping the words; Clear keeps them too" do
+      get "/items/search", q: "ui", type: "item,doc"
+
+      expect(rows_found.size).to eq(2)
+      expect(body).to include('href="/items/search?q=ui"')
+    end
+
+    it "passes no word that looks like an option, and says what chorus said when it fails" do
+      get "/items/search", q: "--json ui -x"
+      expect(reads).to include(["chorus", "search", "--repo", repo, "--limit", "200", "ui"])
+
+      fixtures[["chorus", "search", "--repo", repo, "--limit", "200", "bad"]] = { "exit" => 64,
+                                                                                  "error" => "chorus: bad" }
+      get "/items/search", q: "bad"
+      expect(body).to include("chorus: bad")
     end
   end
 

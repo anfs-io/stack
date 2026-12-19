@@ -545,6 +545,38 @@ Once each: the ids notified are kept in `$XDG_STATE_HOME/chorus/notify.seen`. `C
 writes no service. `chorus notify status` shows the service, the bus it reads and the settings;
 `chorus notify handle -v` notifies the event lines on its stdin, as run does, and says why not.
 
+## The stores above (anfs-hw0r8)
+
+Information flows down the tree (anfs-ici0c): what a space's parent spaces' docs say holds in it
+too. So a reader in a store reads it, then the store above it (the docs its space's parent resolves
+to: `wsm role list --json`'s `parent`, wsm 0.21.0), up to the top, nearest first. Governance is
+unchanged: each code repo is still governed by the nearest store only.
+
+- `chorus store list --json`: `up` (the store above, by label) and `above` (every one, nearest
+  first); `chorus store show`: `Above:`, each with its space, id and source id.
+- `chorus brief`: "Above it, and read with it: org (space org)", when there is one; nothing more at
+  the top.
+- `chorus list --up`: its rows and each store above's, every row's `store` its label (a key of
+  every list's `--json` since 0.27.0), STORE after ID. Each store is read from its own index
+  (federated, never copied), or its files where it has none. The default (no `--up`) is the store's
+  own list, as before.
+- `chorus show <id>`: an id with the prefix of a store above is read from that store (its link
+  names it: `?repo=`); `--up` looks for any ref (a unit, a document's path) up the tree.
+- `chorus search <word>...` (anfs-yntw1): the words in the store's index and each store above's,
+  ATTACHed to one SQLite query: items (title, body), units, documents, Q&A questions and commit
+  subjects through FTS5, the event log's lines by their words. A word is a phrase as written
+  (`anfs-7k3q` is its two tokens in order), all of them; `word*` a prefix; `OR`, `NOT` FTS5's. The
+  work first (items, units, documents, questions), then the history (commits, events), each by
+  bm25, the nearest store first on a tie; a result in two stores is the nearer's. `REF TYPE STORE
+  SNIPPET` (what matched in « »), `--json` adds title, kind, state, unit, date, path, url, store_id.
+  `--here` (its store only), `--since` (a date or an age: what has one), `--limit` (20; 0 all), and
+  every key as the list's filter (`--type item,doc --kind bug --store anfs`), applied before the
+  limit. The ui's search reads it through anfs rpc (`meta.rpc`'s `search`).
+
+Not here yet (anfs-ivt4w, anfs-zil8n): references across stores (`{store, id}`, backlinks) and the
+register (what is in force, which orientation will read first). An item's id resolves up the tree by
+its prefix only among the stores above; machine-wide prefix resolution is anfs-ivt4w's.
+
 ## The index (anfs-adru2)
 
 Each source has an index: one SQLite database in chorus's cache,
@@ -586,7 +618,7 @@ files (`chorus show`, an item's page).
 `ui/` is a core/ui plugin (chorus 0.23 needs core/ui 0.25: its entries in the rail, Items and Documents in Work with their pages as their trees (`nav`'s `section:`, `icon:` and block); 0.23's `Anfs::Facets`, the filters' model `ChorusUi::Filters` subclasses, and `Views::ListPage` and `ListTable`, the page and the table List and Board are built from; 0.21's `FilterLayout` `head:`, the page's header above the panes; 0.19's `Views::FilterSidebar`, `FilterLayout`, `FilterFold` and `FilterOpen` with their script; 0.16's `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
-verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
+verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show search features units docs decisions
 questions "store list" "store show"`, writes `state promote set answer`; nothing else of chorus is reachable over
 the API). Its routes are the Roda conventions' (anfs-dev's `standards/roda-apps.md`): a unit and the
 documents are top-level resources of their own (the plugin's branches), ids, units and documents'
@@ -596,8 +628,9 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 
 | Page | Path | What |
 |---|---|---|
-| List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the sidebar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below) |
+| List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the sidebar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below); the store's items and those of the stores above it (`chorus list --up`, anfs-hw0r8), a Store facet when there are two, each item linked (and written) in its own store |
 | Board | `/items/board` | the filtered items: active (derived from git: read only), ready, draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default) |
+| Search | `/items/search?q=` | `chorus search` over the store and those above it (anfs-hw0r8): Ref, what was found (its title, the snippet under it, what matched marked), Type, Store; each linked to its page in its own store (a commit or an event has none); a sidebar of what it found (Type, Store when there are two, Kind, State, Unit), the words kept by Clear; the top bar's box (core/ui 0.31's `search`) sends its words here |
 | Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or unit it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its documents (its typed attachments, the documents naming it: type, title, what it concluded); its commits folded to a line ("11 commits, all merged"), then its Log |
 | Unit | `/units/<unit>` | its objective and state, its items (the List's component over the items of the unit: open ones, sorted and paged in its own address; a link to `/items?unit=<unit>`), its feature catalog in build order (`chorus features <unit>`: #, P, feature and what, area, state, the item or the row's slug; what each priority means), its documents (its own, its items' attachments, those naming its items) and its file's text; `/items/units/<unit>` redirects here |
 | Documents | `/docs` | `chorus docs`: a row per document (logs left out), its title and under it its description, then type, date, status, unit; newest first, paged; a select per filter (type, status, unit, tag, month: the choices the documents have) and a search over the title, description and path, in the URL |
@@ -683,7 +716,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

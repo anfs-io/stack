@@ -81,9 +81,10 @@ module Views
 
       # What the keys need of a row or card: where Enter goes, its id and branch (⌘. and ⌘⇧.), and
       # where a write to it goes (PATCH, the S and P menus' forms: items_controller.js)
-      def row_data(item, repo: nil)
+      # repo: its store's, when not the page's (an item of a store above: ChorusUi.with_repos)
+      def row_data(item, repo: item["repo"])
         { keys_row: "", href: item_href(item["id"], repo), id: item["id"], branch: ChorusUi.branch(item),
-          write: paths.item_path(item["id"]) }
+          write: paths.item_path(item["id"], repo:) }
       end
 
       # Which project: a choice when there are several (a GET that sets the cookie), else its name;
@@ -156,11 +157,14 @@ module Views
 
       HEAD = "items-head mb-3 flex flex-wrap items-center gap-x-4 gap-y-2"
       TABS = [["List", "/items"], ["Board", "/items/board"], ["Waiting on you", "/items/waiting"],
-              ["Questions", "/items/questions"]].freeze
+              ["Questions", "/items/questions"], ["Search", "/items/search"]].freeze
       FILTERED = ["/items", "/items/board"].freeze
+      # What a filtered view counts (its header's "12 of 40 ..."): items, but what a search found
+      NOUNS = { "/items/search" => "results" }.freeze
       # The tabs' paths (plugin.rb's), with the project when the page named one
-      TAB_PATHS = { "/items" => :items_path, "/items/board" => :board_path }.freeze
-      HERE = { "List" => "/items", "Board" => "/items/board", "Waiting" => "/items/waiting" }.freeze
+      TAB_PATHS = { "/items" => :items_path, "/items/board" => :board_path, "/items/search" => :search_path }.freeze
+      HERE = { "List" => "/items", "Board" => "/items/board", "Waiting" => "/items/waiting",
+               "Search" => "/items/search" }.freeze
 
       # bar: the filter sidebar (List and Board: Sidebar), nil elsewhere; may_act: the viewer may write
       def initialize(project:, projects:, failed:, view:, bar: nil, may_act: true)
@@ -215,7 +219,8 @@ module Views
           return render(@view)
         end
 
-        render(Views::ListPage.new(filters: @filters, sidebar: @bar, noun: "items", name: "items", head_class: HEAD,
+        noun = NOUNS.fetch(@bar.path, "items")
+        render(Views::ListPage.new(filters: @filters, sidebar: @bar, noun:, name: "items", head_class: HEAD,
                                    heading: -> { tabs }, summary: -> { project_setting }, below: -> { below_head },
                                    shown: (@filters.apply.size unless @bar.path == "/items"))) { render @view }
       end

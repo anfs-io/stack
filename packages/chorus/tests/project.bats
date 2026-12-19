@@ -51,7 +51,7 @@ Repos:
 Reported:
   - stack  (~/stack)" ]
   run chorus store show --repo acme/docs --json
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,file,level,level_from,prefix,project,source,repos,report_repos,unresolved,deprecated,planned,priorities,adr" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,file,level,level_from,prefix,project,source,above,repos,report_repos,unresolved,deprecated,planned,priorities,adr" ]
   [ "$(jf "$output" .project)" = true ]
   [ "$(jf "$output" '.repos[0] | [.id, .path, .common] | join(",")')" = "core,$HOME/core,$HOME/core/.git" ]
   [ "$(jf "$output" '.source.id')" = acme/docs ]

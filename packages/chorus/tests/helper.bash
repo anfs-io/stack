@@ -134,11 +134,13 @@ wsm_repo() {
   rm -f "$HOME/.cache/chorus/projects.tsv"
 }
 
-# What wsm role ls --role=docs says: <space> <the repository its docs resolve to> [from]; the stub
-# answers role list only once one is given (a wsm before 0.20.0 has none)
+# What wsm role ls --role=docs says: <space> <the repository its docs resolve to> [from] [parent]
+# (the space's parent, wsm 0.21.0's: none at the top); the stub answers role list only once one is
+# given (a wsm before 0.20.0 has none)
 wsm_role() {
   [[ -f "$STUB/roles.json" ]] || printf '[]\n' > "$STUB/roles.json"
-  jq --arg s "$1" --arg r "$2" --arg f "${3:-own}" '. + [{space: $s, role: "docs", repository: $r, from: $f, dir: ""}]' \
+  jq --arg s "$1" --arg r "$2" --arg f "${3:-own}" --arg p "${4:-}" \
+    '. + [{space: $s, role: "docs", repository: $r, from: $f, dir: "", parent: (if $p == "" then null else $p end)}]' \
     "$STUB/roles.json" > "$STUB/roles.tmp" && mv "$STUB/roles.tmp" "$STUB/roles.json"
   rm -f "$HOME/.cache/chorus/projects.tsv"
 }

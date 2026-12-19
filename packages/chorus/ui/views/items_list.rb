@@ -38,6 +38,8 @@ module Views
                max: ChorusUi::Filters::QUERY_MAX)
         ChorusUi::Filters.facets.each do |facet|
           next if @filters.known(facet).empty?
+          # the stores (its own and those above it, anfs-hw0r8): a choice only when there are two
+          next if facet.key == "store" && @filters.known(facet).size < 2
 
           facet_list(facet, find: "Find a #{facet.label.downcase}…", find_over: FIND) { choice_label(facet, it) }
         end
@@ -176,7 +178,7 @@ module Views
         tr(class: ROW, data: row_data(item)) do
           td(class: "#{CELL} id font-mono text-xs text-muted-foreground") { item["id"] }
           td(class: "#{CELL} max-sm:order-last max-sm:block max-sm:w-full max-sm:min-w-0") do
-            a(href: item_href(item["id"]), title: item["title"],
+            a(href: item_href(item["id"], item["repo"]), title: item["title"],
               class: "title block truncate font-medium hover:no-underline after:absolute after:inset-0") do
               item["title"]
             end
@@ -342,8 +344,10 @@ module Views
             priority_mark(item)
             needs_mark(item)
           end
-          a(href: item_href(item["id"]), class: "items-card-title text-sm font-medium hover:no-underline " \
-                                                "after:absolute after:inset-0") { item["title"] }
+          a(href: item_href(item["id"], item["repo"]),
+            class: "items-card-title text-sm font-medium hover:no-underline after:absolute after:inset-0") do
+            item["title"]
+          end
           div(class: "flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground") do
             plain item["unit"].to_s
             span(class: "tabular-nums") { ChorusUi.tasks(item) } if ChorusUi.tasks(item)

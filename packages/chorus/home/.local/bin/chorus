@@ -95,7 +95,7 @@ EX_NOTFOUND=1
 
 CLI_TOOL=chorus
 CLI_DESCRIPTION="projects: an agent-first project manager: guard, brief, reports"
-CLI_COMMON="brief check list show lint store report"
+CLI_COMMON="brief check list show search lint store report"
 
 cli_cmd list "The items of the project's source: ID KIND STATE PROGRESS UNIT TITLE
 
@@ -109,11 +109,14 @@ default branch), - (nothing). Filter by any key, a comma list each:
 'claude*'; --sort=priority, --columns. --json has every key: priority,
 assignee, closed, tags, needs and needs_line, after and blocks, merged,
 unmerged, branches, commits, tasks_done, tasks_total, url (its page in the
-anfs ui: CHORUS_UI_URL; empty when that is)." \
+anfs ui: CHORUS_UI_URL; empty when that is), store (the docs store's label).
+--up: the stores above too (its parent spaces' docs, up to the top), nearest
+first, STORE after ID." \
   --alias ls --arg "[dir]" \
+  --opt "--up: The stores above it too, up to the top (each row's store)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total# :url"
+  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total# :url :store"
 cli_cmd show "One item, unit or document: its fields, what git says of it, its files
 
 REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, a row of
@@ -129,8 +132,10 @@ title, description, date, updated, status, frozen, unit, attached_to, and
 both directions of every relation: items, decisions and justifies,
 supersedes and superseded_by, links_to and linked_from. url: its page in
 the anfs ui (CHORUS_UI_URL; a catalog's row: its unit's page); --url prints
-only that." --arg "ref" \
+only that. An id with the prefix of a store above (its parent spaces' docs)
+is read from that store; --up looks for any REF up the tree." --arg "ref" \
   --opt "--url: Print only its link in the anfs ui (CHORUS_UI_URL)" \
+  --opt "--up: Look for REF in the stores above too, nearest first" \
   --opt "--source dir: The source (default: the current directory's project's)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
@@ -181,6 +186,26 @@ by, supersedes, superseded_by and justifies (the standards it justifies)." \
 
 # The format's other commands: not on the hot path (check, brief)
 if ! $_CHORUS_HOT; then
+cli_cmd search "Look for words in the stores you see: REF TYPE STORE SNIPPET
+
+The source's store (DIR's, --repo's, --space's, the current directory's) and
+each store above it (its parent spaces' docs, up to the top; --here: only
+its own), read from their indexes (FTS5): items (title, body), units,
+documents, Q&A questions, commit subjects; and the event log's lines. Each
+word is looked for as written (anfs-hw0r8 is a phrase), all of them; word*
+is a prefix; OR and NOT in capitals are FTS5's. The best matches first; what
+matched is marked « » in SNIPPET. TYPE is item, unit, doc, qa, commit or
+event; filter by any key (--type item,doc --kind bug --store anfs --state
+ready), --since (2026-12-01, 7d: what has a date). --json adds title, kind,
+state, unit, date, path, url (its page in the anfs ui) and store_id." \
+  --arg "word..." --example "chorus search orient skill" --example "chorus search --type item,doc --json 'register*'" \
+  --opt "--here: Only the source's own store, not the stores above it" \
+  --opt "--since date: Only what is dated since: 2026-12-01, or an age (7d, 2w)" \
+  --opt "--limit n: At most this many (default 20; 0: all)" \
+  --opt "--source dir: The source (default: the current directory's project's)" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --table "REF:ref TYPE:type STORE:store SNIPPET:snippet :title :kind :state :unit :date :path :url :store_id"
 cli_cmd index "Bring the source's index current: what changed since it was read
 
 The index (anfs-adru2) is a SQLite database of the source in chorus's cache
@@ -412,17 +437,19 @@ cli_cmd "store list" "The docs stores: STORE SPACE LEVEL SOURCE REPOS
 Found through wsm (wsm repo ls, wsm role ls): each space's repository of
 role docs (space.yml) is a store, named by its prefix (its chorus.yml). It
 governs its space's tree's code repositories (each by the nearest store up
-the tree) and what the space's policy.governs names. LEVEL is the one in
+the tree) and what the space's policy.governs names. --json's up is the
+store above it (its parent space's docs), above every one up to the top. LEVEL is the one in
 effect here (CHORUS_LEVEL, else the space's policy.guard). A store whose
 settings cannot be read is a warning naming it, and is left out; so is an
 id that names no repo (chorus lint). A project of chorus 0.25 (a chorus.yml
 with name:) is listed too, deprecated." \
   --opt "--repo id: Only the store that is this wsm repository (anfs-dev/docs)" \
-  --alias ls --table "STORE:store SPACE:space LEVEL:level SOURCE:source REPOS:repos[] :id :source_type :file :source_id :prefix :ids[] :deprecated[] :project?"
+  --alias ls --table "STORE:store SPACE:space LEVEL:level SOURCE:source REPOS:repos[] :id :source_type :file :source_id :prefix :ids[] :deprecated[] :project? :up :above[]"
 cli_cmd "store show" "One docs store: its space, id, level, settings and repos
 
-Each repo by its id, with its clone here and its git common directory, by
-which its worktrees are matched; Reported: the repos its reports also read,
+Above: the stores above it, nearest first (its parent spaces' docs), which a
+reader in it reads too. Each repo by its id, with its clone here and its git
+common directory, by which its worktrees are matched; Reported: the repos its reports also read,
 not governed (report.repos); Unresolved: the ids that name no repo here;
 Planned: the repos to come (planned:); Priorities: what each priority means
 (priorities:); adr: where its decision records are (FORMAT.md 2.6);
@@ -430,7 +457,7 @@ Deprecated: the old project keys it was read from. --repo or --space in
 place of STORE: the store that is that repository." --arg "[store]" \
   --opt "--repo id: The store as a wsm repository (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The wsm space whose one chorus source it is" \
-  --detail "store:Name id space file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
+  --detail "store:Name id space file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source above[store,space,id,source_id,path]:Above repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
 
 Prints one line per finding (nothing when it is not governed, or allowed); --json:
@@ -579,7 +606,10 @@ governs and how:
     governs: [core, anfs-admin/website]   beyond the tree, by id
 
 A code repository is governed by the nearest store up the tree: its space's,
-else its parent space's (the directory above), up to the top. An id is a
+else its parent space's (the directory above), up to the top. Reading goes
+further: a reader in a store reads every store above it too, nearest first
+(chorus list --up, chorus search, chorus show of their ids; store show's
+Above:). An id is a
 source's alias (core) or a wsm repository id (anfs-dev/runtime), resolved
 through anfs src ls and wsm repo list; one that names no repo is a chorus
 lint error and a warning elsewhere. Every worktree of a governed clone is
@@ -854,6 +884,13 @@ cmd_index() {
   _fmt_require_v2
   _idx_cmd
 }
+cmd_search() {
+  _format_lib
+  _index_lib || anfs_fail 69 "CHORUS_INDEX is off: chorus search reads the index"
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/index/search.sh"
+  _sr_cmd "$@"
+}
 cmd_show() { _format_lib; _fmt_cmd_show "$@"; }
 cmd_features() { _format_lib; _fmt_cmd_features "$@"; }
 cmd_units_list() { _format_lib; _fmt_cmd_units_list "$@"; }
@@ -955,7 +992,7 @@ EX_EXISTS=73
 PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
 SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
 # The cache's first line: a cache written by another version of this is rebuilt
-CACHE_HEAD="#chorus projects v3"
+CACHE_HEAD="#chorus projects v4"
 SKIP_DEFAULT=3600 SKIP_MAX=86400
 
 # A project's name: a file name, no dot first
@@ -1041,15 +1078,17 @@ _cache_fresh() {
 # here), P_FLEVEL (the file's), P_LFROM (file, CHORUS_LEVEL), P_STYPE, P_SPATH, P_SCANON,
 # P_SCOMMON, P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined: the ids that resolved),
 # P_PREFIX, P_SID (its source's id), P_IDS (the ids as written, RS), P_UNRES (RS: "<severity> <id>
-# <why>" for each that did not resolve), P_REPORT (report.repos' clones, RS), P_RIDS (their ids).
+# <why>" for each that did not resolve), P_REPORT (report.repos' clones, RS), P_RIDS (their ids),
+# P_STORE (its id), P_SPACE, P_DEP (the old keys it was read from), P_UP (the store above it: its
+# parent space's docs, a wsm repository id; "" at the top: anfs-hw0r8).
 # From the cache, found again first when it is stale (wsm repo list, anfs src ls, a yq per file)
 declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=()
 declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=()
-declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=()
+declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
 _PROJECTS_LOADED=false
 _projects_load() {
   local name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres
-  local report rids store space dep i=0 lines c u
+  local report rids store space dep up i=0 lines c u
   $_PROJECTS_LOADED && return 0
   _PROJECTS_LOADED=true
   local src="$PROJECTS_CACHE"
@@ -1065,13 +1104,13 @@ _projects_load() {
   fi
   local fd
   if [[ -n "$src" ]]; then exec {fd}< "$src"; else exec {fd}<<< "$lines"; fi
-  while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids store space dep; do
+  while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids store space dep up; do
     [[ -n "$name" && "$name" != "#"* ]] || continue
     P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_FLEVEL[i]="$level" P_STYPE[i]="$stype"
     P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
     P_REPOS[i]="$repos" P_RCANON[i]="$rcanon" P_RCOMMON[i]="$rcommon"
     P_PREFIX[i]="$prefix" P_SID[i]="$sid" P_IDS[i]="$ids" P_UNRES[i]="$unres" P_REPORT[i]="$report" P_RIDS[i]="$rids"
-    P_STORE[i]="$store" P_SPACE[i]="$space" P_DEP[i]="$dep"
+    P_STORE[i]="$store" P_SPACE[i]="$space" P_DEP[i]="$dep" P_UP[i]="$up"
     _level_of "$name" "$level"; P_LEVEL[i]="$REPLY" P_LFROM[i]="$LEVEL_FROM"
     i=$(( i + 1 ))
   done
@@ -1088,7 +1127,7 @@ _projects_load() {
         _PROJECTS_LOADED=false
         P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=() P_SCANON=()
         P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_UNRES=() P_REPORT=() P_RIDS=()
-        P_STORE=() P_SPACE=() P_DEP=()
+        P_STORE=() P_SPACE=() P_DEP=() P_UP=()
         _projects_load
         return 0
       fi
@@ -1134,6 +1173,28 @@ _project_index_any() {
     if [[ "${P_NAME[$i]}" == "$1" ]]; then REPLY="$i"; return 0; fi
   done
   return 1
+}
+
+# The stores a reader in store <i> sees, nearest first (anfs-hw0r8, "Information flows
+# vertically"): <i>, then the store above it (P_UP: its parent space's docs), up to the top; into
+# CHAIN (indices). A store above that is not here (not cloned, its settings wrong) ends the walk
+# there, and so does one seen already
+declare -a CHAIN=()
+_store_chain() {
+  local i="$1" j up
+  local -A seen=()
+  CHAIN=()
+  [[ -n "$i" ]] || return 0
+  _projects_load
+  while [[ -n "$i" && -z "${seen[$i]:-}" ]]; do
+    seen[$i]=1
+    CHAIN+=("$i")
+    up="${P_UP[$i]:-}" i=""
+    [[ -n "$up" ]] || break
+    for j in "${!P_NAME[@]}"; do
+      if [[ "${P_SID[$j]}" == "$up" && "${P_STATUS[$j]}" == ok ]]; then i="$j"; break; fi
+    done
+  done
 }
 
 # --- Where a path is ----------------------------------------------------------------------
@@ -1418,6 +1479,13 @@ _brief() {
   esac
   _repos_shown "$i"
   printf -- '- It governs these repos, and every worktree of them: %s.\n' "$REPLY"
+  # the stores above it, read too (anfs-hw0r8): what its parent spaces' docs say holds here
+  _store_chain "$i"
+  if [[ ${#CHAIN[@]} -gt 1 ]]; then
+    local c above=""
+    for c in "${CHAIN[@]:1}"; do above+="${above:+, }${P_NAME[$c]}${P_SPACE[$c]:+ (space ${P_SPACE[$c]})}"; done
+    printf -- '- Above it, and read with it: %s. What they say holds here too: chorus list --up, chorus show <their id>, chorus search <words> (all of them).\n' "$above"
+  fi
   if [[ -n "${P_UNRES[$i]}" ]]; then
     local u out=""
     local -a us
@@ -1492,8 +1560,13 @@ cmd_store_list() {
       [[ -z "${P_UNRES[$i]}" ]] || { local -a us; IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"; unres="${us[*]}"; }
       local proj=false
       [[ "${P_DEP[$i]}" != project ]] || proj=true
+      # the stores above it, nearest first, by label (anfs-hw0r8)
+      local up="" above="" c
+      _store_chain "$i"
+      for c in "${CHAIN[@]:1}"; do above+="${above:+ }${P_NAME[$c]}"; done
+      [[ ${#CHAIN[@]} -lt 2 ]] || up="${P_NAME[${CHAIN[1]}]}"
       anfs_row "${P_NAME[$i]}" "${P_SPACE[$i]:--}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STORE[$i]}" "${P_STYPE[$i]}" "${P_FILE[$i]}" \
-        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_IDS[$i]//$RS/ }" "${P_DEP[$i]}" "$proj"
+        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_IDS[$i]//$RS/ }" "${P_DEP[$i]}" "$proj" "$up" "$above"
     done
   } | anfs_table
 }
@@ -1528,6 +1601,12 @@ cmd_store_show() {
   anfs_field source.id "${P_SID[$i]}"
   anfs_field source.path "${P_SPATH[$i]}"
   anfs_field source.type "${P_STYPE[$i]}"
+  # the stores above it, nearest first: what a reader in it reads too (anfs-hw0r8)
+  local c
+  _store_chain "$i"
+  for c in "${CHAIN[@]:1}"; do
+    anfs_entry above "${P_NAME[$c]}" "space ${P_SPACE[$c]:--}, $(anfs_display "${P_SPATH[$c]}")" "space=${P_SPACE[$c]}" "id=${P_STORE[$c]}" "source_id=${P_SID[$c]}" "path=${P_SPATH[$c]}"
+  done
   # each id that resolved, its clone and its git common directory (how its worktrees are matched)
   local k=0 id rest
   for id in ${ids[@]+"${ids[@]}"}; do

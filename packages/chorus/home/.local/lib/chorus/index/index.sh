@@ -990,24 +990,11 @@ SQL
 # columns and forms, as the files' rows do). 1 when the index cannot be used here (the files are
 # read then)
 _idx_list() {
-  local src base="" q="" sql
-  _idx_usable || return 1
-  if ! _idx_refresh; then
-    anfs_debug "chorus list: the index could not be brought current; reading the files"
-    return 1
-  fi
-  _idx_q "$FMT_SRC/"; src="$REPLY"
-  if [[ -n "${CHORUS_UI_URL:-}" ]]; then
-    base="${CHORUS_UI_URL%/}"
-    [[ -z "${FMT_PI:-}" || "${P_SID[$FMT_PI]:-}" != */* ]] || q="?repo=${P_SID[$FMT_PI]}"
-  fi
-  _idx_q "$base"; base="$REPLY"
-  _idx_q "$q"; q="$REPLY"
-  # no link without a ui address: url empty
-  [[ -n "${CHORUS_UI_URL:-}" ]] || base="NULL"
+  local sql
   if anfs_json_on && [[ -z "${ANFS_TABLE:-}" || "$ANFS_TABLE" == json ]] && ! anfs_list_filtering &&
      [[ -z "${CLI_SORT:-}" && -z "${CLI_COLUMNS:-}" ]]; then
-    sql="$(_idx_list_cte "$src" "$base" "$q")
+    _idx_list_ready || return 1
+    sql="$(_idx_list_cte "$IDX_LSRC" "$IDX_LBASE" "$IDX_LQ")
 SELECT json_object('id', id, 'kind', NULLIF(kind, ''), 'state', NULLIF(state, ''), 'progress', NULLIF(progress, ''),
   'unit', NULLIF(unit, ''), 'title', NULLIF(title, ''), 'path', abs, 'needs', NULLIF(needs, ''),
   'needs_line', NULLIF(needs_line, ''), 'after', json(after_json),
@@ -1019,7 +1006,7 @@ SELECT json_object('id', id, 'kind', NULLIF(kind, ''), 'state', NULLIF(state, ''
   'commits', (SELECT json_group_array(w) FROM (SELECT label || '@' || short AS w FROM cnt WHERE cnt.key = out.id ORDER BY rord, merged DESC, pos, k)),
   'tasks_done', CASE WHEN tasks_done = '' THEN NULL ELSE json(tasks_done) END,
   'tasks_total', CASE WHEN tasks_total = '' THEN NULL ELSE json(tasks_total) END,
-  'url', NULLIF(url, ''))
+  'url', NULLIF(url, ''), 'store', NULLIF($IDX_LSTORE, ''))
 FROM out ORDER BY path;"
     local rows
     if rows=$(_idx_sql -noheader -list <<< "$sql" 2>/dev/null); then
@@ -1028,18 +1015,49 @@ FROM out ORDER BY path;"
     fi
     # a value the JSON cannot hold as the table types it: anfs_table says which
   fi
-  sql="$(_idx_list_cte "$src" "$base" "$q")
+  local out
+  out=$(_idx_rows) || return 1
+  [[ -n "$out" ]] || return 0
+  printf '%s\n' "$out" | anfs_table
+}
+
+# The index brought current for a list read, and the parts of its rows' SQL: IDX_LSRC (the source's
+# directory), IDX_LBASE and IDX_LQ (an item's link: the ui's address, ?repo=), IDX_LSTORE (the
+# store's label), each an SQL literal. 1 when the index cannot be used here
+_idx_list_ready() {
+  local base="" q="" store=""
+  _idx_usable || return 1
+  if ! _idx_refresh; then
+    anfs_debug "chorus list: the index could not be brought current; reading the files"
+    return 1
+  fi
+  _idx_q "$FMT_SRC/"; IDX_LSRC="$REPLY"
+  if [[ -n "${CHORUS_UI_URL:-}" ]]; then
+    base="${CHORUS_UI_URL%/}"
+    [[ -z "${FMT_PI:-}" || "${P_SID[$FMT_PI]:-}" != */* ]] || q="?repo=${P_SID[$FMT_PI]}"
+  fi
+  _idx_q "$base"; IDX_LBASE="$REPLY"
+  _idx_q "$q"; IDX_LQ="$REPLY"
+  # no link without a ui address: url empty
+  [[ -n "${CHORUS_UI_URL:-}" ]] || IDX_LBASE="NULL"
+  [[ -z "${FMT_PI:-}" ]] || store="${P_NAME[$FMT_PI]}"
+  _idx_q "$store"; IDX_LSTORE="$REPLY"
+}
+
+# chorus list's rows from the index (as _fmt_list_rows reads them from the files), on stdout; 1 when
+# the index cannot be used here
+_idx_rows() {
+  local sql
+  _idx_list_ready || return 1
+  sql="$(_idx_list_cte "$IDX_LSRC" "$IDX_LBASE" "$IDX_LQ")
 SELECT id, kind, state, progress, unit, title, abs, needs, needs_line, after,
   (SELECT group_concat(blocker, ' ') FROM (SELECT blocker FROM blk WHERE blk.id = out.id ORDER BY blk.path)),
   aka, created, closed, priority, assignee, tags, repos, m, u,
   (SELECT group_concat(word, ' ') FROM (SELECT word FROM br WHERE br.id = out.id ORDER BY o)),
   (SELECT group_concat(w, ' ') FROM (SELECT label || '@' || short AS w FROM cnt WHERE cnt.key = out.id ORDER BY rord, merged DESC, pos, k)),
-  tasks_done, tasks_total, url
+  tasks_done, tasks_total, url, $IDX_LSTORE
 FROM out ORDER BY path;"
-  local out
-  out=$(_idx_sql -noheader -list -separator "$US" -nullvalue '' <<< "$sql") || return 1
-  [[ -n "$out" ]] || return 0
-  printf '%s\n' "$out" | anfs_table
+  _idx_sql -noheader -list -separator "$US" -nullvalue '' <<< "$sql"
 }
 
 # --- chorus index -----------------------------------------------------------------------------

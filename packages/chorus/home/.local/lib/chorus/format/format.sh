@@ -1169,31 +1169,81 @@ _fmt_commit_words() {
 }
 
 # chorus list [dir]: the items, ID KIND STATE PROGRESS UNIT TITLE; --json every key (the list's
-# --table). Filters, sort and columns are the toolkit's list flags (table.sh)
+# --table). Filters, sort and columns are the toolkit's list flags (table.sh). --up: the stores
+# above it too (anfs-hw0r8: its parent spaces' docs, up to the top), nearest first, each row's
+# store its label; STORE shown after ID
 _fmt_cmd_list() {
-  local id rows=() line progress url
   _fmt_source "${1:-}"
   _fmt_require_v2
+  if [[ "${CLI_OPT[up]:-false}" == true ]]; then _fmt_list_up; return; fi
   # from the source's index when it can be (index/index.sh, anfs-adru2): the same rows
   ! _index_lib || ! _idx_list || return 0
+  local rows
+  rows=$(_fmt_list_rows)
+  [[ -n "$rows" ]] || return 0
+  printf '%s\n' "$rows" | anfs_table
+}
+
+# chorus list --up: the rows of the source's store and of each store above it (_store_chain), read
+# store by store (each from its own index: federated, never copied), one table
+_fmt_list_up() {
+  local k j out rows=""
+  local -a chain=()
+  _store_chain "${FMT_PI:-}"
+  chain=(${CHAIN[@]+"${CHAIN[@]}"})
+  [[ ${#chain[@]} -gt 0 ]] || chain=("")
+  for k in "${!chain[@]}"; do
+    j="${chain[$k]}"
+    if (( k > 0 )); then
+      FMT_SRC="${P_SCANON[$j]}" FMT_PI="$j"
+      [[ -d "$FMT_SRC/items" ]] || continue
+    fi
+    if ! { _index_lib && out=$(_idx_rows); }; then out=$(_fmt_list_rows); fi
+    [[ -z "$out" ]] || rows+="$out"$'\n'
+  done
+  [[ -n "$rows" ]] || return 0
+  if [[ -z "${CLI_COLUMNS:-}" ]] && ! anfs_json_on && [[ "${ANFS_TABLE:-}" != json ]]; then
+    CLI_COLUMNS="id,store,kind,state,progress,unit,title"
+  fi
+  printf '%s' "$rows" | anfs_table
+}
+
+# The list's rows read from the files (CHORUS_INDEX=off, or no index here), one anfs_row each
+_fmt_list_rows() {
+  local id progress url store=""
+  [[ -z "${FMT_PI:-}" ]] || store="${P_NAME[$FMT_PI]}"
   _fmt_load
   _fmt_progress
   _fmt_bodies
   _fmt_blocks
-  for id in "${ITEMS[@]}"; do
+  for id in ${ITEMS[@]+"${ITEMS[@]}"}; do
     _fmt_progress_of "$id"; progress="$REPLY"
     [[ "$progress" != - ]] || progress=""
     _fmt_url item "$id"; url="$REPLY"
     _fmt_commit_words "$id"
-    line="$(anfs_row "$id" "${I_KIND[$id]}" "${I_STATE[$id]}" "$progress" "${I_UNIT[$id]}" "${I_TITLE[$id]}" \
+    anfs_row "$id" "${I_KIND[$id]}" "${I_STATE[$id]}" "$progress" "${I_UNIT[$id]}" "${I_TITLE[$id]}" \
       "$FMT_SRC/${I_FILE[$id]}" "${I_NEEDS[$id]}" "${B_NEEDS[$id]:-}" "${I_AFTER[$id]}" "${BLOCKS[$id]:-}" \
       "${I_AKA[$id]}" "${I_CREATED[$id]}" "${I_CLOSED[$id]}" "${I_PRIORITY[$id]}" "${I_ASSIGNEE[$id]}" \
       "${I_TAGS[$id]}" "${I_REPOS[$id]}" "${PG_MERGED[$id]:-0}" "${PG_OPEN[$id]:-0}" "${PG_BRANCH[$id]:-}" \
-      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}" "$url")"
-    rows+=("$line")
+      "$REPLY" "${B_DONE[$id]:-}" "${B_TOTAL[$id]:-}" "$url" "$store"
   done
-  [[ ${#rows[@]} -gt 0 ]] || return 0
-  printf '%s\n' "${rows[@]}" | anfs_table
+}
+
+# Whether chorus show looks for <ref> up the tree (anfs-hw0r8), CHAIN its stores then: with --up
+# (<up> true) any ref; else an item's id whose prefix is a store's above, not the source's own
+_fmt_up_wanted() {
+  local ref="$1" up="$2" c
+  CHAIN=()
+  [[ -n "${FMT_PI:-}" ]] || return 1
+  if [[ "$up" != true ]]; then
+    [[ "$ref" =~ $FMT_ID_RE && "${ref%-*}" != "${P_PREFIX[$FMT_PI]:-${P_NAME[$FMT_PI]}}" ]] || return 1
+  fi
+  _store_chain "$FMT_PI"
+  [[ ${#CHAIN[@]} -gt 1 ]] || return 1
+  if [[ "$up" != true ]]; then
+    for c in "${CHAIN[@]:1}"; do [[ "${ref%-*}" != "${P_PREFIX[$c]:-${P_NAME[$c]}}" ]] || return 0; done
+    return 1
+  fi
 }
 
 # An item's body (below its front matter) into REPLY
@@ -1237,20 +1287,35 @@ _fmt_cmd_show() {
   local -a keys items
   _fmt_source "${CLI_OPT[source]:-}"
   _fmt_require_v2
-  _fmt_load
-  # a document's path (FORMAT.md 2.9): an item's attachment is shown as the document it is
-  if [[ "$ref" == */* || "$ref" == *.md ]]; then
-    _doc_ready
-    if _doc_find "$ref"; then
-      local dp="$REPLY"
-      _fmt_url doc "$dp"
-      if [[ "${CLI_OPT[url]:-false}" == true ]]; then _fmt_url_only "$REPLY"; return 0; fi
-      _doc_show "$dp" "$REPLY"
-      return 0
+  # the store it is read from, then (anfs-hw0r8) each store above it: an item whose id has an
+  # ancestor store's prefix is that store's, and --up looks for any ref up the tree, nearest first
+  local -a chain=()
+  local k up="${CLI_OPT[up]:-false}" src0="$FMT_SRC"
+  if _fmt_up_wanted "$ref" "$up"; then chain=(${CHAIN[@]+"${CHAIN[@]:1}"}); fi
+  for (( k = -1; k < ${#chain[@]}; k++ )); do
+    if (( k >= 0 )); then
+      local j="${chain[$k]}"
+      [[ "$up" == true || "${ref%-*}" == "${P_PREFIX[$j]:-${P_NAME[$j]}}" ]] || continue
+      FMT_SRC="${P_SCANON[$j]}" FMT_PI="$j"
+      [[ -d "$FMT_SRC/items" ]] || continue
     fi
-  fi
-  if ! _fmt_find "$ref"; then
-    fail "$EX_NOTFOUND" "$ref: no item, unit or document of $(anfs_display "$FMT_SRC") has that id, old name or path"
+    _fmt_load
+    # a document's path (FORMAT.md 2.9): an item's attachment is shown as the document it is
+    if [[ "$ref" == */* || "$ref" == *.md ]]; then
+      _doc_ready
+      if _doc_find "$ref"; then
+        local dp="$REPLY"
+        _fmt_url doc "$dp"
+        if [[ "${CLI_OPT[url]:-false}" == true ]]; then _fmt_url_only "$REPLY"; return 0; fi
+        _doc_show "$dp" "$REPLY"
+        return 0
+      fi
+    fi
+    ! _fmt_find "$ref" || break
+    REPLY=""
+  done
+  if [[ -z "$REPLY" ]]; then
+    fail "$EX_NOTFOUND" "$ref: no item, unit or document of $(anfs_display "$src0")$( [[ ${#chain[@]} -eq 0 ]] || echo " or a store above it") has that id, old name or path"
   fi
   id="$REPLY"
   # its page in the ui: a catalog's row is on its unit's
