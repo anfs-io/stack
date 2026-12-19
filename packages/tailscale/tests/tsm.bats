@@ -441,6 +441,90 @@ JSON
   [ "$output" = "[]" ]
 }
 
+# --- serve apply: what this host declares it serves ---------------------------
+
+# A tailscale that answers status, `serve status --json` from serve.json, and records `serve --bg`
+# (failing it when STUB_SERVE_FAIL is set)
+stub_apply() {
+  cat > "$TMP/bin/tailscale" <<EOF2
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/argv.log"
+case "\$1 \$2" in
+  "serve status") cat "$TMP/serve.json" ;;
+  "serve --bg") [ -z "\${STUB_SERVE_FAIL:-}" ] || { echo "serve: refused" >&2; exit 1; } ;;
+  "status "*|"status") echo "100.1.2.3 box" ;;
+  *) exit 1 ;;
+esac
+EOF2
+  chmod +x "$TMP/bin/tailscale"
+  cat > "$TMP/serve.json" <<'JSON'
+{"Web":{"box.tail.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9292"}}},
+        "box.tail.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:19292"}}}}}
+JSON
+  cat > "$XDG_CONFIG_HOME/tailscale/serve.yml" <<'YAML'
+443:
+  /: http://127.0.0.1:9292
+  /grafana: http://127.0.0.1:8080/grafana
+YAML
+  : > "$TMP/argv.log"
+}
+
+@test "serve apply: sets what is declared and not served, leaves what matches and what is not declared" {
+  stub_apply
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^serve --bg' "$TMP/argv.log")" = 1 ]
+  grep -qx 'serve --bg --https=443 --set-path=/grafana http://127.0.0.1:8080/grafana' "$TMP/argv.log"
+  [[ "$output" == *":443/ "*"ok"*"http://127.0.0.1:9292"* ]]
+  [[ "$output" == *":443/grafana"*"set"*"http://127.0.0.1:8080/grafana"* ]]
+  [[ "$output" == *":8443/"*"kept"*"not in"*"left as is"* ]]
+}
+
+@test "serve apply: a changed target is set again; -n only says what it would run" {
+  stub_apply
+  printf '443:\n  /: http://127.0.0.1:9393\n' > "$XDG_CONFIG_HOME/tailscale/serve.yml"
+  run "$TSM" serve apply -n </dev/null
+  [ "$status" -eq 0 ]
+  ! grep -q '^serve --bg' "$TMP/argv.log"
+  [[ "$output" == *"would run: tailscale serve --bg --https=443 --set-path=/ http://127.0.0.1:9393"* ]]
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  grep -qx 'serve --bg --https=443 --set-path=/ http://127.0.0.1:9393' "$TMP/argv.log"
+  [[ "$output" == *"(was http://127.0.0.1:9292)"* ]]
+}
+
+@test "serve apply: a target off this host, a bad port or path refuses the whole file" {
+  stub_apply
+  printf '443:\n  /a: http://10.0.0.5:80\n  b: http://127.0.0.1:1\n  /c: http://127.0.0.1:2\nhttps:\n  /: http://127.0.0.1:3\n' \
+    > "$XDG_CONFIG_HOME/tailscale/serve.yml"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -ne 0 ]
+  ! grep -q '^serve --bg' "$TMP/argv.log"
+  [[ "$output" == *"10.0.0.5"* && "$output" == *"path b"* && "$output" == *"port https"* ]]
+}
+
+@test "serve apply: nothing declared is nothing done; a failed serve fails the run" {
+  stub_apply
+  rm "$XDG_CONFIG_HOME/tailscale/serve.yml"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nothing declared"* ]]
+  [ ! -s "$TMP/argv.log" ]
+  stub_apply
+  STUB_SERVE_FAIL=1 run "$TSM" serve apply </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *":443/grafana"*"failed"* ]]
+}
+
+@test "serve apply: a declared port on funnel is warned about, never turned on" {
+  stub_apply
+  printf '{"Web":{"box.tail.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9292"}}}},"AllowFunnel":{"box.tail.ts.net:443":true}}\n' > "$TMP/serve.json"
+  run "$TSM" serve apply </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *":443 is on funnel"* ]]
+  ! grep -q funnel "$TMP/argv.log"
+}
+
 @test "serve list is the only tsm verb the toolkit API may run (package.yml meta.rpc)" {
   [ "$(yq -r '.meta.rpc.tool' "$PKG/package.yml")" = tsm ]
   [ "$(yq -r '.meta.rpc.read | join(",")' "$PKG/package.yml")" = "serve list" ]

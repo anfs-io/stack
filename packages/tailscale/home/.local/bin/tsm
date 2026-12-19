@@ -49,6 +49,8 @@ anfs_tool_paths tsm
 TSM_TAILSCALE_HOME="${TSM_TAILSCALE_HOME:-$XDG_CONFIG_HOME/tailscale}"
 TSM_CONFIG="${TSM_CONFIG:-$TSM_TAILSCALE_HOME/config.yml}"
 TSM_CACHE="${TSM_CACHE:-$TSM_CACHE_HOME}"
+# What this host serves on the tailnet (tsm serve apply): this host's own, never the user repo's
+TSM_SERVE="${TSM_SERVE:-$TSM_TAILSCALE_HOME/serve.yml}"
 
 # What the libraries read; cli_before_command fills them from the command's options
 DRY_RUN=false
@@ -72,6 +74,8 @@ cli_group serve "What this host serves on the tailnet (tailscale serve)"
 cli_cmd "serve list" "Each URL this host serves on the tailnet and the local target it reaches" \
   --alias ls \
   --table "URL:url TARGET:target FUNNEL:funnel? :port# :host :path :kind :online?"
+cli_cmd "serve apply" "Serve what ~/.config/tailscale/serve.yml declares (tailnet only; adds and changes, never removes)" \
+  --opt "-n --dry-run: Print what would run; touch nothing"
 cli_cmd prereqs "The manual tailnet setup, plus what can be checked from here"
 cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode" \
   --detail "config cache tailscale version daemon key_handoff key_handoff_forced?:- fnox fnox_config:- prereq_ack:Prereq_ack"
@@ -103,6 +107,7 @@ topic_environment() {
   TSM_TAILSCALE_HOME  tailscale's config directory (default ~/.config/tailscale)
   TSM_CONFIG          Config file (default $TSM_TAILSCALE_HOME/config.yml)
   TSM_CACHE           Cache dir (default ~/.cache/tsm)
+  TSM_SERVE           What this host serves (default $TSM_TAILSCALE_HOME/serve.yml)
   TAILSCALE_BIN       Path to the tailscale CLI
 
 The settings (TSM_AUTHKEY_MODE, TSM_AUTOJOIN) are ~/.config/tsm/tsm.env's: tsm
@@ -286,7 +291,7 @@ cmd_serve_list() {
     dns="${dns%.}"
   fi
   ANFS_TABLE_EMPTY="nothing served on the tailnet" \
-  ANFS_TABLE_EMPTY_NEXT="tailscale serve --bg <port>  (tailnet only; never funnel)" \
+  ANFS_TABLE_EMPTY_NEXT="declare it in ~/.config/tailscale/serve.yml, then: tsm serve apply" \
     _serve_rows "$serve" "$dns" "$online" | anfs_table
 }
 
@@ -329,6 +334,95 @@ _serve_rows() {
     fi
     anfs_row "$url" "$target" "$funnel" "$port" "$host" "${path:-}" "$kind" "$online"
   done
+}
+
+# Serve what $TSM_SERVE declares: an HTTPS port, a path on it, the local target (README.md,
+# "Declaring what this host serves"). A declared entry missing or different from what is served is
+# set with `tailscale serve --bg`; one that matches is left alone; a served entry the file does not
+# declare is reported and left as is (another tool's, or a person's). Tailnet only: tsm never
+# runs funnel, and warns about a declared port that is on it. A target is on this host (127.0.0.1,
+# localhost or [::1]): serve's identity headers are worth something only to a target nothing else
+# reaches.
+cmd_serve_apply() {
+  local file="$TSM_SERVE" live="" port path target cur n_ok=0 n_set=0 bad=0 hp
+  local -a decl=()
+  if [[ ! -f "$file" ]]; then
+    anfs_info "nothing declared: no $(anfs_display "$file")"
+    return 0
+  fi
+  local rows
+  # shellcheck disable=SC2016 # yq's variables
+  rows=$(yq -r 'to_entries | .[] | (.key | tostring) as $p | (.value // {}) | to_entries | .[] |
+    [$p, (.key | tostring), (.value | tostring)] | @tsv' "$file" 2>/dev/null) ||
+    die "%s is not a map of HTTPS port -> path -> target" "$file"
+  while IFS=$'\t' read -r port path target; do
+    [[ -n "$port" ]] || continue
+    if ! [[ "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
+      warn "%s: port %s is not a port number" "$file" "$port"; bad=1; continue
+    fi
+    if [[ "$path" != /* || "$path" == *" "* ]]; then
+      warn "%s: %s: path %s does not start with /" "$file" "$port" "$path"; bad=1; continue
+    fi
+    if ! [[ "$target" =~ ^https?://(127\.0\.0\.1|localhost|\[::1\]):[0-9]+(/[^[:space:]]*)?$ ]]; then
+      warn "%s: %s%s: target %s is not http(s)://127.0.0.1:<port>[/path]" "$file" "$port" "$path" "$target"
+      bad=1; continue
+    fi
+    decl+=("$port"$'\t'"$path"$'\t'"$target")
+  done <<< "$rows"
+  (( bad == 0 )) || die "%s has entries tsm cannot serve (above): nothing changed" "$file"
+  need_daemon
+  live="$("$TAILSCALE_BIN" serve status --json 2>/dev/null || true)"
+  [[ -n "$live" ]] || live='{}'
+  local entry
+  for entry in ${decl[@]+"${decl[@]}"}; do
+    IFS=$'\t' read -r port path target <<< "$entry"
+    # shellcheck disable=SC2016
+    cur=$(P=":$port" H="$path" yq -p json -r '(.Web // {}) | to_entries | .[] |
+      select(.key | test(strenv(P) + "$")) | (.value.Handlers // {})[strenv(H)].Proxy // ""' <<< "$live" 2>/dev/null |
+      head -1) || cur=""
+    # shellcheck disable=SC2016
+    if [[ "$(P=":$port" yq -p json -r '(.AllowFunnel // {}) | to_entries | .[] |
+         select(.key | test(strenv(P) + "$")) | .value' <<< "$live" 2>/dev/null | head -1)" == true ]]; then
+      warn ":%s is on funnel (the public internet); tsm never turns it on: tailscale funnel %s off" "$port" "$port"
+    fi
+    if [[ "$cur" == "$target" ]]; then
+      anfs_item ":$port$path" ok "$target"
+      n_ok=$((n_ok + 1))
+      continue
+    fi
+    if [[ "$DRY_RUN" == true ]]; then
+      anfs_item ":$port$path" pending "would run: tailscale serve --bg --https=$port --set-path=$path $target"
+      continue
+    fi
+    if anfs_run "serve :$port$path" ts_privileged serve --bg --https="$port" --set-path="$path" "$target"; then
+      anfs_item ":$port$path" set "$target${cur:+ (was $cur)}"
+      n_set=$((n_set + 1))
+    else
+      anfs_item ":$port$path" failed "tailscale serve --bg --https=$port --set-path=$path $target"
+      bad=1
+    fi
+  done
+  # Served, not declared: someone else's; reported, never removed
+  # shellcheck disable=SC2016
+  while IFS=$'\t' read -r hp path target; do
+    [[ -n "$hp" ]] || continue
+    port="${hp##*:}"
+    _serve_declared "$port" "$path" ${decl[@]+"${decl[@]}"} && continue
+    anfs_item ":$port$path" kept "$target: served, not in $(anfs_display "$file"); left as is"
+  done < <(yq -p json -r '(.Web // {}) | to_entries | .[] | .key as $hp | (.value.Handlers // {}) |
+    to_entries | .[] | [$hp, .key, (.value.Proxy // .value.Path // .value.Text // "")] | @tsv' <<< "$live" 2>/dev/null || true)
+  [[ "$DRY_RUN" == true ]] || anfs_summary "Served $((n_ok + n_set)) declared ($n_set set)"
+  return "$bad"
+}
+
+# True when port $1, path $2 is one of the declared entries that follow (port<TAB>path<TAB>target)
+_serve_declared() {
+  local port="$1" path="$2" e
+  shift 2
+  for e in "$@"; do
+    [[ "${e%$'\t'*}" != "$port"$'\t'"$path" ]] || return 0
+  done
+  return 1
 }
 
 # Already joined? `tailscale status --json` reports BackendState: Running, Stopped,

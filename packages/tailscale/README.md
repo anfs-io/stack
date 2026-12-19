@@ -121,7 +121,44 @@ https://roberts-macbook-pro.beardie-kardashev.ts.net/  http://127.0.0.1:9292   f
 
 It is a read in the toolkit API (`meta.rpc` in package.yml): anfs-ui finds its own address there,
 the row whose `port` is the one it listens on, and shows it with a QR code to open it on a phone.
-To serve the ui (tailnet only; never `funnel`): `tailscale serve --bg 9292`.
+
+### Declaring what this host serves
+
+What a host serves is declared in `~/.config/tailscale/serve.yml` (`TSM_SERVE`) and applied by
+`tsm serve apply`, never by a hand-run `tailscale serve`. The file is the host's own: not the user
+repo's `config.yml`, which every host shares, because what one host serves is not another's.
+
+```yaml
+# HTTPS port -> path -> the local target (127.0.0.1, localhost or [::1] only)
+443:
+  /: http://127.0.0.1:9292                    # the anfs ui
+  /grafana: http://127.0.0.1:8080/grafana     # telemetry's Grafana (its README, "On the tailnet")
+8443:
+  /: http://127.0.0.1:19292                   # a VM's ui
+```
+
+```console
+$ tsm serve apply -n          # what it would run
+$ tsm serve apply
+  :443/         ok         http://127.0.0.1:9292
+  :443/grafana  set        http://127.0.0.1:8080/grafana
+  :8443/        ok         http://127.0.0.1:19292
+```
+
+- A declared entry not served, or served with another target, is set with
+  `tailscale serve --bg --https=<port> --set-path=<path> <target>`; one that matches is left alone.
+- A served entry the file does not declare is reported (`kept`) and left as it is: apply adds and
+  changes, never removes. Undo one by hand-removing it from the file and
+  `tailscale serve --https=<port> --set-path=<path> off`.
+- Tailnet only: tsm never runs `funnel`, and warns when a declared port is on it.
+- Targets are on this host. Serve adds the tailnet identity (`Tailscale-User-Login`, `-Name`,
+  `-Profile-Pic`) for a user's device and replaces a copy the client sent, so an app behind it
+  may sign people in by that header; only an app that nothing but this host reaches can trust it.
+- A bad entry (a port, a path not starting with `/`, a target off this host) refuses the whole
+  file: nothing changes.
+- `ppm install stack/tailscale` runs it when the file exists.
+- The first serve on a tailnet needs Serve enabled once in the admin console: `tailscale serve`
+  prints the link and waits.
 
 ## Configuration
 
