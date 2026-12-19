@@ -2,11 +2,18 @@
 """Ask Grafana, through its HTTP API, whether the shipped dashboards are there and their panels
 return data. For a host with no browser (a site host). The standard library only.
 
-  dashboards/check [--url URL] [--user USER] [--since 1h] [--strict] [--quiet]
+  dashboards/check [--url URL | --socket PATH] [--user USER | --token-file FILE] [--since 1h]
+                   [--strict] [--quiet]
 
   --url     Grafana (default $GRAFANA_URL, else http://127.0.0.1:8080)
+  --socket  Grafana on its unix socket instead (GRAFANA_SOCKET=true; default $GRAFANA_SOCKET_PATH):
+            open to root and the account's containers alone, so run it as root or under
+            `podman unshare`
   --user    its admin (default $GRAFANA_USER, else admin); the password from $GRAFANA_PASSWORD
-            (unset: anonymous)
+            (unset: anonymous). Password login is off behind serve (GRAFANA_AUTH_PROXY=true):
+  --token-file  a file holding a service-account token of Grafana's (default $GRAFANA_TOKEN_FILE;
+            cim keeps one for a site's socket, kinds/pcm-telemetry): sent as a bearer token, read
+            from the file, never from a command line, never printed
   --since   the time range asked (default 1h)
   --strict  exit 1 when a panel returns no data, not only when one fails
   --quiet   print only the dashboards' totals and what is wrong
@@ -25,9 +32,11 @@ Exit 0 when every dashboard is there and no query failed (and, with --strict, no
 import argparse
 import base64
 import glob
+import http.client
 import json
 import os
 import re
+import socket
 import sys
 import urllib.error
 import urllib.parse
@@ -39,14 +48,32 @@ BUILTIN = {"__interval": "1m", "__rate_interval": "2m", "__range": "1h", "__auto
            "__range_s": "3600", "__range_ms": "3600000"}
 
 
+class UnixConnection(http.client.HTTPConnection):
+    """HTTP over a unix socket (Grafana's, GRAFANA_SOCKET): Host localhost, as serve sends"""
+
+    def __init__(self, path, timeout=60):
+        super().__init__("localhost", timeout=timeout)
+        self.socket_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
 class Grafana:
-    def __init__(self, url, user, password):
+    def __init__(self, url, user, password, sock=None, token=None):
         self.url = url.rstrip("/")
+        self.sock = sock
         self.auth = None
-        if password:
+        if token:
+            self.auth = "Bearer " + token
+        elif password:
             self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
 
     def call(self, path, body=None):
+        if self.sock:
+            return self.call_unix(path, body)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.url + path, data=data, method="POST" if data else "GET")
         req.add_header("Accept", "application/json")
@@ -62,6 +89,25 @@ class Grafana:
                 return e.code, json.loads(e.read() or b"null")
             except ValueError:
                 return e.code, None
+
+    def call_unix(self, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Accept": "application/json"}
+        if data:
+            headers["Content-Type"] = "application/json"
+        if self.auth:
+            headers["Authorization"] = self.auth
+        c = UnixConnection(self.sock)
+        try:
+            c.request("POST" if data else "GET", path, body=data, headers=headers)
+            r = c.getresponse()
+            raw = r.read()
+            try:
+                return r.status, json.loads(raw or b"null")
+            except ValueError:
+                return r.status, None
+        finally:
+            c.close()
 
 
 def shipped():
@@ -194,25 +240,40 @@ def run_panel(g, p, values, since):
 def main():
     ap = argparse.ArgumentParser(description="Do the shipped dashboards' panels return data (Grafana's API)?")
     ap.add_argument("--url", default=os.environ.get("GRAFANA_URL", "http://127.0.0.1:8080"))
+    ap.add_argument("--socket", default=os.environ.get("GRAFANA_SOCKET_PATH", ""))
     ap.add_argument("--user", default=os.environ.get("GRAFANA_USER", "admin"))
+    ap.add_argument("--token-file", default=os.environ.get("GRAFANA_TOKEN_FILE", ""))
     ap.add_argument("--since", default="1h")
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
-    g = Grafana(a.url, a.user, os.environ.get("GRAFANA_PASSWORD", ""))
+    token = None
+    if a.token_file:
+        try:
+            with open(a.token_file) as fh:
+                token = fh.read().strip()
+        except OSError as e:
+            print(f"the token file {a.token_file}: {e.strerror}", file=sys.stderr)
+            return 2
+        if not token:
+            print(f"the token file {a.token_file} is empty", file=sys.stderr)
+            return 2
+    where = f"its socket {a.socket}" if a.socket else a.url
+    g = Grafana(a.url, a.user, os.environ.get("GRAFANA_PASSWORD", ""), sock=a.socket or None, token=token)
     try:
         st, health = g.call("/api/health")
     except (urllib.error.URLError, OSError) as e:
-        print(f"Grafana does not answer at {a.url}: {e}", file=sys.stderr)
+        print(f"Grafana does not answer at {where}: {e}", file=sys.stderr)
         return 2
     if st != 200:
-        print(f"Grafana at {a.url}: /api/health {st}", file=sys.stderr)
+        print(f"Grafana at {where}: /api/health {st}", file=sys.stderr)
         return 2
+    who = "the token (--token-file)" if token else "the password (GRAFANA_PASSWORD)"
     bad = 0
     for uid, title in shipped():
         st, d = g.call(f"/api/dashboards/uid/{uid}")
         if st != 200:
-            print(f"MISSING {title} (uid {uid}): HTTP {st}{' (the password: GRAFANA_PASSWORD)' if st == 401 else ''}")
+            print(f"MISSING {title} (uid {uid}): HTTP {st}{f' ({who})' if st == 401 else ''}")
             bad = 1
             continue
         meta, dash = d.get("meta", {}), d.get("dashboard", {})

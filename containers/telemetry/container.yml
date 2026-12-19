@@ -1,4 +1,4 @@
-version: 0.8.0
+version: 0.8.1
 description: Traces, metrics and logs (otel-collector, tempo, victoriametrics, victorialogs, grafana)
 upstream: docker.io/grafana/tempo, docker.io/otel/opentelemetry-collector-contrib, docker.io/victoriametrics/victoria-metrics, docker.io/victoriametrics/victoria-logs, docker.io/grafana/grafana
 # Each image's own: Tempo and Grafana AGPL-3.0 (run unmodified); VictoriaMetrics, VictoriaLogs,

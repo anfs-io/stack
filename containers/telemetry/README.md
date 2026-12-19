@@ -362,6 +362,18 @@ dashboard is there (provisioned, in its folder) and runs every panel's queries t
 GRAFANA_PASSWORD=... "$(pcm path telemetry)/dashboards/check" --url http://10.40.0.1:8080 --quiet
 ```
 
+With `GRAFANA_SOCKET=true` there is no port and no password login (auth.proxy): `--socket` takes
+the socket, `--token-file` a file holding a service-account token (a bearer token, read from the
+file, never printed). The socket opens to root and to the account's own user namespace, so it
+runs under `podman unshare` (or sudo). On a cim site, cim keeps the token
+(`kinds/pcm-telemetry`'s README, "Grafana on its socket"):
+
+```sh
+podman unshare python3 "$(pcm path telemetry)/dashboards/check" --quiet \
+  --socket ~/.local/share/pcm/volumes/telemetry/grafana-run/grafana.sock \
+  --token-file ~/.local/state/cim/sites/<site>/secrets/services/telemetry/grafana-token
+```
+
 `FAIL` is a query Grafana or a store refused (exit 1); `empty` is no data in the range
 (`--since`, default 1h): a source not sending yet, or a name the source does not use (exit 1
 with `--strict`). Its tests and the static checks: `bats containers/telemetry/tests </dev/null`.

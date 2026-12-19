@@ -108,3 +108,50 @@ print(json.dumps(m.fix(json.load(open(sys.argv[2]))), sort_keys=True))' "$DEF/da
   [ "$status" -eq 2 ]
   [[ "$output" == *"Grafana does not answer at http://127.0.0.1:9"* ]]
 }
+
+# A Grafana on a unix socket (GRAFANA_SOCKET=true) that takes a bearer token alone, for
+# dashboards/check --socket --token-file: every shipped dashboard there, provisioned, no panels
+@test "dashboards/check: over Grafana's socket with a token from a file, never printed" {
+  local d sock pid i
+  d="$(mktemp -d /tmp/tel-check.XXXXXX)"
+  sock="$d/grafana.sock"
+  printf 'glsa_test_token_0123456789\n' > "$d/token"
+  python3 -I - "$sock" "$DEF/dashboards" <<'PY' &
+import glob, json, os, socketserver, sys
+from http.server import BaseHTTPRequestHandler
+uids = {json.load(open(f))["uid"]: json.load(open(f))["title"] for f in glob.glob(os.path.join(sys.argv[2], "*", "*.json"))}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path == "/api/health":
+            code, body = 200, {"database": "ok"}
+        elif self.headers.get("Authorization") != "Bearer glsa_test_token_0123456789" or self.headers.get("Host") != "localhost":
+            code, body = 401, {"message": "Unauthorized"}
+        elif self.path.startswith("/api/dashboards/uid/"):
+            uid = self.path.rsplit("/", 1)[1]
+            code, body = 200, {"meta": {"folderTitle": "Site", "provisioned": True}, "dashboard": {"uid": uid, "title": uids.get(uid, uid), "panels": []}}
+        else:
+            code, body = 404, {}
+        b = json.dumps(body).encode()
+        self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+class S(socketserver.UnixStreamServer):
+    def get_request(self):
+        r, _ = super().get_request(); return r, ("local", 0)
+S(sys.argv[1], H).serve_forever()
+PY
+  pid=$!
+  for i in $(seq 50); do [ -S "$sock" ] && break; sleep 0.1; done
+  run python3 -I "$DEF/dashboards/check" --socket "$sock" --token-file "$d/token" --quiet
+  local st="$status" out="$output"
+  # no token: 401, said, the token's file named
+  run python3 -I "$DEF/dashboards/check" --socket "$sock" --quiet
+  local st2="$status" out2="$output"
+  run python3 -I "$DEF/dashboards/check" --socket "$sock" --token-file "$d/none"
+  local st3="$status" out3="$output"
+  kill "$pid" 2>/dev/null; rm -rf "$d"
+  [ "$st" -eq 0 ] || { echo "$out"; false; }
+  [[ "$out" == *"== Site overview (folder Site, provisioned): 0 with data, 0 empty, 0 failed"* ]]
+  [[ "$out" != *glsa_test_token* ]]
+  [ "$st2" -eq 1 ] && [[ "$out2" == *"MISSING"*"HTTP 401 (the password (GRAFANA_PASSWORD))"* ]]
+  [ "$st3" -eq 2 ] && [[ "$out3" == *"the token file $d/none: No such file or directory"* ]]
+}
