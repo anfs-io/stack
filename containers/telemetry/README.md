@@ -115,6 +115,78 @@ them. node2's run measures it (`podman stats`); raise it there if it is short.
 admins, and only from this machine (`TELEMETRY_LISTEN=127.0.0.1`). Sign in as
 `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (`.env.schema`, insecure dev default) to edit
 dashboards. A site turns anonymous access off and sets a real password.
+A host that serves Grafana on its tailnet signs people in by their tailnet identity instead
+("On the tailnet", below).
+
+## On the tailnet
+
+Grafana can be served at `/grafana` beside the anfs ui on the host's tailnet name
+(`https://<host>.<tailnet>.ts.net/grafana/`), signed in by the tailnet identity: no password, no
+anonymous access. Everything is off by default; a host turns it on in its `local.env`:
+
+```sh
+# ~/.config/pcm/containers/telemetry/local.env
+GRAFANA_ANONYMOUS=false
+GRAFANA_ROOT_URL=https://<host>.<tailnet>.ts.net/grafana/
+GRAFANA_SERVE_FROM_SUB_PATH=true
+GRAFANA_AUTH_PROXY=true
+ANFS_UI_OPERATORS=you@example.com       # tailnet logins, comma-separated: Grafana Admins
+```
+
+and declares the serve entry in `~/.config/tailscale/serve.yml` (stack/tailscale's README,
+"Declaring what this host serves"), then `pcm up telemetry` and `tsm serve apply`:
+
+```yaml
+443:
+  /grafana: http://127.0.0.1:8080/grafana   # GRAFANA_PORT; the path is kept (serve from sub path)
+```
+
+core's docs/guides/grafana-on-the-tailnet.md is the walk-through. What it does:
+
+- `GRAFANA_AUTH_PROXY=true`: auth.proxy on the header `GRAFANA_AUTH_PROXY_HEADER`
+  (`Tailscale-User-Login`, which serve sets for a user's device), `auto_sign_up`, the user's
+  login as the Grafana login. Everyone signs up as a Viewer.
+- `grafana-start` (the entrypoint in front of the image's `/run.sh`; with the proxy off it only
+  runs `/run.sh`) turns password login off (no login form, no basic auth: the admin password is
+  no way in), checks CSRF on every request (`csrf_always_check`, trusting the root URL's host),
+  and once Grafana answers makes each `ANFS_UI_OPERATORS` login a user, an Admin of the main org
+  and a server admin, through the API on 127.0.0.1 inside the container.
+- `ANFS_UI_OPERATORS` is the ui's operators list (anfs-3u87v), under the same name: set the same
+  value in the ui's `local.env`. Grafana's database is not kept: each recreate applies the list
+  to a fresh one, so a login taken off the list is no longer an Admin after the next `pcm up`.
+- `GRAFANA_AUTH_PROXY_WHITELIST` (`127.0.0.1,self`): where the header is believed from. Rootless
+  podman's port forwarder connects from inside the container's network namespace, so a request
+  on the published port comes from the container's own address; `self` is that address,
+  filled in at every start. A request from another container is refused.
+
+### Who can sign in as whom (checked 2026-12-19 on a Mac, podman machine)
+
+| Request | Result |
+|---|---|
+| Through serve, from a tailnet user's device | Signed in as that user's login |
+| Through serve with a forged `Tailscale-User-Login` | Serve replaces it: still the real user |
+| Through serve, another site's page posting (`Origin` not the host) | `403 origin not allowed` |
+| `127.0.0.1:8080` with no header | `401` (anonymous off, no login form) |
+| `127.0.0.1:8080` with admin's password (basic auth or `/login`) | `401` / `400`: password login is off |
+| The tailnet or LAN address, port 8080 | No answer: published on 127.0.0.1 only |
+| Another container on telemetry's network, `grafana:3000` with the header | `401 auth-proxy.invalid-ip` |
+| A process on this host, `127.0.0.1:8080` with a forged header | **Signed in as that login** |
+| Any container on this host, `host.containers.internal:8080` with a forged header | **Signed in as that login** |
+
+The last two are the limit of a header on loopback: the port forwarder presents every request on
+the published port the same way, serve's or not, so nothing in Grafana tells them apart. A process
+of the host's user already holds more than Grafana gives; a container reaching the host's
+loopback through podman machine's `host.containers.internal` is the open gap (anfs-sakp8). Check
+it again after a change:
+
+```sh
+U=https://<host>.<tailnet>.ts.net/grafana
+curl -s $U/api/user                                                   # you
+curl -s -H 'Tailscale-User-Login: admin' $U/api/user                  # still you
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/grafana/api/user        # 401
+podman run --rm --network telemetry_default --entrypoint curl docker.io/grafana/grafana:11.6.16 \
+  -s -H 'Tailscale-User-Login: x@y.z' http://grafana:3000/grafana/api/user            # 401 invalid-ip
+```
 
 ## A site
 
@@ -287,6 +359,7 @@ and the syslog listener.
 | `grafana-dashboards.yaml` | The providers: site (`dashboards/`) and a project's (`GRAFANA_DASHBOARDS_DIR`). |
 | `dashboards/` | The shipped dashboards (`site/`, `telemetry/`), `sources.json` (the pins), `vendor`, `check`; `tests/dashboards.bats`. |
 | `bind`, `unbind`, `tests/bind.bats` | The endpoints for a dependent; its scrape job. |
+| `grafana-start`, `tests/grafana-start.bats` | Grafana's entrypoint: with `GRAFANA_AUTH_PROXY=true`, password login off, CSRF, the whitelist's `self`, the operators ("On the tailnet"). |
 
 Config is mounted file by file: ppm stows files as relative symlinks, and a directory mount
 would pass those into the container unresolved.

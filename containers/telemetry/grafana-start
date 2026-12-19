@@ -1,0 +1,87 @@
+#!/bin/sh
+# grafana-start — Grafana's entrypoint (compose.yml), in front of the image's own /run.sh.
+#
+# GRAFANA_AUTH_PROXY=false (the default): it only runs /run.sh; nothing changes.
+#
+# GRAFANA_AUTH_PROXY=true (Grafana behind `tailscale serve`, README.md "On the tailnet"):
+#   - password login is off: no login form and no basic auth, so the admin password is not a way
+#     in from the tailnet; who you are is the header (GF_AUTH_PROXY_HEADER_NAME) alone
+#   - CSRF is checked on every request (csrf_always_check) and trusts the root URL's host, the
+#     origin the browser sends through serve
+#   - in the background, once Grafana answers, each login in ANFS_OPERATORS (comma- or
+#     space-separated) is made a user if it is not one yet, then an Admin of the main org and a
+#     Grafana server admin. Everyone else signs up on first visit as a Viewer
+#     (GF_USERS_AUTO_ASSIGN_ORG_ROLE). Grafana's database is not kept across a recreate, and a
+#     changed list recreates the container, so the list is applied to a fresh database: nobody
+#     needs demoting.
+# GF_AUTH_PROXY_WHITELIST's word `self` becomes this container's own address (below).
+# The sync calls the API on 127.0.0.1 inside this container, signed in through the proxy header as
+# the admin user (GF_SECURITY_ADMIN_USER): 127.0.0.1 is in GF_AUTH_PROXY_WHITELIST, and nothing but
+# this container's own processes has that address.
+set -eu
+
+log() { echo "grafana-start: $*" >&2; }
+
+operators() {
+  base="http://127.0.0.1:3000${ANFS_SUB_PATH}"
+  admin="${GF_SECURITY_ADMIN_USER:-admin}"
+  header="${GF_AUTH_PROXY_HEADER_NAME:-X-WEBAUTH-USER}"
+  api() { curl -fsS -H "$header: $admin" -H 'Content-Type: application/json' "$@"; }
+  i=0
+  until curl -fsS -o /dev/null "$base/api/health" 2>/dev/null; do
+    i=$((i + 1))
+    [ "$i" -lt 120 ] || { log "Grafana did not answer in 120s: operators not applied"; return 1; }
+    sleep 1
+  done
+  for login in $(echo "${ANFS_OPERATORS:-}" | tr ',' ' '); do
+    id=$(api "$base/api/users/lookup?loginOrEmail=$login" 2>/dev/null | sed -n 's/^{"id":\([0-9]*\).*/\1/p') || id=""
+    if [ -z "$id" ]; then
+      email=""
+      case "$login" in *@*.*) email="$login" ;; esac
+      # A password nobody knows: password login is off; the header signs them in
+      pw=$(head -c 24 /dev/urandom | base64 | tr -d '\n')
+      id=$(api -X POST "$base/api/admin/users" \
+        -d "{\"login\":\"$login\",\"name\":\"$login\",\"email\":\"$email\",\"password\":\"$pw\"}" |
+        sed -n 's/.*"id":\([0-9]*\).*/\1/p') || { log "could not create $login"; continue; }
+    fi
+    if api -X PATCH "$base/api/org/users/$id" -d '{"role":"Admin"}' >/dev/null &&
+       api -X PUT "$base/api/admin/users/$id/permissions" -d '{"isGrafanaAdmin":true}' >/dev/null; then
+      log "operator $login: Admin"
+    else
+      log "could not make $login an Admin"
+    fi
+  done
+}
+
+if [ "${ANFS_AUTH_PROXY:-false}" = true ]; then
+  export GF_AUTH_BASIC_ENABLED=false GF_AUTH_DISABLE_LOGIN_FORM=true
+  # https://<host>/grafana/ -> <host>, and the sub path the API is under when it is served there
+  host=$(echo "${GF_SERVER_ROOT_URL:-}" | sed -n 's|^[a-z]*://\([^/]*\).*|\1|p')
+  [ -z "$host" ] || export GF_SECURITY_CSRF_TRUSTED_ORIGINS="$host"
+  # The proxy signs in every request with no session cookie, which is when Grafana skips its
+  # CSRF check: check every request, so another site's page cannot post as the user
+  export GF_SECURITY_CSRF_ALWAYS_CHECK=true
+  ANFS_SUB_PATH=""
+  if [ "${GF_SERVER_SERVE_FROM_SUB_PATH:-false}" = true ]; then
+    ANFS_SUB_PATH=$(echo "${GF_SERVER_ROOT_URL:-}" | sed -n 's|^[a-z]*://[^/]*\(/.*[^/]\)/*$|\1|p')
+  fi
+  # self: this container's own addresses. Rootless podman's port forwarder (rootlessport)
+  # connects from inside the container's network namespace, so a request on the published port
+  # (serve's) comes from the container's own address, which changes on every recreate. Another
+  # container comes from its own, and is refused.
+  case ",${GF_AUTH_PROXY_WHITELIST:-}," in
+    *,self,*)
+      self=$(hostname -i 2>/dev/null | tr ' ' ',')
+      wl=""
+      for a in $(echo "$GF_AUTH_PROXY_WHITELIST" | tr ',' ' '); do
+        [ "$a" != self ] || a="$self"
+        [ -z "$a" ] || wl="${wl:+$wl,}$a"
+      done
+      export GF_AUTH_PROXY_WHITELIST="$wl"
+      log "auth proxy: header believed from $GF_AUTH_PROXY_WHITELIST" ;;
+  esac
+  operators &
+fi
+
+# The image's own entrypoint (ANFS_GRAFANA_RUN: tests/grafana-start.bats's stand-in)
+exec "${ANFS_GRAFANA_RUN:-/run.sh}" "$@"

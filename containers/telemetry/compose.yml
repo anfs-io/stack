@@ -108,10 +108,25 @@ services:
   # GRAFANA_ANONYMOUS=true (dev): anonymous Viewers who can also use Explore (viewers_can_edit),
   # never admins; dashboards and settings need the admin login (GRAFANA_ADMIN_*). A site sets
   # it false.
+  # GRAFANA_AUTH_PROXY=true: behind `tailscale serve` at a sub path (README.md, "On the
+  # tailnet"), signed in by the tailnet identity header; grafana-start turns password login off
+  # and makes ANFS_UI_OPERATORS Admins. Off by default: then grafana-start only runs /run.sh.
   grafana:
     image: ${GRAFANA_IMAGE}:${GRAFANA_TAG}
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "/usr/local/bin/anfs-grafana-start"]
     environment:
+      # Empty (the default): Grafana's own (http://localhost:3000/, no sub path)
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL}
+      GF_SERVER_SERVE_FROM_SUB_PATH: ${GRAFANA_SERVE_FROM_SUB_PATH}
+      GF_AUTH_PROXY_ENABLED: ${GRAFANA_AUTH_PROXY}
+      GF_AUTH_PROXY_HEADER_NAME: ${GRAFANA_AUTH_PROXY_HEADER}
+      GF_AUTH_PROXY_HEADER_PROPERTY: "username"
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_AUTH_PROXY_WHITELIST: ${GRAFANA_AUTH_PROXY_WHITELIST}
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: "Viewer"
+      ANFS_AUTH_PROXY: ${GRAFANA_AUTH_PROXY}
+      ANFS_OPERATORS: ${ANFS_UI_OPERATORS}
       GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS}
       GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
       GF_USERS_VIEWERS_CAN_EDIT: ${GRAFANA_ANONYMOUS}
@@ -122,6 +137,7 @@ services:
       GF_PLUGINS_PREINSTALL: victoriametrics-logs-datasource@${VL_PLUGIN_VERSION}
       GF_PLUGINS_PREINSTALL_ASYNC: "false"
     volumes:
+      - ./grafana-start:/usr/local/bin/anfs-grafana-start:ro
       # Mount files, not a directory: ppm stows files as relative symlinks, which a
       # directory mount passes into the container unresolved (and broken)
       - ./grafana-datasource-tempo.yaml:/etc/grafana/provisioning/datasources/tempo.yaml:ro
