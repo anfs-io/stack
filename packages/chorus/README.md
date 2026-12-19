@@ -82,8 +82,9 @@ report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, n
   `<level>` for every one (spaces or commas between). It wins over the policy's; `store show`
   says which is in effect (`level_from`). `off`: check allows (and says why), the brief says the
   change is not checked.
-- **The cost.** Finding them runs `anfs src ls`, `wsm repo list` and `wsm role list` and a yq per
-  store, so it is done once into `$XDG_CACHE_HOME/chorus/projects.tsv` (CACHE) with the paths it
+- **The cost.** Finding them runs `anfs src ls`, `wsm repo list`, `wsm role list`, `wsm ls` (each
+  installed space's directory, and the store its docs resolve to: `#d` lines) and a yq per store,
+  so it is done once into `$XDG_CACHE_HOME/chorus/projects.tsv` (CACHE) with the paths it
   was found from: the source lists, the sources' directory, the spaces' directory and each
   installed space's (and its `space.yml`), each clone, each `chorus.yml` and `.anfs/id`. A later
   run stats those (no process) and finds them again only when one changed. `check` and `brief`
@@ -112,9 +113,11 @@ on for a governed path (the slow test holds it under 50).
 
 ## brief
 
-For a directory in a governed repo, in a project's source (or a worktree of it), or one that holds
+For a directory in a governed repo, in a project's source (or a worktree of it), one that holds
 a project's source or a governed repo directly (a wsm space's directory: `~/spaces/anfs-dev`, which
-holds `docs/`): about ten lines for an agent's context. The project and its level; its source;
+holds `docs/`), or else any directory of an installed space (the store its docs resolve to: a
+department with no docs or repos of its own is its parent's; `list`, `show` and `search` read it
+there too, chorus 0.29.1): about ten lines for an agent's context. The project and its level; its source;
 where this is (the repo and branch, and what check would say); the repos it governs; what the
 project expects (work off the default branch, findings to the source, the `chorus` skill); that a
 skip is the person's to run; the live skip, if any. Outside every project: nothing, exit 0.
@@ -596,13 +599,52 @@ named `<prefix>.<space>`); a link to an item's file is one too.
 
 - `chorus show <id>` reads any store's id (by its prefix; `<store id>:<id>` for one store), warns
   when an id is in two; its `refs` (what it names) and `backlinks` (what names it: every store's
-  index ATTACHed, its `links` table) in the text and `--json`. The ui's item page lists both.
+  index ATTACHed, its `links` table) in the text and `--json`; `chorus show <doc path>` a
+  document's too (chorus 0.29.1). The ui's item page lists both.
 - `chorus lint` `[lint: xref]`: a `refs:` entry resolves; a store not here is a warning; a bare id
   whose prefix is several stores' is a warning.
 
-Not here yet (anfs-ivt4w, anfs-zil8n): references across stores (`{store, id}`, backlinks) and the
-register (what is in force, which orientation will read first). An item's id resolves up the tree by
-its prefix only among the stores above; machine-wide prefix resolution is anfs-ivt4w's.
+Not here yet: a notice's `document` is not a backlink of that document (`chorus notice show`'s
+Named by lists what names the notice); an item cannot move between stores (its id keeps its
+store's prefix); the ui's document page has no References section. Filed from anfs-kkeka.
+
+## An organisation's documents: importing them (anfs-kkeka)
+
+`tests/org.bats` runs this over an LGAT-shaped tree (`tests/fixtures/org-tree.bash`: lgat, its
+departments technical, marketing and product); the same steps hold for real documents.
+
+1. **The tree.** One wsm space per department under the top (`wsm new lgat/technical`), each with
+   an id (`wsm id --new lgat/technical`). A department that keeps its own records gets a docs
+   store: a repository in its `space.yml` with `role: docs` (`- {url: ..., role: docs}`), cloned by
+   `wsm install`, with a `chorus.yml` (`prefix: tech`, unique along the branch) and `.anfs/id`
+   (`wsm repo id --new <repo>`, committed). One with none reads its parent's: start with one store
+   at the top and split later. Code repositories are the space's other `repositories:` (role
+   `code`, the default); the nearest store up the tree governs them, at its space's
+   `policy.guard`. `chorus store list` and `chorus brief <dir>` show what each resolves to.
+2. **Where files go.** In the store of the space that owns the document: living documents by type
+   (`chorus new doc --type guide|standard|note|adr <title>`, or a file copied into `guides/`,
+   `standards/`, `notes/`, `adr/` with `type` and `title` front matter: FORMAT.md 2.9), work as
+   items (`chorus new item --kind plan|task|bug|idea <title>`, `items/<id>-<slug>.md`). What every
+   department follows (the brand guideline, the vision) goes in the top store; a department's own
+   in its store. `chorus lint` after each batch; commit in the store's repo (`git commit --only --
+   <paths>`, a `Chorus-Item: <id>` trailer when it is an item's).
+3. **References.** Name a record of another store in front matter, `refs: [{store: <its .anfs/id>,
+   id: <item id or doc path>}]`, or an item id in prose (`lgat-v1s0`: its prefix says which store).
+   `chorus show <id>` lists what it names and what names it (Backlinks), across stores; lint
+   checks every `refs:` entry resolves.
+4. **Notices.** What everyone must know is published to the register (the top's store), not
+   copied into each department: `chorus notice publish 'Brand guideline v1' --summary '...'
+   --document '{store: <lgat id>, id: guides/brand-guideline.md}' --responsible lgat/technical
+   --consulted lgat/product --comment-by <date>` from the publisher's directory (or `--space`).
+   Demanding of a peer needs `policy.notices.demand: [lgat/marketing]` in a space.yml at or above
+   the peer. Consulted spaces answer (`chorus notice respond <id> --comment ...`), the publisher
+   makes it final (`chorus notice final <id>`), Responsible spaces act through an item whose
+   `refs:` names the notice; `chorus notice show <id>` has each space's status. A new version is
+   `--supersedes <old id>`; `chorus notice list --in-force` (what any space, a new one too, reads
+   first) shows only it.
+5. **A split.** When a department wants its own store, add its docs repository (`role: docs`) to its
+   `space.yml`: its code repos move to it, references by `{store, id}` and by id keep resolving,
+   and its notices still go to the top's register. Its earlier items stay where they were written.
 
 ## The index (anfs-adru2)
 
@@ -744,7 +786,10 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `org.bats` (an organisation end to end, anfs-kkeka, over `fixtures/org-tree.bash`'s LGAT-shaped
+tree, reusable by `load fixtures/org-tree`: governance by the nearest store, inherited reads, a
+reference and its backlink, a notice with its responses and the in-force view of a space made
+later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

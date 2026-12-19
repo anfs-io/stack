@@ -1154,7 +1154,7 @@ EX_EXISTS=73
 PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
 SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
 # The cache's first line: a cache written by another version of this is rebuilt
-CACHE_HEAD="#chorus projects v4"
+CACHE_HEAD="#chorus projects v5"
 SKIP_DEFAULT=3600 SKIP_MAX=86400
 
 # A project's name: a file name, no dot first
@@ -1247,6 +1247,9 @@ _cache_fresh() {
 declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=()
 declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=()
 declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
+# each installed space's directory (canonical), the store its docs resolve to (a wsm repository
+# id) and its name: the cache's #d lines (anfs-kkeka)
+declare -a P_SPDIR=() P_SPSID=() P_SPNAME=()
 _PROJECTS_LOADED=false
 _projects_load() {
   local name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres
@@ -1266,7 +1269,9 @@ _projects_load() {
   fi
   local fd
   if [[ -n "$src" ]]; then exec {fd}< "$src"; else exec {fd}<<< "$lines"; fi
+  P_SPDIR=() P_SPSID=() P_SPNAME=()
   while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids store space dep up; do
+    if [[ "$name" == "#d "* ]]; then P_SPDIR+=("${name#\#d }") P_SPSID+=("$file") P_SPNAME+=("$status"); continue; fi
     [[ -n "$name" && "$name" != "#"* ]] || continue
     P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_FLEVEL[i]="$level" P_STYPE[i]="$stype"
     P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
@@ -1437,11 +1442,13 @@ _project_of_repo() {
 
 # The project whose source holds <dir> (canonical), or whose source's repo is L_COMMON (a
 # worktree of the docs), into REPLY; WHERE says how: source. Or whose source or a governed repo is
-# directly in <dir> (a space's directory that holds the docs): WHERE=above. 1 when none
+# directly in <dir> (a space's directory that holds the docs): WHERE=above. Or the store the
+# deepest installed space holding <dir> resolves its docs to (a space with no docs or repos of its
+# own reads its parent's: anfs-kkeka): WHERE=space, WHERE_SPACE the space. 1 when none
 _project_of_dir() {
-  local dir="$1" i r
+  local dir="$1" i r k best=-1 bl=0
   local -a rs
-  REPLY="" WHERE=""
+  REPLY="" WHERE="" WHERE_SPACE=""
   _projects_load
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok ]] || continue
@@ -1459,6 +1466,17 @@ _project_of_dir() {
     for r in "${P_SCANON[$i]}" "${rs[@]}"; do
       if [[ -n "$r" && "${r%/*}" == "$dir" ]]; then REPLY="$i" WHERE=above; return 0; fi
     done
+  done
+  for k in "${!P_SPDIR[@]}"; do
+    [[ "$dir" == "${P_SPDIR[$k]}" || "$dir" == "${P_SPDIR[$k]}"/* ]] || continue
+    (( ${#P_SPDIR[$k]} > bl )) || continue
+    best="$k" bl=${#P_SPDIR[$k]}
+  done
+  (( best >= 0 )) || return 1
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok && "${P_SID[$i]}" == "${P_SPSID[$best]}" ]] || continue
+    REPLY="$i" WHERE=space WHERE_SPACE="${P_SPNAME[$best]}"
+    return 0
   done
   return 1
 }
@@ -1638,6 +1656,10 @@ _brief() {
         "$REPLY" "$on" "$L_DEFAULT" "$what" ;;
     source) printf -- '- Here: its source.\n' ;;
     above)  printf -- '- Here: the directory that holds its source or a repo it governs.\n' ;;
+    space)
+      if [[ "$WHERE_SPACE" == "${P_SPACE[$i]}" ]]; then printf -- '- Here: the directory of its space.\n'
+      else printf -- '- Here: the directory of space %s, which has no docs store of its own: it reads this one, the nearest up the tree.\n' "$WHERE_SPACE"
+      fi ;;
   esac
   _repos_shown "$i"
   printf -- '- It governs these repos, and every worktree of them: %s.\n' "$REPLY"

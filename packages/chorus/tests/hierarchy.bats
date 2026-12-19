@@ -70,6 +70,30 @@ tree() {
   [[ "$output" != *"Above it"* ]]
 }
 
+# anfs-kkeka: a space with no docs and no repos of its own (a department just made) was no store's:
+# its directory had no brief, and list and search there failed
+@test "a space's directory with nothing of its own in it reads the store its docs resolve to" {
+  tree
+  run chorus brief spaces/org/tech/mobile
+  [ "${lines[0]}" = "chorus: this is tech, the docs store of space org/tech, which chorus manages (level block)." ]
+  # org/sales, installed after the cache was made (its parent's directory changed: found again)
+  chorus store list >/dev/null
+  mkdir -p spaces/org/sales && printf 'repositories: []\n' > spaces/org/sales/space.yml
+  jq '. + [{space: "org/sales", role: "docs", repository: "org/docs", from: "org", dir: "", parent: "org"}]' "$STUB/roles.json" > "$STUB/r" && mv "$STUB/r" "$STUB/roles.json"
+  wsm_space org/sales spaces/org/sales
+  run chorus brief spaces/org/sales
+  [ "${lines[0]}" = "chorus: this is org, the docs store of space org, which chorus manages (level block)." ]
+  [[ "$output" == *"- Here: the directory of space org/sales, which has no docs store of its own: it reads this one, the nearest up the tree."* ]]
+  cd spaces/org/sales
+  run chorus list --json
+  [ "$status" -eq 0 ] && [ "$(jf "$output" 'map(.id) | join(",")')" = org-br4n ]
+  run chorus search typeface --json
+  [ "$status" -eq 0 ] && [ "$(jf "$output" '[.[] | .ref] | join(",")')" = org-br4n ]
+  # a space's own directory, its own store: said so
+  run chorus brief "$HOME/spaces/org/tech"
+  [[ "$output" == *"- Here: the directory that holds its source or a repo it governs."* ]]
+}
+
 @test "list: its own store by default (store its label); --up the stores above too, STORE after ID" {
   tree
   run chorus list --repo org/tech/docs --json

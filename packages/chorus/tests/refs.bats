@@ -98,6 +98,20 @@ machine() {
   [ "$status" -eq 1 ]
 }
 
+# anfs-kkeka: a document was shown with its own store's links only; what other stores' refs: name
+# (a guideline every department follows) was missing
+@test "show of a document: its backlinks from every store, and its own refs" {
+  machine
+  file spaces/beta/docs/notes/guide.md '---\ntype: note\ntitle: The guide\nrefs: [{store: aaaaaaaaa1, id: alp-a2a2}]\n---\n\n# The guide\n'
+  git -C spaces/beta/docs commit -qam "guide: refs"
+  run chorus show notes/guide.md --repo beta/docs --json
+  [ "$status" -eq 0 ]
+  [ "$(jf "$output" '[.backlinks[] | .id + "@" + .store + ":" + .via] | join(",")')" = "alp-a1a1@alp:refs" ]
+  [ "$(jf "$output" '[.refs[] | .id + "@" + .store + ":" + (.resolved | tostring)] | join(",")')" = "alp-a2a2@alp:true" ]
+  run chorus show notes/guide.md --repo beta/docs
+  [[ "$output" == *$'Backlinks:\n  - alp-a1a1  (alp, refs: Alpha plan)'* ]]
+}
+
 @test "lint: references resolve; an ambiguous bare id warns; a store not here warns" {
   machine
   run chorus lint spaces/alpha/docs

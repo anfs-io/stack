@@ -20,6 +20,7 @@
 #                           PJ_ROLE[id], PJ_SPACE[id] (a wsm repo's), PJ_SPDIR[space] (installed)
 #   _pj_roles               PJ_DOCS_OF[space]: the docs store each space resolves to (wsm role ls);
 #                           PJ_PARENT[space]: its parent (wsm 0.21's parent; "" at the top)
+#   _pj_space_dirs          PJ_SPACE_LINES: each installed space's directory and its store (#d)
 #   _pj_discover            the cache's content (bin/chorus's _projects_load: CACHE_HEAD, the
 #                           watched paths, a line per store), on stdout
 #
@@ -30,7 +31,7 @@
 PJ_FILE=chorus.yml
 
 declare -gA PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=() PJ_ROLE=() PJ_SPACE=() PJ_SPDIR=() PJ_DOCS_OF=() PJ_PARENT=()
-declare -ga PJ_SRC=() PJ_WSM=() PJ_WATCH=()
+declare -ga PJ_SRC=() PJ_WSM=() PJ_WATCH=() PJ_SPACE_LINES=()
 _PJ_LISTED=false _PJ_ROLES=false
 # The repository id of a docs store (lib/anfs/repo.sh, core/anfs 0.46.0): an older core has none
 if ! declare -F anfs_repo_id >/dev/null && [[ -f "$ANFS_LIB_DIR/repo.sh" ]]; then
@@ -354,10 +355,35 @@ _pj_discover() {
     fi
     found+=("$line")
   done
+  _pj_space_dirs
   printf '%s\n' "$CACHE_HEAD"
   for w in ${PJ_WATCH[@]+"${PJ_WATCH[@]}"}; do
     [[ -n "$w" ]] || continue
     if [[ -e "$w" ]]; then printf '#w %s\n' "$w"; else printf '#a %s\n' "$w"; fi
   done
+  [[ ${#PJ_SPACE_LINES[@]} -eq 0 ]] || printf '%s\n' "${PJ_SPACE_LINES[@]}" | LC_ALL=C sort
   [[ ${#found[@]} -eq 0 ]] || printf '%s\n' "${found[@]}" | LC_ALL=C sort
+}
+
+# Each installed space's directory and the docs store it resolves to (wsm ls, wsm role ls), for the
+# cache: PJ_SPACE_LINES, "#d <dir> US <the store's wsm id> US <space>" each, and each one's
+# space.yml watched. A space's directory is its store's even when no repo of it is in it (a space
+# with no docs and no repos of its own reads its parent's: anfs-kkeka)
+_pj_space_dirs() {
+  local out s d
+  local -A dirs=()
+  PJ_SPACE_LINES=()
+  for s in "${!PJ_SPDIR[@]}"; do dirs[$s]="${PJ_SPDIR[$s]}"; done
+  if command -v wsm >/dev/null 2>&1 && out=$(wsm ls --json </dev/null 2>/dev/null); then
+    while IFS=$'\t' read -r s d; do
+      [[ -n "$s" && -n "$d" && -d "$d" ]] || continue
+      dirs[$s]="$d"
+    done < <(jq -r '.[]? | [.space // "", .dir // ""] | @tsv' <<< "$out" 2>/dev/null)
+  fi
+  for s in "${!dirs[@]}"; do
+    [[ -n "${PJ_DOCS_OF[$s]:-}" ]] || continue
+    _canon "${dirs[$s]}"
+    PJ_WATCH+=("$REPLY/space.yml")
+    PJ_SPACE_LINES+=("#d $REPLY$US${PJ_DOCS_OF[$s]}$US$s")
+  done
 }

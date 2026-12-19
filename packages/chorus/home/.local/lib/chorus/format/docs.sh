@@ -732,6 +732,9 @@ _doc_show() {
     anfs_items links_to ${LINKS_TO[$p]:-}
     anfs_items tags ${D_TAGS[$p]}
   }
+  # what it names and what names it, across stores (FORMAT.md 2.11): a document is a record a
+  # {store, id} names (a notice's document, an item's refs:), as an item or a unit is
+  _fmt_show_refs "$p" "$FMT_SRC/$p"
   _fmt_body_of "$FMT_SRC/$p"
   anfs_block body "$REPLY"
   anfs_detail
