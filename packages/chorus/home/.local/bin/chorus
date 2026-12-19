@@ -177,6 +177,26 @@ by, supersedes, superseded_by and justifies (the standards it justifies)." \
 
 # The format's other commands: not on the hot path (check, brief)
 if ! $_CHORUS_HOT; then
+cli_cmd index "Bring the source's index current: what changed since it was read
+
+The index (anfs-adru2) is a SQLite database of the source in chorus's cache
+(\$XDG_CACHE_HOME/chorus/<source>.sqlite3), never in the repo: its items,
+units and catalogs, documents, attachments, Q&A questions, the project's
+commits (and their Chorus-Item trailers) and the event log's lines of its
+spaces; bodies, titles, questions and commit subjects in FTS5. Each row is
+stamped with the git blob (and commit) it came from. Git is the truth: it
+holds nothing that cannot be read again, and deleting it loses nothing. Every
+read (chorus list, the ui's lists) brings it current first, reading only what
+changed; this does so now and says what it read. --rebuild builds it from
+nothing; --check says whether it is current (exit 1 when not), changing
+nothing; --path prints its file. CHORUS_INDEX=off: no index, the files are
+read." \
+  --arg "[dir]" \
+  --opt "--rebuild: Build it from nothing" \
+  --opt "--check: Only say whether it is current: exit 1 when it is not" \
+  --opt "--path: Print its database's path" \
+  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
+  --opt "--space id: The source: the one chorus source of this wsm space"
 cli_group units "The units of the project's source" --default list
 cli_cmd "units list" "The units: UNIT STATE ITEMS OPEN DONE OBJECTIVE
 
@@ -812,6 +832,23 @@ _format_lib() {
 }
 
 cmd_list() { _format_lib; _fmt_cmd_list "$@"; }
+# The source's index (anfs-adru2), once: 1 when it cannot be read here (CHORUS_INDEX=off, no
+# sqlite3), and the files are read instead
+_index_lib() {
+  [[ "${CHORUS_INDEX:-}" != off ]] || return 1
+  [[ -z "${_IDX_LOADED:-}" ]] || return 0
+  [[ -f "$CHORUS_LIB/index/index.sh" ]] || return 1
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/index/index.sh"
+  _IDX_LOADED=1
+}
+cmd_index() {
+  _format_lib
+  _index_lib || anfs_fail 69 "CHORUS_INDEX is off: chorus reads the files"
+  _fmt_source "${1:-}"
+  _fmt_require_v2
+  _idx_cmd
+}
 cmd_show() { _format_lib; _fmt_cmd_show "$@"; }
 cmd_features() { _format_lib; _fmt_cmd_features "$@"; }
 cmd_units_list() { _format_lib; _fmt_cmd_units_list "$@"; }

@@ -529,6 +529,42 @@ Once each: the ids notified are kept in `$XDG_STATE_HOME/chorus/notify.seen`. `C
 writes no service. `chorus notify status` shows the service, the bus it reads and the settings;
 `chorus notify handle -v` notifies the event lines on its stdin, as run does, and says why not.
 
+## The index (anfs-adru2)
+
+Each source has an index: one SQLite database in chorus's cache,
+`$XDG_CACHE_HOME/chorus/<project>.sqlite3` (a worktree of it, or a source no project has:
+`<directory>-<hash>.sqlite3`), never in the repo (`~/.local/lib/chorus/index/index.sh`). Git stays
+the single truth: the index holds only what can be read again from git and the event log's files,
+so deleting it loses nothing. It holds the items (their front matter as columns, what their bodies
+say, the bodies), the units and their catalogs' rows, every other document, the attachments
+(research, review, findings, log, qa, session), the questions of the Q&A sidecars
+(`items/<id>.qa.yml`), the project's repos' commits with their `Chorus-Item` trailers and branches,
+and the event log's lines of the spaces the project lives in (its source's and repos'; `host` for a
+repo in none). Titles, bodies, questions and commit subjects are in FTS5 (`items_fts`, `units_fts`,
+`docs_fts`, `questions_fts`, `commits_fts`: external content, so `snippet()` works). Each file's row
+is stamped with its blob (git's hash of it as read) and the last commit that changed it (none: read
+from a working tree that differs).
+
+**Every read checks it is current first**, cheaply (one `git status` of the source, one `git
+for-each-ref` per repo, one `stat` of the event log's month files), and reads again only what
+changed: the source's paths changed between the commit indexed and HEAD and those that differ from
+HEAD (now, or when it was indexed), a repo's commits since its default branch was indexed (all of
+them after a rewrite) and its other branches when they moved, each month file from the offset
+reached (a line not yet whole waits). One guarded transaction: a refresh another finished first is
+done again from what that one wrote. `chorus index` does it now and says what it read; `--rebuild`
+from nothing; `--check` exits 1 when it is stale; `--path` prints the file. sqlite3 (3.38 or later,
+with FTS5 and JSON: macOS's own, Debian's `sqlite3`, a system package of this one) is needed; without
+it, or with `CHORUS_INDEX=off`, or for a source that is not the top of a git work tree, chorus reads
+the files as it did.
+
+**Readers.** `chorus list` reads it (the same rows: the specs compare it with the files' read; with
+`--json` and no list flags, SQLite writes the JSON; else the rows go through the toolkit's table, its
+filters and forms): 0.2 s for 588 items, where reading the files took 2.6 s. The ui's lists read
+`chorus list --json` through anfs rpc, so they read it too; their filters, counts and sorting stay in
+the ui's `Anfs::Facets` (a few milliseconds over the rows): the ui runs in a container on macOS, and
+SQLite over that bind mount has no locking the host's writer shares. The display still reads the
+files (`chorus show`, an item's page).
+
 ## Items in the ui (anfs-skck)
 
 `ui/` is a core/ui plugin (chorus 0.23 needs core/ui 0.25: its entries in the rail, Items and Documents in Work with their pages as their trees (`nav`'s `section:`, `icon:` and block); 0.23's `Anfs::Facets`, the filters' model `ChorusUi::Filters` subclasses, and `Views::ListPage` and `ListTable`, the page and the table List and Board are built from; 0.21's `FilterLayout` `head:`, the page's header above the panes; 0.19's `Views::FilterSidebar`, `FilterLayout`, `FilterFold` and `FilterOpen` with their script; 0.16's `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
@@ -631,7 +667,7 @@ and `pi.bats` (each adapter loaded by `tests/adapter.mjs` under Node 22.6 or lat
 stripped, with a fake API and recorded events; Node from `CHORUS_TEST_NODE`, else mise's install,
 else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode's fake is OpenCode
 2's plugin context), `hooks.bats` (install, status, remove for the three; the version against
-`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
+`TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
 reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
 `TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
 the state, the file, the narrative through a stub command that keeps its prompt: no model is

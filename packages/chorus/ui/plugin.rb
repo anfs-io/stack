@@ -18,14 +18,16 @@
 # origin, the CSRF token, may act).
 #
 # The list and the board are filtered here, over the one list read (lib/filters.rb: the declared
-# filters, the URL is the view), not by passing chorus list its flags: chorus reads every item's
-# file and git's log whatever the filter (the filter costs nothing: 1.8 s either way, measured), the
+# filters, the URL is the view), not by passing chorus list its flags: chorus list reads the
+# source's index (anfs-adru2: brought current first, 0.2 s for 588 items) whatever the filter, the
 # bar's choices and counts need every item anyway, and one read, kept and served stale while it is
 # read again (the ui's Anfs::Plugin#read), serves the list, the board, Home and every filter change.
+# The index is chorus's, on the host: this container never opens it (SQLite over a macOS bind mount
+# has no locking shared with the host's writer).
 # What the list does not show by default (done and dropped) is not rendered: it is a link away.
 # The list is paged here too (anfs-i1rk: the ui's Anfs::Pager over the filtered list), not by chorus:
-# chorus list has no limit or offset, and paging there would save nothing, the cost being the read of
-# every item and git's log, which the bar's counts and the groups need whole.
+# chorus list has no limit or offset, and paging there would save nothing: the bar's counts and the
+# groups need every item whole.
 require_relative "lib/chorus_ui"
 
 # Its entries in the ui's rail (core/ui 0.25, anfs-nqwgb): Items and Documents in Work, each with its

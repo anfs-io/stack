@@ -1150,6 +1150,8 @@ _fmt_cmd_list() {
   local id rows=() line progress url
   _fmt_source "${1:-}"
   _fmt_require_v2
+  # from the source's index when it can be (index/index.sh, anfs-adru2): the same rows
+  ! _index_lib || ! _idx_list || return 0
   _fmt_load
   _fmt_progress
   _fmt_bodies

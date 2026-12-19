@@ -1,4 +1,4 @@
-version: 0.24.1
+version: 0.25.0
 author: rjayroach
 description: "chorus, an agent-first project manager: projects, guard, brief, reports"
 categories: [ai]
@@ -6,6 +6,11 @@ categories: [ai]
 # opencode/chorus.ts, pi/chorus.ts) and the report (report/: report.sh, the kinds' specs, the
 # timer's templates)
 links: [.local/lib/chorus/]
+# The index of a source (anfs-adru2; ~/.local/lib/chorus/index): sqlite3 3.38 or later, with FTS5 and
+# JSON. macOS's own /usr/bin/sqlite3 is one; Debian's and Fedora's packages are
+system:
+  debian: [sqlite3]
+  fedora: [sqlite]
 # The ui's Items and Documents pages (anfs-skck, anfs-v19zc): ui/ is the plugin pcm mounts into core/ui (container.yml
 # plugins: ui.plugin); its reads and writes go through anfs rpc, which runs only these verbs of
 # chorus (a write under the ui's write grant only)
