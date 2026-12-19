@@ -8,6 +8,7 @@
 #     host: node2                 # NAS's Graphite send to it (the hosts, cluster and services layers)
 #     listen: 10.40.0.1           # default: the host's target_ip
 #     retention: {traces: 168h, metrics: 90d, logs: 30d}
+#     grafana: {socket: true}     # Grafana on its socket behind tailscale serve at /grafana
 #
 #   (or kind: telemetry, receiver: <host or address>: a collector elsewhere, Proxmox's metric
 #   server alone, through the API; one of the two)

@@ -10,6 +10,10 @@
 #     host: node2                  # a host in hosts.yml (os debian) that runs pcm: the site host
 #     listen: 10.40.0.1            # what its ports bind; default: the host's target_ip (compute)
 #     retention: {traces: 168h, metrics: 90d, logs: 30d}   # the defaults
+#     grafana:                     # optional; absent: Grafana on its port, as before (cim 0.14.0)
+#       socket: true               # Grafana on its unix socket, no port, behind tailscale serve
+#       serve_path: /grafana       # the default
+#       root_url: https://...      # default: https://<the host's tailnet name><serve_path>/
 #
 # On the host, as the account cim reaches it as (the site's ansible user; the backplane: the
 # account cim runs as, here), with that account's pcm and its stack source (telemetry 0.4.0 or
@@ -25,6 +29,12 @@
 #      definition is not the one last brought up (its version, compose.yml, the files it mounts:
 #      roles/pcm_definition, shared by every pcm-* kind; kept in the entry's run directory)
 #   5. Grafana's admin logs in with cim's password; else it is reset to it (grafana cli)
+# With grafana.socket true (README.md, "Grafana on its socket"), 2 also writes GRAFANA_SOCKET=true,
+# GRAFANA_ROOT_URL and GRAFANA_AUTH_PROXY=true; 5 is not done (password login is off): instead
+# the socket is checked as root sees it, serve.yml declares <serve_path> -> unix:<socket>, tsm
+# serve apply serves it (sudo), and cim keeps a service-account token of Grafana's (made over
+# the socket, kept in secrets_dir, never shown) that verify signs in with. socket false writes
+# GRAFANA_SOCKET=false alone.
 # verify: the same looked at, then recent data from each host: proxmox_node_* from every
 # Proxmox node (its push, set by the cluster layer), node_* from every Debian host and every
 # lan_agent (a router's members: the scrape), and journald logs from each of them in
@@ -38,6 +48,8 @@
     tel_site: "{{ lookup('ansible.builtin.file', entry_dir ~ '/site.json') | from_json }}"
     tel_mode: "{{ 'verify' if (cim_verify | default(false) | bool) else ('plan' if ansible_check_mode else 'apply') }}"
     tel_password_file: "{{ secrets_dir }}/grafana-admin-password"
+    tel_token_file: "{{ secrets_dir }}/grafana-token"
+    tel_grafana: "{{ tel_entry.grafana | default({}, true) }}"
   tasks:
     - name: The host is one of the site's Debian hosts
       ansible.builtin.assert:
@@ -60,6 +72,19 @@
       vars:
         tel_listen: "{{ cim_telemetry.address | default('') }}"
 
+    - name: Its grafana is socket, serve_path, root_url
+      ansible.builtin.assert:
+        that:
+          - tel_grafana is mapping
+          - tel_grafana.keys() | difference(['socket', 'serve_path', 'root_url']) | length == 0
+          - tel_grafana.socket is not defined or tel_grafana.socket is boolean
+          - tel_grafana.serve_path is not defined or tel_grafana.serve_path is match('^(/[A-Za-z0-9._~-]+)+$')
+          - tel_grafana.root_url is not defined or tel_grafana.root_url is match('^https://[^/\s]+/(\S*/)?$')
+        fail_msg: >-
+          {{ tel_entry.name }}: grafana: takes socket (true or false), serve_path (/grafana: a path, no
+          trailing /) and root_url (https://<host>/<path>/); it has {{ tel_grafana | to_json }}
+        quiet: true
+
     - name: Grafana's admin password, made once (secrets_dir, 0600)
       ansible.builtin.copy:
         dest: "{{ tel_password_file }}"
@@ -76,6 +101,12 @@
         get_checksum: false
       register: tel_password_stat
 
+    - name: Is there a token of Grafana's (the socket's; made by the apply)
+      ansible.builtin.stat:
+        path: "{{ tel_token_file }}"
+        get_checksum: false
+      register: tel_token_stat
+
     - name: Note it
       ansible.builtin.set_fact:
         tel: >-
@@ -86,8 +117,13 @@
               'anonymous': tel_entry.grafana_anonymous | default(false) | bool,
               'agents': ((groups['debian'] | default([])) + (groups['proxmox'] | default([]))) | unique | sort,
               'lan': tel_site.lan_agents | default([], true) | map(attribute='name') | unique | sort | list,
-              'proxmox': groups['proxmox'] | default([]) | sort} }}
+              'proxmox': groups['proxmox'] | default([]) | sort,
+              'grafana': {'declared': 'socket' in tel_grafana, 'socket': tel_grafana.socket | default(false) | bool,
+                          'serve_path': tel_grafana.serve_path | default('/grafana', true),
+                          'root_url': tel_grafana.root_url | default('', true)},
+              'token_file': tel_token_file} }}
         tel_password: "{{ lookup('ansible.builtin.file', tel_password_file) if tel_password_stat.stat.exists else 'not-made-yet-in-a-check-run' }}"
+        tel_token: "{{ lookup('ansible.builtin.file', tel_token_file) if tel_token_stat.stat.exists else '' }}"
       no_log: true
 
     - name: The host
@@ -102,6 +138,7 @@
   vars:
     tel: "{{ hostvars['localhost'].tel }}"
     tel_password: "{{ hostvars['localhost'].tel_password }}"
+    tel_token: "{{ hostvars['localhost'].tel_token }}"
     tel_home: "{{ ansible_facts.env.HOME }}"
     tel_config: "{{ ansible_facts.env.XDG_CONFIG_HOME | default(tel_home ~ '/.config', true) }}/pcm/containers/telemetry"
     tel_volumes: "{{ ansible_facts.env.XDG_DATA_HOME | default(tel_home ~ '/.local/share', true) }}/pcm/volumes"
@@ -111,12 +148,35 @@
     tel_services: [tempo, victoriametrics, victorialogs, otel-collector, grafana]
     # What only an apply changes: a check run and verify look (check_mode on those tasks)
     tel_look: "{{ tel.mode != 'apply' }}"
-    tel_env:
+    tel_env_base:
       - {key: TELEMETRY_LISTEN, value: "{{ tel.listen }}"}
       - {key: GRAFANA_ANONYMOUS, value: "{{ tel.anonymous | string | lower }}"}
       - {key: TEMPO_RETENTION, value: "{{ tel.retention.traces }}"}
       - {key: VM_RETENTION, value: "{{ tel.retention.metrics }}"}
       - {key: VL_RETENTION, value: "{{ tel.retention.logs }}"}
+    # grafana.socket: cim's too (true: the socket, its URL behind serve, the tailnet identity;
+    # false: the port); not declared: none of them, the person's lines as they are
+    tel_env_socket: >-
+      {{ [{'key': 'GRAFANA_SOCKET', 'value': 'true'}, {'key': 'GRAFANA_ROOT_URL', 'value': tel_root_url},
+          {'key': 'GRAFANA_AUTH_PROXY', 'value': 'true'}] if tel.grafana.socket
+         else ([{'key': 'GRAFANA_SOCKET', 'value': 'false'}] if tel.grafana.declared else []) }}
+    tel_env: "{{ tel_env_base + tel_env_socket }}"
+    # Grafana on its socket (telemetry 0.8.0, grafana-socket.true.yml): the path telemetry gives it
+    tel_sock: "{{ tel_volumes }}/telemetry/grafana-run/grafana.sock"
+    tel_serve_file: "{{ ansible_facts.env.XDG_CONFIG_HOME | default(tel_home ~ '/.config', true) }}/tailscale/serve.yml"
+    tel_serve_port: 443
+    tel_serve_target: "unix:{{ tel_sock }}"
+    tel_tsm: "{{ tel_home }}/.local/bin/tsm"
+    tel_root_url: >-
+      {{ tel.grafana.root_url or ('https://' ~ ((tel_ts_status.stdout | default('{}', true) | from_json).Self.DNSName
+         | default('', true) | regex_replace('\.$', '')) ~ tel.grafana.serve_path ~ '/') }}
+    # What is root on the host: the socket's checks are as tailscaled sees them
+    tel_become: true
+    # A root HTTP API socket: tailscaled follows a symlink at the socket's path, so with one of
+    # these a compromised Grafana could point serve at it (the research for anfs-cbis5)
+    tel_root_api_sockets: [/run/podman/podman.sock, /var/run/docker.sock]
+    # Grafana's uid in its image; on the host it is the account's subuid start + 471
+    tel_grafana_uid_in_image: 472
   tasks:
     - name: Its account and paths
       ansible.builtin.setup:
@@ -179,6 +239,62 @@
         argv: [loginctl, enable-linger, "{{ ansible_facts.user_id }}"]
       become: true
       when: not tel_linger.stat.exists and tel.mode == 'apply'
+
+    - name: Grafana on its socket, behind serve - what it needs first
+      when: tel.grafana.socket
+      block:
+        - name: Root HTTP API sockets on the host
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            follow: false
+            get_checksum: false
+          become: "{{ tel_become }}"
+          loop: "{{ tel_root_api_sockets }}"
+          register: tel_root_api
+
+        - name: No root HTTP API socket on the host (tailscaled follows a symlink at the socket's path)
+          ansible.builtin.assert:
+            that: found | length == 0
+            fail_msg: >-
+              {{ inventory_hostname }}: {{ found | join(', ') }} exists: a host that serves a unix: target
+              must have no root HTTP API socket (tailscaled follows a symlink at the socket's path, and
+              Grafana's container owns its dir). Turn it off (sudo systemctl disable --now podman.socket,
+              or docker's), or take grafana.socket out of the entry
+            quiet: true
+          vars:
+            found: "{{ tel_root_api.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+        - name: tsm, for this account
+          ansible.builtin.stat:
+            path: "{{ tel_tsm }}"
+            get_checksum: false
+          register: tel_tsm_stat
+
+        - name: tsm is installed for {{ ansible_facts.user_id }}
+          ansible.builtin.assert:
+            that: tel_tsm_stat.stat.exists
+            fail_msg: >-
+              {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no tsm ({{ tel_tsm }}): install
+              stack/tailscale 0.6.0 or later (tsm serve: unix: targets), then plan again
+            quiet: true
+
+        - name: The host's tailnet name (tailscale status)
+          ansible.builtin.command:
+            argv: [tailscale, status, --json]
+          environment: {PATH: "{{ tel_path }}"}
+          register: tel_ts_status
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          when: not tel.grafana.root_url
+
+        - name: Grafana's URL behind serve
+          ansible.builtin.assert:
+            that: tel_root_url is match('^https://[^/]+\.[^/]+/')
+            fail_msg: >-
+              {{ inventory_hostname }}: no tailnet name for Grafana's URL (tailscale status --json has no
+              Self.DNSName: tsm status); or set grafana.root_url in the entry
+            quiet: true
 
     - name: The settings' directory
       ansible.builtin.file:
@@ -282,7 +398,7 @@
       failed_when: false
       check_mode: false
 
-    - name: Grafana answers
+    - name: Grafana answers (its port)
       ansible.builtin.uri:
         url: http://{{ tel.listen }}:{{ tel.telemetry.grafana_port }}/api/health
         timeout: 5
@@ -292,6 +408,7 @@
       delay: 2
       failed_when: false
       check_mode: false
+      when: not tel.grafana.socket
 
     - name: Grafana's admin logs in with cim's password
       ansible.builtin.uri:
@@ -305,7 +422,7 @@
       failed_when: false
       check_mode: false
       no_log: true
-      when: tel_grafana_health.status | default(0) == 200
+      when: not tel.grafana.socket and tel_grafana_health.status | default(0) == 200
 
     - name: Its password set to cim's (grafana cli; the password from its own environment, never a command line)
       ansible.builtin.command:
@@ -313,7 +430,12 @@
       environment: {PATH: "{{ tel_path }}"}
       when:
         - tel.mode == 'apply'
+        - not tel.grafana.socket
         - tel_grafana_login.status | default(0) == 401
+
+    - name: Grafana on its socket, behind serve
+      ansible.builtin.include_tasks: socket.yml
+      when: tel.grafana.socket
 
     - name: What it found to do
       ansible.builtin.set_fact:
@@ -340,6 +462,18 @@
           {%- if tel_grafana_login.status | default(0) == 401 -%}
           {%- set _ = l.append(['~', "grafana: the admin password set to cim's"]) -%}
           {%- endif -%}
+          {%- if tel.grafana.socket -%}
+          {%- if tel_serve_declared != tel_serve_target -%}
+          {%- set _ = l.append(['~', 'serve.yml: ' ~ tel_serve_port ~ ' ' ~ tel.grafana.serve_path ~ ' -> ' ~ tel_serve_target
+                                       ~ (' (was ' ~ tel_serve_declared ~ ')' if tel_serve_declared else '')]) -%}
+          {%- endif -%}
+          {%- if not tel_served_before or tel_serve_declared != tel_serve_target -%}
+          {%- set _ = l.append(['~', 'tsm serve apply on ' ~ inventory_hostname ~ ': ' ~ tel.grafana.serve_path ~ ' -> ' ~ tel_serve_target ~ ' (sudo)']) -%}
+          {%- endif -%}
+          {%- if not tel_token_ok_before -%}
+          {%- set _ = l.append(['~', "grafana: cim's service-account token, made over the socket (kept in secrets, never shown)"]) -%}
+          {%- endif -%}
+          {%- endif -%}
           {{- l -}}
 
 - name: Recent data from every host
@@ -347,6 +481,7 @@
   gather_facts: false
   vars:
     tel: "{{ hostvars['localhost'].tel }}"
+    tel_socket_problems: "{{ tel_sock_problems | default([]) }}"
     tel_vm: http://{{ tel.listen }}:{{ tel.telemetry.vm_http_port }}
     tel_vl: http://{{ tel.listen }}:{{ tel.telemetry.vl_http_port }}
   tasks:
@@ -406,11 +541,12 @@
 
         - name: pcm's telemetry as declared, and recent data from every host
           ansible.builtin.assert:
-            that: (tel_lines + tel_data_problems) | length == 0
-            fail_msg: "{{ ((tel_lines | map(attribute=1) | list) + tel_data_problems) | join('; ') }}"
+            that: (tel_lines + tel_socket_problems + tel_data_problems) | length == 0
+            fail_msg: "{{ ((tel_lines | map(attribute=1) | list) + tel_socket_problems + tel_data_problems) | join('; ') }}"
             success_msg: >-
               {{ inventory_hostname }} ({{ tel.listen }}): proxmox_node_* from {{ tel.proxmox | join(', ') or 'no Proxmox node' }};
-              node_* from {{ (tel.agents + tel.lan) | join(', ') }}; logs from {{ (tel.agents + tel.lan) | join(', ') }}
+              node_* from {{ (tel.agents + tel.lan) | join(', ') }}; logs from {{ (tel.agents + tel.lan) | join(', ') }}{{
+              ('; Grafana on its socket at ' ~ tel_grafana_url ~ ', ' ~ tel_dashboards ~ ' dashboards by its token') if tel.grafana.socket else '' }}
 
 - name: What was found, for cim
   hosts: localhost
@@ -424,7 +560,9 @@
         dest: "{{ entry_dir }}/plan.json"
         content: >-
           {{ {'lines': tel_on.tel_lines,
-              'notes': (["Grafana's admin password is made by the apply, in " ~ secrets_dir ~ " (0600)"] if tel.password_new else [])}
+              'notes': (["Grafana's admin password is made by the apply, in " ~ secrets_dir ~ " (0600)"] if tel.password_new else [])
+                       + (["Grafana listens on its socket once pcm up has run: what serve and the token need is checked then"]
+                          if tel.grafana.socket and not tel_on.tel_sock_up else [])}
              | to_nice_json }}
         mode: "0644"
       check_mode: false
@@ -443,9 +581,11 @@
               'journald': 'http://' ~ tel.listen ~ ':' ~ t.vl_http_port ~ '/insert/journald',
               'syslog': tel.listen ~ ':' ~ t.syslog_port,
               'graphite': tel.listen ~ ':' ~ t.graphite_port,
-              'grafana': 'http://' ~ tel.listen ~ ':' ~ t.grafana_port,
+              'grafana': tel_on.tel_grafana_url if tel.grafana.socket else 'http://' ~ tel.listen ~ ':' ~ t.grafana_port,
               'grafana_admin_password_file': secrets_dir ~ '/grafana-admin-password',
-              'scrape': tel.agents} | to_nice_json }}
+              'scrape': tel.agents}
+             | combine({'grafana_socket': tel_on.tel_sock_path, 'grafana_token_file': tel.token_file} if tel.grafana.socket else {})
+             | to_nice_json }}
         mode: "0644"
       changed_when: false
       when: tel.mode == 'apply'

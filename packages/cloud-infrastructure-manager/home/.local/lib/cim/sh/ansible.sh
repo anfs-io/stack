@@ -168,6 +168,15 @@ cim_playbook() (
   ! ${CIM_CHECK:-false} ||
     echo "  A CHECK RUN: nothing changes; 'changed' below means 'would change', with the diff" >&2
   [[ ! -t 1 ]] || ${CIM_QUIET:-false} || export ANSIBLE_FORCE_COLOR=1
+  # CIM_MASK: the names of the caller's variables whose values are masked in the run's output and
+  # log (core's anfs_run_masked: a playbook kind's secrets, cim_play_run)
+  local -a mask=()
+  if [[ -n "${CIM_MASK:-}" ]]; then
+    declare -F anfs_run_masked >/dev/null ||
+      anfs_die_next "anfs src update core" "cim needs core/anfs 0.45.0 or newer (anfs_run_masked, to keep a kind's secrets out of its output)"
+    read -ra mask <<< "$CIM_MASK"
+    argv=(anfs_run_masked "${mask[@]}" -- "${argv[@]}")
+  fi
   set +e
   if ${CIM_QUIET:-false}; then
     # a plan's run: its output in the log alone, the plan says what it found

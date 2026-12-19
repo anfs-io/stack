@@ -127,6 +127,8 @@ SH
 teardown() {
   cim_test_reap_agents "$BATS_TEST_TMPDIR"
   [[ -z "${FAKE_PID:-}" ]] || kill "$FAKE_PID" 2>/dev/null || true
+  # a socket's short dir outside the test's own (pcm_telemetry_socket_play)
+  [[ -z "${SOCKDIR:-}" || "$SOCKDIR" != /tmp/cim-sock.* ]] || rm -rf "$SOCKDIR"
 }
 
 # And whatever a test left outside its own directory (BATS_FILE_TMPDIR), after the guard has said so
@@ -5071,6 +5073,24 @@ resolvers_vars() {
   [[ "$output" == *"service telemetry is a pcm-telemetry: cim does not destroy what it made"* ]]
 }
 
+@test "a playbook kind's run: what the entry keeps in its secrets is masked in the output and the run's log" {
+  telemetry_site
+  ok_record cluster cluster
+  local sec="$(STATE_SG)/secrets/services/telemetry"
+  mkdir -p "$sec" && chmod 700 "$sec"
+  printf 'glsa_0123456789abcdef\n' > "$sec/grafana-token"
+  printf 'Adm1nPassw0rdLong\n' > "$sec/grafana-admin-password"
+  printf 'TASK [x]\nfatal: [node2]: FAILED! => {"msg": "curl -H Authorization: Bearer glsa_0123456789abcdef, Adm1nPassw0rdLong"}\nPLAY RECAP stub\n' > "$BATS_TEST_TMPDIR/out"
+  STUB_OUTPUT="$BATS_TEST_TMPDIR/out" run "$CIM" service apply telemetry -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"Bearer <CIM_SECRET_GRAFANA_TOKEN>, <CIM_SECRET_GRAFANA_ADMIN_PASSWORD>"* ]]
+  [[ "$output" != *glsa_0123456789abcdef* && "$output" != *Adm1nPassw0rdLong* ]]
+  local log
+  log="$(ls -t "$(STATE_SG)"/logs/runs/*services-telemetry-apply*.log | head -1)"
+  grep -q 'Bearer <CIM_SECRET_GRAFANA_TOKEN>' "$log"
+  ! grep -q -e glsa_0123456789abcdef -e Adm1nPassw0rdLong "$log"
+}
+
 # Ansible's output on one line (it folds a long message): FLAT
 flat() {
   FLAT="$(tr '\n' ' ' <<< "$output" | tr -s ' ')"
@@ -5084,9 +5104,10 @@ file_mode() {
 
 # The pcm-telemetry kind's playbook, run by Ansible for real against this machine as the site host:
 # a fake pcm in the test's HOME, the fake telemetry's HTTP (tests/fake-telemetry.py). FAKE its
-# directory, PLAY the ansible-playbook command line, ENTRY the run directory
+# directory, PLAY the ansible-playbook command line, ENTRY the run directory. With a socket's
+# path, the fake answers on it too (Grafana's, GRAFANA_SOCKET)
 pcm_telemetry_play() {
-  local venv cols ans
+  local venv cols ans sock="${1:-}"
   test_venv
   venv="$REPLY" cols="$TEST_COLLECTIONS"
   [[ -x "$venv/bin/ansible-playbook" ]] || skip "no cim venv at $venv (cim setup, or CIM_TEST_VENV)"
@@ -5096,7 +5117,7 @@ pcm_telemetry_play() {
   chmod 700 "$BATS_TEST_TMPDIR/secrets"
   touch "$BATS_TEST_TMPDIR/linger/$(id -un)"
   printf 'version: 0.4.1\n' > "$FAKE/def/container.yml"
-  python3 -B "$BATS_TEST_DIRNAME/fake-telemetry.py" "$FAKE" >/dev/null 2>&1 3>&- &
+  python3 -B "$BATS_TEST_DIRNAME/fake-telemetry.py" "$FAKE" ${sock:+"$sock"} >/dev/null 2>&1 3>&- &
   FAKE_PID=$!
   local i
   for i in $(seq 100); do [ -f "$FAKE/port" ] && break; sleep 0.1; done
@@ -5226,6 +5247,151 @@ YML
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   flat
   [[ "$FLAT" == *"node_* from node2, pve1, router1; logs from node2, pve1, router1"* ]]
+}
+
+# grafana.socket true: the stand-ins the socket's tasks reach. tailscale (status: the host's
+# tailnet name), tsm (serve list from $FAKE/served.json; serve apply serves serve.yml's unix:
+# entries, recorded), sudo (runs the rest), pcm exec (the command, with the container's GF_* of
+# the fake's socket: the service account's calls). SOCK the socket (a short path: a unix socket's
+# is at most 104 bytes on a Mac), its dir 0700 with the account's group, as Grafana's; PLAY with
+# the checks as this account (no become; the socket's owner this uid)
+pcm_telemetry_socket_play() {
+  SOCKDIR="$(mktemp -d /tmp/cim-sock.XXXXXX)"
+  mkdir -m 700 "$SOCKDIR/grafana-run"
+  chgrp "$(id -g)" "$SOCKDIR/grafana-run"
+  SOCK="$SOCKDIR/grafana-run/grafana.sock"
+  pcm_telemetry_play "$SOCK"
+  # the real curl: the socket's checks reach the fake through it (the stand-in is Proxmox's API)
+  rm -f "$STUBS/curl"
+  for i in $(seq 50); do [ -S "$SOCK" ] && break; sleep 0.1; done
+  cat > "$HOME/.local/bin/tailscale" <<'SH'
+#!/usr/bin/env bash
+[ "$1" = status ] && echo '{"BackendState": "Running", "Self": {"DNSName": "node2.example.ts.net."}}'
+SH
+  cat > "$HOME/.local/bin/tsm" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/tsm-calls"
+case "\$1 \$2" in
+  "serve list") cat "$FAKE/served.json" 2>/dev/null || echo '[]' ;;
+  "serve apply") yq -o=json -I0 '[to_entries | .[] | .value | to_entries | .[] | select(.value | test("^unix:")) | {"path": .key, "target": .value, "kind": "unix"}]' "\$HOME/.config/tailscale/serve.yml" > "$FAKE/served.json" ;;
+esac
+SH
+  cat > "$HOME/.local/bin/sudo" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/sudo-calls"
+[ "\$1" = -n ] && shift
+exec "\$@"
+SH
+  cat > "$HOME/.local/bin/pcm" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "$FAKE/pcm-calls"
+case "\$1" in
+  path) echo "$FAKE/def" ;;
+  ps) if [ -f "$FAKE/up" ]; then echo '[{"service":"tempo"},{"service":"victoriametrics"},{"service":"victorialogs"},{"service":"otel-collector"},{"service":"grafana"}]'; else echo '[]'; fi ;;
+  up) touch "$FAKE/up" ;;
+  exec) while [ "\$1" != -- ]; do shift; done; shift
+        GF_SERVER_SOCKET="$SOCK" GF_AUTH_PROXY_HEADER_NAME=Tailscale-User-Login GF_SECURITY_ADMIN_USER=admin exec "\$@" ;;
+esac
+SH
+  chmod +x "$HOME/.local/bin/tailscale" "$HOME/.local/bin/tsm" "$HOME/.local/bin/sudo" "$HOME/.local/bin/pcm"
+  printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "node2", "grafana": {"socket": true}}\n' > "$ENTRY/entry.json"
+  PLAY+=(-e tel_become=false -e "tel_socket_uid=$(id -u)" -e "tel_sock=$SOCK"
+    -e "{\"tel_root_api_sockets\": [\"$SOCKDIR/podman.sock\", \"$SOCKDIR/docker.sock\"]}")
+}
+
+@test "pcm-telemetry's play, grafana.socket: local.env, serve.yml, tsm serve apply, the socket checked as root sees it, a token for the password" {
+  pcm_telemetry_socket_play
+  local env="$HOME/.config/pcm/containers/telemetry/local.env" serve="$HOME/.config/tailscale/serve.yml"
+  local url=https://node2.example.ts.net/grafana/ token="$BATS_TEST_TMPDIR/secrets/grafana-token"
+  mkdir -p "${serve%/*}"
+  printf '# the ui\n443:\n  /: http://127.0.0.1:9292\n' > "$serve"
+  cp "$serve" "$BATS_TEST_TMPDIR/serve.before"
+  # plan: the socket's settings, serve.yml's entry, serve, the token; no password login or reset
+  run "${PLAY[@]}" --check --diff </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json"
+  [[ "$output" == *"~ local.env: GRAFANA_SOCKET=true"*"~ local.env: GRAFANA_ROOT_URL=$url"*"~ local.env: GRAFANA_AUTH_PROXY=true"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"~ serve.yml: 443 /grafana -> unix:$SOCK"*"~ tsm serve apply on node2: /grafana -> unix:$SOCK (sudo)"*"~ grafana: cim's service-account token, made over the socket (kept in secrets, never shown)" ]]
+  [[ "$output" != *"admin password set"* ]]
+  cmp "$serve" "$BATS_TEST_TMPDIR/serve.before"
+  [ ! -e "$token" ] && [ ! -e "$FAKE/tsm-calls" ] || ! grep -q 'serve apply' "$FAKE/tsm-calls"
+  # apply: all of it; the person's serve entry and comment kept; the token cim's, never shown
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'GRAFANA_SOCKET=true' "$env" && grep -qx "GRAFANA_ROOT_URL=$url" "$env" && grep -qx 'GRAFANA_AUTH_PROXY=true' "$env"
+  [ "$(yq -r '.[443]["/grafana"] + " " + .[443]["/"]' "$serve")" = "unix:$SOCK http://127.0.0.1:9292" ]
+  grep -qx '# the ui' "$serve"
+  grep -qx 'serve apply' "$FAKE/tsm-calls" && grep -qx -- '-n true' "$FAKE/sudo-calls"
+  [ "$(file_mode "$token")" = 600 ] && [[ "$(cat "$token")" == glsa_* ]]
+  [[ "$output" != *"$(cat "$token")"* ]]
+  [ "$(yq -p=json -r '.accounts | map(.name + "/" + .role) | join(",")' "$FAKE/accounts.json")" = cim/Viewer ]
+  ! grep -q 'reset-admin-password' "$FAKE/pcm-calls"
+  ! grep -q '^GET /api/user' "$FAKE/calls"
+  [ "$(yq -p=json -r '.grafana + " " + .grafana_socket + " " + .grafana_token_file' "$ENTRY/outputs.json")" = "$url $SOCK $token" ]
+  # again: nothing to do; no serve, no new account
+  : > "$FAKE/tsm-calls"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ]
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  ! grep -qx 'serve apply' "$FAKE/tsm-calls"
+  [ "$(yq -p=json -r '.next' "$FAKE/accounts.json")" = 2 ]
+  # verify: the data, the socket, serve, and Grafana by the token
+  printf '{"proxmox": ["pve1"], "node": ["node2", "pve1"], "logs": ["node2", "pve1"]}\n' > "$FAKE/seen.json"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"Grafana on its socket at $url, 1 dashboards by its token"* ]]
+  # Grafana recreated (its database new): the token is refused; verify says so, apply makes another
+  rm "$FAKE/accounts.json"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"grafana: cim's service-account token, made over the socket"* ]]
+  local was; was="$(cat "$token")"
+  run "${PLAY[@]}" </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$token")" != "$was" ]
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # the socket as root sees it: its mode, the dir's, its owner, a symlink
+  chmod 660 "$SOCK"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"the socket is mode 0660, not 0600"* ]]
+  chmod 600 "$SOCK" && chmod 750 "$SOCKDIR/grafana-run"
+  run "${PLAY[@]}" -e cim_verify=true -e tel_socket_uid=4242 </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"grafana-run is mode 0750, not 0700"*"the socket is owned by uid $(id -u), not Grafana's (4242)"* ]]
+  chmod 700 "$SOCKDIR/grafana-run"
+  ln -s "$SOCK" "$SOCKDIR/link.sock"
+  run "${PLAY[@]}" -e cim_verify=true -e "tel_sock=$SOCKDIR/link.sock" </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"link.sock is a symlink, not the socket"* ]]
+  # a root HTTP API socket on the host: refused, the plan too
+  touch "$SOCKDIR/docker.sock"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"$SOCKDIR/docker.sock exists: a host that serves a unix: target must have no root HTTP API socket"* ]]
+}
+
+@test "pcm-telemetry's play, grafana: socket false is GRAFANA_SOCKET=false alone, and the password as before; a bad grafana refused" {
+  pcm_telemetry_play
+  printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "node2", "grafana": {"socket": false}}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run yq -p=json -r '.lines[] | .[1]' "$ENTRY/plan.json"
+  [[ "$output" == *"local.env: GRAFANA_SOCKET=false"*"grafana: the admin password set to cim's" ]]
+  [[ "$output" != *GRAFANA_ROOT_URL* && "$output" != *GRAFANA_AUTH_PROXY* && "$output" != *serve* && "$output" != *token* ]]
+  printf '{"name": "telemetry", "kind": "pcm-telemetry", "host": "node2", "grafana": {"socket": "yes", "serve_path": "/grafana/"}}\n' > "$ENTRY/entry.json"
+  run "${PLAY[@]}" --check </dev/null
+  [ "$status" -ne 0 ]
+  flat
+  [[ "$FLAT" == *"grafana: takes socket (true or false), serve_path"* ]]
 }
 
 @test "pcm-telemetry's play refuses: a host that is not Debian, no pcm, telemetry older than 0.4.0" {

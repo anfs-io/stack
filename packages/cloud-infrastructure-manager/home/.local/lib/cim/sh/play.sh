@@ -68,13 +68,27 @@ cim_play_secrets() {
 }
 
 # Run an entry's playbook: <layer> <name> <run> [ansible-playbook args...]; CIM_CHECK, CIM_QUIET
-# as cim_playbook's. LAST_LOG is its log; returns its status.
+# as cim_playbook's. LAST_LOG is its log; returns its status. What the entry keeps in its
+# secrets (each file: the NAS's API key, Grafana's admin password and token) is masked in the
+# run's output and log, as <CIM_SECRET_<FILE>> (anfs_run_masked; the plays' no_log aside, a
+# module's error may quote one). A secret the run makes is masked from the next run on.
 cim_play_run() {
-  local layer="$1" name="$2" run="$3" rc=0
+  local layer="$1" name="$2" run="$3" rc=0 secrets f var
+  local -a mask=()
   shift 3
+  secrets="$(cim_play_secrets "$layer" "$name")"
+  for f in "$secrets"/*; do
+    [[ -f "$f" ]] || continue
+    var="CIM_SECRET_$(basename "$f" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9\n' '_')"
+    [[ "$var" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+    local "$var"
+    IFS= read -r -d '' "$var" < "$f" || true
+    printf -v "$var" '%s' "${!var%$'\n'}"
+    mask+=("$var")
+  done
   LAST_LOG="$(cim_log_new "$layer-$name-$run")"
-  CIM_LOG="$LAST_LOG" cim_playbook "$(cim_kind_dir "$KIND")/playbook.yml" "$layer-$name-$run" \
-    -e "entry_dir=$WD" -e "secrets_dir=$(cim_play_secrets "$layer" "$name")" -e "cluster_file=$SITE_CLUSTER" "$@" || rc=$?
+  CIM_MASK="${mask[*]}" CIM_LOG="$LAST_LOG" cim_playbook "$(cim_kind_dir "$KIND")/playbook.yml" "$layer-$name-$run" \
+    -e "entry_dir=$WD" -e "secrets_dir=$secrets" -e "cluster_file=$SITE_CLUSTER" "$@" || rc=$?
   return "$rc"
 }
 

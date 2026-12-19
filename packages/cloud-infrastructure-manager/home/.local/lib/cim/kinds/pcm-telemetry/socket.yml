@@ -1,0 +1,279 @@
+# pcm-telemetry, grafana.socket true: Grafana on its unix socket (telemetry 0.8.0's GRAFANA_SOCKET),
+# behind tailscale serve. Included by playbook.yml's second play, on the site host, after pcm up.
+#
+#   - Grafana's /api/health over the socket, as root (tailscaled's part: curl --unix-socket)
+#   - the socket and its dir as root sees them: a socket 0600 and a dir 0700, neither a symlink,
+#     both Grafana's (uid 472 in its image: the account's subuid start + 471), the socket's group
+#     the account's
+#   - serve.yml (tsm's, ~/.config/tailscale/serve.yml) declares <serve_path> -> unix:<socket>; the
+#     rest of the file is the person's
+#   - tsm serve apply (sudo: a unix: target needs root), and tsm serve list shows the route
+#   - cim's service-account token of Grafana's (Viewer): made through the socket, inside the
+#     container, as its admin by the proxy header (password login is off); kept in secrets_dir
+#     (0600) on cim's side, sent to curl on stdin, never on a command line and never shown.
+#     Grafana's database is not kept across a recreate, so a token refused is made again
+#
+# Sets, for the plays after: tel_sock_up, tel_serve_declared, tel_served_before,
+# tel_token_ok_before, tel_dashboards, tel_grafana_url, tel_sock_path and tel_sock_problems (what
+# is not so: apply fails on any, verify says them).
+
+- name: Grafana answers on its socket, as root (as tailscaled would reach it)
+  ansible.builtin.command:
+    argv: [curl, -sS, -o, /dev/null, -w, "%{http_code}", --unix-socket, "{{ tel_sock }}", http://localhost/api/health]
+  become: "{{ tel_become }}"
+  register: tel_sock_health
+  until: tel_sock_health.stdout | default('') == '200'
+  retries: "{{ 30 if tel.mode == 'apply' else 1 }}"
+  delay: 2
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: The socket and its dir, as root sees them (not following a link)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+  become: "{{ tel_become }}"
+  loop: ["{{ tel_sock }}", "{{ tel_sock | dirname }}"]
+  register: tel_sock_stat
+
+- name: The account's subordinate uids (/etc/subuid), where Grafana's uid is on the host
+  ansible.builtin.slurp:
+    src: /etc/subuid
+  register: tel_subuid
+  failed_when: false
+  when: tel_socket_uid is not defined
+
+- name: Note it
+  ansible.builtin.set_fact:
+    tel_sock_up: "{{ tel_sock_health.stdout | default('') == '200' }}"
+    tel_sock_uid: >-
+      {%- if tel_socket_uid is defined -%}{{ tel_socket_uid | int }}
+      {%- else -%}
+      {%- set ns = namespace(start='') -%}
+      {%- for line in (tel_subuid.content | default('') | b64decode).splitlines() -%}
+      {%- set f = line.split(':') -%}
+      {%- if ns.start == '' and f | length == 3 and f[0] in [ansible_facts.user_id, ansible_facts.user_uid | string] -%}
+      {%- set ns.start = f[1] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ (ns.start | int + tel_grafana_uid_in_image - 1) if ns.start else '' }}
+      {%- endif -%}
+
+- name: What serve.yml declares at {{ tel.grafana.serve_path }}
+  ansible.builtin.stat:
+    path: "{{ tel_serve_file }}"
+    get_checksum: false
+  register: tel_serve_stat
+
+- name: Its entry
+  ansible.builtin.command:
+    argv: [yq, -r, '(. // {}) | .[env(P)][strenv(K)] // ""', "{{ tel_serve_file }}"]
+  environment: {PATH: "{{ tel_path }}", P: "{{ tel_serve_port }}", K: "{{ tel.grafana.serve_path }}"}
+  register: tel_serve_entry
+  changed_when: false
+  check_mode: false
+  when: tel_serve_stat.stat.exists
+
+- name: What tailscale serves (tsm serve list)
+  ansible.builtin.command:
+    argv: ["{{ tel_tsm }}", serve, list, --json]
+  environment: {PATH: "{{ tel_path }}"}
+  register: tel_serve_list
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: cim's token signs in to Grafana over the socket (as root; the token on curl's stdin)
+  ansible.builtin.command:
+    argv: [curl, -sS, -w, "\n%{http_code}", --unix-socket, "{{ tel_sock }}", -H, "@-", "http://localhost/api/search?type=dash-db"]
+    stdin: "Authorization: Bearer {{ tel_token }}"
+  become: "{{ tel_become }}"
+  register: tel_token_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+  when: tel_token | length > 0 and tel_sock_up
+
+- name: Note it
+  ansible.builtin.set_fact:
+    tel_serve_declared: "{{ tel_serve_entry.stdout | default('') | trim }}"
+    tel_served_before: >-
+      {{ (tel_serve_list.stdout | default('[]', true) | from_json) | selectattr('path', 'equalto', tel.grafana.serve_path)
+         | selectattr('target', 'equalto', tel_serve_target) | list | length > 0 }}
+    tel_token_ok_before: "{{ (tel_token_check.stdout_lines | default(['']))[-1:] == ['200'] }}"
+
+- name: serve.yml, cim's entry in it (the rest is the person's)
+  when: tel.mode == 'apply' and tel_serve_declared != tel_serve_target
+  block:
+    - name: Its directory
+      ansible.builtin.file:
+        path: "{{ tel_serve_file | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: The file, when there is none
+      ansible.builtin.copy:
+        dest: "{{ tel_serve_file }}"
+        content: ""
+        force: false
+        mode: "0644"
+
+    - name: "{{ tel_serve_port }}: {{ tel.grafana.serve_path }} -> unix:<the socket>"
+      ansible.builtin.command:
+        argv: [yq, -i, '. = ((. // {}) * {env(P): {strenv(K): strenv(T)}})', "{{ tel_serve_file }}"]
+      environment: {PATH: "{{ tel_path }}", P: "{{ tel_serve_port }}", K: "{{ tel.grafana.serve_path }}", T: "{{ tel_serve_target }}"}
+
+- name: tsm serve apply (a unix target needs root, so sudo, named in its output)
+  when: tel.mode == 'apply' and tel_sock_up and (tel_serve_declared != tel_serve_target or not tel_served_before)
+  block:
+    - name: sudo without a password, for tsm's tailscale serve
+      ansible.builtin.command:
+        argv: [sudo, -n, "true"]
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_sudo
+      changed_when: false
+      failed_when: false
+      when: ansible_facts.user_uid | int != 0
+
+    - name: sudo can run without a password for {{ ansible_facts.user_id }}
+      ansible.builtin.assert:
+        that: tel_sudo is skipped or tel_sudo.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: tsm serve apply needs sudo (tailscale serve to a unix: target needs
+          root), and sudo asks {{ ansible_facts.user_id }} for a password here: run tsm serve apply in a
+          terminal on {{ inventory_hostname }}, then cim service apply {{ tel.entry.name }} again
+        quiet: true
+
+    - name: tsm serve apply
+      ansible.builtin.command:
+        argv: ["{{ tel_tsm }}", serve, apply]
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_serve_apply
+
+    - name: What tailscale serves now
+      ansible.builtin.command:
+        argv: ["{{ tel_tsm }}", serve, list, --json]
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_serve_list_after
+      changed_when: false
+      failed_when: false
+
+- name: cim's token, made over the socket (Grafana's database is new, or there is none yet)
+  when: tel.mode == 'apply' and tel_sock_up and not tel_token_ok_before
+  vars:
+    # METHOD PATH [BODY]: Grafana's API over its socket, inside the container, as its admin by the
+    # proxy header (the container's own GF_* say which header and which admin)
+    tel_api: >-
+      m=$1 p=$2; shift 2; if [ $# -gt 0 ]; then set -- -d "$1"; fi;
+      exec curl -fsS --unix-socket "$GF_SERVER_SOCKET" -H "$GF_AUTH_PROXY_HEADER_NAME: ${GF_SECURITY_ADMIN_USER:-admin}"
+      -H 'Content-Type: application/json' -X "$m" "http://localhost$p" "$@"
+    tel_exec: ["{{ tel_pcm }}", exec, telemetry, -s, grafana, --, sh, -c, "{{ tel_api }}", sh]
+  block:
+    - name: cim's service account, if Grafana has one
+      ansible.builtin.command:
+        argv: "{{ tel_exec + ['GET', '/api/serviceaccounts/search?query=cim'] }}"
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_sa_search
+      changed_when: false
+
+    - name: It goes (its tokens with it; cim keeps none of them)
+      ansible.builtin.command:
+        argv: "{{ tel_exec + ['DELETE', '/api/serviceaccounts/' ~ item.id] }}"
+      environment: {PATH: "{{ tel_path }}"}
+      loop: "{{ (tel_sa_search.stdout | from_json).serviceAccounts | default([]) | selectattr('name', 'equalto', 'cim') | list }}"
+      loop_control: {label: "{{ item.id }}"}
+
+    - name: cim's service account (a Viewer)
+      ansible.builtin.command:
+        argv: "{{ tel_exec + ['POST', '/api/serviceaccounts', '{\"name\": \"cim\", \"role\": \"Viewer\"}'] }}"
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_sa
+
+    - name: Its token
+      ansible.builtin.command:
+        argv: "{{ tel_exec + ['POST', '/api/serviceaccounts/' ~ (tel_sa.stdout | from_json).id ~ '/tokens', '{\"name\": \"cim\"}'] }}"
+      environment: {PATH: "{{ tel_path }}"}
+      register: tel_sa_token
+      no_log: true
+
+    - name: Kept in the entry's secrets (0600, cim's side)
+      ansible.builtin.copy:
+        dest: "{{ tel.token_file }}"
+        content: "{{ (tel_sa_token.stdout | from_json).key }}\n"
+        mode: "0600"
+      delegate_to: localhost
+      no_log: true
+
+    - name: The token, for the check below
+      ansible.builtin.set_fact:
+        tel_token: "{{ (tel_sa_token.stdout | from_json).key }}"
+      no_log: true
+
+    - name: It signs in over the socket
+      ansible.builtin.command:
+        argv: [curl, -sS, -w, "\n%{http_code}", --unix-socket, "{{ tel_sock }}", -H, "@-", "http://localhost/api/search?type=dash-db"]
+        stdin: "Authorization: Bearer {{ tel_token }}"
+      become: "{{ tel_become }}"
+      register: tel_token_check_after
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+# A task skipped in a block still registers (as skipped): what holds after an apply is the later
+# run's, when there was one
+- name: What holds now
+  ansible.builtin.set_fact:
+    tel_serve_now: "{{ tel_serve_list if (tel_serve_list_after | default({'skipped': true})) is skipped else tel_serve_list_after }}"
+    tel_token_now: "{{ tel_token_check if (tel_token_check_after | default({'skipped': true})) is skipped else tel_token_check_after }}"
+  no_log: true
+
+- name: What is not so
+  ansible.builtin.set_fact:
+    tel_grafana_url: "{{ tel_root_url | trim }}"
+    tel_sock_path: "{{ tel_sock }}"
+    tel_dashboards: >-
+      {{ ((tel_token_now.stdout_lines[:-1] | join('\n') | from_json) | length)
+         if (tel_token_now.stdout_lines | default(['']))[-1:] == ['200'] else 0 }}
+    tel_sock_problems: >-
+      {%- set p = [] -%}
+      {%- set s = tel_sock_stat.results[0].stat -%}
+      {%- set d = tel_sock_stat.results[1].stat -%}
+      {%- set uid = tel_sock_uid | string -%}
+      {%- if not tel_sock_up -%}
+      {%- set _ = p.append('Grafana does not answer on its socket ' ~ tel_sock ~ ' (curl --unix-socket, as root): ' ~ (tel_sock_health.stderr | default('') | trim or 'HTTP ' ~ tel_sock_health.stdout | default(''))) -%}
+      {%- endif -%}
+      {%- if not s.exists -%}
+      {%- set _ = p.append(tel_sock ~ ' does not exist (GRAFANA_SOCKET=true and pcm up telemetry)') -%}
+      {%- elif s.islnk -%}
+      {%- set _ = p.append(tel_sock ~ ' is a symlink, not the socket (tailscaled would follow it)') -%}
+      {%- elif not s.issock -%}
+      {%- set _ = p.append(tel_sock ~ ' is not a socket') -%}
+      {%- else -%}
+      {%- if s.mode != '0600' -%}{%- set _ = p.append('the socket is mode ' ~ s.mode ~ ', not 0600') -%}{%- endif -%}
+      {%- if uid == '' -%}{%- set _ = p.append('no subordinate uids for ' ~ ansible_facts.user_id ~ ' in /etc/subuid: cannot tell Grafana\'s uid on the host') -%}
+      {%- elif s.uid | string != uid -%}{%- set _ = p.append('the socket is owned by uid ' ~ s.uid ~ ', not Grafana\'s (' ~ uid ~ ')') -%}{%- endif -%}
+      {%- if s.gid | string != ansible_facts.user_gid | string -%}{%- set _ = p.append('the socket\'s group is ' ~ s.gid ~ ', not ' ~ ansible_facts.user_id ~ '\'s (' ~ ansible_facts.user_gid ~ ')') -%}{%- endif -%}
+      {%- endif -%}
+      {%- if d.exists and d.islnk -%}
+      {%- set _ = p.append(tel_sock | dirname ~ ' is a symlink') -%}
+      {%- elif d.exists and d.isdir -%}
+      {%- if d.mode != '0700' -%}{%- set _ = p.append(tel_sock | dirname ~ ' is mode ' ~ d.mode ~ ', not 0700') -%}{%- endif -%}
+      {%- if uid != '' and d.uid | string != uid -%}{%- set _ = p.append(tel_sock | dirname ~ ' is owned by uid ' ~ d.uid ~ ', not Grafana\'s (' ~ uid ~ ')') -%}{%- endif -%}
+      {%- endif -%}
+      {%- if tel.mode == 'apply' -%}
+      {%- set served = (tel_serve_now.stdout | default('[]', true) | from_json) | selectattr('path', 'equalto', tel.grafana.serve_path)
+                       | selectattr('target', 'equalto', tel_serve_target) | list -%}
+      {%- if not served -%}{%- set _ = p.append('tsm serve list does not show ' ~ tel.grafana.serve_path ~ ' -> ' ~ tel_serve_target) -%}{%- endif -%}
+      {%- if (tel_token_now.stdout_lines | default(['']))[-1:] != ['200'] -%}{%- set _ = p.append("cim's Grafana token does not sign in over the socket") -%}{%- endif -%}
+      {%- endif -%}
+      {{- p -}}
+
+- name: Grafana on its socket as declared (apply)
+  ansible.builtin.assert:
+    that: tel_sock_problems | length == 0
+    fail_msg: "{{ inventory_hostname }}: {{ tel_sock_problems | join('; ') }}"
+    quiet: true
+  when: tel.mode == 'apply'
