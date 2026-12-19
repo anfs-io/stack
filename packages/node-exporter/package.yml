@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+description: Prometheus node_exporter for this Mac, on 127.0.0.1:9100 as a user service
+categories: [utils]
+# macOS only: a Linux host's node_exporter is cim's hosts layer (roles/telemetry_agents: Debian's
+# prometheus-node-exporter on the host's target address), which this package never touches.
+# The local telemetry scrapes it when TELEMETRY_SCRAPE_HOST=true (stack/containers/telemetry).
+platforms: [macos]
+brew: [node_exporter]
