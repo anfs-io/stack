@@ -141,11 +141,17 @@ TF
 
 # Run OpenTofu in an entry's directory, its output to the terminal and a log. Prints the command
 # first. Returns tofu's status; the log is LAST_LOG. CIM_QUIET=true: the output in the log
-# alone. Usage: cim_tofu_run <layer> <name> <run> <args...>
+# alone. The API token tofu runs with (PROXMOX_VE_API_TOKEN, user@realm!name=secret) is masked in
+# both, whole and its secret alone (core's anfs_run_masked: a provider's error may quote it).
+# Usage: cim_tofu_run <layer> <name> <run> <args...>
 cim_tofu_run() {
   local layer="$1" name="$2" run="$3" log rc
+  local PROXMOX_VE_API_SECRET=""
   shift 3
   cim_tofu_cmd
+  declare -F anfs_run_masked >/dev/null ||
+    anfs_die_next "anfs src update core" "cim needs core/anfs 0.45.0 or newer (anfs_run_masked, to keep the API token out of tofu's output)"
+  [[ "${PROXMOX_VE_API_TOKEN:-}" != *=* ]] || PROXMOX_VE_API_SECRET="${PROXMOX_VE_API_TOKEN#*=}"
   log="$(cim_log_new "$layer-$name-$run")"
   LAST_LOG="$log"
   echo "\$ ${TOFU[*]} -chdir=$(anfs_display "$WD") $*" >&2
@@ -156,10 +162,12 @@ cim_tofu_run() {
   set +e
   if ${CIM_QUIET:-false}; then
     TF_IN_AUTOMATION=1 TF_PLUGIN_CACHE_DIR="$CIM_PLUGINS" \
+      anfs_run_masked PROXMOX_VE_API_TOKEN PROXMOX_VE_API_SECRET -- \
       "${TOFU[@]}" -chdir="$WD" "$@" 2>&1 | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log"
     rc=${PIPESTATUS[0]}
   else
     TF_IN_AUTOMATION=1 TF_PLUGIN_CACHE_DIR="$CIM_PLUGINS" \
+      anfs_run_masked PROXMOX_VE_API_TOKEN PROXMOX_VE_API_SECRET -- \
       "${TOFU[@]}" -chdir="$WD" "$@" 2>&1 | tee >(sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' >> "$log") >&"$(cim_out_fd)"
     rc=${PIPESTATUS[0]}
     wait "$!" 2>/dev/null || true

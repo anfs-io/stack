@@ -58,7 +58,12 @@ SH
 #!/usr/bin/env bash
 args=("$@"); wd=""; [[ "${args[0]}" == -chdir=* ]] && { wd="${args[0]#-chdir=}"; args=("${args[@]:1}"); }
 echo "${args[*]}" >> "$STUB_LOG"
-[[ "${args[0]}" != "${STUB_TOFU_FAIL:-none}" ]] || { echo "Error: stand-in failure" >&2; exit 1; }
+[[ "${args[0]}" != "${STUB_TOFU_FAIL:-none}" ]] || {
+  # STUB_TOFU_QUOTE: the failure quotes the token, whole and its secret, as a provider's may
+  echo "Error: stand-in failure${STUB_TOFU_QUOTE:+ (token $PROXMOX_VE_API_TOKEN, secret ${PROXMOX_VE_API_TOKEN#*=})}" >&2
+  echo "out ${STUB_TOFU_QUOTE:+$PROXMOX_VE_API_TOKEN}"
+  exit 1
+}
 case "${args[0]}" in
   plan)
     if [[ " ${args[*]} " == *" -destroy "* ]]; then echo "Plan: 0 to add, 0 to change, 2 to destroy."
@@ -3175,6 +3180,19 @@ router_wd() {
   [ "$status" -ne 0 ]
   run "$CIM" service list
   [[ "$output" == *$'telemetry\tfailed\tcim service apply telemetry'* ]]
+}
+
+@test "the API token tofu runs with is masked in its output and the log, whole and its secret alone" {
+  layered_site
+  export CIM_PROXMOX_API_TOKEN='cim@pve!t=fake-0f1e2d3c-secret'
+  ok_record cluster cluster
+  ok_record network router
+  STUB_TOFU_FAIL=apply STUB_TOFU_QUOTE=1 run "$CIM" service apply telemetry -y
+  [ "$status" -ne 0 ]
+  [[ "$output" != *fake-0f1e2d3c* ]]
+  [[ "$output" == *"token <PROXMOX_VE_API_TOKEN>, secret <PROXMOX_VE_API_SECRET>"* ]]
+  ! grep -rq fake-0f1e2d3c "$XDG_STATE_HOME/cim" 2>/dev/null
+  grep -rq "token <PROXMOX_VE_API_TOKEN>" "$XDG_STATE_HOME/cim"
 }
 
 @test "a pair is applied one member at a time, the backup before the master, then the rest" {

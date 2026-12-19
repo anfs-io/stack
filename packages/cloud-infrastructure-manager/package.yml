@@ -1,4 +1,4 @@
-version: 0.13.0
+version: 0.13.1
 author: rjayroach
 description: "A site's cloud, from its metal to its services, converged in layers (cim)"
 categories: [pdt]
@@ -16,7 +16,11 @@ links: [.local/lib/cim/]
 # The secrets cim reads, set by fnox for the cim command wherever it runs (stack/fnox's
 # "Declared wraps"): never in a file of cim's. Without CIM_PROXMOX_API_TOKEN, cim uses the token
 # its cluster layer makes and keeps in the site's state (a credential cim makes is its own)
+# The oldest core/anfs cim runs on: 0.45.0 has anfs_run_masked (lib/anfs/mask.sh), which keeps
+# the API token out of tofu's output (cim_tofu_run). A reader asks `ppm list --meta anfs.min`
 meta:
+  anfs:
+    min: 0.45.0
   fnox:
     wrap:
       cim: [CIM_PROXMOX_API_TOKEN, CIM_SSH_PRIVATE_KEY]
