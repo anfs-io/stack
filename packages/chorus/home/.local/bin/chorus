@@ -132,14 +132,17 @@ title, description, date, updated, status, frozen, unit, attached_to, and
 both directions of every relation: items, decisions and justifies,
 supersedes and superseded_by, links_to and linked_from. url: its page in
 the anfs ui (CHORUS_UI_URL; a catalog's row: its unit's page); --url prints
-only that. An id with the prefix of a store above (its parent spaces' docs)
-is read from that store; --up looks for any REF up the tree." --arg "ref" \
+only that. An id of any store on the machine is read from it (by its prefix:
+the stores above first), <store id>:<id> from that store; --up looks for any
+REF up the tree. refs: what it names (its refs: front matter, the ids in its
+text, its links to items), backlinks: what names it, from every store's index
+(FORMAT.md 2.11)." --arg "ref" \
   --opt "--url: Print only its link in the anfs ui (CHORUS_UI_URL)" \
   --opt "--up: Look for REF in the stores above too, nearest first" \
   --opt "--source dir: The source (default: the current directory's project's)" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The source: the one chorus source of this wsm space" \
-  --detail "id kind path url:URL type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] body:- sections{}:- fields{}"
+  --detail "id kind path url:URL type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] refs[id,type,store,store_id,repo,path,title,state,via,resolved?,ambiguous?,url]:References backlinks[id,type,store,store_id,repo,path,title,state,via,url] body:- sections{}:- fields{}"
 cli_cmd features "A unit's feature catalog, one row per feature in build order
 
 # UNIT P STATE PROGRESS ITEM FEATURE AREA: the rows of the ## Features section
@@ -744,16 +747,32 @@ function unquote(v,   q) {
   sub(/[ \t]+#.*$/, "", v)
   return v
 }
+# the items of a flow list, split at the commas outside braces (a map item: {store: x, id: y})
+function flowsplit(v, items,   n, i, c, d, cur) {
+  if (index(v, "{") == 0) return split(v, items, ",")
+  n = 0; d = 0; cur = ""
+  for (i = 1; i <= length(v); i++) {
+    c = substr(v, i, 1)
+    if (c == "{") d++
+    else if (c == "}" && d > 0) d--
+    if (c == "," && d == 0) { items[++n] = cur; cur = "" } else cur = cur c
+  }
+  items[++n] = cur
+  return n
+}
+# a block map item of a list (- store: x / id: y) closed: {store: x, id: y}
+function closemap() { if (lmap) { lst = lst "}"; lmap = 0 } }
 function emit(kind, val) { out = out FILENAME US key US kind US val "\n" }
 function flush(   v, n, i, items, list) {
   if (key == "") return
+  closemap()
   if (mode == "list") emit("l", lst)
   else if (mode == "block") { sub(GS "+$", "", raw); emit("s", raw) }
   else {
     v = trim(raw)
     if (v ~ /^\[.*\]$/) {
       v = substr(v, 2, length(v) - 2); list = ""
-      n = split(v, items, ",")
+      n = flowsplit(v, items)
       for (i = 1; i <= n; i++) {
         items[i] = unquote(trim(items[i]))
         if (items[i] != "") list = list (list == "" ? "" : LS) items[i]
@@ -769,7 +788,7 @@ function flush(   v, n, i, items, list) {
 }
 FNR == 1 {
   if (infm) print FILENAME_prev US US "open"
-  infm = 0; done = 0; key = ""; out = ""; FILENAME_prev = FILENAME
+  infm = 0; done = 0; key = ""; out = ""; lmap = 0; FILENAME_prev = FILENAME
   sub(/\r$/, "")
   if ($0 ~ /^---[ \t]*$/) infm = 1
   else done = 1
@@ -795,10 +814,14 @@ done { next }
   }
   if (key == "") next
   if ((mode == "empty" || mode == "list") && $0 ~ /^[ \t]*- /) {
+    closemap()
     v = $0; sub(/^[ \t]*- /, "", v)
-    v = unquote(trim(v))
+    v = trim(v)
+    if (v ~ /^[A-Za-z0-9_]+:[ \t]/) { lmap = 1; v = "{" v }
+    else v = unquote(v)
     lst = lst (mode == "list" ? LS : "") v; mode = "list"; next
   }
+  if (mode == "list" && lmap && $0 ~ /^[ \t]+[A-Za-z0-9_]+:[ \t]/) { lst = lst ", " trim($0); next }
   if (mode == "list") next
   if (mode == "block") { v = $0; sub(/^[ \t]+/, "", v); if (v == "" && join == " ") next; raw = raw (raw == "" ? "" : join) v; next }
   if ($0 ~ /^[ \t]+[^ \t]/) { v = trim($0); raw = (raw == "" ? v : raw " " v); if (mode == "empty") mode = "plain" }

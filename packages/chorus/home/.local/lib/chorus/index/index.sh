@@ -45,7 +45,7 @@
 #
 # CHORUS_INDEX=off: no index; chorus list reads the files (what the index is tested against).
 
-IDX_SCHEMA=2
+IDX_SCHEMA=3
 # What a row's field may not hold: a newline, a list's separator
 IDX_NLRS=$'\n'$'\x1e'
 # The event log's month files (lib/anfs/events.sh): <scope>/<YYYY-MM>[.bus].jsonl
@@ -127,6 +127,9 @@ CREATE TABLE branch_ids(repo TEXT, name TEXT, k INTEGER, id TEXT, PRIMARY KEY(re
 CREATE TABLE event_files(file TEXT PRIMARY KEY, scope TEXT, size INTEGER, off INTEGER);
 CREATE TABLE events(file TEXT, off INTEGER, id TEXT, time TEXT, type TEXT, subject TEXT, source TEXT,
   actor TEXT, spacepath TEXT, severity TEXT, data TEXT, PRIMARY KEY(file, off));
+CREATE TABLE links(path TEXT, line INTEGER, via TEXT, store TEXT, target TEXT);
+CREATE INDEX links_target ON links(target);
+CREATE INDEX links_path ON links(path);
 CREATE INDEX events_id ON events(id);
 CREATE INDEX events_time ON events(time);
 CREATE VIRTUAL TABLE items_fts USING fts5(title, body, content=items, content_rowid=n);
@@ -163,6 +166,10 @@ _idx_state() {
   while IFS="$US" read -r k v; do printf -v "IDX_M[$k]" '%b' "$v"; done < <(
     _idx_sql -separator "$US" "SELECT key, $(_idx_nl value) FROM meta;" 2>/dev/null)
   [[ "${IDX_M[schema]:-}" == "$IDX_SCHEMA" ]] || return 0
+  # the links (a bare id is one when its prefix is a store's here): read again when the stores'
+  # prefixes changed
+  _ref_prefixes
+  [[ "${IDX_M[prefixes]:-}" == "$REPLY" ]] || { anfs_debug "index: the stores' prefixes changed"; return 0; }
   while IFS="$US" read -r p d r; do
     IDX_RSHA[$p]="$d"
     printf -v "IDX_ROREFS[$p]" '%b' "$r"
@@ -373,8 +380,9 @@ _idx_apply() {
     _idx_repos_script
     _idx_events_script
     local k v
-    for k in src_head src_dirty repos_key repo_paths repo_list scopes event_files built gen; do
+    for k in src_head src_dirty repos_key repo_paths repo_list scopes event_files prefixes built gen; do
       case "$k" in
+        prefixes) _ref_prefixes; v="$REPLY" ;;
         src_head) v="$IDX_NOW_HEAD" ;;
         src_dirty) v="$IDX_NOW_DIRTY" ;;
         repos_key) v="$IDX_NOW_REPOS_KEY" ;;
@@ -432,7 +440,7 @@ _idx_src_script() {
   if ! $full && [[ -n "$old" ]] && ! git -C "$FMT_SRC" cat-file -e "$old^{commit}" 2>/dev/null; then full=true; fi
   IDX_FULL="$full"
   if $full; then
-    printf 'DELETE FROM items; DELETE FROM units; DELETE FROM features; DELETE FROM docs; DELETE FROM attachments; DELETE FROM questions;\n'
+    printf 'DELETE FROM items; DELETE FROM units; DELETE FROM features; DELETE FROM docs; DELETE FROM attachments; DELETE FROM questions; DELETE FROM links;\n'
     mapfile -d '' -t paths < <(git -C "$FMT_SRC" -c core.quotepath=off ls-files -z --cached --others --exclude-standard 2>/dev/null)
   else
     if [[ -n "$IDX_NOW_HEAD" && "$old" != "$IDX_NOW_HEAD" ]]; then
@@ -469,15 +477,44 @@ _idx_src_script() {
   printf 'DELETE FROM docs WHERE path IN (SELECT path FROM chg);\n'
   printf 'DELETE FROM attachments WHERE path IN (SELECT path FROM chg);\n'
   printf 'DELETE FROM questions WHERE path IN (SELECT path FROM chg);\n'
+  printf 'DELETE FROM links WHERE path IN (SELECT path FROM chg);\n'
   _idx_stamps "$full" "${items[@]}" "${docs[@]}" "${atts[@]}"
+  local -a ufiles=()
   if $units; then
-    printf 'DELETE FROM units; DELETE FROM features;\n'
+    printf 'DELETE FROM links WHERE path IN (SELECT path FROM units); DELETE FROM units; DELETE FROM features;\n'
     _idx_units_script
+    shopt -s nullglob
+    for f in "$FMT_SRC"/units/*.md; do
+      p="${f##*/}"
+      [[ "${p%.md}" != *.* ]] || continue
+      ufiles+=("$f")
+    done
+    shopt -u nullglob
   fi
   [[ ${#items[@]} -eq 0 ]] || _idx_items_script "${items[@]}"
   [[ ${#docs[@]} -eq 0 ]] || _idx_docs_script "${docs[@]}"
   [[ ${#atts[@]} -eq 0 ]] || _idx_atts_script "${atts[@]}"
   [[ ${#qas[@]} -eq 0 ]] || _idx_qa_script "${qas[@]}"
+  _idx_links_script ${ufiles[@]+"${ufiles[@]}"} -- ${items[@]+"${items[@]}"} ${docs[@]+"${docs[@]}"}
+}
+
+# The references the files make (refs.sh's _ref_scan: front matter refs:, ids in prose, links to
+# items' files), into links: <unit file>... (absolute) -- <path>... (relative to the source). A
+# unit's file not deleted with chg (all of units/ read again) is deleted with its unit's rows
+_idx_links_script() {
+  local p rec file ln via q t
+  local -a abs=()
+  while [[ $# -gt 0 && "$1" != -- ]]; do abs+=("$1"); shift; done
+  [[ "${1:-}" != -- ]] || shift
+  for p in "$@"; do [[ "$p" != *.md ]] || abs+=("$FMT_SRC/$p"); done
+  [[ ${#abs[@]} -gt 0 ]] || return 0
+  _ref_scan "${FMT_PI:-}" "$FMT_SRC" "${abs[@]}" | while IFS="$US" read -r file ln via q t; do
+    [[ "$q" != "!" ]] || continue
+    rec="${file#"$FMT_SRC"/}$US$ln$US$via$US$q$US$t"
+    printf '%s\n' "${rec//[$IDX_NLRS]/ }"
+  done > "$IDX_TMP/links"
+  printf "CREATE TEMP TABLE ln_in(path, line, via, store, target);\n.import --ascii '%s' ln_in\n" "$IDX_TMP/links" | _idx_ascii_rs $'\n'
+  printf 'INSERT INTO links(path, line, via, store, target) SELECT path, CAST(line AS INTEGER), via, store, target FROM ln_in;\nDROP TABLE ln_in;\n'
 }
 
 # The .import lines of a script, made to split records on <rs> (the next .import's)

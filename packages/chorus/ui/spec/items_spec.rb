@@ -598,6 +598,44 @@ RSpec.describe "the Items plugin" do
       expect(body).not_to include("Log</h2>")
     end
 
+    it "lists its references out and its backlinks in, each linked in its own store (anfs-ivt4w)" do
+      ref = lambda do |id, type, store, repo, title, via, **more|
+        { "id" => id, "type" => type, "store" => store, "store_id" => "#{store}0000000"[0, 10], "repo" => repo,
+          "path" => "/home/me/x", "title" => title, "state" => "ready", "via" => via, "url" => nil }.merge(more)
+      end
+      item = fixture("show-anfs-skck.json").merge(
+        "refs" => [ref.call("rws-b1b1", "item", "rws", "rws/docs", "Beta plan", "refs", "resolved" => true),
+                   ref.call("notes/guide.md", "doc", "rws", "rws/docs", "The guide", "refs", "resolved" => true),
+                   ref.call("anfs-v19zc", "item", "anfs", repo, "Documents", "prose", "resolved" => true),
+                   ref.call("dup-0001", "item", "dup", "gamma/docs", "Gamma one", "prose",
+                            "resolved" => true, "ambiguous" => true),
+                   ref.call("rws-nope", "item", "rws", nil, nil, "refs", "resolved" => false)],
+        "backlinks" => [ref.call("rws-b2b2", "item", "rws", "rws/docs", "Beta base", "prose,link")]
+      )
+      fixtures[["chorus", "show", "anfs-skck", "--repo", repo]] = item
+      get "/items/anfs-skck"
+
+      expect(last_response).to be_ok
+      refs = body[%r{<section class="items-section items-refs">.*?</section>}m]
+      expect(refs).to include("References</h2>", "Names</h3>", "Named by</h3>")
+      names = refs[%r{data-refs="names".*?</ul>}m]
+      expect(names.scan(/<a href="([^"]+)"/).flatten)
+        .to eq(["/items/rws-b1b1?repo=rws/docs", "/docs/notes/guide.md?repo=rws/docs",
+                "/items/anfs-v19zc?repo=anfs-dev/docs", "/items/dup-0001?repo=gamma/docs"])
+      expect(names).to include("Beta plan", "The guide", "front matter", "text", "ambiguous prefix", "not found",
+                               '<code class="font-mono text-xs [overflow-wrap:anywhere]">rws-nope</code>')
+      # its own store is not named; another's is
+      expect(names).to include('title="rws0000000">rws</span>')
+      expect(names).not_to include(">anfs</span>")
+      expect(refs[%r{data-refs="named-by".*?</ul>}m]).to include("/items/rws-b2b2?repo=rws/docs", "Beta base", "text")
+    end
+
+    it "has no References section when it names nothing and nothing names it" do
+      get "/items/anfs-skck"
+
+      expect(body).not_to include("items-refs")
+    end
+
     it "says what chorus said when it fails" do
       get "/items/anfs-zzzz"
 

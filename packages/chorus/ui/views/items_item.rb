@@ -35,6 +35,7 @@ module Views
             div(class: "min-w-0 max-w-3xl") do
               sections
               render Views::Docs::Section.new(record: @item)
+              render Refs.new(record: @item, repo: @repo, back: @back)
               timeline
             end
             # Beside the document: its questions (on a phone above it), then its properties

@@ -340,6 +340,12 @@ _pj_discover() {
     fi
     line=$(_pj_line "$f" "$id" "$dir" "$mode")
     name="${line%%"$US"*}"
+    # a docs store whose prefix another store has (anfs-ivt4w: its bare ids are ambiguous, and
+    # qualified by its id): named <prefix>.<space> ("/" made "."), its prefix kept
+    if [[ -n "${names[$name]:-}" && "$mode" == store && -n "${PJ_SPACE[$id]:-}" && -f "$dir/.anfs/id" ]]; then
+      local alt="$name.${PJ_SPACE[$id]//\//.}"
+      if [[ -z "${names[$alt]:-}" ]]; then name="$alt" line="$alt$US${line#*"$US"}"; fi
+    fi
     if [[ -n "${names[$name]:-}" ]]; then
       local rest="${line#*"$US"}"; rest="${rest#*"$US"}"; rest="${rest#*"$US"}"
       line="$name$US$f${US}the name $name is $(anfs_display "${names[$name]}")'s too$US$rest"

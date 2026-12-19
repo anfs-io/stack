@@ -24,7 +24,7 @@ FMT_DOC_SNAPSHOTS="research review findings"
 FMT_DOC_DATED="adr research review findings report"
 FMT_ADR_STATUS="proposed accepted rejected deprecated superseded"
 FMT_DOC_STATUS="draft stable deprecated"
-FMT_DOC_FIELDS="type title description date status unit items decisions supersedes superseded_by decision-makers generated verified tags"
+FMT_DOC_FIELDS="type title description date status unit items decisions supersedes superseded_by decision-makers generated verified tags refs"
 # The types an item's attachment may be written as (chorus new item --attach)
 FMT_ATTACH_TYPES="research review findings"
 

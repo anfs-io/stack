@@ -1,15 +1,17 @@
 ---
 type: note
-title: Chorus format 2.1
-format: 2.1
+title: Chorus format 2.2
+format: 2.2
 ---
 
-# Chorus format 2.1
+# Chorus format 2.2
 
 The one source of the rules for a project's docs that chorus reads (its *source*). Version 2,
 decided 2026-12-15 (anfs-io/docs `notes/doc-structure-review.md`, recommendation 0 and section 6);
-2.1, documents (2.9), decided 2026-12-18 (anfs-io/docs `items/anfs-v19zc-*`). 2.1 is additive: a
-source that declares 2 lints as before.
+2.1, documents (2.9), decided 2026-12-18 (anfs-io/docs `items/anfs-v19zc-*`); 2.2, references
+across stores (2.11), 2026-12-19 (anfs-ivt4w). 2.1 and 2.2 are additive: a source that declares 2
+lints as before (2.11's check applies to every source: it finds nothing in one that names no other
+store).
 `chorus lint` checks every rule marked **[lint]**; the rule's name is in brackets. MUST, SHOULD
 and MAY are normative.
 
@@ -187,7 +189,8 @@ policy:
 
 ```yaml
 # the store's chorus.yml, at its root
-prefix: anfs                    # its items' id prefix (2.4), and its name (its label)
+prefix: anfs                    # its items' id prefix (2.4), and its name (its label; a second store
+                                # with the same prefix is named <prefix>.<space>, its ids ambiguous: 2.11)
 report:
   repos: [cnfs, anfs-dev/events]   # optional: read by its reports, never governed
 planned: [mail]                 # optional: repos to come, by the name they will have
@@ -520,6 +523,51 @@ each with its `round`, `asked_by.harness`, `asked_at` and questions; each questi
 type needs; open has no value, answered has one, and anything not open has `answered_by` and
 `answered_at`; a value is of its type (an option, a list of options, true/false, a string).
 
+### 2.11 References across stores (format 2.2)
+
+A reference names a record of any docs store on the machine (2.6: chorus store list), as a
+foreign key across databases names a row: a store and an id (anfs-ici0c, "References across
+stores"). There are no wiki-style links or embeds: front matter, ids in prose, and plain Markdown
+links.
+
+- **The canonical form** is a map, `{store: <store id>, id: <item id or doc path>}`: the store's id
+  is its `.anfs/id` (the one that names its index; its wsm repository id, `rws/docs`, is read too),
+  the id an item's id, a unit's id, or a document's path from the store's root. It is what a key
+  holding a reference to another store takes (anfs-zil8n's notices use it).
+- **`refs:`** is the list of an item's, a unit's or a document's references, in front matter. An
+  entry is the map, `<store id>:<id>` (the same, one string), or an id alone (resolved by its
+  prefix, as in prose):
+
+  ```yaml
+  refs:
+    - {store: j5ftceiysh, id: rws-b1b1}    # canonical
+    - store: j5ftceiysh                     # the same map, as a block
+      id: notes/pricing.md
+    - j5ftceiysh:rws-x1y2                   # the same, one string
+    - lgat-x1y2                             # its prefix says which store
+  ```
+
+- **In prose**, an item's id alone (`lgat-x1y2`) is a reference when its prefix is a store's: it
+  resolves through every store on the machine, this store first, then the one store with that
+  prefix. When the prefix is several stores' (a second store named `<prefix>.<space>`, 2.6), the
+  id is qualified, `<store id>:<id>` (`j5ftceiysh:rws-x1y2`), or linked. A word that only looks like
+  an id (no store has it, a path, inside a fenced block) is no reference.
+- **A Markdown link** to an item's file (`[x](../items/rws-x1y2-slug.md)`, a relative path; into
+  another store's clone too) is a reference to that item.
+- **Backlinks are computed, never written**: chorus's index of each store (anfs-adru2) records the
+  references its files make (the `links` table: path, line, via `refs` / `prose` / `link`, store as
+  written, target), and a reader ATTACHes every store's index to find what names a record.
+- `chorus show <id>` reads an id of any store on the machine (by its prefix: the stores above
+  first, then the others) and `<store id>:<id>`; an id found in two stores warns and names the
+  other. Its `refs` (what the record names: `id, type, store, store_id, repo, path, title, state,
+  via, resolved, ambiguous, url`) and `backlinks` (what names it, from every store: `id, type,
+  store, store_id, repo, path, title, state, via, url`), the ui's item page its References section.
+
+**[lint: xref]** a `refs:` entry is a reference (error) and resolves: its store is here (else a
+warning: it may be cloned elsewhere) and has the id (error); a bare entry's prefix is a store's
+(error); a qualified id in prose resolves (as an entry does); a bare id whose prefix is several
+stores' is a warning (qualify it). `refs` is a field of items, units and documents ([lint: field]).
+
 ## 3. Decisions
 
 - In a unit, under `## Decisions`: `### D<n>. <title>`, n allocated as the highest + 1 and never
@@ -672,13 +720,19 @@ id is the stable part, so a title change that renames the slug is a rename the l
 RULE SEVERITY MESSAGE`; `--json` an array of `{file, line, rule, severity, message}`. Exit 0
 clean, 1 an error, 2 warnings only (0 with `--warn-ok`). The rules: `frontmatter`, `type`, `id`,
 `required`, `enum`, `field`, `title`, `ref`, `attachment`, `path`, `renamed`, `needs`, `blocked`,
-`marker`, `retired`, `link`, `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
+`marker`, `retired`, `link`, `xref` (2.11), `decisions`, `items-list`, `project` (`chorus.yml`, 2.6), `adr` (2.6),
 `features` (2.7), `tags` (2.8), `qa` (2.10), `unmerged`
 (the last only when the source belongs to a project chorus manages: it reads the project's repos);
 in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped`, and `enum`,
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.2**, 2026-12-19 (chorus 0.28.0, anfs-ivt4w): references across stores (2.11): the
+  `{store, id}` shape, `refs:`, ids in prose resolved by prefix through every store on the machine
+  (qualified, `<store id>:<id>`, when a prefix is several stores'), links to items' files;
+  backlinks from the index (`links`); `chorus show` of any store's id, its `refs` and `backlinks`;
+  `[lint: xref]`; a store whose prefix another has is named `<prefix>.<space>` (2.6). Additive.
 
 - **2.1**, 2026-12-19 (chorus 0.27.0, anfs-hw0r8): read up the tree (2.6): the stores above a
   store (its parent spaces' docs) are read with it (`list --up`, `search`, `show` of their ids).

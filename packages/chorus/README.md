@@ -573,6 +573,18 @@ unchanged: each code repo is still governed by the nearest store only.
   every key as the list's filter (`--type item,doc --kind bug --store anfs`), applied before the
   limit. The ui's search reads it through anfs rpc (`meta.rpc`'s `search`).
 
+**References across stores** (FORMAT.md 2.11, anfs-ivt4w; `~/.local/lib/chorus/format/refs.sh`): a
+reference is `{store: <store id>, id: <item id or doc path>}`, listed in front matter under
+`refs:` (or `<store id>:<id>`, or an id alone); an id in prose resolves by its prefix through every
+store on the machine (qualified, `<store id>:<id>`, when two stores share a prefix: the second is
+named `<prefix>.<space>`); a link to an item's file is one too.
+
+- `chorus show <id>` reads any store's id (by its prefix; `<store id>:<id>` for one store), warns
+  when an id is in two; its `refs` (what it names) and `backlinks` (what names it: every store's
+  index ATTACHed, its `links` table) in the text and `--json`. The ui's item page lists both.
+- `chorus lint` `[lint: xref]`: a `refs:` entry resolves; a store not here is a warning; a bare id
+  whose prefix is several stores' is a warning.
+
 Not here yet (anfs-ivt4w, anfs-zil8n): references across stores (`{store, id}`, backlinks) and the
 register (what is in force, which orientation will read first). An item's id resolves up the tree by
 its prefix only among the stores above; machine-wide prefix resolution is anfs-ivt4w's.
