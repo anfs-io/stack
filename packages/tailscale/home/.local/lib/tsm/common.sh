@@ -129,11 +129,59 @@ try_authkey() {
 # avoid (see op/AGENTS.md invariant 5, "the token never enters argv").
 #
 # Tailscale documents a file: prefix for the tailscaled config file's authKey. Whether the
-# CLI flag honours it is undocumented, so it is probed rather than assumed, and the result
-# is visible in `tsm info`. Override with TSM_AUTHKEY_MODE=file|argv.
+# CLI flag honours it is undocumented, so it is probed (the CLI's own help) rather than
+# assumed, and the result is visible in `tsm info`. Override with TSM_AUTHKEY_MODE=file|argv.
+# It is decided here, once: a failed `tailscale up` is never retried with the key in argv,
+# because the failure is almost never about file: (an access denied, a revoked key) and a
+# retry is how the secret reached the terminal (r-20261219-1).
 authkey_mode() {
   if [[ -n "${TSM_AUTHKEY_MODE:-}" ]]; then printf '%s\n' "$TSM_AUTHKEY_MODE"; return 0; fi
   if "$TAILSCALE_BIN" up --help 2>&1 | grep -q 'file:'; then printf 'file\n'; else printf 'argv\n'; fi
+}
+
+# Each line of stdin with the key $1 replaced by <TS_AUTHKEY>. The key stays in a bash
+# variable: handing it to sed or awk would put it in their argv.
+mask_key() {
+  local key="$1" line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$key" ]] || line="${line//"$key"/<TS_AUTHKEY>}"
+    printf '%s\n' "$line"
+  done
+}
+
+# ts_relay KEY ERRFILE ARGS: `ts_privileged ARGS` with its stdout and stderr each relayed
+# through mask_key, whatever the key handoff (tailscale's own hints quote the command line,
+# --auth-key included). The masked stderr is also appended to ERRFILE, for the caller to
+# read. The exit is tailscale's (pipefail).
+ts_relay() {
+  local key="$1" errfile="$2"
+  shift 2
+  { ts_privileged "$@" 2>&1 1>&4 4>&- | mask_key "$key" | tee -a "$errfile" >&2; } 4>&1 | mask_key "$key"
+}
+
+# tailscaled refused the change because this user is neither root nor its operator
+# ("Access denied: checkprefs access denied", and its "use sudo" hint)
+is_access_denied() {
+  grep -qiE 'access denied|checkprefs|must be root|needs? root|requires root' "$1" 2>/dev/null
+}
+
+# The fix for a user tailscaled does not take changes from, as lines for a message
+operator_fix() {
+  local me; me="$(id -un)"
+  printf '  once:  sudo tailscale set --operator=%s\n' "$me"
+  if [[ "${CFG_OPERATOR:-}" == "$me" ]]; then
+    printf '         (%s already says operator: %s; the daemon has not taken it yet)\n' "$TSM_CONFIG" "$me"
+  else
+    printf '  then:  operator: %s  in %s, so every join and set keeps it\n' "$me" "$TSM_CONFIG"
+  fi
+  printf '  or:    run tsm with sudo'
+}
+
+# Why a join by this user will be refused, and the fix; nothing (and 1) when it will not be
+operator_gap() {
+  [[ "$(ts_operator)" == none ]] || return 1
+  printf "this user (%s) is neither root nor tailscale's operator: tailscaled refuses its tailscale up\n" "$(id -un)"
+  operator_fix
 }
 
 # ---------------------------------------------------------------------------

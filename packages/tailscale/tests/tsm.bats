@@ -154,6 +154,141 @@ disp() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s'
   [[ "$output" == *"not a Tailscale key"* ]]
 }
 
+# --- the key handoff, access denied and the mask (r-20261219-1) ------------
+
+# A tailscale whose `up` is STUB_UP: ok, denied (tailscaled's checkprefs refusal and its hint,
+# which quotes the command line), fail, or echo (prints the key it was given, on stdout and
+# stderr); `up --help` names file: unless STUB_HELP=nofile; `debug prefs` has STUB_OPERATOR as
+# OperatorUser. sudo is a stub that records and fails: no test reaches a real one.
+stub_up() {
+  cat > "$TMP/bin/tailscale" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/argv.log"
+case "\$1 \$2" in
+  "status --json") echo '{"BackendState":"NeedsLogin"}'; exit 0 ;;
+  "debug prefs")   echo "{\"OperatorUser\":\"\${STUB_OPERATOR:-}\"}"; exit 0 ;;
+  "up --help")     [ "\${STUB_HELP:-file}" = file ] && echo "--auth-key string   value, or file: path" || echo "--auth-key string"; exit 0 ;;
+esac
+case "\$1" in
+  version) echo "1.80.0"; exit 0 ;;
+  status)  echo "Logged out."; exit 1 ;;
+  up)
+    k="\${2#--auth-key=}"
+    [ "\$k" = file:/dev/fd/3 ] && k="\$(cat /dev/fd/3)"
+    case "\${STUB_UP:-ok}" in
+      denied) echo "Access denied: checkprefs access denied" >&2
+              echo "Use 'sudo tailscale \$*'." >&2; exit 1 ;;
+      fail)   echo "backend error: invalid key" >&2; exit 1 ;;
+      echo)   echo "got \$k"; echo "err \$k" >&2; exit 0 ;;
+    esac
+    exit 0 ;;
+esac
+exit 0
+EOF
+  chmod +x "$TMP/bin/tailscale"
+  printf '#!/bin/sh\necho "sudo $*" >> "%s/argv.log"\nexit 1\n' "$TMP" > "$TMP/bin/sudo"
+  chmod +x "$TMP/bin/sudo"
+}
+
+@test "access denied: stops with the operator fix, never retries with the key in argv" {
+  stub_up
+  ack
+  rm -f "$TMP/argv.log"
+  STUB_UP=denied run "$TSM" join --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"neither root nor tailscale's operator"* ]]
+  [[ "$output" == *"sudo tailscale set --operator=$(id -un)"* ]]
+  [[ "$output" != *TESTSECRET* ]]
+  [[ "$output" != *"falling back"* ]]
+  [ "$(grep -c '^up --auth-key' "$TMP/argv.log")" = 1 ]
+  grep -q '^up --auth-key=file:/dev/fd/3' "$TMP/argv.log"
+  run grep -c TESTSECRET "$TMP/argv.log"
+  [ "$output" = 0 ]
+}
+
+@test "access denied with the key in argv: tailscale's hint is relayed with the key masked" {
+  stub_up
+  ack
+  STUB_UP=denied STUB_HELP=nofile run "$TSM" join --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--auth-key=<TS_AUTHKEY>"* ]]
+  [[ "$output" != *TESTSECRET* ]]
+  [[ "$output" == *"sudo tailscale set --operator="* ]]
+}
+
+@test "a CLI without file: gets the key in argv (decided once, from its help)" {
+  stub_up
+  ack
+  rm -f "$TMP/argv.log"
+  STUB_HELP=nofile run "$TSM" join --yes
+  [ "$status" -eq 0 ]
+  grep -q '^up --auth-key=tskey-client-TESTSECRET ' "$TMP/argv.log"
+  [ "$(grep -c '^up --auth-key' "$TMP/argv.log")" = 1 ]
+  [[ "$output" != *TESTSECRET* ]]
+}
+
+@test "any other failure of the file: handoff is not retried in argv" {
+  stub_up
+  ack
+  rm -f "$TMP/argv.log"
+  STUB_UP=fail run "$TSM" join --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not retry"* ]]
+  [ "$(grep -c '^up --auth-key' "$TMP/argv.log")" = 1 ]
+  run grep -c TESTSECRET "$TMP/argv.log"
+  [ "$output" = 0 ]
+}
+
+@test "the key is masked in what tailscale prints, stdout and stderr, in both handoffs" {
+  stub_up
+  ack
+  STUB_UP=echo run "$TSM" join --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"got <TS_AUTHKEY>"* && "$output" == *"err <TS_AUTHKEY>"* ]]
+  [[ "$output" != *TESTSECRET* ]]
+  STUB_UP=echo run "$TSM" join --yes 2>/dev/null
+  [[ "$output" == *"got <TS_AUTHKEY>"* ]]
+  STUB_UP=echo STUB_HELP=nofile run "$TSM" join --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"got <TS_AUTHKEY>"* && "$output" == *"err <TS_AUTHKEY>"* ]]
+  [[ "$output" != *TESTSECRET* ]]
+}
+
+@test "linux, not root, no operator: join, prereqs and info say so up front" {
+  stub_up
+  export TSM_PLATFORM=linux
+  ack
+  rm -f "$TMP/argv.log"
+  run "$TSM" join --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"neither root nor tailscale's operator"* ]]
+  [[ "$output" == *"sudo tailscale set --operator=$(id -un)"* ]]
+  [[ "$output" == *"operator: $(id -un)"* ]]
+  [[ "$output" != *TESTSECRET* ]]
+  run grep -c -e '^up --auth-key' -e '^sudo' "$TMP/argv.log"
+  [ "$output" = 0 ]
+  run "$TSM" prereqs
+  [[ "$output" == *"tsm join will be refused"* ]]
+  run "$TSM" info --json
+  [ "$(yq -p json -r '.operator' <<< "$output")" = none ]
+  run "$TSM" info
+  [[ "$output" == *"Operator: none"* ]]
+}
+
+@test "linux, the daemon's operator: join goes ahead with no sudo, the key over the fd" {
+  stub_up
+  export TSM_PLATFORM=linux STUB_OPERATOR="$(id -un)"
+  ack
+  rm -f "$TMP/argv.log"
+  run "$TSM" join --yes
+  [ "$status" -eq 0 ]
+  grep -q '^up --auth-key=file:/dev/fd/3' "$TMP/argv.log"
+  run grep -c '^sudo' "$TMP/argv.log"
+  [ "$output" = 0 ]
+  run "$TSM" info --json
+  [ "$(yq -p json -r '.operator' <<< "$output")" = operator ]
+}
+
 # --- the prerequisite gate -------------------------------------------------
 
 @test "the first join is blocked until the prerequisites are acknowledged" {

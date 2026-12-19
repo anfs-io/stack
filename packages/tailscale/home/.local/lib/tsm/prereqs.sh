@@ -112,4 +112,16 @@ _prereq_checks() {
   else
     printf '  %s  no tags: this node will be owned by you and its key expires in 180 days\n' "$bad"
   fi
+
+  # 4. tailscaled takes this user's changes (Linux: root, or its operator)
+  [[ -n "${TAILSCALE_BIN:-}" ]] || return 0
+  local who; who="$(CFG_OPERATOR="$(cfg operator)" ts_operator)"
+  case "$who" in
+    root)     printf '  %s  running as root: tailscaled takes its changes\n' "$ok" ;;
+    operator) printf "  %s  %s is tailscale's operator: no sudo needed\n" "$ok" "$(id -un)" ;;
+    none)
+      printf "  %s  %s is neither root nor tailscale's operator: tsm join will be refused\n" "$bad" "$(id -un)"
+      { CFG_OPERATOR="$(cfg operator)" operator_fix; printf '\n'; } | sed 's/^  /      /'
+      ;;
+  esac
 }

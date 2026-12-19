@@ -6,6 +6,8 @@
 #   daemon_ready         0 when the daemon can answer (logged out still counts)
 #   daemon_hint          one line telling the user how to start it
 #   ts_privileged ARGS   run the CLI with whatever privilege the platform needs
+#   ts_needs_sudo        0 when ts_privileged goes through sudo
+#   ts_operator          root, operator, none (tailscaled refuses its changes) or n/a
 #
 # macOS differs from Linux in two ways that matter here. The cask installs the GUI app
 # and has no `binary` stanza, so nothing lands on PATH and the CLI has to be found inside
@@ -44,5 +46,8 @@ daemon_hint() {
 # The macOS app owns its daemon and runs it as the logged-in user, so nothing here needs
 # sudo — which also means the fd-based key handoff in run_up() is usable.
 ts_needs_sudo() { return 1; }
+
+# The app's daemon takes the logged-in user's changes: there is no operator to set
+ts_operator() { printf 'n/a\n'; }
 
 ts_privileged() { "$TAILSCALE_BIN" "$@"; }

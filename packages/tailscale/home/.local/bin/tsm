@@ -78,7 +78,7 @@ cli_cmd "serve apply" "Serve what ~/.config/tailscale/serve.yml declares (tailne
   --opt "-n --dry-run: Print what would run; touch nothing"
 cli_cmd prereqs "The manual tailnet setup, plus what can be checked from here"
 cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode" \
-  --detail "config cache tailscale version daemon key_handoff key_handoff_forced?:- fnox fnox_config:- prereq_ack:Prereq_ack"
+  --detail "config cache tailscale version daemon operator key_handoff key_handoff_forced?:- fnox fnox_config:- prereq_ack:Prereq_ack"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -152,7 +152,8 @@ resolve_link() {
 # fallback, so tsm runs from the package directory during development.
 load_libs() {
   local os here candidate dir="" lib
-  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  # TSM_PLATFORM (linux, darwin): the platform lib to load, for the tests; uname's otherwise
+  os="${TSM_PLATFORM:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
   here="$(cd "$(dirname "$(resolve_link "$0")")" && pwd)"
   for candidate in "${TSM_LIB:-}" \
                    "$(anfs_lib_dir tsm)" \
@@ -244,6 +245,13 @@ cmd_info() {
   if [[ -n "${TAILSCALE_BIN:-}" ]]; then
     anfs_field version "$("$TAILSCALE_BIN" version 2>/dev/null | head -1)"
     anfs_field daemon "$(daemon_ready && echo 'responding' || echo 'not responding')"
+    local who
+    [[ ! -f "$TSM_CONFIG" ]] || load_config 2>/dev/null || true
+    who="$(ts_operator)"
+    case "$who" in
+      none) anfs_field operator none "neither root nor tailscale's operator: tsm join is refused; sudo tailscale set --operator=$(id -un) once, and operator: $(id -un) in config.yml" ;;
+      *)    anfs_field operator "$who" ;;
+    esac
     if [[ -n "${TSM_AUTHKEY_MODE:-}" ]]; then
       anfs_field key_handoff "$(authkey_mode)" "forced by TSM_AUTHKEY_MODE"
       anfs_field key_handoff_forced true
@@ -456,6 +464,13 @@ cmd_join() {
     return
   fi
 
+  # Up front: tailscaled refuses a join by a user that is neither root nor its operator
+  # (r-20261219-1), and sudo would put the key in argv (it closes the fd file: uses)
+  local gap
+  if gap="$(operator_gap)"; then
+    if [[ "$DRY_RUN" == "true" ]]; then warn "%s" "$gap"; else die "%s" "$gap"; fi
+  fi
+
   preflight_ssh_guard
   require_prereq_ack
 
@@ -473,9 +488,11 @@ cmd_join() {
   run_up "$key"
 }
 
-# Keep the secret out of argv where the CLI allows it. See authkey_mode().
+# Keep the secret out of argv where the CLI allows it. See authkey_mode(): the mode is
+# decided once, and a failure is never retried another way. Whatever tailscale prints is
+# relayed with the key masked (ts_relay).
 run_up() {
-  local key="$1" mode
+  local key="$1" mode err rc=0
   mode="$(authkey_mode)"
 
   if [[ "$DRY_RUN" == "true" ]]; then
@@ -490,16 +507,25 @@ run_up() {
     warn "passing the key directly: sudo closes the fd the file: form would use"
   fi
 
+  # tailscale's stderr, masked, for telling an access denied from any other failure
+  err="$(mktemp "${TMPDIR:-/tmp}/tsm-up.XXXXXX")"
   if [[ "$mode" == "file" ]]; then
     # An anonymous pipe, not a file: the key is never written to any filesystem and the
     # fd dies with the process, so it reaches neither argv nor disk.
-    if ts_privileged up --auth-key=file:/dev/fd/3 ${TS_FLAGS[@]+"${TS_FLAGS[@]}"} 3< <(printf '%s' "$key"); then
-      return 0
-    fi
-    warn "the CLI did not accept --auth-key=file:; falling back to passing it directly"
+    ts_relay "$key" "$err" up --auth-key=file:/dev/fd/3 ${TS_FLAGS[@]+"${TS_FLAGS[@]}"} 3< <(printf '%s' "$key") || rc=$?
+  else
+    ts_relay "$key" "$err" up --auth-key="$key" ${TS_FLAGS[@]+"${TS_FLAGS[@]}"} || rc=$?
   fi
-
-  ts_privileged up --auth-key="$key" ${TS_FLAGS[@]+"${TS_FLAGS[@]}"}
+  if (( rc != 0 )) && is_access_denied "$err"; then
+    rm -f "$err"
+    die "tailscaled refused the join: this user (%s) is neither root nor tailscale's operator\n%s" "$(id -un)" "$(operator_fix)"
+  fi
+  rm -f "$err"
+  (( rc != 0 )) || return 0
+  if [[ "$mode" == "file" ]]; then
+    warn "tailscale up failed (exit %s); tsm does not retry it with the key in argv\n  only a CLI that does not read --auth-key=file: needs: TSM_AUTHKEY_MODE=argv tsm join" "$rc"
+  fi
+  return "$rc"
 }
 
 resolve_authkey() {
@@ -532,7 +558,7 @@ cmd_set() {
     printf 'would run: tailscale set %s\n' "${TS_FLAGS[*]:-}"
     return 0
   fi
-  ts_privileged set ${TS_FLAGS[@]+"${TS_FLAGS[@]}"}
+  ts_relay "${TS_AUTHKEY:-}" /dev/null set ${TS_FLAGS[@]+"${TS_FLAGS[@]}"}
 }
 
 # ---------------------------------------------------------------------------

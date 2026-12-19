@@ -1,6 +1,6 @@
 # tsm — Linux platform lib.
 #
-# Sourced by ~/.local/bin/tsm on Linux. Every platform lib implements the same four
+# Sourced by ~/.local/bin/tsm on Linux. Every platform lib implements the same
 # functions; see darwin.sh for the contract.
 
 # The tailscale CLI. On Linux the vendor installer puts it on PATH.
@@ -35,15 +35,31 @@ daemon_hint() {
   fi
 }
 
-# True when a state-changing call has to go through sudo. Root needs none; neither does
-# a user the daemon already accepts as its operator (`tailscale set --operator=<user>`),
-# which is what `debug prefs` succeeding proves.
+# Who this user is to tailscaled: root, operator (the daemon's OperatorUser, set once with
+# `sudo tailscale set --operator=<user>`), or none. A read of the prefs succeeds for any local
+# user, so it is OperatorUser that says whether a change will be accepted, not the read itself:
+# taking the read for permission is what let a non-operator's `tailscale up` meet "Access
+# denied: checkprefs access denied". When the prefs cannot be read, the config's operator: is
+# the best guess.
+ts_operator() {
+  local me prefs op
+  [[ "$(id -u)" != "0" ]] || { printf 'root\n'; return 0; }
+  me="$(id -un)"
+  if prefs="$("$TAILSCALE_BIN" debug prefs 2>/dev/null)" && [[ -n "$prefs" ]]; then
+    op="$(yq -p json -r '.OperatorUser // ""' <<< "$prefs" 2>/dev/null || true)"
+  else
+    op="${CFG_OPERATOR:-}"
+  fi
+  if [[ -n "$op" && "$op" == "$me" ]]; then printf 'operator\n'; else printf 'none\n'; fi
+}
+
+# True when a state-changing call has to go through sudo: neither root nor the daemon's
+# operator, and sudo is here.
 #
 # Callers care because sudo closes every fd >= 3 before exec, so it rules out handing the
 # join key over a pipe — see run_up().
 ts_needs_sudo() {
-  [[ "$(id -u)" == "0" ]] && return 1
-  "$TAILSCALE_BIN" debug prefs >/dev/null 2>&1 && return 1
+  [[ "$(ts_operator)" == none ]] || return 1
   command -v sudo >/dev/null 2>&1
 }
 

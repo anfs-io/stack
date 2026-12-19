@@ -45,6 +45,29 @@ because `stack/1password` forwards a 1Password service account token over the SS
 that package's README. `tsm` re-execs itself under `fnox exec` when a `fnox.toml` sits
 beside the config, so the key is present without ever being exported into your shell.
 
+### How the key reaches tailscale, and what tailscale prints
+
+Where the CLI reads `--auth-key=file:` (its `up --help` says so; `tsm info` shows the result as
+*Key handoff*), the key goes over an anonymous pipe and never enters argv; otherwise, or with
+`TSM_AUTHKEY_MODE=argv`, it is passed directly. The choice is made once: a failed `tailscale up`
+is never retried another way. Whatever `tailscale` prints is relayed with the key masked as
+`<TS_AUTHKEY>`, stdout and stderr, since its hints quote the command line it was given.
+
+### Who may join: root, or tailscaled's operator
+
+On Linux, tailscaled takes changes only from root or its *operator*. Any user can read its
+state, so a join by anyone else fails with `Access denied: checkprefs access denied`. Set the
+operator once, and name it in the config so every later join and set keeps it:
+
+```bash
+sudo tailscale set --operator=$USER
+# config.yml:  operator: <you>
+```
+
+`tsm join` checks this before it resolves the key, and stops with that fix (or run tsm with
+sudo); `tsm prereqs` and `tsm info` show it. An access denied from `tailscale up` stops the same
+way. macOS's app runs its daemon as you: there is no operator to set.
+
 ## Not losing your SSH session
 
 You onboard a remote host over ordinary SSH, and two config keys can cut the branch you are
@@ -208,5 +231,6 @@ a shell function so `tailscale` and its completions work interactively.
 bats packages/tailscale/tests/tsm.bats
 ```
 
-35 tests, offline and sub-second: `tailscale` and `fnox` are stubs and every run is
+47 tests, offline and sub-second: `tailscale`, `fnox` and `sudo` are stubs (`TSM_PLATFORM=linux`
+loads the Linux lib on a Mac) and every run is
 sandboxed to a temp HOME. Nothing touches a tailnet, 1Password or the network.
