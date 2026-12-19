@@ -31,7 +31,7 @@ recording_chorus() {
   [ "$(jf "$output" .call.block)" = true ]
   local why
   why=$(jf "$output" .call.reason)
-  [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo project anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
+  [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo the store anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
   [[ "$why" == *$'\n\n'"chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" '.notified[0][0]')" = error ]
   run adapter pi "$PI" edit edit "$HOME/repo/README.md" "$HOME"
@@ -89,7 +89,7 @@ recording_chorus() {
   [[ "$(jf "$output" '.result.content[1].text')" == "chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is anfs, the docs store"* ]]
   [ "$(jf "$output" '.notified[0][0]')" = warning ]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
-  chorus skip --project anfs "the person's reason" >/dev/null
+  chorus skip --store anfs "the person's reason" >/dev/null
   run adapter pi "$PI" edit write "$HOME/repo/f" "$HOME"
   [ "$(jf "$output" .call)" = null ]
   [[ "$(jf "$output" '.result.content[1].text')" == *"let through by the person's skip until"*"the person's exception"* ]]

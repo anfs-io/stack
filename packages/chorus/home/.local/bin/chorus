@@ -2,14 +2,18 @@
 # chorus — an agent-first project manager: the projects it manages, whether a path in one may be
 # changed now, and what an agent should know on starting there (units/chorus.md, plan 01)
 #
-# Chorus manages docs stores (anfs-49apq; "projects" until chorus 0.26.0). A docs store is a
-# space's repository with role: docs in its space.yml, found through wsm (wsm repo ls, wsm role ls;
-# ~/.local/lib/chorus/project/project.sh). It governs the code repositories of its space's tree
-# (each by the nearest store up the tree) and what the space's policy names beyond it:
+# Chorus manages docs stores (anfs-49apq; "projects" until chorus 0.26.0). A docs store is the
+# repository a space's space.yml names in stores: {docs: <name>}, found through wsm (wsm ls, wsm
+# repo ls; the store finder, ~/.local/lib/chorus/project/stores.sh). Its items count the commits of
+# its space's tree (each repo by the nearest store up the tree) and of guard.also; the guard (the
+# policy reader, project/guard.sh) covers them but guard.except (anfs-hgiui, anfs-pvkbg):
 #
-#   repositories: [{url: ..., role: docs}, {url: ...}]   the store, and a code repo it governs
-#   policy: {guard: block, governs: [core, stack]}      block | warn | off (CHORUS_LEVEL: this
-#                                                       machine's); ids beyond the tree
+#   repositories: [{url: .../docs}, {url: .../app}]   the store, and a repo of its tree
+#   stores: {docs: docs}                              register: the parent's, else the top's docs
+#   guard: {level: block, except: [], also: [core]}   block | warn | off (CHORUS_LEVEL: this
+#                                                     machine's); ids beyond the tree
+#
+# The old shape (role: docs, policy: {guard, governs}) is read for a while (wsm migrate).
 #
 # The store's own settings are its chorus.yml (FORMAT.md 2.6): prefix (its items' ids, and the
 # label chorus names it by), report.repos (read by its reports, not governed), planned,
@@ -20,9 +24,10 @@
 # too. The rule (`chorus check <path>`): a governed repo's default branch (origin/HEAD, else main,
 # else master) is not changed in place; on any other branch, or a detached HEAD, a change is
 # allowed. A live `chorus skip` (the person's, recorded in $XDG_STATE_HOME/chorus/skips.jsonl) lets
-# changes on a project's default branches through for a while. What is found is cached in
-# $XDG_CACHE_HOME/chorus/projects.tsv, found again when what it was found from changed (stats
-# only); check and brief read only that (one git rev-parse per path).
+# changes on a store's default branches through for a while. What is found is cached in
+# $XDG_CACHE_HOME/chorus/stores.tsv (the finder) and projects.tsv (the guard), found again when
+# what it was found from changed (stats only); check and brief read only those (one git rev-parse
+# per path).
 #
 # The adapters (~/.local/lib/chorus/<harness>/) translate a harness's events into `chorus brief`
 # and `chorus check`; `chorus hooks` writes and checks them: Claude Code's (hooks merged into its
@@ -606,12 +611,13 @@ Planned: the repos to come (planned:); Priorities: what each priority means
 Deprecated: the old project keys it was read from. --repo or --space in
 place of STORE: the store that is that repository." --arg "[store]" \
   --opt "--repo id: The store as a wsm repository (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The wsm space whose one chorus source it is" \
-  --detail "store:Name id space file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source above[store,space,id,source_id,path]:Above repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
+  --opt "--space id: The store the wsm space reads (its own, else the nearest up the tree)" \
+  --detail "store:Name id space for_space:- register:- file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source above[store,space,id,source_id,path]:Above repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
 
 Prints one line per finding (nothing when it is not governed, or allowed); --json:
-{path, project, repo, branch, default, verdict, level, reason, brief, skip}. verdict is
+{path, project, store, repo, branch, default, verdict, level, reason, brief, skip}
+(project: the store, its old name). verdict is
 \"not governed\", \"allowed\", \"warn\" or \"block\". Exit 1 for block; 0 otherwise. A path
 that does not exist yet is checked by where it will go." --arg "path" --detail text
 cli_cmd brief "What an agent should know on starting in <dir> (default .)
@@ -619,21 +625,24 @@ cli_cmd brief "What an agent should know on starting in <dir> (default .)
 The project, its source and level, the repo and branch and what check would say, what the
 project expects. Nothing outside every project." --arg "[dir]" --detail text
 
-cli_group skip "Let changes on a project's default branches through, for a while" --default new
+cli_group skip "Let changes on a store's default branches through, for a while" --default new
 cli_cmd "skip new" "Let changes through for a while (default 1h, at most 24h), recorded
 
 The person's to run, never an agent's: refused when CHORUS_AGENT is set (77).
-\`chorus skip <reason>\` is this. The project defaults to the one the current
+\`chorus skip <reason>\` is this. The store defaults to the one the current
 directory is in." \
-  --opt "--project project: The project (default: the current directory's)" \
+  --opt "--store store: The store (default: the current directory's)" \
+  --opt "--project project: The store, its old name (deprecated: --store)" \
   --opt "--for duration: How long: 30m, 2h, 1h30m (default 1h, at most 24h)" \
   --arg "reason..."
-cli_cmd "skip list" "The live skips and the last 20: PROJECT STATUS UNTIL REASON BY
+cli_cmd "skip list" "The live skips and the last 20: STORE STATUS UNTIL REASON BY
 
-STATUS is live, ended (chorus skip end) or expired." \
-  --alias ls --table "PROJECT:project STATUS:status UNTIL:until REASON:reason BY:by :at"
-cli_cmd "skip end" "End a project's live skip now" \
-  --opt "--project project: The project (default: the current directory's)"
+STATUS is live, ended (chorus skip end) or expired. --json's project is the
+store too (its old name)." \
+  --alias ls --table "STORE:store STATUS:status UNTIL:until REASON:reason BY:by :at :project"
+cli_cmd "skip end" "End a store's live skip now" \
+  --opt "--store store: The store (default: the current directory's)" \
+  --opt "--project project: The store, its old name (deprecated: --store)"
 
 cli_group hooks "The adapters that make each harness ask chorus"
 cli_cmd "hooks status" "Each harness's adapter: HARNESS STATUS PACKAGE VERSION TESTED
@@ -666,7 +675,8 @@ done in the period: nothing written. Exit 1 when a check found something
 (the report is written and recorded)." \
   --opt "--since when: The start: 2026-12-15, '2026-12-15 13:05 +08', 2d, now" \
   --opt "--until when: The end (default now)" \
-  --opt "--project project: The project (default: the current directory's, else the only one)" \
+  --opt "--store store: The store (default: the current directory's, else the only one)" \
+  --opt "--project project: The store, its old name (deprecated: --store)" \
   --opt "-n --dry-run: Say the period, the file and the facts; write nothing" \
   --opt "-f --force: Replace a report with the same end" \
   --opt "--notify: Also an OS notification (the timer's)" \
@@ -682,7 +692,8 @@ what waits on the person, events; with direction (or no kind) the milestones.
 --json: the object the narrative is given." \
   --opt "--since when: The start (default: the end of the last report of KIND)" \
   --opt "--until when: The end (default now)" \
-  --opt "--project project: The project (default: the current directory's, else the only one)" \
+  --opt "--store store: The store (default: the current directory's, else the only one)" \
+  --opt "--project project: The store, its old name (deprecated: --store)" \
   --arg "[kind]" --detail text \
   --example "chorus report facts --since 1d --json"
 cli_cmd "report list" "The reports chorus wrote: REPORT KIND PERIOD FINDINGS
@@ -706,7 +717,8 @@ cli_cmd "timer install" "Write and load the daily timer: chorus report tech summ
 A launchd agent (macOS) or a systemd user timer (Linux), with this PATH, at
 --at each day: chorus report new tech summary --notify for the project." \
   --opt "--at time: The time of day, HH:MM (default 18:00)" \
-  --opt "--project project: The project (default: the current directory's, else the only one)" \
+  --opt "--store store: The store (default: the current directory's, else the only one)" \
+  --opt "--project project: The store, its old name (deprecated: --store)" \
   --opt "-n --dry-run: Print the files it would write; load nothing"
 cli_cmd "timer remove" "Unload and delete the daily timer" --alias rm --opt "-y --yes: Do not ask"
 cli_cmd "timer status" "Whether the daily timer is written and loaded, and when it runs" \
@@ -744,20 +756,25 @@ cli_topic notices "The register: notices, RACI, in force, who may publish what"
 
 topic_stores() {
   cat <<'TOPIC'
-Docs stores are found, not registered: a space's repository with role: docs
-in its space.yml is one (FORMAT.md 2.6; wsm role ls). Its space says what it
-governs and how:
+Docs stores are found, not registered: the repository a space's space.yml
+names in stores: is one (FORMAT.md 2.6), by its name (wsm repo ls --json's
+name: the URL's last part, or name:). Its space says what the guard covers:
 
   repositories:
-    - {url: git@github.com:you/docs, role: docs}   the store
-    - {url: git@github.com:you/app}                code: governed by it
-    - {url: git@github.com:you/spec, role: reference}   read, never governed
-  policy:
-    guard: block                  block | warn | off (default block)
-    governs: [core, anfs-admin/website]   beyond the tree, by id
+    - {url: git@github.com:you/docs}     the store
+    - {url: git@github.com:you/app}      in the tree: guarded
+    - {url: git@github.com:you/spec}     left out: guard.except
+  stores: {docs: docs}                   (register: the parent's, else docs)
+  guard:
+    level: block                         block | warn | off (default block)
+    except: [spec]                       the tree's, by name, not guarded
+    also: [core, anfs-admin/website]     beyond the tree, by id
 
-A code repository is governed by the nearest store up the tree: its space's,
-else its parent space's (the directory above), up to the top. Reading goes
+A repository is in the tree of the nearest store up it: its space's, else its
+parent space's (the directory above), up to the top; the store's items count
+its commits (and those of also:), and the guard covers it but for except:.
+The old shape (role: docs, role: reference, policy: {guard, governs}) is read
+for a while; chorus lint says to migrate it (wsm migrate). Reading goes
 further: a reader in a store reads every store above it too, nearest first
 (chorus list --up, chorus search, chorus show of their ids; store show's
 Above:). An id is a
@@ -775,7 +792,7 @@ is $XDG_CACHE_HOME/chorus/<id>.sqlite3.
 
 Per machine, only the level: CHORUS_LEVEL (chorus config set
 CHORUS_LEVEL='anfs=warn'; a bare level is every store's). What is found is
-cached ($XDG_CACHE_HOME/chorus/projects.tsv), found again when the source
+cached ($XDG_CACHE_HOME/chorus/stores.tsv, the guard's projects.tsv), found again when the source
 lists, a space, a clone, a space.yml or a chorus.yml changes. A chorus.yml
 with name:, level: and repos: (a project, chorus 0.11-0.25) is read for a
 while; chorus lint says what to move.
@@ -1119,7 +1136,7 @@ cmd_graph() {
   if [[ "${CLI_OPT[format]:-text}" == mermaid ]] && anfs_json_on; then cli_usage_err "--format mermaid is text: drop --json"; fi
   _gr_cmd_graph "$@"
 }
-cmd_lint() { _format_lib; _fmt_cmd_lint "$@"; }
+cmd_lint() { _format_lib; _guard_lib; FMT_LINT_HOOKS=(_gd_lint); _fmt_cmd_lint "$@"; }
 cmd_format_github() { _format_lib; _fmt_cmd_github "$@"; }
 _write_lib() {
   _format_lib
@@ -1161,15 +1178,31 @@ cmd_migrate() {
 # --- A source named by wsm (--repo, --space) ----------------------------------------------
 
 # The chorus source --repo (a wsm repository id: anfs-dev/docs, as `wsm repo list` prints it) or
-# --space (a wsm space id, when exactly one of its repositories is a chorus format 2 source) names,
-# into REPLY (its directory, as wsm says it). 1 when neither is given; a failure when it names none
-# (1), or a space holds several (2, naming them). Resolved by `wsm repo list --json`, never by
+# --space (a wsm space id: the store it reads, its own or the nearest up the tree; else, when
+# exactly one of its repositories is a chorus format 2 source, that one) names, into REPLY (its
+# directory, as wsm says it). 1 when neither is given; a failure when it names none (1), or a space
+# holds several (2, naming them). A store the finder found is answered from its cache, no wsm
+# (anfs-4gg9e: wsm repo list is 0.6 s of every ui read); else `wsm repo list --json`, never by
 # guessing paths
 _wsm_source() {
-  local repo="${CLI_OPT[repo]:-}" space="${CLI_OPT[space]:-}" out d id
+  local repo="${CLI_OPT[repo]:-}" space="${CLI_OPT[space]:-}" out d id i k
   local -a cands=()
   [[ -n "$repo$space" ]] || return 1
   [[ -z "$repo" || -z "$space" ]] || cli_usage_err "give --repo or --space, not both"
+  _stores_load
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok && -d "${P_SPATH[$i]}" ]] || continue
+    if [[ -n "$repo" && "${P_SID[$i]}" == "$repo" ]]; then REPLY="${P_SPATH[$i]}"; return 0; fi
+  done
+  if [[ -n "$space" ]]; then
+    for k in "${!P_SPNAME[@]}"; do
+      [[ "${P_SPNAME[$k]}" == "$space" ]] || continue
+      for i in "${!P_NAME[@]}"; do
+        [[ "${P_STATUS[$i]}" == ok && "${P_SID[$i]}" == "${P_SPSID[$k]}" && -d "${P_SPATH[$i]}" ]] || continue
+        REPLY="${P_SPATH[$i]}"; return 0
+      done
+    done
+  fi
   anfs_require wsm "ppm install core/wsm"
   anfs_require jq "ppm install core/anfs"
   if [[ -n "$repo" ]]; then
@@ -1204,7 +1237,7 @@ _wsm_source() {
 _project_of_source() {
   local i dir
   _canon "$1"; dir="$REPLY"
-  _projects_load
+  _stores_load
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok ]] || continue
     if [[ "$dir" == "${P_SCANON[$i]}" ]]; then REPLY="$i"; return 0; fi
@@ -1217,10 +1250,14 @@ _project_of_source() {
 # --- Projects -----------------------------------------------------------------------------
 
 EX_EXISTS=73
+# The store finder's cache (stores.sh) and the guard's (guard.sh: projects.tsv, the name the
+# harness adapters read to know chorus may have a store here)
+STORES_CACHE="$CHORUS_CACHE_HOME/stores.tsv"
 PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
 SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
-# The cache's first line: a cache written by another version of this is rebuilt
-CACHE_HEAD="#chorus projects v5"
+# The caches' first lines: a cache written by another version of this is rebuilt
+STORES_HEAD="#chorus stores v2"
+GUARD_HEAD="#chorus projects v6"
 SKIP_DEFAULT=3600 SKIP_MAX=86400
 
 # A project's name: a file name, no dot first
@@ -1253,12 +1290,20 @@ _common_of() {
   _canon "$out"
 }
 
-# The project library (~/.local/lib/chorus/project/project.sh: discovery and the writers), once
+# The store finder (~/.local/lib/chorus/project/stores.sh: what dsm will own), once
 _project_lib() {
   [[ -z "${_PJ_LOADED:-}" ]] || return 0
   # shellcheck source=/dev/null
-  source "$CHORUS_LIB/project/project.sh"
+  source "$CHORUS_LIB/project/stores.sh"
   _PJ_LOADED=1
+}
+
+# The guard's settings (~/.local/lib/chorus/project/guard.sh: chorus's), once
+_guard_lib() {
+  [[ -z "${_GD_LOADED:-}" ]] || return 0
+  # shellcheck source=/dev/null
+  source "$CHORUS_LIB/project/guard.sh"
+  _GD_LOADED=1
 }
 
 # The level of project <name> into REPLY: CHORUS_LEVEL's (this machine's: `<name>=<level>` for
@@ -1281,19 +1326,20 @@ _level_of() {
   fi
 }
 
-# True when the cache is there, of this version, and nothing it was found from changed since:
-# each path it watched (the source lists, the sources' directory, the spaces' directory, each
-# installed space's, each clone, each chorus.yml) is still there and not newer, and each it found
-# missing is missing still. Stats only: no process
+# True when cache <file> (first line <head>) is there, of this version, and nothing it was found
+# from changed since: each path it watched (the store finder's: the source lists, the sources'
+# directory, the spaces' directory, each installed space's, each clone, each space.yml and
+# chorus.yml; the guard's: the stores' cache and the stores' files) is still there and not newer,
+# and each it found missing is missing still. Stats only: no process
 _cache_fresh() {
-  local line
+  local file="$1" head="$2" line
   local -a cl=()
-  [[ -f "$PROJECTS_CACHE" ]] || return 1
-  mapfile -t cl < "$PROJECTS_CACHE" 2>/dev/null || return 1
-  [[ "${cl[0]:-}" == "$CACHE_HEAD" ]] || return 1
+  [[ -f "$file" ]] || return 1
+  mapfile -t cl < "$file" 2>/dev/null || return 1
+  [[ "${cl[0]:-}" == "$head" ]] || return 1
   for line in "${cl[@]:1}"; do
     case "$line" in
-      "#w "*) [[ -e "${line#\#w }" && ! "${line#\#w }" -nt "$PROJECTS_CACHE" ]] || return 1 ;;
+      "#w "*) [[ -e "${line#\#w }" && ! "${line#\#w }" -nt "$file" ]] || return 1 ;;
       "#a "*) [[ ! -e "${line#\#a }" ]] || return 1 ;;
       "#"*) ;;
       *) break ;;
@@ -1302,49 +1348,62 @@ _cache_fresh() {
   return 0
 }
 
-# Every project chorus finds, into P_NAME, P_FILE (its chorus.yml), P_STATUS, P_LEVEL (in effect
-# here), P_FLEVEL (the file's), P_LFROM (file, CHORUS_LEVEL), P_STYPE, P_SPATH, P_SCANON,
-# P_SCOMMON, P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined: the ids that resolved),
-# P_PREFIX, P_SID (its source's id), P_IDS (the ids as written, RS), P_UNRES (RS: "<severity> <id>
-# <why>" for each that did not resolve), P_REPORT (report.repos' clones, RS), P_RIDS (their ids),
-# P_STORE (its id), P_SPACE, P_DEP (the old keys it was read from), P_UP (the store above it: its
-# parent space's docs, a wsm repository id; "" at the top: anfs-hw0r8).
-# From the cache, found again first when it is stale (wsm repo list, anfs src ls, a yq per file)
-declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=()
-declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=()
-declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
-# each installed space's directory (canonical), the store its docs resolve to (a wsm repository
-# id) and its name: the cache's #d lines (anfs-kkeka)
-declare -a P_SPDIR=() P_SPSID=() P_SPNAME=()
-_PROJECTS_LOADED=false
-_projects_load() {
-  local name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres
-  local report rids store space dep up i=0 lines c u
-  $_PROJECTS_LOADED && return 0
-  _PROJECTS_LOADED=true
-  local src="$PROJECTS_CACHE"
-  if ! _cache_fresh; then
-    _project_lib
-    lines=$(_pj_discover)
+# Cache <file> (first line <head>) read into fd STORE_FD, made again by <discover> first when it is
+# stale (written where it can be: else read from what was found)
+_cache_open() {
+  local file="$1" head="$2" discover="$3" lines
+  CACHE_LINES="" CACHE_SRC="$file"
+  if ! _cache_fresh "$file" "$head"; then
+    lines=$("$discover")
     if mkdir -p -- "$CHORUS_CACHE_HOME" 2>/dev/null &&
-       anfs_write_atomic "$PROJECTS_CACHE" "$lines"$'\n' 600 2>/dev/null; then :
+       anfs_write_atomic "$file" "$lines"$'\n' 600 2>/dev/null; then :
     else
-      anfs_debug "cannot write $PROJECTS_CACHE"
-      src=""
+      anfs_debug "cannot write $file"
+      CACHE_SRC="" CACHE_LINES="$lines"
     fi
   fi
-  local fd
-  if [[ -n "$src" ]]; then exec {fd}< "$src"; else exec {fd}<<< "$lines"; fi
-  P_SPDIR=() P_SPSID=() P_SPNAME=()
-  while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids store space dep up; do
-    if [[ "$name" == "#d "* ]]; then P_SPDIR+=("${name#\#d }") P_SPSID+=("$file") P_SPNAME+=("$status"); continue; fi
+}
+
+# The store finder's (stores.sh; dsm's to be): every store chorus finds, into P_NAME (its label),
+# P_FILE (its space.yml; a project's chorus.yml), P_CFILE (its chorus.yml), P_STATUS, P_STYPE,
+# P_SPATH, P_SCANON, P_SCOMMON, P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined: the
+# store's repos that resolved: its tree and those beyond it, whose commits count), P_PREFIX, P_SID
+# (its source's id), P_IDS (the store's repos' ids as written, RS), P_INAMES (each one's
+# <space>/<name>), P_UNRES (RS: "<severity> <id> <why>" for each that did not resolve), P_REPORT
+# (report.repos' clones, RS), P_RIDS (their ids), P_STORE (its id), P_SPACE, P_DEP (the old keys
+# it was read from), P_UP (the store above it: its parent space's docs, a wsm repository id; ""
+# at the top: anfs-hw0r8), P_AWAY (RS: the tree's repositories not cloned here, <space>/<name>).
+# From its cache, found again first when it is stale (wsm repo list,
+# wsm ls, anfs src ls, a yq per file). format/ and index/ read only these
+declare -a P_NAME=() P_FILE=() P_CFILE=() P_STATUS=() P_STYPE=() P_SPATH=()
+declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_INAMES=() P_AWAY=()
+declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
+# each installed space's directory (canonical), the store its docs resolve to (a wsm repository
+# id), its name and its register (a wsm repository id): the cache's #d lines (anfs-kkeka)
+declare -a P_SPDIR=() P_SPSID=() P_SPNAME=() P_SPREG=()
+_STORES_LOADED=false
+_stores_reset() {
+  P_NAME=() P_FILE=() P_CFILE=() P_STATUS=() P_STYPE=() P_SPATH=() P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=()
+  P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_INAMES=() P_AWAY=() P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
+  P_SPDIR=() P_SPSID=() P_SPNAME=() P_SPREG=()
+}
+_stores_discover() { _project_lib; _pj_discover; }
+_stores_load() {
+  local name file status stype spath scanon scommon repos rcanon rcommon prefix sid ids inames unres
+  local report rids store space dep up cfile i=0 c u fd
+  $_STORES_LOADED && return 0
+  _STORES_LOADED=true
+  _cache_open "$STORES_CACHE" "$STORES_HEAD" _stores_discover
+  if [[ -n "$CACHE_SRC" ]]; then exec {fd}< "$CACHE_SRC"; else exec {fd}<<< "$CACHE_LINES"; fi
+  _stores_reset
+  while IFS="$US" read -r -u "$fd" name file status stype spath scanon scommon repos rcanon rcommon prefix sid ids inames unres report rids store space dep up cfile away; do
+    if [[ "$name" == "#d "* ]]; then P_SPDIR+=("${name#\#d }") P_SPSID+=("$file") P_SPNAME+=("$status") P_SPREG+=("$stype"); continue; fi
     [[ -n "$name" && "$name" != "#"* ]] || continue
-    P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_FLEVEL[i]="$level" P_STYPE[i]="$stype"
+    P_NAME[i]="$name" P_FILE[i]="$file" P_CFILE[i]="$cfile" P_STATUS[i]="$status" P_STYPE[i]="$stype"
     P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
     P_REPOS[i]="$repos" P_RCANON[i]="$rcanon" P_RCOMMON[i]="$rcommon"
-    P_PREFIX[i]="$prefix" P_SID[i]="$sid" P_IDS[i]="$ids" P_UNRES[i]="$unres" P_REPORT[i]="$report" P_RIDS[i]="$rids"
-    P_STORE[i]="$store" P_SPACE[i]="$space" P_DEP[i]="$dep" P_UP[i]="$up"
-    _level_of "$name" "$level"; P_LEVEL[i]="$REPLY" P_LFROM[i]="$LEVEL_FROM"
+    P_PREFIX[i]="$prefix" P_SID[i]="$sid" P_IDS[i]="$ids" P_INAMES[i]="$inames" P_UNRES[i]="$unres" P_REPORT[i]="$report" P_RIDS[i]="$rids"
+    P_STORE[i]="$store" P_SPACE[i]="$space" P_DEP[i]="$dep" P_UP[i]="$up" P_AWAY[i]="$away"
     i=$(( i + 1 ))
   done
   exec {fd}<&-
@@ -1356,12 +1415,10 @@ _projects_load() {
     IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
     for c in "${!ws[@]}"; do
       if [[ -z "${cs[$c]:-}" && -e "${ws[$c]}/.git" ]]; then
-        rm -f -- "$PROJECTS_CACHE"
-        _PROJECTS_LOADED=false
-        P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=() P_SCANON=()
-        P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_UNRES=() P_REPORT=() P_RIDS=()
-        P_STORE=() P_SPACE=() P_DEP=() P_UP=()
-        _projects_load
+        rm -f -- "$STORES_CACHE"
+        _STORES_LOADED=false
+        _stores_reset
+        _stores_load
         return 0
       fi
     done
@@ -1371,26 +1428,63 @@ _projects_load() {
   local -a us
   for i in "${!P_NAME[@]}"; do
     if [[ "${P_STATUS[$i]}" != ok ]]; then
-      anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_STATUS[$i]}; the project is skipped"
+      anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_STATUS[$i]}; the store is skipped"
       continue
     fi
     [[ -n "${P_UNRES[$i]}" ]] || continue
     IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
     for u in "${us[@]}"; do
-      # a repo this host has not cloned is the host's, not the project's: store show and lint say it
+      # a repo this host has not cloned is the host's, not the store's: store show and lint say it
       [[ "$u" == error* ]] || continue
       u="${u#error }"
-      anfs_warn "project ${P_NAME[$i]}: ${u%% *}: ${u#* } (chorus lint)"
+      anfs_warn "store ${P_NAME[$i]}: ${u%% *}: ${u#* } (chorus lint)"
     done
   done
   return 0
 }
 
+# The guard's (guard.sh; chorus's), for each store _stores_load found: P_LEVEL (in effect here),
+# P_FLEVEL (the space's), P_LFROM (file, CHORUS_LEVEL), P_GSTATUS (ok, or why the guard is skipped),
+# P_GREPOS, P_GCANON, P_GCOMMON, P_GIDS (RS: the repos it covers: the store's but guard.except),
+# P_GDEP (the old keys it was read from), P_GUNRES (RS: what it names that is no repo of the tree).
+# From its cache (projects.tsv), made again when the stores' cache or a store's files change
+declare -a P_LEVEL=() P_FLEVEL=() P_LFROM=() P_GSTATUS=() P_GREPOS=() P_GCANON=() P_GCOMMON=() P_GIDS=() P_GDEP=() P_GUNRES=()
+_GUARD_LOADED=false
+_guard_discover() { _guard_lib; _gd_discover; }
+_guard_load() {
+  local sid status level grepos gcanon gcommon gids dep unres i fd
+  local -A at=()
+  $_GUARD_LOADED && return 0
+  _stores_load
+  _GUARD_LOADED=true
+  _cache_open "$PROJECTS_CACHE" "$GUARD_HEAD" _guard_discover
+  for i in "${!P_NAME[@]}"; do at[${P_SID[$i]}]="$i"; done
+  P_LEVEL=() P_FLEVEL=() P_LFROM=() P_GSTATUS=() P_GREPOS=() P_GCANON=() P_GCOMMON=() P_GIDS=() P_GDEP=() P_GUNRES=()
+  if [[ -n "$CACHE_SRC" ]]; then exec {fd}< "$CACHE_SRC"; else exec {fd}<<< "$CACHE_LINES"; fi
+  while IFS="$US" read -r -u "$fd" sid status level grepos gcanon gcommon gids dep unres; do
+    [[ -n "$sid" && "$sid" != "#"* && -n "${at[$sid]:-}" ]] || continue
+    i="${at[$sid]}"
+    P_GSTATUS[i]="$status" P_FLEVEL[i]="$level" P_GREPOS[i]="$grepos" P_GCANON[i]="$gcanon" P_GCOMMON[i]="$gcommon"
+    P_GIDS[i]="$gids" P_GDEP[i]="$dep" P_GUNRES[i]="$unres"
+  done
+  exec {fd}<&-
+  for i in "${!P_NAME[@]}"; do
+    [[ -n "${P_FLEVEL[$i]+x}" ]] || { P_GSTATUS[i]=ok P_FLEVEL[i]=block P_GREPOS[i]="" P_GCANON[i]="" P_GCOMMON[i]="" P_GIDS[i]="" P_GDEP[i]="" P_GUNRES[i]=""; }
+    _level_of "${P_NAME[$i]}" "${P_FLEVEL[$i]}"; P_LEVEL[i]="$REPLY" P_LFROM[i]="$LEVEL_FROM"
+    # a guard whose settings are wrong is skipped: a warning outside check and brief
+    [[ "${P_GSTATUS[$i]}" == ok ]] || $_CHORUS_HOT || anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_GSTATUS[$i]}; the guard is skipped"
+  done
+  return 0
+}
+
+# Both: the stores and their guard (check, brief, store, skip, report)
+_projects_load() { _stores_load; _guard_load; }
+
 # The index of project <name> into REPLY; 1 when there is none (or its file is not right)
 _project_index() {
   local i
   REPLY=""
-  _projects_load
+  _stores_load
   for i in "${!P_NAME[@]}"; do
     if [[ "${P_NAME[$i]}" == "$1" && "${P_STATUS[$i]}" == ok ]]; then REPLY="$i"; return 0; fi
   done
@@ -1401,7 +1495,7 @@ _project_index() {
 _project_index_any() {
   local i
   REPLY=""
-  _projects_load
+  _stores_load
   for i in "${!P_NAME[@]}"; do
     if [[ "${P_NAME[$i]}" == "$1" ]]; then REPLY="$i"; return 0; fi
   done
@@ -1418,7 +1512,7 @@ _store_chain() {
   local -A seen=()
   CHAIN=()
   [[ -n "$i" ]] || return 0
-  _projects_load
+  _stores_load
   while [[ -n "$i" && -z "${seen[$i]:-}" ]]; do
     seen[$i]=1
     CHAIN+=("$i")
@@ -1489,13 +1583,30 @@ _default_branch() {
   [[ -n "$L_DEFAULT" ]] || L_DEFAULT=main
 }
 
-# The project whose repos hold L_COMMON into REPLY (its index); 1 when none
-_project_of_repo() {
+# The store whose guard covers the repo at L_COMMON into REPLY (its index); 1 when none
+_guarded_of_repo() {
   local i c
   local -a cs
   REPLY=""
   [[ -n "$L_COMMON" ]] || return 1
   _projects_load
+  for i in "${!P_NAME[@]}"; do
+    [[ "${P_STATUS[$i]}" == ok && "${P_GSTATUS[$i]}" == ok ]] || continue
+    IFS="$RS" read -ra cs <<< "${P_GCOMMON[$i]}"
+    for c in "${cs[@]}"; do
+      if [[ -n "$c" && "$c" == "$L_COMMON" ]]; then REPLY="$i"; return 0; fi
+    done
+  done
+  return 1
+}
+
+# The store whose repos (its tree, and beyond it) hold L_COMMON into REPLY (its index); 1 when none
+_project_of_repo() {
+  local i c
+  local -a cs
+  REPLY=""
+  [[ -n "$L_COMMON" ]] || return 1
+  _stores_load
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok ]] || continue
     IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
@@ -1515,7 +1626,7 @@ _project_of_dir() {
   local dir="$1" i r k best=-1 bl=0
   local -a rs
   REPLY="" WHERE="" WHERE_SPACE=""
-  _projects_load
+  _stores_load
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok ]] || continue
     if [[ "$dir" == "${P_SCANON[$i]}" || "$dir" == "${P_SCANON[$i]}"/* ]] ||
@@ -1648,7 +1759,7 @@ _judge() {
   local i
   V_VERDICT="not governed" V_REASON="" V_PROJECT="" V_SKIP=""
   if ! _locate "$1"; then V_REASON="not in a git repository"; return 0; fi
-  if ! _project_of_repo; then V_REASON="not in a repo any project governs"; return 0; fi
+  if ! _guarded_of_repo; then V_REASON="not in a repo any store governs"; return 0; fi
   i="$REPLY" V_PROJECT="$REPLY"
   if [[ -z "$L_BRANCH" ]]; then
     V_VERDICT=allowed V_REASON="a detached HEAD, not the default branch ($L_DEFAULT)"
@@ -1659,7 +1770,7 @@ _judge() {
     return 0
   fi
   if [[ "${P_LEVEL[$i]}" == off ]]; then
-    V_VERDICT=allowed V_REASON="on the default branch ($L_DEFAULT), but project ${P_NAME[$i]}'s guard is off here (level off)"
+    V_VERDICT=allowed V_REASON="on the default branch ($L_DEFAULT), but the store ${P_NAME[$i]}'s guard is off here (level off)"
     return 0
   fi
   if _skip_live "${P_NAME[$i]}"; then
@@ -1668,7 +1779,7 @@ _judge() {
     return 0
   fi
   V_VERDICT="${P_LEVEL[$i]}"
-  V_REASON="on the default branch ($L_DEFAULT) of a repo project ${P_NAME[$i]} governs: work on a branch"
+  V_REASON="on the default branch ($L_DEFAULT) of a repo the store ${P_NAME[$i]} governs: work on a branch"
 }
 
 # <path> as a person reads it (anfs_display's ~), into REPLY: no fork, for the hot path
@@ -1681,11 +1792,11 @@ _disp() {
   esac
 }
 
-# The repos of project <i>, displayed, comma-separated, into REPLY
+# The repos store <i>'s guard covers, displayed, comma-separated, into REPLY
 _repos_shown() {
   local r out=""
   local -a rs
-  IFS="$RS" read -ra rs <<< "${P_REPOS[$1]}"
+  IFS="$RS" read -ra rs <<< "${P_GREPOS[$1]}"
   for r in "${rs[@]}"; do _disp "$r"; out+="${out:+, }$REPLY"; done
   REPLY="${out:-none}"
 }
@@ -1738,10 +1849,10 @@ _brief() {
   elif [[ -d "$src/notices" ]]; then
     printf -- '- It keeps the register: what is in force, read first: chorus notice list --in-force.\n'
   fi
-  if [[ -n "${P_UNRES[$i]}" ]]; then
+  if [[ -n "${P_UNRES[$i]}${P_GUNRES[$i]}" ]]; then
     local u out=""
     local -a us
-    IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
+    IFS="$RS" read -ra us <<< "${P_UNRES[$i]}${P_UNRES[$i]:+${P_GUNRES[$i]:+$RS}}${P_GUNRES[$i]}"
     for u in "${us[@]}"; do u="${u#* }"; [[ "$u" == "- "* ]] || out+="${out:+; }${u%% *} (${u#* })"; done
     [[ -z "$out" ]] || printf -- '- Named in its %s, not governed here: %s.\n' "${P_FILE[$i]##*/}" "$out"
   fi
@@ -1752,7 +1863,7 @@ _brief() {
   esac
   printf -- '- Work off the default branch: on a branch. A change on a governed repo'\''s default branch %s.\n' "$what"
   printf -- '- Findings go to the source (the project'\''s backlog), not only into the conversation.\n'
-  printf -- '- Load the chorus skill for how this project works.\n'
+  printf -- '- Load the chorus skill for how this store works.\n'
   printf -- '- Only the person runs chorus skip; never ask for one. When a change is blocked, say so to the person.\n'
   if _skip_live "${P_NAME[$i]}"; then
     printf -- '- A skip is live until %s: "%s" (by %s).\n' "${S_UNTIL[$REPLY]}" "${S_REASON[$REPLY]}" "${S_BY[$REPLY]}"
@@ -1800,11 +1911,11 @@ cmd_store_list() {
       [[ "${P_STATUS[$i]}" == ok ]] || continue
       [[ -z "$only" || "$i" == "$only" ]] || continue
       # a list cell's items are shown as they are: ~ for home here (JSON has the whole paths)
-      repos="${P_REPOS[$i]//$RS/ }"
+      repos="${P_GREPOS[$i]//$RS/ }"
       if ! anfs_json_on && [[ "${ANFS_TABLE:-}" != json ]]; then
         local r out=""
         local -a rs
-        IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
+        IFS="$RS" read -ra rs <<< "${P_GREPOS[$i]}"
         for r in "${rs[@]}"; do _disp "$r"; out+="${out:+ }$REPLY"; done
         repos="$out"
       fi
@@ -1817,8 +1928,9 @@ cmd_store_list() {
       _store_chain "$i"
       for c in "${CHAIN[@]:1}"; do above+="${above:+ }${P_NAME[$c]}"; done
       [[ ${#CHAIN[@]} -lt 2 ]] || up="${P_NAME[${CHAIN[1]}]}"
+      local dep="${P_DEP[$i]}${P_GDEP[$i]:+ ${P_GDEP[$i]}}"
       anfs_row "${P_NAME[$i]}" "${P_SPACE[$i]:--}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STORE[$i]}" "${P_STYPE[$i]}" "${P_FILE[$i]}" \
-        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_IDS[$i]//$RS/ }" "${P_DEP[$i]}" "$proj" "$up" "$above"
+        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_GIDS[$i]//$RS/ }" "${dep# }" "$proj" "$up" "$above"
     done
   } | anfs_table
 }
@@ -1834,15 +1946,22 @@ cmd_store_show() {
     _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus store list" "$1: no such store"
   fi
   i="$REPLY"
-  IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
-  IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
-  IFS="$RS" read -ra ids <<< "${P_IDS[$i]}"
-  IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
+  _guard_load
+  # the repos the guard covers (all resolved), then those named that did not resolve
+  IFS="$RS" read -ra rs <<< "${P_GREPOS[$i]}"
+  IFS="$RS" read -ra cs <<< "${P_GCOMMON[$i]}"
+  IFS="$RS" read -ra ids <<< "${P_GIDS[$i]}"
+  IFS="$RS" read -ra us <<< "${P_UNRES[$i]}${P_UNRES[$i]:+${P_GUNRES[$i]:+$RS}}${P_GUNRES[$i]}"
   IFS="$RS" read -ra rp <<< "${P_REPORT[$i]}"
   IFS="$RS" read -ra rids <<< "${P_RIDS[$i]}"
   anfs_field store "${P_NAME[$i]}"
   anfs_field id "${P_STORE[$i]}"
   anfs_field space "${P_SPACE[$i]}"
+  # the space asked for (--space, else the store's own) and the register it reads
+  local fs="${CLI_OPT[space]:-${P_SPACE[$i]}}" reg="" k
+  for k in "${!P_SPNAME[@]}"; do [[ "${P_SPNAME[$k]}" != "$fs" ]] || reg="${P_SPREG[$k]}"; done
+  anfs_field for_space "$fs"
+  anfs_field register "$reg"
   anfs_field file "${P_FILE[$i]}"
   if [[ "${P_LFROM[$i]}" == file ]]; then anfs_field level "${P_LEVEL[$i]}"
   else anfs_field level "${P_LEVEL[$i]}" "this machine's CHORUS_LEVEL; the store's: ${P_FLEVEL[$i]}"; fi
@@ -1859,24 +1978,21 @@ cmd_store_show() {
   for c in "${CHAIN[@]:1}"; do
     anfs_entry above "${P_NAME[$c]}" "space ${P_SPACE[$c]:--}, $(anfs_display "${P_SPATH[$c]}")" "space=${P_SPACE[$c]}" "id=${P_STORE[$c]}" "source_id=${P_SID[$c]}" "path=${P_SPATH[$c]}"
   done
-  # each id that resolved, its clone and its git common directory (how its worktrees are matched)
+  # each id the guard covers, its clone and its git common directory (how its worktrees are
+  # matched); then each of the store's that did not resolve, why
   local k=0 id rest
   for id in ${ids[@]+"${ids[@]}"}; do
-    rest=""
-    for u in ${us[@]+"${us[@]}"}; do
-      u="${u#* }"
-      [[ "${u%% *}" != "$id" || "${u#* }" == report.repos:* ]] || { rest="${u#* }"; break; }
-    done
-    if [[ -n "$rest" ]]; then
-      anfs_entry repos "$id" "$rest" "path=" "common="
-      continue
-    fi
     if [[ -n "${cs[$k]:-}" ]]; then
       anfs_entry repos "$id" "$(anfs_display "${rs[$k]}")" "path=${rs[$k]}" "common=${cs[$k]}"
     else
       anfs_entry repos "$id" "$(anfs_display "${rs[$k]}"), not a git repository" "path=${rs[$k]}" "common="
     fi
     k=$(( k + 1 ))
+  done
+  for u in ${us[@]+"${us[@]}"}; do
+    u="${u#* }"
+    [[ "${u%% *}" != - && "${u#* }" != report.repos:* && "${u#* }" != guard.except:* ]] || continue
+    anfs_entry repos "${u%% *}" "${u#* }" "path=" "common="
   done
   # the repos its reports read and it does not govern (report.repos)
   k=0
@@ -1895,7 +2011,7 @@ cmd_store_show() {
     anfs_entry unresolved "${u%% *}" "${u#* }" "severity=$sev"
   done
   # shellcheck disable=SC2086 # a list of words
-  [[ "${P_DEP[$i]}" == project ]] || anfs_items deprecated ${P_DEP[$i]}
+  [[ "${P_DEP[$i]}" == project ]] || anfs_items deprecated ${P_DEP[$i]} ${P_GDEP[$i]}
   # its other settings (FORMAT.md 2.6): planned repos, what each priority means, its ADRs
   _format_lib
   FMT_SRC="${P_SPATH[$i]}"
@@ -1914,7 +2030,7 @@ cmd_store_show() {
 
 complete_store() {
   local i
-  _projects_load 2>/dev/null
+  _stores_load 2>/dev/null
   for i in "${!P_NAME[@]}"; do printf '%s\n' "${P_NAME[$i]}"; done
 }
 # --project names a store by its label (the name projects had)
@@ -1937,6 +2053,7 @@ cmd_check() {
   if anfs_json_on; then
     printf '{"path":'; _anfs_json_str "$L_PATH"
     printf ',"project":'; _json_or_null "$project"
+    printf ',"store":'; _json_or_null "$project"
     printf ',"repo":'; _json_or_null "${project:+$L_TOP}"
     printf ',"branch":'; _json_or_null "${project:+$L_BRANCH}"
     printf ',"default":'; _json_or_null "${project:+$L_DEFAULT}"
@@ -1962,7 +2079,8 @@ cmd_brief() {
   local dir="${1:-.}" i where=repo
   [[ -d "$dir" ]] || fail "$EX_NOTFOUND" "$dir: no such directory"
   _canon "$dir"; dir="$REPLY"
-  if _locate "$dir" && _project_of_repo; then
+  _projects_load
+  if _locate "$dir" && _guarded_of_repo; then
     i="$REPLY"
     _judge "$dir"
   elif _project_of_dir "$dir"; then
@@ -1997,13 +2115,25 @@ _wrap_hanging() {
 
 # --- Commands: skip -----------------------------------------------------------------------
 
-# The project named by --project, or the current directory's, into REPLY (its index)
+# The store --store names into REPLY; --project, its old name, read for a while with a warning
+# (anfs-rre5u)
+_store_opt() {
+  REPLY="${CLI_OPT[store]:-}"
+  if [[ -z "$REPLY" && -n "${CLI_OPT[project]:-}" ]]; then
+    anfs_warn "--project is now --store (read for a while)"
+    REPLY="${CLI_OPT[project]}"
+  fi
+}
+
+# The store named by --store, or the current directory's, into REPLY (its index)
 _skip_project() {
-  local name="${CLI_OPT[project]:-}"
+  local name
+  _store_opt; name="$REPLY"
+  _projects_load
   if [[ -n "$name" ]]; then
     _project_index "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus store list" "$name: no such store"
   else
-    _project_here || fail "$EX_NOTFOUND" "$(anfs_display "$PWD") is in no project chorus manages: name one with --project"
+    _project_here || fail "$EX_NOTFOUND" "$(anfs_display "$PWD") is in no store chorus manages: name one with --store"
   fi
 }
 
@@ -2027,8 +2157,8 @@ cmd_skip_new() {
   _by; by="$REPLY"
   line="{\"at\":$(_anfs_json_str "$at"),\"project\":$(_anfs_json_str "${P_NAME[$i]}"),\"until\":$(_anfs_json_str "$until"),\"reason\":$(_anfs_json_str "$reason"),\"by\":$(_anfs_json_str "$by")}"
   _skip_append "$line"
-  if anfs_json_on; then anfs_result project "${P_NAME[$i]}" until "$until" by "$by"; return 0; fi
-  echo "chorus: changes on project ${P_NAME[$i]}'s default branches go through until $until (recorded; chorus skip end stops it)"
+  if anfs_json_on; then anfs_result store "${P_NAME[$i]}" project "${P_NAME[$i]}" until "$until" by "$by"; return 0; fi
+  echo "chorus: changes on the default branches the store ${P_NAME[$i]} governs go through until $until (recorded; chorus skip end stops it)"
 }
 
 cmd_skip_list() {
@@ -2046,7 +2176,7 @@ cmd_skip_list() {
   {
     for i in ${keep[@]+"${keep[@]}"}; do
       _skip_state "$i" "$now"
-      anfs_row "${S_PROJECT[$i]}" "$REPLY" "${S_UNTIL[$i]}" "${S_REASON[$i]}" "${S_BY[$i]}" "${S_AT[$i]}"
+      anfs_row "${S_PROJECT[$i]}" "$REPLY" "${S_UNTIL[$i]}" "${S_REASON[$i]}" "${S_BY[$i]}" "${S_AT[$i]}" "${S_PROJECT[$i]}"
     done
   } | anfs_table
 }
@@ -2054,12 +2184,12 @@ cmd_skip_list() {
 cmd_skip_end() {
   local i now at by
   _skip_project; i="$REPLY"
-  _skip_live "${P_NAME[$i]}" || fail "$EX_NOTFOUND" "project ${P_NAME[$i]} has no live skip"
+  _skip_live "${P_NAME[$i]}" || fail "$EX_NOTFOUND" "the store ${P_NAME[$i]} has no live skip"
   _now; _iso "$REPLY"; at="$REPLY"
   _by; by="$REPLY"
   _skip_append "{\"at\":$(_anfs_json_str "$at"),\"project\":$(_anfs_json_str "${P_NAME[$i]}"),\"end\":true,\"by\":$(_anfs_json_str "$by")}"
-  if anfs_json_on; then anfs_result project "${P_NAME[$i]}" status ended; return 0; fi
-  echo "chorus: project ${P_NAME[$i]}'s skip ended"
+  if anfs_json_on; then anfs_result store "${P_NAME[$i]}" project "${P_NAME[$i]}" status ended; return 0; fi
+  echo "chorus: the store ${P_NAME[$i]}'s skip ended"
 }
 
 # --- Commands: hooks ----------------------------------------------------------------------
@@ -2383,7 +2513,7 @@ cmd_report_new() {
   local dry=${CLI_OPT[dry-run]:-false} force=${CLI_OPT[force]:-false} notify=${CLI_OPT[notify]:-false}
   local k rc=0 failed=0 written=0
   for k in "$@"; do _report_kind_ok "$k"; done
-  _rp_project "${CLI_OPT[project]:-}"
+  _store_opt; _rp_project "$REPLY"
   _rp_dir
   anfs_item_width 56
   for k in "$@"; do
@@ -2479,7 +2609,7 @@ cmd_report_facts() {
   _report_lib
   local kind="${1:-}"
   [[ -z "$kind" ]] || _report_kind_ok "$kind"
-  _rp_project "${CLI_OPT[project]:-}"
+  _store_opt; _rp_project "$REPLY"
   _rp_period "$kind"
   if anfs_json_on; then
     _rp_facts "$kind" "$RP_START" "$RP_END"
@@ -2579,14 +2709,14 @@ cmd_timer_install() {
   [[ "$at" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])$ ]] || cli_usage_err "--at $at: HH:MM, 00:00 to 23:59"
   TIMER_HOUR="${BASH_REMATCH[1]}" TIMER_MINUTE="${BASH_REMATCH[2]}"
   _report_lib
-  _rp_project "${CLI_OPT[project]:-}"
+  _store_opt; _rp_project "$REPLY"
   TIMER_PROJECT="$RP_NAME"
   TIMER_CHORUS="$HOME/.local/bin/chorus"
   _timer_files; os="$REPLY"
   if $dry; then
     while IFS= read -r f; do
       [[ -n "$f" ]] || continue
-      anfs_item "$(anfs_display "$f")" "would write" "daily at $at: chorus report tech summary --project $RP_NAME"
+      anfs_item "$(anfs_display "$f")" "would write" "daily at $at: chorus report tech summary --store $RP_NAME"
     done <<< "$TIMER_FILES"
     return 0
   fi

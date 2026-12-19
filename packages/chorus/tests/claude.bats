@@ -30,7 +30,7 @@ edit_input() {
   [ "$(jf "$output" .hookSpecificOutput.permissionDecision)" = deny ]
   local why
   why=$(jf "$output" .hookSpecificOutput.permissionDecisionReason)
-  [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo project anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
+  [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo the store anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
   [[ "$why" == *$'\n\n'"chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" '.hookSpecificOutput | has("additionalContext")')" = false ]
 }
@@ -85,7 +85,7 @@ edit_input() {
   [ "$(jf "$output" '.hookSpecificOutput | has("permissionDecision")')" = false ]
   [[ "$(jf "$output" .hookSpecificOutput.additionalContext)" == "chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."* ]]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
-  chorus skip --project anfs "the person's reason" >/dev/null
+  chorus skip --store anfs "the person's reason" >/dev/null
   run hook pre-edit < <(edit_input Edit file_path "$HOME/repo/f")
   [ "$(jf "$output" '.hookSpecificOutput | has("permissionDecision")')" = false ]
   [[ "$(jf "$output" .hookSpecificOutput.additionalContext)" == *"let through by the person's skip until"*"the person's exception"* ]]
@@ -237,7 +237,7 @@ installed_claude() {
     source "$1/install.sh"; post_install' _ "$PKG"
   [ "$status" -eq 0 ]
   [[ "$output" == *"chorus claude settings: written"* && "$output" != *FAIL* ]]
-  [[ "$output" == *"MSG: chorus finds a docs store in each space whose space.yml gives a repository role: docs"* ]]
+  [[ "$output" == *"MSG: chorus found no docs store here: a space names its own in its space.yml, stores: {docs: <repository name>}"* ]]
   [ -f "$S" ]
   [ ! -e .config/chorus ]
   run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }

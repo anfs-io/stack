@@ -27,10 +27,82 @@ acme() {
   file spaces/acme/docs/chorus.yml "${2:-prefix: ac\nreport:\n  repos: [stack]\n}"
   git -C spaces/acme/docs add -A && git -C spaces/acme/docs commit -q -m items
   file spaces/acme/space.yml "repositories: []\n${1:-policy:\n  guard: warn\n  governs: [core]\n}"
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
 }
 
-@test "a space's role: docs is its store: the tree's code repos and policy.governs, guard from policy, prefix its label" {
+# The same space in space.yml's new shape (anfs-pvkbg): no role:, its stores in stores:, the guard
+# in guard: (level, except, also); wsm ls says each space's space.yml (wsm 0.23's file). <guard:,
+# \n-escaped> [chorus.yml]
+acme_v2() {
+  repo core && src core core
+  repo stack && src stack stack
+  repo spaces/acme/docs && wsm_repo acme/docs spaces/acme/docs
+  repo spaces/acme/runtime && wsm_repo acme/runtime spaces/acme/runtime
+  repo spaces/acme/events && wsm_repo acme/events spaces/acme/events
+  repo spaces/acme/sub/code && wsm_repo acme/sub/code spaces/acme/sub/code code acme/sub
+  file spaces/acme/docs/items/ac-7k3q-first.md '---\ntype: item\nid: ac-7k3q\ntitle: First\nkind: plan\nstate: ready\n---\n'
+  file spaces/acme/docs/.anfs/id 'k7m2q4x9za\n'
+  file spaces/acme/docs/chorus.yml "${2:-prefix: ac\nreport:\n  repos: [stack]\n}"
+  git -C spaces/acme/docs add -A && git -C spaces/acme/docs commit -q -m items
+  file spaces/acme/space.yml "repositories: []\nstores: {docs: docs}\n${1:-guard: {level: warn, except: [events], also: [core]}\n}"
+  file spaces/acme/sub/space.yml "repositories: []\n"
+  printf '[]\n' > "$STUB/spaces.json"
+  jq --arg h "$HOME" '. + [{space: "acme", dir: ($h + "/spaces/acme"), file: ($h + "/spaces/acme/space.yml")},
+    {space: "acme/sub", dir: ($h + "/spaces/acme/sub"), file: ($h + "/spaces/acme/sub/space.yml")}]' "$STUB/spaces.json" > "$STUB/s" && mv "$STUB/s" "$STUB/spaces.json"
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
+}
+
+@test "space.yml's new shape: stores.docs names the store; the guard covers its tree but except, and also" {
+  acme_v2
+  run chorus store list
+  [ "$status" -eq 0 ]
+  [ "$output" = "ac"$'\t'"acme"$'\t'"warn"$'\t'"~/spaces/acme/docs"$'\t'"~/spaces/acme/runtime ~/spaces/acme/sub/code ~/core" ]
+  run chorus store ls --json
+  [ "$(jf "$output" '.[0] | [.store, .space, .id, .source_id, .prefix, .project] | join(",")')" = "ac,acme,k7m2q4x9za,acme/docs,ac,false" ]
+  [ "$(jf "$output" '.[0].ids | join(",")')" = "acme/runtime,acme/sub/code,core" ]
+  [ "$(jf "$output" '.[0].deprecated | length')" = 0 ]
+  run chorus check --json spaces/acme/sub/code/f
+  [ "$(jf "$output" .verdict)" = warn ] && [ "$(jf "$output" .project)" = ac ]
+  run chorus check --json core/f
+  [ "$(jf "$output" .verdict)" = warn ]
+  # except: not guarded; its commits still count for the store's items (the store's repos)
+  run chorus check --json spaces/acme/events/f
+  [ "$(jf "$output" .verdict)" = "not governed" ]
+  run chorus check --json spaces/acme/docs/x.md
+  [ "$(jf "$output" .verdict)" = "not governed" ]
+  git -C spaces/acme/events commit -q --allow-empty -m "work"$'\n\n'"Chorus-Item: ac-7k3q"
+  run chorus show ac-7k3q --repo acme/docs --json
+  [[ "$(jf "$output" '.commits | length')" -ge 1 ]]
+  run chorus brief spaces/acme/runtime
+  [ "${lines[0]}" = "chorus: this is ac, the docs store of space acme, which chorus manages (level warn)." ]
+  run chorus lint --repo acme/docs
+  [ "$status" -eq 0 ]
+  # --space: the store the space reads (its own, else up the tree) and its register, from the finder's cache
+  run chorus store show --space acme/sub --json
+  [ "$(jf "$output" '[.store, .for_space, .register, .source.id] | join(",")')" = "ac,acme/sub,acme/docs,acme/docs" ]
+  [ "$(jf "$output" '.repos | map(.id) | join(",")')" = "acme/runtime,acme/sub/code,core" ]
+  run chorus list --space acme/sub
+  [[ "$output" == *"ac-7k3q"* ]]
+  # a repository of the tree not cloned here: left out, and except may name it (as a child space's)
+  wsm_repo acme/sub/gone - code acme/sub
+  file spaces/acme/space.yml 'repositories: []\nstores: {docs: docs}\nguard: {level: warn, except: [events, acme/sub/gone]}\n'
+  run chorus lint --repo acme/docs
+  [ "$status" -eq 0 ]
+  run chorus store ls --json
+  [ "$(jf "$output" '.[0].ids | join(",")')" = "acme/runtime,acme/sub/code" ]
+  # a name except gives that is no repo of the tree: a lint warning
+  file spaces/acme/space.yml 'repositories: []\nstores: {docs: docs}\nguard: {except: [nope]}\n'
+  run chorus lint --repo acme/docs
+  [ "$status" -eq 2 ] && [[ "$output" == *"nope: guard.except: no repository"* ]]
+  # a level that is no level: the guard is skipped, the store is still read
+  file spaces/acme/space.yml 'repositories: []\nstores: {docs: docs}\nguard: {level: strict}\n'
+  run chorus check --json spaces/acme/runtime/f
+  [ "$(jf "$output" .verdict)" = "not governed" ]
+  run chorus list --repo acme/docs
+  [[ "$output" == *"ac-7k3q"* ]]
+}
+
+@test "the old shape (role: docs, policy:) is read for a while, deprecated: the tree's code repos and policy.governs, guard from policy" {
   acme
   run chorus store list
   [ "$status" -eq 0 ]
@@ -39,13 +111,13 @@ acme() {
   [ "$(jf "$output" '.[0] | [.store, .space, .id, .source_id, .prefix, .project] | join(",")')" = "ac,acme,k7m2q4x9za,acme/docs,ac,false" ]
   [ "$(jf "$output" '.[0].ids | join(",")')" = "acme/runtime,acme/sub/code,core" ]
   [ "$(jf "$output" '.[0].file')" = "$HOME/spaces/acme/space.yml" ]
-  [ "$(jf "$output" '.[0].deprecated | length')" = 0 ]
+  [ "$(jf "$output" '.[0].deprecated | join(",")')" = "roles,governs,policy" ]
   run chorus store show ac --json
   [ "$(jf "$output" '[.store, .id, .space, .level, .level_from] | join(",")')" = "ac,k7m2q4x9za,acme,warn,file" ]
   [ "$(jf "$output" '.report_repos[0].id')" = stack ]
   # the guard: the tree and governs are governed, the store itself and a reference repo not
   run chorus check spaces/acme/sub/code/f
-  [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning: ~/spaces/acme/sub/code/f is on the default branch (main) of a repo project ac governs"* ]]
+  [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning: ~/spaces/acme/sub/code/f is on the default branch (main) of a repo the store ac governs"* ]]
   run chorus check --json core/f
   [ "$(jf "$output" .verdict)" = warn ] && [ "$(jf "$output" .project)" = ac ]
   run chorus check --json spaces/acme/events/f
@@ -62,7 +134,8 @@ acme() {
   [[ "$output" == *"ac-7k3q"* ]]
   [ -f .cache/chorus/k7m2q4x9za.sqlite3 ]
   run chorus lint --repo acme/docs
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"policy.guard is deprecated"* && "$output" == *"policy.governs is deprecated"* && "$output" == *"role: is deprecated"* ]]
 }
 
 @test "policy: guard block by default; a guard that is not block, warn or off skips the store, said" {
@@ -70,7 +143,7 @@ acme() {
   run chorus check --json core/f
   [ "$status" -eq 1 ] && [ "$(jf "$output" .verdict)" = block ]
   file spaces/acme/space.yml 'repositories: []\npolicy: {guard: strict}\n'
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run chorus store list
   [[ "$output" == *"space.yml policy.guard: strict is not block, warn or off"* ]]
   run chorus check --json spaces/acme/runtime/f
@@ -83,16 +156,16 @@ acme() {
   # repos: with no policy.governs keeps exactly those repos (the tree is not added)
   [ "$(jf "$output" '.[0].ids | join(",")')" = "core" ]
   [ "$(jf "$output" '.[0].level')" = warn ]
-  [ "$(jf "$output" '.[0].deprecated | join(",")')" = "level,name,repos" ]
+  [ "$(jf "$output" '.[0].deprecated | join(",")')" = "roles,name,repos,level" ]
   run chorus check --json spaces/acme/runtime/f
   [ "$(jf "$output" .verdict)" = "not governed" ]
   run chorus lint --repo acme/docs
   [ "$status" -eq 2 ]
-  [[ "$output" == *"chorus.yml"*"warning"*"level:"*"policy.guard"* ]]
-  [[ "$output" == *"chorus.yml"*"warning"*"repos:"*"policy.governs"* ]]
+  [[ "$output" == *"chorus.yml"*"warning"*"level:"*"guard.level"* ]]
+  [[ "$output" == *"chorus.yml"*"warning"*"repos:"*"guard.also"* ]]
   # policy.governs present: repos: is ignored, said
   file spaces/acme/space.yml 'repositories: []\npolicy: {governs: [stack]}\n'
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run chorus store ls --json
   [ "$(jf "$output" '.[0].ids | join(",")')" = "acme/runtime,acme/sub/code,stack" ]
   [[ "$(jf "$output" '.[0].deprecated | join(",")')" == *repos-ignored* ]]
@@ -101,7 +174,7 @@ acme() {
 @test "a store with no .anfs/id: lint warns, its index keeps its label" {
   acme
   git -C spaces/acme/docs rm -q .anfs/id && git -C spaces/acme/docs commit -q -m "no id"
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run chorus store ls --json
   [ "$(jf "$output" '.[0].id')" = null ]
   run chorus lint --repo acme/docs
@@ -135,7 +208,7 @@ acme() {
 
 @test "an older wsm (no role list): a store governs its own space's code repos" {
   acme
-  rm -f "$STUB/roles.json" .cache/chorus/projects.tsv
+  rm -f "$STUB/roles.json" .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run chorus store ls --json
   [ "$(jf "$output" '.[0].ids | join(",")')" = "acme/runtime,core" ]
 }

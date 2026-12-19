@@ -84,7 +84,7 @@ fence { next }
 _ref_stores() {
   local i p
   [[ -z "${_REF_STORES_DONE:-}" ]] || return 0
-  _projects_load
+  _stores_load
   declare -gA REF_PFX=() REF_BYID=()
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok ]] || continue

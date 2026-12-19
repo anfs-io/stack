@@ -2,10 +2,11 @@
 
 module Views
   module Items
-    # Chorus's section of a space's page (anfs-qen3r; ChorusUi::Space.facts): the docs store (its
-    # prefix and id, whose it is: this space's or inherited), the guard in effect (this machine's
-    # CHORUS_LEVEL when it wins), the open items, the notices in force for the space, and links to
-    # Items, Register and Search on that store.
+    # Chorus's section of a space's page (anfs-qen3r; ChorusUi::Space.facts): the space's stores
+    # (the docs store: its prefix and id, whose it is, this space's or inherited; the register), the
+    # guard in effect (this machine's CHORUS_LEVEL when it wins) and the repos it covers, the open
+    # items, the notices in force for the space, and links to Items, Register and Search on that
+    # store.
     class SpaceSection < Phlex::HTML
       include Parts
 
@@ -22,6 +23,7 @@ module Views
 
           dl(class: "m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2") do
             store
+            register
             guard
             items
             notices
@@ -57,6 +59,14 @@ module Views
         end
       end
 
+      def register
+        reg = detail["register"].to_s
+        return if reg.empty?
+
+        term "Register"
+        dd(class: "m-0 min-w-0 [overflow-wrap:anywhere]", data: { register: reg }) { code(class: "text-xs") { reg } }
+      end
+
       def whose
         from = @facts.docs["from"].to_s
         return plain("this space's") if from == "own"
@@ -70,11 +80,20 @@ module Views
         return unless level
 
         term "Guard"
-        dd(class: "m-0", data: { guard: level }) do
+        dd(class: "m-0 min-w-0", data: { guard: level }) do
           code(class: "text-xs") { level }
           span(class: "ml-2 text-xs text-muted-foreground") do
-            detail["level_from"] == "file" ? "the store's space's policy.guard" : "this machine's CHORUS_LEVEL"
+            detail["level_from"] == "file" ? "the store's space's guard (space.yml)" : "this machine's CHORUS_LEVEL"
           end
+          covered
+        end
+      end
+
+      # The repos the guard covers (store show's repos), by id
+      def covered
+        ids = Array(detail["repos"]).map { it["id"].to_s }.reject(&:empty?)
+        span(class: "chorus-guarded block text-xs text-muted-foreground [overflow-wrap:anywhere]") do
+          ids.empty? ? plain("no repository here") : plain("on #{ids.join(", ")}")
         end
       end
 

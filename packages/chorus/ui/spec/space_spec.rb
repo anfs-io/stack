@@ -3,7 +3,7 @@
 # Chorus on a space's page (anfs-qen3r): the plugin's section of /spaces/<space> (core/ui's
 # space_section), for a space whose docs store is its own and one that inherits it; none for a space
 # with no docs store. The reads are real --json (wsm show anfs-dev and anfs-dev/orig, their space.yml
-# cut short; the store's list, store show and the register's notices of the other specs).
+# cut short; the store's list, store show --space and the register's notices of the other specs).
 # Run: core/containers/ui/bin/plugin-spec <this ui/>
 require "plugin_helper"
 
@@ -13,7 +13,7 @@ RSpec.describe "the Items plugin on a space's page" do
   let(:dir) { File.expand_path("..", __dir__) }
   let(:repo) { "anfs-dev/docs" }
   let(:in_force) { fixture("notices.json").select { it["in_force"] } }
-  let(:none) { fixture("wsm-show-anfs-dev.json").merge("space" => "lone", "roles" => []) }
+  let(:none) { fixture("wsm-show-anfs-dev.json").merge("space" => "lone") }
   let(:fixtures) do
     {
       %w[chorus store list] => fixture("store-list.json"),
@@ -21,7 +21,8 @@ RSpec.describe "the Items plugin on a space's page" do
       %w[wsm show anfs-dev] => fixture("wsm-show-anfs-dev.json"),
       %w[wsm show anfs-dev/orig] => fixture("wsm-show-anfs-dev-orig.json"),
       %w[wsm show lone] => none,
-      ["chorus", "store", "show", "--repo", repo] => fixture("store-show.json"),
+      %w[chorus store show --space anfs-dev] => fixture("store-show.json"),
+      %w[chorus store show --space anfs-dev/orig] => fixture("store-show-orig.json"),
       ["chorus", "list", "--repo", repo] => fixture("list.json"),
       %w[chorus notice list --space anfs-dev --in-force] => in_force,
       %w[chorus notice list --space anfs-dev/orig --in-force] => []
@@ -41,7 +42,8 @@ RSpec.describe "the Items plugin on a space's page" do
 
     expect(last_response).to be_ok
     expect(section).to include(">Chorus</h2>", ">anfs</strong>", "tkj76y3abc", "anfs-dev/docs, this space&#39;s",
-                               ">block</code>", "the store&#39;s space&#39;s policy.guard")
+                               ">block</code>", "the store&#39;s space&#39;s guard (space.yml)",
+                               "on anfs-dev/runtime, core", ">Register<", ">anfs-dev/docs</code>")
     open = fixture("list.json").count { !%w[done dropped].include?(it["state"]) }
     expect(section).to match(%r{<a href="/items\?repo=anfs-dev/docs" class="chorus-open[^"]*">#{open}</a>})
     expect(in_force).not_to be_empty

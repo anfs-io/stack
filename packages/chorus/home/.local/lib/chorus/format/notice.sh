@@ -146,6 +146,9 @@ _nt_tree() {
   declare -gA NT_PARENT=() NT_DOCS=() NT_DIR=()
   for s in "${!PJ_PARENT[@]}"; do NT_PARENT[$s]="${PJ_PARENT[$s]}"; done
   for s in "${!PJ_DOCS_OF[@]}"; do NT_DOCS[$s]="${PJ_DOCS_OF[$s]}"; [[ -n "${NT_PARENT[$s]+x}" ]] || NT_PARENT[$s]=""; done
+  declare -gA NT_REG=()
+  declare -gA NT_REGFROM=()
+  for s in "${!PJ_REG_OF[@]}"; do NT_REG[$s]="${PJ_REG_OF[$s]}" NT_REGFROM[$s]="${PJ_REG_FROM[$s]:-}"; done
   for s in "${!PJ_SPDIR[@]}"; do NT_DIR[$s]="${PJ_SPDIR[$s]}"; [[ -n "${NT_PARENT[$s]+x}" ]] || NT_PARENT[$s]=""; done
   if out=$(wsm ls --json </dev/null 2>/dev/null); then
     while IFS=$'\t' read -r s d; do
@@ -170,13 +173,14 @@ _nt_under() {
   return 1
 }
 
-# The spaces space <s>'s policy grants authority to name it (and the spaces below it) Responsible
-# or Consulted, space-separated into REPLY: its space.yml's policy.notices.demand
+# The spaces space <s>'s space.yml grants authority to name it (and the spaces below it)
+# Responsible or Consulted, space-separated into REPLY: its notices.demand (the old shape's
+# policy.notices.demand, read for a while)
 _nt_grants() {
   local d="${NT_DIR[$1]:-}"
   REPLY=""
   [[ -n "$d" && -f "$d/space.yml" ]] || return 0
-  REPLY=$(yq ea -o=json -I=0 '. as $d ireduce ({}; . * ($d // {})) | .policy.notices.demand // []' "$d/space.yml" 2>/dev/null |
+  REPLY=$(yq ea -o=json -I=0 '. as $d ireduce ({}; . * ($d // {})) | .notices.demand // .policy.notices.demand // []' "$d/space.yml" 2>/dev/null |
     jq -r 'if type == "array" then map(select(type == "string")) | join(" ") elif type == "string" then . else "" end' 2>/dev/null) || REPLY=""
 }
 
@@ -205,7 +209,7 @@ _nt_asker() {
   local here s best="" d
   NT_AS=""
   _nt_tree
-  _projects_load
+  _stores_load
   if [[ -n "${CLI_OPT[space]:-}" ]]; then
     NT_AS="${CLI_OPT[space]}"
   elif [[ -n "${CLI_OPT[repo]:-}" ]]; then
@@ -231,7 +235,10 @@ _nt_asker() {
 _nt_register() {
   local s="$1" out repo="" from="" top i n=0
   NT_RI="" NT_REPO=""
-  if out=$(wsm role list --json --role=register </dev/null 2>/dev/null); then
+  # the store finder's (stores: register, up the tree), else an older wsm's role list
+  if [[ -n "${NT_REG[$s]:-}" ]]; then
+    repo="${NT_REG[$s]}" from="${NT_REGFROM[$s]:-}"
+  elif out=$(wsm role list --json --role=register </dev/null 2>/dev/null); then
     IFS=$'\t' read -r repo from < <(jq -r --arg s "$s" '[.[]? | select(.space == $s and .role == "register" and .repository != null)] | first // empty | [.repository, (.from // "")] | @tsv' <<< "$out" 2>/dev/null) || true
   fi
   if [[ -z "$repo" ]]; then
@@ -239,7 +246,7 @@ _nt_register() {
     while [[ -n "${NT_PARENT[$top]:-}" ]] && (( n++ < 64 )); do top="${NT_PARENT[$top]}"; done
     repo="${NT_DOCS[$top]:-}" from=default
   fi
-  [[ -n "$repo" ]] || anfs_fail_next 1 "wsm role show register $s" "space $s has no register: its tree's top has no docs store (role: docs)"
+  [[ -n "$repo" ]] || anfs_fail_next 1 "wsm role show register $s" "space $s has no register: its tree's top has no docs store (stores: {docs: ...})"
   for i in "${!P_NAME[@]}"; do
     [[ "${P_STATUS[$i]}" == ok && "${P_SID[$i]}" == "$repo" ]] || continue
     NT_RI="$i"; break

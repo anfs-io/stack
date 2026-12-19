@@ -24,7 +24,7 @@ store() {
   git -C "$d" add -A && git -C "$d" commit -q -m docs
   wsm_repo "$s/docs" "$d" docs "$s"
   wsm_role "$s" "$s/docs" own
-  file "spaces/$s/space.yml" 'repositories: []\n'
+  file "spaces/$s/space.yml" 'repositories: []\nstores: {docs: docs}\n'
 }
 
 item() { printf -- '---\ntype: item\nid: %s\ntitle: %s\nkind: plan\nstate: ready\n%s---\n\n# %s\n\n%s\n' "$1" "$2" "${4:-}" "$2" "$3"; }
@@ -41,7 +41,7 @@ machine() {
     items/dup-0003-gamma-three.md "$(item dup-0003 'Gamma three' 'Three.')"
   store delta dup ddddddddd1 items/dup-0002-delta-two.md "$(item dup-0002 'Delta two' 'Two.')" \
     items/dup-0003-delta-three.md "$(item dup-0003 'Delta three' 'Three.')"
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
 }
 
 @test "show: refs out (front matter, prose, links) and backlinks in, across stores; --json" {
@@ -155,7 +155,7 @@ machine() {
   chorus index spaces/beta/docs >/dev/null
   [ "$(sqlite3 "$db" "SELECT count(*) FROM links WHERE target = 'eps-e1e1'")" = 0 ]
   store epsilon eps eeeeeeeee1 items/eps-e1e1-eps.md "$(item eps-e1e1 'Eps' 'E.')"
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run chorus show eps-e1e1 --repo epsilon/docs --json
   [ "$(jf "$output" '[.backlinks[] | .id + "@" + .store] | join(",")')" = "notes/new.md@bet" ]
 }

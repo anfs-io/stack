@@ -5,17 +5,17 @@ issues are for people, but it meets the agent where it works. It knows the docs 
 tells an agent which one it is in when its session starts, and stops (or warns) a change to a
 governed repo's default branch at the agent's first edit, from whatever directory the session
 started in. Code repos do not know chorus: there is no chorus file in a code repo; a docs store is
-a space's repository with `role: docs` in its `space.yml`, and chorus finds it through wsm.
+the repository a space's `space.yml` names in `stores: {docs:}`, and chorus finds it through wsm.
 
 ```bash
 chorus store list [--json]       # STORE SPACE LEVEL SOURCE REPOS: the docs stores found here
-chorus store show <name>|--repo <wsm repo id>   # its id, space, level, settings, repos by id (each clone and its git common directory)
+chorus store show <name>|--repo <wsm repo id>|--space <wsm space>   # its id, space, register, level, settings, the repos the guard covers
 
 chorus check <path> [--json]     # may <path> be changed now: exit 1 for block
 chorus brief [dir]               # what an agent should know on starting in <dir>
 
-chorus skip "<reason>" [--project NAME] [--for 2h]   # the person's way past the guard, recorded
-chorus skip list | end [--project NAME]
+chorus skip "<reason>" [--store NAME] [--for 2h]   # the person's way past the guard, recorded
+chorus skip list | end [--store NAME]               # (--project: its old name, a warning)
 
 chorus hooks status|install|remove   # the harness adapters (Claude Code, OpenCode, Pi)
 
@@ -27,20 +27,23 @@ chorus timer install|remove|status          # the daily reports' user timer (lau
 
 ## Docs stores
 
-A docs store is a space's repository of role `docs` (FORMAT.md 2.6); what it governs and how hard
-is its space's `policy:`, in the same `space.yml`; its own settings are its `chorus.yml`; its id
-is `.anfs/id`. All versioned with the work: every host gets them from `git pull`. Nothing is
-registered per machine. `chorus project` is gone (chorus 0.26.0): `chorus store`.
+A docs store is the repository its space's `space.yml` names in `stores: {docs:}` (FORMAT.md
+2.6); what the guard covers and how hard is the space's `guard:`, in the same `space.yml`; its
+own settings are its `chorus.yml`; its id is `.anfs/id`. All versioned with the work: every host
+gets them from `git pull`. Nothing is registered per machine. `chorus project` is gone (chorus
+0.26.0): `chorus store`.
 
 ```yaml
 # ~/spaces/anfs-dev/space.yml (the space's, in its source)
 repositories:
-  - {url: git@github.com:anfs-io/docs, role: docs}
-  - {url: git@github.com:anfs-io/runtime}               # role: code, the default
-  - {url: git@github.com:anfs-io/events, role: reference}
-policy:
-  guard: block                                          # block (the default) | warn | off
-  governs: [core, stack, anfs-dev]                      # beyond the tree: ids, never paths
+  - {url: git@github.com:anfs-io/docs}                  # its name: docs (the URL's last part)
+  - {url: git@github.com:anfs-io/runtime}
+  - {url: git@github.com:anfs-io/events}
+stores: {docs: docs}                                    # register: the parent's, else the top's docs
+guard:
+  level: block                                          # block (the default) | warn | off
+  except: [events]                                      # the tree's, by name: not guarded
+  also: [core, stack, anfs-dev]                         # beyond the tree: ids, never paths
 ```
 
 ```yaml
@@ -49,48 +52,58 @@ prefix: anfs                                            # its items' ids, and it
 report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, never governed
 ```
 
-- **Found through wsm.** chorus asks wsm for the installed spaces' repositories (`wsm repo list
-  --json`, each with its `role`) and where each space's docs are (`wsm role list --json
-  --role=docs`: the nearest up the tree), and anfs for the sources (`anfs src ls --json`). Each
-  cloned repository of role docs is a store; `--repo <wsm id>` and `--space` address one from
-  anywhere. A store is named by its prefix (its label in briefs, skips, `CHORUS_LEVEL` and
-  `--project`); `store list` says its space beside it.
-- **What it governs.** The code repositories (role `code`, the default) of every space whose docs
-  resolve to it: its own space's and its child spaces' that have no docs of their own. Then what
-  its space's `policy.governs` names: ids, never paths, a source's alias (`core`) or a wsm
-  repository id (`anfs-dev/runtime`; one with a `/`), resolved through those two lists. A
-  `reference` repository is read, never governed; the store itself only when `governs` names it.
-  An id that names no repo (no such source or wsm repository, or a path) is a `chorus lint` error
-  naming it (rule `project`), and a warning from the other commands (not check's: the brief names
-  them); one known but not cloned on this host is a lint warning, and not governed here until it
-  is. Settings that cannot be read (a `chorus.yml` that is not YAML or not a map, a bad prefix, a
-  guard that is not block, warn or off) are a warning naming the file, and that store is skipped;
-  it never blocks anything.
+- **Found through wsm.** chorus asks wsm for the installed spaces (`wsm ls --json`, each with its
+  `space.yml`) and their repositories (`wsm repo list --json`, each with its `name`), and anfs
+  for the sources (`anfs src ls --json`); it reads each `space.yml`'s `stores:` itself (one yq).
+  A space with no `stores: {docs:}` reads its parent's, up the tree. Each cloned store is one;
+  `--repo <wsm id>` and `--space` address one from anywhere (from the cache, no wsm, once found).
+  A store is named by its prefix (its label in briefs, skips, `CHORUS_LEVEL` and `--store`);
+  `store list` says its space beside it.
+- **Two halves** (anfs-hgiui). The store finder (`lib/chorus/project/stores.sh`): the stores, their
+  ids, the tree, the register; what format and index read. The guard (`project/guard.sh`): its
+  level, what it covers; what check, brief and lint read.
+- **What its items count, what it guards.** The tree: the repositories of every space whose docs
+  resolve to it (its own space's and its child spaces' that have no docs of their own), but the
+  stores. Then what `guard.also` names: ids, never paths, a source's alias (`core`) or a wsm
+  repository id (`anfs-dev/runtime`; one with a `/`), resolved through those two lists. Its items
+  count their commits (`Chorus-Item:`). The guard covers them but what `guard.except` names (by
+  name, `<space>/<name>` for a child space's); the store itself only when `also` names it. An id
+  that names no repo (no such source or wsm repository, or a path) is a `chorus lint` error naming
+  it (rule `project`), and a warning from the other commands (not check's: the brief names them);
+  one known but not cloned on this host is a lint warning, and not governed here until it is (a
+  tree repository not cloned is left out). Settings that cannot be read (a `chorus.yml` that is not
+  YAML or not a map, a bad prefix) are a warning naming the file, and that store is skipped; a
+  `guard:` that is not a map, or a level that is not block, warn or off, skips its guard only. It
+  never blocks anything.
 - **Its id and index.** `.anfs/id` on the store's default branch (`wsm repo id --new <repo>`,
   then commit it; lib/anfs/repo.sh's `anfs_repo_id`) is the store's id; its index is
   `$XDG_CACHE_HOME/chorus/<id>.sqlite3` (the label's without one, which `chorus lint` warns of).
-- **Read for a while** (deprecated, linted): `chorus.yml`'s `name:`, `level:` (when the policy has
-  no `guard`) and `repos:` (in place of the tree, when the policy has no `governs`); a repo anfs
-  knows whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE
-  `-`). An older wsm (no `role list`): a store governs its own space's code repositories.
+- **Read for a while** (deprecated, linted): the old shape of a `space.yml` with no `stores:`
+  (`role: docs`, `role: register`, `role: reference` as except, `policy.guard`, `policy.governs`,
+  `policy.notices`; `wsm migrate` rewrites it); an older wsm (no `file` in `wsm ls --json`): the
+  roles from `wsm role list`. `chorus.yml`'s `name:`, `level:` (when the space has no guard
+  level) and `repos:` (in place of the tree, when the guard has no `also`); a repo anfs knows
+  whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE `-`).
 - A repo is matched by its **git common directory**, so every worktree of a governed clone,
   wherever it is (`~/work/<job>/core`), is governed too.
 - `report.repos` (optional, default none): repos the store's reports read too (their commits
   and version bumps, as a governed repo's), without governing them: `check` never blocks there.
 - **Per machine, only the level.** `CHORUS_LEVEL`, chorus's setting (`chorus config set
   CHORUS_LEVEL='anfs=warn'`, in `chorus.local.env`): `<store>=<level>` for one store, a bare
-  `<level>` for every one (spaces or commas between). It wins over the policy's; `store show`
+  `<level>` for every one (spaces or commas between). It wins over the space's; `store show`
   says which is in effect (`level_from`). `off`: check allows (and says why), the brief says the
   change is not checked.
-- **The cost.** Finding them runs `anfs src ls`, `wsm repo list`, `wsm role list`, `wsm ls` (each
-  installed space's directory, and the store its docs resolve to: `#d` lines) and a yq per store,
-  so it is done once into `$XDG_CACHE_HOME/chorus/projects.tsv` (CACHE) with the paths it
-  was found from: the source lists, the sources' directory, the spaces' directory and each
-  installed space's (and its `space.yml`), each clone, each `chorus.yml` and `.anfs/id`. A later
+- **The cost.** Finding them runs `anfs src ls`, `wsm repo list`, `wsm ls` (each installed
+  space's directory, the store its docs resolve to and its register: `#d` lines), a yq over every
+  `space.yml` and one per store, so it is done once into `$XDG_CACHE_HOME/chorus/stores.tsv`
+  with the paths it was found from: the source lists, the sources' directory, the spaces'
+  directory and each installed space's (and its `space.yml`), each clone, each `chorus.yml` and
+  `.anfs/id`. The guard is cached beside it (`projects.tsv`, the name the harness adapters
+  read), found again when `stores.tsv` or a store's `space.yml` or `chorus.yml` changes. A later
   run stats those (no process) and finds them again only when one changed. `check` and `brief`
-  read only the cache: their budget is unchanged.
-- **No writers.** A store is made by its `space.yml` (`role: docs`, `policy:`) and its
-  `chorus.yml`, edited and committed in their repos.
+  read only the caches.
+- **No writers.** A store is made by its `space.yml` (`stores:`, `guard:`) and its `chorus.yml`,
+  edited and committed in their repos.
 
 ## check
 
@@ -124,7 +137,7 @@ skip is the person's to run; the live skip, if any. Outside every project: nothi
 
 ## skip
 
-`chorus skip <reason> [--project NAME] [--for DURATION]` (`skip new`; the word after `skip` that is
+`chorus skip <reason> [--store NAME] [--for DURATION]` (`--project`, its old name, with a warning) (`skip new`; the word after `skip` that is
 not a sub-command is the reason) lets changes on the project's governed default branches through
 for a while: `--for` `30m`, `2h`, `1h30m`, default 1h, at most 24h. The project is the current
 directory's unless named. It appends `{at, project, until, reason, by}` to
@@ -297,12 +310,12 @@ lint's `qa` rule; `_qa_follow` is the one way chorus waits on the bus for an ite
 the file).
 
 **The register** (FORMAT.md 2.12, anfs-zil8n): `chorus notice` publishes a notice to the register
-the asking space resolves to (its `register` role up the tree; the top's docs store by default):
+the asking space resolves to (its `stores: {register:}` up the tree; the top's docs store by default):
 `notices/<id>.yml`, one commit with `Chorus-Item: <id>`, then a `notice.published` event. RACI per
 notice; Consulted spaces respond through a Q&A sidecar (`notices/<id>.qa.yml`, the answer panel on
 the notice's page), Responsible ones act through an item whose `refs:` names the notice; each
 space's status is computed from those, never kept. Naming a space Responsible or Consulted needs
-authority over it (the publisher is it or above it, or `policy.notices.demand` in a space.yml on its
+authority over it (the publisher is it or above it, or `notices.demand` in a space.yml on its
 way up). `chorus notice list --in-force` is what the brief's Above line names and the orient skill
 reads first. `format/notice.sh` holds the commands and lint's `notice` rule.
 
@@ -590,7 +603,7 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 
 Information flows down the tree (anfs-ici0c): what a space's parent spaces' docs say holds in it
 too. So a reader in a store reads it, then the store above it (the docs its space's parent resolves
-to: `wsm role list --json`'s `parent`, wsm 0.21.0), up to the top, nearest first. Governance is
+to: the nearest `stores: {docs:}` up the tree), up to the top, nearest first. Governance is
 unchanged: each code repo is still governed by the nearest store only.
 
 - `chorus store list --json`: `up` (the store above, by label) and `above` (every one, nearest
@@ -663,12 +676,12 @@ departments technical, marketing and product); the same steps hold for real docu
 
 1. **The tree.** One wsm space per department under the top (`wsm new lgat/technical`), each with
    an id (`wsm id --new lgat/technical`). A department that keeps its own records gets a docs
-   store: a repository in its `space.yml` with `role: docs` (`- {url: ..., role: docs}`), cloned by
+   store: a repository in its `space.yml` named in `stores: {docs: <name>}`, cloned by
    `wsm install`, with a `chorus.yml` (`prefix: tech`, unique along the branch) and `.anfs/id`
    (`wsm repo id --new <repo>`, committed). One with none reads its parent's: start with one store
-   at the top and split later. Code repositories are the space's other `repositories:` (role
-   `code`, the default); the nearest store up the tree governs them, at its space's
-   `policy.guard`. `chorus store list` and `chorus brief <dir>` show what each resolves to.
+   at the top and split later. Code repositories are the space's other `repositories:`; the
+   nearest store up the tree guards them, at its space's `guard.level` (but those its
+   `guard.except` names). `chorus store list` and `chorus brief <dir>` show what each resolves to.
 2. **Where files go.** In the store of the space that owns the document: living documents by type
    (`chorus new doc --type guide|standard|note|adr <title>`, or a file copied into `guides/`,
    `standards/`, `notes/`, `adr/` with `type` and `title` front matter: FORMAT.md 2.9), work as
@@ -684,14 +697,14 @@ departments technical, marketing and product); the same steps hold for real docu
    copied into each department: `chorus notice publish 'Brand guideline v1' --summary '...'
    --document '{store: <lgat id>, id: guides/brand-guideline.md}' --responsible lgat/technical
    --consulted lgat/product --comment-by <date>` from the publisher's directory (or `--space`).
-   Demanding of a peer needs `policy.notices.demand: [lgat/marketing]` in a space.yml at or above
+   Demanding of a peer needs `notices: {demand: [lgat/marketing]}` in a space.yml at or above
    the peer. Consulted spaces answer (`chorus notice respond <id> --comment ...`), the publisher
    makes it final (`chorus notice final <id>`), Responsible spaces act through an item whose
    `refs:` names the notice; `chorus notice show <id>` has each space's status. A new version is
    `--supersedes <old id>`; `chorus notice list --in-force` (what any space, a new one too, reads
    first) shows only it.
-5. **A split.** When a department wants its own store, add its docs repository (`role: docs`) to its
-   `space.yml`: its code repos move to it, references by `{store, id}` and by id keep resolving,
+5. **A split.** When a department wants its own store, add its docs repository to its
+   `space.yml` and name it in `stores: {docs:}`: its code repos move to it, references by `{store, id}` and by id keep resolving,
    and its notices still go to the top's register. Its earlier items stay where they were written.
 
 ## The index (anfs-adru2)
@@ -762,7 +775,7 @@ declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:i
 | Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
 | Questions | `/items/questions` | every project's open questions (`chorus questions`, FORMAT.md 2.10), the oldest asked first, beside the shared filter sidebar (state: open by default, project, unit, item, type, asked by) and sortable by question, item, type, asker and age; each opens its item's page at its form (`#qa-Q1`). Its count is the rail's under Items, and the questions are a section of Home (the plugin's `attention`). It reads the files through chorus now; the index once anfs-adru2 lands |
 | Register | `/register` | the register of the store's space (`chorus notice list --repo`, FORMAT.md 2.12): a row per notice, newest first, its state, publisher, the space's role and status, beside the shared filter sidebar (state, published by, my role) and sortable by each column. A notice's page (`/register/<id>`) is what it says, each addressed space's role and status with its response and the items acting on it, what names it, and the answer panel (the responses, posted as `chorus notice respond`). Its count, what the stores' spaces owe a response or an action, is the rail's under Work, and the notices are a section of Home ("Notices for you") |
-| On a space's page | `/spaces/<space>` | core/ui 0.33's `space_section` (anfs-qen3r; an older ui has none): the docs store the space resolves to (wsm show's roles: this space's, or inherited from the space above that has it), its prefix and id, the guard in effect (the store's space's `policy.guard`, or this machine's `CHORUS_LEVEL`), its open items and how many wait on you, the notices in force for the space (`chorus notice list --space <space> --in-force`), and links to Items, Register and Search on that store. None for a space with no docs store, here or above |
+| On a space's page | `/spaces/<space>` | core/ui 0.33's `space_section` (anfs-qen3r; an older ui has none): the docs store the space reads (`chorus store show --space`, 0.33: this space's, or inherited from the space above that has it), its prefix and id, its register, the guard in effect (the store's space's `guard.level`, or this machine's `CHORUS_LEVEL`) and the repos it covers, its open items and how many wait on you, the notices in force for the space (`chorus notice list --space <space> --in-force`), and links to Items, Register and Search on that store. None for a space with no docs store, here or above |
 | Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
 
 **The filter sidebar** (List and Board, the same filters; anfs-oyg9s): beside the list, core/ui's

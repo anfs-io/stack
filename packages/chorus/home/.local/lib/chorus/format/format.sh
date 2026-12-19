@@ -12,7 +12,7 @@
 #   _fmt_unit_block <u>   the generated list of a unit's items
 #   _fmt_lint             the findings, as LINT rows
 #
-# Needs chorus's own functions (_read_docs, _val, _projects_load, _locate, ...). The bash floor.
+# Needs chorus's own functions (_read_docs, _val, _stores_load, _locate, ...). The bash floor.
 
 FMT_VERSION=2
 # Ids as beads makes them (FORMAT.md 2.4): <prefix>-<hash>, the prefix the project's (its chorus.yml's
@@ -38,7 +38,7 @@ FMT_ITEMS_END='<!-- /chorus:items -->'
 _fmt_source() {
   local dir="${1:-}" i
   FMT_PI="" FMT_SRC=""
-  _projects_load
+  _stores_load
   if _wsm_source; then
     [[ -z "$dir" ]] || cli_usage_err "give a directory, or --repo or --space, not both"
     FMT_SRC=$(cd -P "$REPLY" && pwd -P)
@@ -669,18 +669,15 @@ _fmt_lint_project() {
   _fmt_lint_key_line() { ln=$(grep -n -m1 -E "^$1:" "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0; }
   if [[ "${P_DEP[$pi]}" == project ]]; then
     _fmt_lint_key_line name
-    _lint chorus.yml "$ln" project warning "a project (name: in chorus.yml) is deprecated: make this repo its space's docs store (role: docs in the space's space.yml), the guard and what it governs beyond the space's tree its policy: (guard:, governs:), and keep prefix: here (chorus help stores)"
+    _lint chorus.yml "$ln" project warning "a project (name: in chorus.yml) is deprecated: make this repo its space's docs store (stores: {docs: <its name>} in the space's space.yml), the guard and what it covers beyond the space's tree the space's guard: (level:, also:), and keep prefix: here (chorus help stores)"
   else
+    # the old keys the store is found from (the guard's are the guard's: FMT_LINT_HOOKS)
     for d in ${P_DEP[$pi]}; do
       case "$d" in
         name)  _fmt_lint_key_line name
                _lint chorus.yml "$ln" project warning "name: is deprecated: a store is named by its prefix: (and its space); remove it" ;;
-        level) _fmt_lint_key_line level
-               _lint chorus.yml "$ln" project warning "level: is deprecated: the guard is the space's policy.guard (space.yml); move it there" ;;
-        repos) _fmt_lint_key_line repos
-               _lint chorus.yml "$ln" project warning "repos: is deprecated: a store governs its space's tree; name the rest in the space's policy.governs (space.yml), then remove it" ;;
-        repos-ignored) _fmt_lint_key_line repos
-               _lint chorus.yml "$ln" project warning "repos: is not read: the space's policy.governs is; remove it" ;;
+        roles) ln=$(grep -n -m1 -E "^ *(- )?role:" "${P_FILE[$pi]}" 2>/dev/null) && ln="${ln%%:*}" || ln=0
+               _lint "${P_FILE[$pi]}" "$ln" project warning "a repositories entry's role: is deprecated: the space names its stores in stores: {docs: <name>}, and what the guard leaves out in guard: {except: [...]} (wsm migrate)" ;;
       esac
     done
     [[ -n "${P_STORE[$pi]}" ]] ||
@@ -710,6 +707,9 @@ _fmt_lint() {
   FMT_PREFIX=""
   _fmt_prefix
   _fmt_lint_project
+  # what the caller adds (chorus lint: the guard's, guard.sh's _gd_lint)
+  local hook
+  for hook in ${FMT_LINT_HOOKS[@]+"${FMT_LINT_HOOKS[@]}"}; do "$hook"; done
 
   # files and directories in units/ and items/
   shopt -s nullglob dotglob
@@ -959,7 +959,7 @@ _fmt_lint_config() {
     for e in $CFG_PLANNED; do
       [[ -z "${PJ_KNOWN[$e]:-}" ]] && continue
       n=$(grep -n -m1 -F -- "$e" "$FMT_SRC/chorus.yml" 2>/dev/null) && n="${n%%:*}" || n=0
-      _lint chorus.yml "$n" project warning "planned: $e is a repo anfs knows now: move it to its space (or its policy.governs, or report.repos)"
+      _lint chorus.yml "$n" project warning "planned: $e is a repo anfs knows now: move it to its space (or its guard.also, or report.repos)"
     done
   fi
   [[ -n "$CFG_ADR_DIR" ]] || return 0

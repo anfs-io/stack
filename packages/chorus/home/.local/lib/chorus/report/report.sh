@@ -130,7 +130,7 @@ _rp_iso() {
 
 # --- The project and the state ----------------------------------------------------------------
 
-# The project a report is for into RP_I (its index), RP_NAME, RP_DOCS (its source): --project's,
+# The store a report is for into RP_I (its index), RP_NAME, RP_DOCS (its source): --store's,
 # else the current directory's, else the only one
 _rp_project() {
   local name="${1:-}" i n=0 only=""
@@ -147,7 +147,7 @@ _rp_project() {
     done
     [[ $n -eq 1 ]] || {
       [[ $n -eq 0 ]] && anfs_fail_next 69 "chorus store list" "chorus finds no docs store here (a space's repository of role docs): a report is of a store"
-      cli_usage_err "which store? --project NAME (chorus store list)"
+      cli_usage_err "which store? --store NAME (chorus store list)"
     }
     RP_I="$only"
   fi

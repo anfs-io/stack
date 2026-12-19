@@ -1,7 +1,7 @@
 # stack/chorus
 #
 # Installs chorus (~/.local/bin/chorus), an agent-first project manager (units/chorus.md): the
-# docs stores it finds (a space's repository of role docs, through wsm), whether a path may be
+# docs stores it finds (the repository a space's space.yml names in stores:, through wsm), whether a path may be
 # changed now (chorus check), what an agent should know on starting there (chorus brief), and the
 # person's way past the guard (chorus skip). It still lists chorus documents (chorus ls, show), as
 # it did in stack/obsidian.
@@ -30,8 +30,14 @@ post_install() {
   if [[ -f "${NATS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/nats}/port" ]]; then
     _chorus notify install || ppm_fail "stack/chorus could not write chorus-notify (above): fix that, then chorus notify install" || true
   fi
-  user_message "chorus finds a docs store in each space whose space.yml gives a repository role: docs (chorus store list).\n" \
-               "  Its guard and what it governs beyond the space's tree: the space's policy: (chorus help stores)"
+  # what it found (anfs-ijkp): the stores, or how to declare one when there is none
+  local stores
+  stores=$(_chorus store list 2>/dev/null | cut -f1 | paste -sd, - | sed 's/,/, /g') || stores=""
+  if [[ -n "$stores" ]]; then
+    user_message "chorus manages the docs stores $stores (chorus store list); each space's guard: in its space.yml says what the guard covers (chorus help stores)"
+  else
+    user_message "chorus found no docs store here: a space names its own in its space.yml, stores: {docs: <repository name>} (chorus help stores)"
+  fi
 }
 
 post_remove() {

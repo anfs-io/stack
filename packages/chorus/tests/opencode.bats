@@ -46,7 +46,7 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$status" -eq 0 ]
   local why
   why=$(jf "$output" .blocked)
-  [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo project anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
+  [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo the store anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
   [[ "$why" == *$'\n\n'"chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" .after)" = null ]
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/new.md\",\"content\":\"x\"}"
@@ -104,7 +104,7 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$(jf "$output" .blocked)" = null ]
   [[ "$(jf "$output" .after)" == "done"$'\n\n'"chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is anfs, the docs store"* ]]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
-  chorus skip --project anfs "the person's reason" >/dev/null
+  chorus skip --store anfs "the person's reason" >/dev/null
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [ "$(jf "$output" .blocked)" = null ]
   [[ "$(jf "$output" .after)" == *"let through by the person's skip until"*"the person's exception"* ]]
@@ -135,7 +135,7 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$(jf "$output" '.first | length')" -eq 1 ]
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode brief -- $HOME/repo" ]
   # no cache at all: an edit asks chorus (which finds the projects)
-  rm -f "$BATS_TEST_TMPDIR/calls" .cache/chorus/projects.tsv
+  rm -f "$BATS_TEST_TMPDIR/calls" .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode --json check -- $HOME/repo/f" ]
 }

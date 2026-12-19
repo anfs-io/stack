@@ -12,7 +12,7 @@
     <string>tech</string>
     <string>summary</string>
     <string>--notify</string>
-    <string>--project</string>
+    <string>--store</string>
     <string>@PROJECT@</string>
   </array>
   <key>EnvironmentVariables</key>

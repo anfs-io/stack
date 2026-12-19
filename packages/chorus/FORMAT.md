@@ -167,28 +167,34 @@ What happened, apart from the spec: `## Log` at the end of the item, or a siblin
 named `repo@sha`. A new log file has no front matter (OKF's `log.md`); a log migrated from format
 1 keeps its own.
 
-### 2.6 The store: a space's `role: docs`, its policy, `chorus.yml`
+### 2.6 The store: a space's `stores:`, its `guard:`, `chorus.yml`
 
-A source is a **docs store**: a space's repository with `role: docs` in its `space.yml` (wsm's
-roles). Every host gets the same definition from `git pull`, and chorus *finds* the stores,
-never registers them: through wsm (`wsm repo list`, `wsm role list`). What a store governs and
-how hard is its space's (`policy:` in the same `space.yml`); what is the store's own (its
-prefix, its reports, its documents) is its `chorus.yml`. Its id is the repository's, `.anfs/id`
-on its default branch (`wsm repo id --new <repository>`, then commit it); its index is named by
-it.
+A source is a **docs store**: the repository its space's `space.yml` names in `stores: {docs:}`,
+by its name (wsm's: the URL's last part, or the entry's `name:`; `wsm repo list --json`). Every
+host gets the same definition from `git pull`, and chorus *finds* the stores, never registers
+them: through wsm (`wsm ls`, `wsm repo list`). What the guard covers, and how hard, is the
+space's `guard:` in the same `space.yml`; what is the store's own (its prefix, its reports, its
+documents) is its `chorus.yml`. Its id is the repository's, `.anfs/id` on its default branch
+(`wsm repo id --new <repository>`, then commit it); its index is named by it. Each tool reads
+only its own top-level keys of a `space.yml` (wsm's `repositories`, `links`; anfsd's `rules`,
+`approvals`; ...).
 
 ```yaml
 # the space's space.yml (one YAML document)
 repositories:
-  - url: git@github.com:anfs-io/docs
-    role: docs                  # the space's docs store
-  - url: git@github.com:anfs-io/runtime   # role: code, the default: governed by the tree
-  - url: git@github.com:anfs-io/events
-    role: reference             # read, never governed
-policy:
-  guard: block                  # the guard's default, block | warn | off; default block
-  governs: [core, stack]        # beyond the tree: ids, never paths (a source's alias, a wsm repository)
-  approvals: {merge: person}    # anfsd's
+  - url: git@github.com:anfs-io/docs      # its name: docs (the URL's last part)
+  - url: git@github.com:anfs-io/runtime   # in the tree: guarded
+  - url: git@github.com:anfs-io/events    # left out of the guard: guard.except
+stores:
+  docs: docs                    # the space's docs store, by name
+  register: docs                # optional: its register (2.12); default the parent space's, else the top's docs
+notices:
+  demand: [lgat/marketing]      # optional: the spaces it may name Responsible or Consulted (2.12)
+guard:
+  level: block                  # block | warn | off; default block
+  except: [events]              # the tree's repositories it does not cover, by name (<space>/<name> below)
+  also: [core, stack]           # beyond the tree: ids, never paths (a source's alias, a wsm repository)
+approvals: {merge: person}      # anfsd's
 ```
 
 ```yaml
@@ -209,11 +215,13 @@ docs:                           # optional: its documents (2.9)
   canon: {dir: canon}           # a home for one of its own types
 ```
 
-- **The tree.** A store governs the code repositories (role `code`) of every space whose docs
-  resolve to it: its own space's, and a child space's with no docs of its own (wsm finds docs
-  up the tree, the nearest; `wsm role ls`). Then what its space's `policy.governs` names. A repo
-  is governed with every worktree of its clone (its git common directory). The store itself is
-  governed only when `policy.governs` names it; a `reference` repository never is.
+- **The tree.** A store's tree is the repositories of every space whose docs resolve to it: its
+  own space's, and a child space's with no `stores: {docs:}` of its own (the nearest up the tree),
+  but the stores themselves. Its items count the commits of the tree and of `guard.also` (their
+  `Chorus-Item:` trailers). The guard covers the same repos but those `guard.except` names (a
+  repository of the store's space by name, a child space's as `<space>/<name>`); a repo is
+  covered with every worktree of its clone (its git common directory). The store itself is
+  covered only when `guard.also` names it. A tree repository not cloned on this host is left out.
 - **Read up the tree** (chorus 0.27.0, anfs-hw0r8). A reader in a store reads it, then the store
   above it (the docs its space's parent resolves to), up to the top: `chorus list --up`, `chorus
   search`, and `chorus show` of an id whose prefix is a store's above. Reading is not governing: a
@@ -222,23 +230,29 @@ docs:                           # optional: its documents (2.9)
 - **Ids, never paths.** An id with a `/` is a wsm repository's, else a source's alias; each is
   resolved through anfs (`anfs src ls`, `wsm repo list`), never by guessing a path.
 - **The name** of a store is its prefix (its label in briefs, `chorus store list`, skips,
-  `CHORUS_LEVEL` and `--project`); `chorus store list` says its space beside it.
+  `CHORUS_LEVEL` and `--store`); `chorus store list` says its space beside it.
 - **[lint: project]** `chorus.yml` is YAML, a map; `prefix` an id prefix (2.4); `report.repos` a
-  list of ids; the space's `policy.guard` block, warn or off. A file that is not right is an error
-  and the store is skipped (elsewhere: a warning naming it). An id that names no repo anfs knows
+  list of ids; the space's `guard` a map, its `level` block, warn or off. A file that is not right
+  is an error and the store is skipped (a `guard:` that is not right: the guard only; elsewhere: a
+  warning naming it). A name `guard.except` gives that is no repository of the tree is a warning. An id that names no repo anfs knows
   here (no such source, no such wsm repository, a path) is an error naming it, and a warning
   elsewhere; one known but not cloned on this host is a warning (it is not governed here until
   it is). A store with no `.anfs/id` is a warning.
+- **The old shape, read for a while** (chorus 0.33.0, deprecated; `wsm migrate` rewrites it): a
+  repository's `role: docs` and `role: register` (now `stores:`), `role: reference` (now
+  `guard.except`), `policy.guard` (now `guard.level`), `policy.governs` (now `guard.also`) and
+  `policy.notices` (now `notices`). A space.yml with `stores:` is read in the new shape only.
+  Each is a **[lint: project]** warning.
 - **Read for a while** (chorus 0.26.0, deprecated): `chorus.yml`'s `name:` (the label), `level:`
-  (the guard, when the space's policy has none) and `repos:` (what it governs, in place of the
-  tree, when the space's policy has no `governs`; with one, `repos:` is ignored); each is a
-  **[lint: project]** warning saying where it goes now. A repo anfs knows whose `chorus.yml` has
+  (the guard, when the space's has none) and `repos:` (what it governs, in place of the tree, when
+  the space's `guard` has no `also`; with one, `repos:` is ignored); each is a **[lint: project]**
+  warning saying where it goes now. A repo anfs knows whose `chorus.yml` has
   `name:` and that no space calls its docs is still a project, with a warning to make it its
   space's docs store.
 - **`planned`**: the repos the project will have and does not yet (an engine not split out, a
   service to come), by the name they will have. Named, never resolved or governed: an item's
   `repos:` and a catalog's own columns may name one. **[lint: project]** a name that is a repo anfs
-  knows here now is a warning: move it to its space (or its `policy.governs`, or `report.repos`).
+  knows here now is a warning: move it to its space (or its `guard.also`, or `report.repos`).
 - **`priorities`**: what `priority` 0-4 means here, in words (a product's P1 is "a small team misses
   it in week one", not beads' urgency). `P1` in a catalog's row is `priority: 1`. A key that is not
   0-4, or a meaning that is not a string, is **[lint: project]** an error. `chorus store show`
@@ -579,8 +593,9 @@ publishes a **notice** to the **register**, read in order like the Federal Regis
 is **in force** is what a newcomer reads first (anfs-ici0c, "Announcements instead of promotion",
 "The register"; anfs-zil8n).
 
-- **Where.** A space's register is its space.yml's `register` role, found up the tree (`wsm role
-  ls`; none declared anywhere: the top's docs store). The register is a docs store chorus reads
+- **Where.** A space's register is its space.yml's `stores: {register:}`, found up the tree
+  (none declared anywhere: the top's docs store; the old shape's `register` role is read for a
+  while). The register is a docs store chorus reads
   (`chorus store list`); its notices are files of its own, `notices/<id>.yml`, ids with its prefix
   (2.4), written only by `chorus notice`. A store that is no register has no `notices/`.
 - **Who asks.** Every `chorus notice` command acts for an asking space: `--space`, else the space of
@@ -636,7 +651,8 @@ withdrawn: {at: "...", by: human:rj, space: org/marketing, reason: "..."}  # wit
 - **Who may publish.** Anyone may inform: any space may publish to the whole organisation, and name
   spaces Informed. Naming a space Responsible or Consulted needs authority over it: the publisher
   is that space or above it, or the space's space.yml, or one above it, grants the publisher (or a
-  space above the publisher) `policy.notices.demand: [<space>...]`, or `[all]`. Otherwise the
+  space above the publisher) `notices.demand: [<space>...]`, or `[all]` (the old shape's
+  `policy.notices.demand` is read for a while). Otherwise the
   publish is refused, naming the spaces. Making final and withdrawing are the publisher's, or a
   space's above it. A final notice is held while its comment period is open and a Consulted space
   has not responded.
@@ -873,6 +889,12 @@ in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.4**, 2026-12-20 (chorus 0.33.0, anfs-hgiui, anfs-pvkbg): a space.yml's own keys (2.6): the
+  stores in `stores: {docs, register}` by repository name, the guard in `guard: {level, except,
+  also}`, `notices:` at the top; a store's items count its tree and `guard.also`, the guard covers
+  them but `guard.except`. The old shape (`role:`, `policy:`) is read for a while, linted (`wsm
+  migrate`). `--project` is `--store`. Nothing in a source changes.
 
 - **2.4**, 2026-12-19 (chorus 0.31.0, anfs-rbv2c): what `after` derives (7.1): `blocked`,
   `blocked_by`, `depth`, `unblocks`; `chorus next`, `chorus graph`, `list --unblocked`; `after`

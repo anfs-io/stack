@@ -76,7 +76,7 @@ org_own_docs() {
     "$STUB/roles.json" > "$STUB/roles.tmp" && mv "$STUB/roles.tmp" "$STUB/roles.json"
   # its space.yml is edited (the docs repository added): the cache, which watches it, is stale
   touch "$HOME/spaces/$s/space.yml"
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }
 
 # <space> <repository> <from> <parent>: wsm role ls's docs entry of <space>, replacing any
@@ -107,5 +107,5 @@ org_tree() {
   org_store lgat/product prod "$ORG_PROD_ID"
   wsm_space lgat/product spaces/lgat/product
   file spaces/lgat/product/space.yml 'repositories: []\n'
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }

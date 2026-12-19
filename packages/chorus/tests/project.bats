@@ -51,7 +51,7 @@ Repos:
 Reported:
   - stack  (~/stack)" ]
   run chorus store show --repo acme/docs --json
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,file,level,level_from,prefix,project,source,above,repos,report_repos,unresolved,deprecated,planned,priorities,adr" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,for_space,register,file,level,level_from,prefix,project,source,above,repos,report_repos,unresolved,deprecated,planned,priorities,adr" ]
   [ "$(jf "$output" .project)" = true ]
   [ "$(jf "$output" '.repos[0] | [.id, .path, .common] | join(",")')" = "core,$HOME/core,$HOME/core/.git" ]
   [ "$(jf "$output" '.source.id')" = acme/docs ]
@@ -59,7 +59,7 @@ Reported:
   [ "$(jf "$output" '.report_repos[0].path')" = "$HOME/stack" ]
   # the guard and the brief, from it
   run chorus check core/f
-  [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning: ~/core/f is on the default branch (main) of a repo project acme governs"* ]]
+  [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning: ~/core/f is on the default branch (main) of a repo the store acme governs"* ]]
   run chorus brief spaces/acme/runtime
   [ "${lines[0]}" = "chorus: this is project acme, which chorus manages (level warn)." ]
   # the prefix is the file's: a new item's id
@@ -82,7 +82,7 @@ Reported:
   cd spaces/acme/docs
   run chorus show acme-7k3q
   [ "$status" -eq 0 ] && [[ "$output" == *"First"* ]]
-  run chorus report facts --project acme --since 1d --json
+  run chorus report facts --store acme --since 1d --json
   [ "$status" -eq 0 ]
   [ "$(jf "$output" '[.sources[].repo] | sort | join(",")')" = "core,docs,runtime,stack" ]
   [ "$(jf "$output" '.sources[] | select(.repo == "stack") | .governed')" = false ]
@@ -101,8 +101,8 @@ Reported:
   [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"gone: report.repos: no such source (anfs src ls)"* ]]
   run chorus store list
   [ "$status" -eq 0 ]
-  [[ "$output" == *"project acme: nope: no such source (anfs src ls) (chorus lint)"* ]]
-  [[ "$output" == *"project acme: acme/nope: no such wsm repository"* ]]
+  [[ "$output" == *"store acme: nope: no such source (anfs src ls) (chorus lint)"* ]]
+  [[ "$output" == *"store acme: acme/nope: no such wsm repository"* ]]
   [[ "$output" != *"acme/events"* ]]
   [[ "$output" == *"acme"$'\t'"-"$'\t'"block"$'\t'"~/spaces/acme/docs"$'\t'"~/core" ]]
   run --separate-stderr chorus store show acme --json
@@ -129,7 +129,7 @@ Reported:
   done
   run chorus store list
   [ "$status" -eq 0 ]
-  [[ "$output" == *"~/bad1/chorus.yml: not YAML; the project is skipped"* ]]
+  [[ "$output" == *"~/bad1/chorus.yml: not YAML; the store is skipped"* ]]
   [[ "$output" == *"~/bad2/chorus.yml: not a map (prefix:, report:, ...)"* ]]
   [[ "$output" != *"~/bad3/chorus.yml"* ]] # no name: no project (a store is a space's role: docs)
   [[ "$output" == *"~/bad4/chorus.yml: level: strict is not block, warn or off"* ]]

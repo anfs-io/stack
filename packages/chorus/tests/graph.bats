@@ -53,7 +53,7 @@ machine() {
     items/alp-a9a9-nine.md "$(item alp-a9a9 ready 'zzzzzzzzz9:zzz-q1q1')" \
     units/core.md '---\ntype: unit\nid: core\nobjective: The core\nstate: active\n---\n\n# core\n' \
     units/other.md '---\ntype: unit\nid: other\nobjective: Others\nstate: active\n---\n\n# other\n'
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
 }
 
 # Each item's "<id>:<blocked>:<blocked_by joined by +>:<depth>:<unblocks>", in id order
@@ -189,7 +189,7 @@ derived() { jf "$1" '[sort_by(.id)[] | "\(.id):\(.blocked):\(.blocked_by | join(
 
 @test "search: one quoted phrase of several words that finds nothing says so" {
   store gamma gam ccccccccc1 items/gam-g1g1-a-thing.md '---\ntype: item\nid: gam-g1g1\ntitle: Kit backlog beads\nkind: idea\nstate: draft\n---\n\n# Kit backlog beads\n'
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
   run --separate-stderr chorus search --repo gamma/docs --here 'beads backlog kit'
   [ "$status" -eq 0 ]
   [ -z "$output" ]

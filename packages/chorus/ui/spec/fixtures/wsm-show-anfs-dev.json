@@ -70,7 +70,7 @@
       "ahead": "0",
       "path": "docs",
       "dir": "/home/me/spaces/anfs-dev/docs",
-      "role": "docs"
+      "name": "docs"
     },
     {
       "repository": "anfs-dev/runtime",
@@ -79,7 +79,7 @@
       "ahead": "0",
       "path": "runtime",
       "dir": "/home/me/spaces/anfs-dev/runtime",
-      "role": "code"
+      "name": "runtime"
     },
     {
       "repository": "anfs-dev/events",
@@ -88,69 +88,7 @@
       "ahead": "0",
       "path": "events",
       "dir": "/home/me/spaces/anfs-dev/events",
-      "role": "reference"
-    }
-  ],
-  "roles": [
-    {
-      "role": "docs",
-      "repository": "anfs-dev/docs",
-      "from": "own"
-    },
-    {
-      "role": "register",
-      "repository": "anfs-dev/docs",
-      "from": "default"
-    }
-  ],
-  "policy": [
-    {
-      "key": "guard",
-      "value": "block",
-      "from": "own",
-      "space": "anfs-dev",
-      "line": "48",
-      "note": null
-    },
-    {
-      "key": "governs",
-      "value": "core, stack, anfs-dev, anfs-admin/website, anfs-admin/infra",
-      "from": "own",
-      "space": "anfs-dev",
-      "line": "49",
-      "note": null
-    },
-    {
-      "key": "approvals.merge",
-      "value": "person",
-      "from": "own",
-      "space": "anfs-dev",
-      "line": "42",
-      "note": "from the top-level approvals: (moved into policy:, read for a while)"
-    },
-    {
-      "key": "approvals.install",
-      "value": "person",
-      "from": "own",
-      "space": "anfs-dev",
-      "line": "42",
-      "note": "from the top-level approvals: (moved into policy:, read for a while)"
-    },
-    {
-      "key": "approvals.push",
-      "value": "person",
-      "from": "own",
-      "space": "anfs-dev",
-      "line": "42",
-      "note": "from the top-level approvals: (moved into policy:, read for a while)"
-    },
-    {
-      "key": "notices.demand",
-      "value": null,
-      "from": "default",
-      "space": null,
-      "line": null,
-      "note": null
+      "name": "events"
     }
   ],
   "recorded": [

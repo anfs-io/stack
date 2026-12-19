@@ -43,7 +43,7 @@ tree() {
   file spaces/org/tech/space.yml 'repositories: []\npolicy: {guard: block}\n'
   file spaces/org/tech/mobile/space.yml 'repositories: []\n'
   git -C spaces/org/tech/rails commit -q --allow-empty -m "rails: the brand pages" -m "Chorus-Item: tech-r41l"
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
 }
 
 @test "store list and show: the store above each, nearest first; the top has none" {

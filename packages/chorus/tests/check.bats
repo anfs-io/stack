@@ -25,26 +25,26 @@ setup() { chorus_setup; }
   [ "$status" -eq 0 ] && [ -z "$output" ]
   run chorus check docs/units/x.md --json
   [ "$(jf "$output" .verdict)" = "not governed" ]
-  [ "$(jf "$output" .reason)" = "not in a repo any project governs" ]
+  [ "$(jf "$output" .reason)" = "not in a repo any store governs" ]
 }
 
 @test "governed, on the default branch: block (exit 1) or warn (exit 0), as the level says" {
   governed block
   run chorus check repo/f
   [ "$status" -eq 1 ]
-  [ "$output" = 'chorus: blocked: ~/repo/f is on the default branch (main) of a repo project anfs governs: work on a branch. Only the person may let changes through for a while: chorus skip "<why>".' ]
+  [ "$output" = 'chorus: blocked: ~/repo/f is on the default branch (main) of a repo the store anfs governs: work on a branch. Only the person may let changes through for a while: chorus skip "<why>".' ]
   project anfs "source: {type: chorus, path: ~/docs}\nrepos: [~/repo]\nlevel: warn\n"
-  touch -t 200001010000 .cache/chorus/projects.tsv
+  touch -t 200001010000 .cache/chorus/stores.tsv
   run chorus check repo/f
   [ "$status" -eq 0 ]
-  [ "$output" = "chorus: warning: ~/repo/f is on the default branch (main) of a repo project anfs governs: work on a branch." ]
+  [ "$output" = "chorus: warning: ~/repo/f is on the default branch (main) of a repo the store anfs governs: work on a branch." ]
 }
 
 @test "--json: path, project, repo, branch, default, verdict, level, reason, brief, skip" {
   governed
   run chorus check "$HOME/repo/src/a.sh" --json
   [ "$status" -eq 1 ]
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "path,project,repo,branch,default,verdict,level,reason,brief,skip" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "path,project,store,repo,branch,default,verdict,level,reason,brief,skip" ]
   [ "$(jf "$output" .path)" = "$HOME/repo/src/a.sh" ]
   [ "$(jf "$output" .project)" = anfs ]
   [ "$(jf "$output" .repo)" = "$HOME/repo" ]
@@ -160,7 +160,7 @@ setup() { chorus_setup; }
   [ ! -f "$BATS_TEST_TMPDIR/yq.log" ]
   rm "$BATS_TEST_TMPDIR/bin/yq"
   # the level changed: rebuilt (the cache made older, so the test does not hang on mtime resolution)
-  touch -t 200001010000 .cache/chorus/projects.tsv
+  touch -t 200001010000 .cache/chorus/stores.tsv
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\nlevel: warn\n"
   run chorus check repo/f
   [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning:"* ]]
@@ -186,11 +186,11 @@ setup() { chorus_setup; }
   rm -r "$BATS_TEST_TMPDIR/bin"
   mv "$BATS_TEST_TMPDIR/bin.stubs" "$BATS_TEST_TMPDIR/bin"
   # a source added (anfs src add writes its list): found again
-  touch -t 200001010000 .cache/chorus/projects.tsv
-  mkdir -p .config/anfs && printf 'x\n' > .config/anfs/user.list
+  touch -t 200001010000 .cache/chorus/stores.tsv
+  mkdir -p .config/anfs && printf 'x\n' > .config/anfs/user.yml
   run chorus check repo/f
   [ "$status" -eq 1 ]
-  grep -q '^#w .*/.config/anfs/user.list$' .cache/chorus/projects.tsv
+  grep -q '^#w .*/.config/anfs/user.yml$' .cache/chorus/stores.tsv
   # a space's repository cloned: its space's directory changes, found again; a new clone with a
   # chorus.yml is a project
   mkdir -p spaces/acme
@@ -199,14 +199,14 @@ setup() { chorus_setup; }
   repo spaces/acme/code
   jq --arg h "$HOME" '. + [{repository: "acme/docs", space: "acme", path: "docs", dir: ($h + "/spaces/acme/docs")},
     {repository: "acme/code", space: "acme", path: "code", dir: ($h + "/spaces/acme/code")}]' "$STUB/wsm.json" > "$STUB/w" && mv "$STUB/w" "$STUB/wsm.json"
-  touch -t 200001010000 .cache/chorus/projects.tsv
+  touch -t 200001010000 .cache/chorus/stores.tsv
   touch spaces
   run chorus check spaces/acme/code/f --json
   [ "$(jf "$output" .project)" = acme ]
   [ "$(jf "$output" .verdict)" = block ]
-  grep -q "^#w $HOME/spaces/acme/docs/chorus.yml$" .cache/chorus/projects.tsv
+  grep -q "^#w $HOME/spaces/acme/docs/chorus.yml$" .cache/chorus/stores.tsv
   # its chorus.yml changed (a git pull): found again
-  touch -t 200001010000 .cache/chorus/projects.tsv
+  touch -t 200001010000 .cache/chorus/stores.tsv
   printf 'name: acme\nlevel: warn\nrepos: [acme/code]\n' > spaces/acme/docs/chorus.yml
   run chorus check spaces/acme/code/f --json
   [ "$(jf "$output" .verdict)" = warn ]

@@ -52,8 +52,9 @@ Anfs::Plugin.define("items", label: "Items") do
                                count: -> { ChorusUi::Notices.owed_everywhere(self).size }
 
   # Chorus on a space's page (core/ui 0.33's space_section, anfs-qen3r; an older ui has none): the
-  # docs store the space resolves to, the guard in effect, its open items, the notices in force, links
-  # to Items, Register and Search on it. None for a space with no docs store, here or above.
+  # docs store the space reads (chorus store show --space), its register, the guard in effect and
+  # what it covers, its open items, the notices in force, links to Items, Register and Search on it.
+  # None for a space with no docs store, here or above.
   if respond_to?(:space_section)
     space_section("Chorus") do |space|
       facts = ChorusUi::Space.facts(self, space)

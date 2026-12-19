@@ -44,7 +44,7 @@ tree() {
   # the top grants marketing the right to demand of every department
   file spaces/org/space.yml 'repositories: []\npolicy: {guard: block, notices: {demand: [org/marketing]}}\n'
   for s in org/marketing org/tech org/product; do file "spaces/$s/space.yml" 'repositories: []\n'; done
-  rm -f .cache/chorus/projects.tsv
+  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
 }
 
 # An item of org/tech acting on notice <id>, in state <state>, committed

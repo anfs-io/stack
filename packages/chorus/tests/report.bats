@@ -147,7 +147,7 @@ SINCE="2026-12-15 00:00 +08"
   run chorus report new weekly
   [ "$status" -eq 64 ]
   [[ "$output" == *"weekly: not a kind of report"* ]]
-  run chorus report tech --project nope --since "$SINCE"
+  run chorus report tech --store nope --since "$SINCE"
   [ "$status" -eq 1 ]
   [[ "$output" == *"nope: no such store"* ]]
   CHORUS_REPORT_DIR="$HOME/out" run chorus report tech --since "$SINCE"

@@ -23,7 +23,7 @@
       "ahead": null,
       "path": "marketplace",
       "dir": null,
-      "role": "reference"
+      "name": "marketplace"
     },
     {
       "repository": "anfs-dev/orig/ans",
@@ -32,69 +32,7 @@
       "ahead": null,
       "path": "ans",
       "dir": null,
-      "role": "reference"
-    }
-  ],
-  "roles": [
-    {
-      "role": "docs",
-      "repository": "anfs-dev/docs",
-      "from": "anfs-dev"
-    },
-    {
-      "role": "register",
-      "repository": "anfs-dev/docs",
-      "from": "default"
-    }
-  ],
-  "policy": [
-    {
-      "key": "guard",
-      "value": "block",
-      "from": "anfs-dev",
-      "space": "anfs-dev",
-      "line": "48",
-      "note": null
-    },
-    {
-      "key": "governs",
-      "value": null,
-      "from": "default",
-      "space": null,
-      "line": null,
-      "note": null
-    },
-    {
-      "key": "approvals.merge",
-      "value": "person",
-      "from": "default",
-      "space": null,
-      "line": null,
-      "note": null
-    },
-    {
-      "key": "approvals.install",
-      "value": "person",
-      "from": "default",
-      "space": null,
-      "line": null,
-      "note": null
-    },
-    {
-      "key": "approvals.push",
-      "value": "person",
-      "from": "default",
-      "space": null,
-      "line": null,
-      "note": null
-    },
-    {
-      "key": "notices.demand",
-      "value": null,
-      "from": "default",
-      "space": null,
-      "line": null,
-      "note": null
+      "name": "ans"
     }
   ],
   "recorded": [],

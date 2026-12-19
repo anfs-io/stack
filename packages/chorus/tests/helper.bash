@@ -121,7 +121,7 @@ src() {
   [[ "$d" == /* ]] || d="$HOME/${d#\~/}"
   jq --arg s "$1" --arg p "$d" '. + [{source: $s, status: "clean", path: $p}]' "$STUB/src.json" > "$STUB/src.tmp" &&
     mv "$STUB/src.tmp" "$STUB/src.json"
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }
 
 # A wsm repository: <id> (<space>/<path>) <dir, ~-relative or absolute; - not cloned> [role]
@@ -132,7 +132,7 @@ wsm_repo() {
   jq --arg r "$id" --arg d "$d" --arg role "$role" --arg sp "$space" '. + [{repository: $r, status: (if $d == "-" then "not installed" else "clean" end),
       space: $sp, path: ($r | ltrimstr($sp + "/")), dir: (if $d == "-" then null else $d end), role: $role}]' \
     "$STUB/wsm.json" > "$STUB/wsm.tmp" && mv "$STUB/wsm.tmp" "$STUB/wsm.json"
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }
 
 # What wsm role ls --role=docs says: <space> <the repository its docs resolve to> [from] [parent]
@@ -143,7 +143,7 @@ wsm_role() {
   jq --arg s "$1" --arg r "$2" --arg f "${3:-own}" --arg p "${4:-}" \
     '. + [{space: $s, role: "docs", repository: $r, from: $f, dir: "", parent: (if $p == "" then null else $p end)}]' \
     "$STUB/roles.json" > "$STUB/roles.tmp" && mv "$STUB/roles.tmp" "$STUB/roles.json"
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }
 
 # What wsm ls says of an installed space: <space> <dir, ~-relative or absolute> (its space.yml's
@@ -172,9 +172,10 @@ repo_id() {
 # A docs store, as chorus 0.10's project file said it: <name> <yaml, \n-escaped: source.path,
 # repos (paths), level, prefix, report.repos>. Written as chorus 0.26 has it (FORMAT.md 2.6): the
 # source a wsm repository of role docs (the one at that directory, else <name>/<its directory's
-# name>, in the space <name> whose directory is the one above it), the space's space.yml its
-# policy (guard: the level; governs: the repos, each path the id of a repo the stubs know, made a
-# source when none), the store's chorus.yml its prefix (default the name, its label) and
+# name>, in the space <name> whose directory is the one above it), the space's space.yml naming it
+# (stores: {docs: <its path>}) and its guard (guard.level: the level; guard.also: the repos, each
+# path the id of a repo the stubs know, made a source when none; the stub wsm still says role docs,
+# as a wsm before 0.23 does), the store's chorus.yml its prefix (default the name, its label) and
 # report.repos. So the tests say what they did. project_v1 writes the old file instead
 project() {
   local name="$1" y sp p tag out sid space path spdir pol
@@ -205,14 +206,15 @@ project() {
       git -C "$sp" add .anfs/id && git -C "$sp" commit -q -m "store id" -- .anfs/id
     fi
   fi
-  pol="policy:"$'\n'
+  # its space.yml in the new shape (anfs-pvkbg): stores: names it, guard: {level, also}
+  pol="guard:"$'\n'
   tag=$(yq -r '.level | tag' <<< "$y")
-  [[ "$tag" == '!!null' ]] || pol+="  guard: $(yq -r '.level' <<< "$y")"$'\n'
-  p=$(_ids_yaml governs "$(yq -o=json -I=0 '.repos' <<< "$y")" "  ")
+  [[ "$tag" == '!!null' ]] || pol+="  level: $(yq -r '.level' <<< "$y")"$'\n'
+  p=$(_ids_yaml also "$(yq -o=json -I=0 '.repos' <<< "$y")" "  ")
   [[ -z "$p" ]] || pol+="$p"$'\n'
-  [[ "$pol" != "policy:"$'\n' ]] || pol="policy: {}"$'\n'
-  printf 'repositories: []\n%s' "$pol" > "$spdir/space.yml"
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  [[ "$pol" != "guard:"$'\n' ]] || pol="guard: {}"$'\n'
+  printf 'repositories: []\nstores: {docs: %s}\n%s' "$path" "$pol" > "$spdir/space.yml"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }
 
 # A project as chorus 0.10-0.25's chorus.yml said it (name, prefix, level, repos, report.repos:
@@ -234,7 +236,7 @@ project_v1() {
     out+="report:"$'\n'"$(_ids_yaml repos "$(yq -o=json -I=0 '.report.repos' <<< "$y")" "  ")"$'\n'
   fi
   printf '%s' "$out" > "$sp/chorus.yml"
-  rm -f "$HOME/.cache/chorus/projects.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
 }
 
 # <key> <JSON value> <indent>: the key with each path made an id (a list), or the value as it is
@@ -263,7 +265,7 @@ unstore() {
   jq 'map(if .role == "docs" then .role = "code" else . end)' "$STUB/wsm.json" > "$STUB/wsm.tmp" &&
     mv "$STUB/wsm.tmp" "$STUB/wsm.json"
   for d in $(jq -r '.[] | .dir // empty' "$STUB/wsm.json"); do [[ ! -f "${d%/*}/space.yml" ]] || touch "${d%/*}/space.yml"; done
-  [[ ! -f "$HOME/.cache/chorus/projects.tsv" ]] || touch -t 200001010000 "$HOME/.cache/chorus/projects.tsv"
+  [[ ! -f "$HOME/.cache/chorus/stores.tsv" ]] || touch -t 200001010000 "$HOME/.cache/chorus/stores.tsv"
 }
 
 # The usual fixture: ~/repo governed by project anfs (level <level>, default block), its source

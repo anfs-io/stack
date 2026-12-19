@@ -46,7 +46,7 @@ setup() { chorus_setup; }
 
 @test "a live skip is in the brief" {
   governed
-  chorus skip --project anfs "hotfix" >/dev/null
+  chorus skip --store anfs "hotfix" >/dev/null
   run chorus brief repo
   [[ "$output" == *'- A skip is live until '*': "hotfix" (by tester).'* ]]
   [[ "$output" == *"A change here is allowed while the person's skip lasts."* ]]

@@ -27,14 +27,14 @@ setup() {
   run chorus timer status --json
   [ "$(jf "$output" .status)" = loaded ]
   [ "$(jf "$output" .at)" = 07:30 ]
-  [ "$(jf "$output" .command)" = "$HOME/.local/bin/chorus report new tech summary --notify --project anfs" ]
+  [ "$(jf "$output" .command)" = "$HOME/.local/bin/chorus report new tech summary --notify --store anfs" ]
 }
 
 @test "Linux: a systemd user service and timer (18:00 by default), enabled" {
   run chorus timer install
   [ "$status" -eq 0 ]
   d="$HOME/.config/systemd/user"
-  grep -qx "ExecStart=$HOME/.local/bin/chorus report new tech summary --notify --project anfs" "$d/chorus-report.service"
+  grep -qx "ExecStart=$HOME/.local/bin/chorus report new tech summary --notify --store anfs" "$d/chorus-report.service"
   grep -qx 'OnCalendar=\*-\*-\* 18:00:00' "$d/chorus-report.timer"
   grep -qx 'Persistent=true' "$d/chorus-report.timer"
   grep -q "systemctl --user enable --now chorus-report.timer" "$BATS_TEST_TMPDIR/calls"
