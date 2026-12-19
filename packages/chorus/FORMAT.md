@@ -29,7 +29,8 @@ matter, 2.9):
 ```
 <source>/
   README.md                       what the project is; names "chorus-format: 2.1" (or 2) on a line of its own
-  chorus.yml                      the project: its name, prefix, level and repos, by id (2.6)
+  chorus.yml                      the store's own settings: its prefix, reports, documents (2.6)
+  .anfs/id                        the store's id (2.6)
   units/<unit>.md                 a unit (2.2)
   units/<unit>.<part>.<ext>       a unit's attachment (a README, an old log): MAY
   units/<unit>.features.md        its feature catalog, when not a section of the unit (2.7): MAY
@@ -143,8 +144,8 @@ not the plan's state.
 An id is `<prefix>-<hash>`, the shape beads gives its issues, so an item keeps one id if it is
 ever fed to beads (or carried into Linear as an external id):
 
-- **The prefix** is the project's: `prefix:` in the source's `chorus.yml` (2.6), else the
-  project's name; lowercase letters and digits, a letter first, at most 12, no `-`. anfs's items
+- **The prefix** is the store's: `prefix:` in the source's `chorus.yml` (2.6), else its
+  deprecated `name:`; lowercase letters and digits, a letter first, at most 12, no `-`. anfs's items
   are `anfs-7k3q`.
 - **The hash** is lowercase base36 (`0-9a-z`), random, 4 characters while the source holds up to
   500 items, 5 up to 1500, then 6 (beads' adaptive lengths, at most 8). `chorus new item`
@@ -160,20 +161,33 @@ What happened, apart from the spec: `## Log` at the end of the item, or a siblin
 named `repo@sha`. A new log file has no front matter (OKF's `log.md`); a log migrated from format
 1 keeps its own.
 
-### 2.6 The project: `chorus.yml`
+### 2.6 The store: a space's `role: docs`, its policy, `chorus.yml`
 
-A source defines its project in `chorus.yml` at its root, versioned with the work: every host
-gets the same definition from `git pull`, and chorus *finds* the project, never registers it. It
-looks through the repositories anfs knows on the host, the sources (`anfs src ls`) and the
-installed spaces' repositories (`wsm repo list`); each with a `chorus.yml` is a project's source.
+A source is a **docs store**: a space's repository with `role: docs` in its `space.yml` (wsm's
+roles). Every host gets the same definition from `git pull`, and chorus *finds* the stores,
+never registers them: through wsm (`wsm repo list`, `wsm role list`). What a store governs and
+how hard is its space's (`policy:` in the same `space.yml`); what is the store's own (its
+prefix, its reports, its documents) is its `chorus.yml`. Its id is the repository's, `.anfs/id`
+on its default branch (`wsm repo id --new <repository>`, then commit it); its index is named by
+it.
 
 ```yaml
-name: anfs                      # required: the project's name (letters, digits, . _ -)
-prefix: anfs                    # optional: its items' id prefix (2.4); default the name
-level: block                    # optional: the guard's default, block | warn | off; default block
-repos:                          # what the project governs: ids, never paths
-  - core                        #   a source's alias (anfs src ls)
-  - anfs-dev/runtime            #   a wsm repository id, <space>/<path> (wsm repo list)
+# the space's space.yml (one YAML document)
+repositories:
+  - url: git@github.com:anfs-io/docs
+    role: docs                  # the space's docs store
+  - url: git@github.com:anfs-io/runtime   # role: code, the default: governed by the tree
+  - url: git@github.com:anfs-io/events
+    role: reference             # read, never governed
+policy:
+  guard: block                  # the guard's default, block | warn | off; default block
+  governs: [core, stack]        # beyond the tree: ids, never paths (a source's alias, a wsm repository)
+  approvals: {merge: person}    # anfsd's
+```
+
+```yaml
+# the store's chorus.yml, at its root
+prefix: anfs                    # its items' id prefix (2.4), and its name (its label)
 report:
   repos: [cnfs, anfs-dev/events]   # optional: read by its reports, never governed
 planned: [mail]                 # optional: repos to come, by the name they will have
@@ -188,23 +202,34 @@ docs:                           # optional: its documents (2.9)
   canon: {dir: canon}           # a home for one of its own types
 ```
 
+- **The tree.** A store governs the code repositories (role `code`) of every space whose docs
+  resolve to it: its own space's, and a child space's with no docs of its own (wsm finds docs
+  up the tree, the nearest; `wsm role ls`). Then what its space's `policy.governs` names. A repo
+  is governed with every worktree of its clone (its git common directory). The store itself is
+  governed only when `policy.governs` names it; a `reference` repository never is.
 - **Ids, never paths.** An id with a `/` is a wsm repository's, else a source's alias; each is
-  resolved through anfs (`anfs src ls`, `wsm repo list`), never by guessing a path. A repo is
-  governed with every worktree of its clone (its git common directory). The source itself is
-  governed only when `repos:` names it.
-- **[lint: project]** the file is YAML, a map; `name` a plain name; `prefix` an id prefix (2.4);
-  `level` block, warn or off; `repos` and `report.repos` lists of ids. A file that is not right is
-  an error and the project is skipped (elsewhere: a warning naming it). An id that names no repo
-  anfs knows here (no such source, no such wsm repository, a path) is an error naming it, and a
-  warning elsewhere; one known but not cloned on this host is a warning (it is not governed here
-  until it is).
+  resolved through anfs (`anfs src ls`, `wsm repo list`), never by guessing a path.
+- **The name** of a store is its prefix (its label in briefs, `chorus store list`, skips,
+  `CHORUS_LEVEL` and `--project`); `chorus store list` says its space beside it.
+- **[lint: project]** `chorus.yml` is YAML, a map; `prefix` an id prefix (2.4); `report.repos` a
+  list of ids; the space's `policy.guard` block, warn or off. A file that is not right is an error
+  and the store is skipped (elsewhere: a warning naming it). An id that names no repo anfs knows
+  here (no such source, no such wsm repository, a path) is an error naming it, and a warning
+  elsewhere; one known but not cloned on this host is a warning (it is not governed here until
+  it is). A store with no `.anfs/id` is a warning.
+- **Read for a while** (chorus 0.26.0, deprecated): `chorus.yml`'s `name:` (the label), `level:`
+  (the guard, when the space's policy has none) and `repos:` (what it governs, in place of the
+  tree, when the space's policy has no `governs`; with one, `repos:` is ignored); each is a
+  **[lint: project]** warning saying where it goes now. A repo anfs knows whose `chorus.yml` has
+  `name:` and that no space calls its docs is still a project, with a warning to make it its
+  space's docs store.
 - **`planned`**: the repos the project will have and does not yet (an engine not split out, a
   service to come), by the name they will have. Named, never resolved or governed: an item's
   `repos:` and a catalog's own columns may name one. **[lint: project]** a name that is a repo anfs
-  knows here now is a warning: move it to `repos` (or `report.repos`).
+  knows here now is a warning: move it to its space (or its `policy.governs`, or `report.repos`).
 - **`priorities`**: what `priority` 0-4 means here, in words (a product's P1 is "a small team misses
   it in week one", not beads' urgency). `P1` in a catalog's row is `priority: 1`. A key that is not
-  0-4, or a meaning that is not a string, is **[lint: project]** an error. `chorus project show`
+  0-4, or a meaning that is not a string, is **[lint: project]** an error. `chorus store show`
   prints them.
 - **`docs`** (2.9): per type, its home (`dir`, relative to the source) and, for `adr`, its file
   names (`pattern`, a glob; default section 3's), for a project whose ADRs were published before it
@@ -215,7 +240,7 @@ docs:                           # optional: its documents (2.9)
   the pattern is a warning (a README or index.md aside). Anything else in `docs` that is not a map
   is **[lint: project]** an error.
 - **What is the machine's** is only the level: `CHORUS_LEVEL` (chorus's setting: `chorus config
-  set CHORUS_LEVEL='anfs=warn'`; a bare level is every project's) wins over the file's.
+  set CHORUS_LEVEL='anfs=warn'`; a bare level is every store's) wins over the policy's.
 
 ### 2.7 Feature catalogs
 
@@ -649,6 +674,12 @@ in a 2.1 source, `doc-type`, `doc-required`, `frozen`, `superseded` and `untyped
 `ref` and `field` over documents too (2.9.5).
 
 ## 11. Changes
+
+- **2.1**, 2026-12-19 (chorus 0.26.0, anfs-49apq): a source is a docs store, a space's
+  `role: docs` (2.6), found through wsm; what it governs is its space's tree and `policy.governs`,
+  its guard `policy.guard`; `chorus.yml` keeps `prefix`, `report`, `planned`, `priorities`,
+  `docs`; its id `.anfs/id`. `name`, `level` and `repos` are read for a while, linted; `chorus
+  project` is `chorus store`.
 
 - **2.1**, 2026-12-19 (chorus 0.24.0, anfs-nvjor): questions beside an item (2.10):
   `items/<id>.qa.yml`, `chorus ask`, `answer`, `wait`, `questions`, the `question.asked` and

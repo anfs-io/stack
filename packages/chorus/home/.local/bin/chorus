@@ -2,15 +2,19 @@
 # chorus — an agent-first project manager: the projects it manages, whether a path in one may be
 # changed now, and what an agent should know on starting there (units/chorus.md, plan 01)
 #
-# Chorus manages projects. A project is defined in its docs repo (its source), by chorus.yml at
-# its root (FORMAT.md 2.6), versioned with the work, and found here among the repositories anfs
-# knows (anfs src ls, wsm repo list; ~/.local/lib/chorus/project/project.sh):
+# Chorus manages docs stores (anfs-49apq; "projects" until chorus 0.26.0). A docs store is a
+# space's repository with role: docs in its space.yml, found through wsm (wsm repo ls, wsm role ls;
+# ~/.local/lib/chorus/project/project.sh). It governs the code repositories of its space's tree
+# (each by the nearest store up the tree) and what the space's policy names beyond it:
 #
-#   name: anfs                                     its name; prefix: its items' ids (default the name)
-#   repos: [core, stack, anfs-dev/runtime]         what it governs: ids (a source's alias, a wsm
-#                                                  repository id), never paths
-#   level: block                                   block | warn | off (CHORUS_LEVEL: this machine's)
-#   report: {repos: [cnfs]}                        reports also read these (not governed)
+#   repositories: [{url: ..., role: docs}, {url: ...}]   the store, and a code repo it governs
+#   policy: {guard: block, governs: [core, stack]}      block | warn | off (CHORUS_LEVEL: this
+#                                                       machine's); ids beyond the tree
+#
+# The store's own settings are its chorus.yml (FORMAT.md 2.6): prefix (its items' ids, and the
+# label chorus names it by), report.repos (read by its reports, not governed), planned,
+# priorities, docs. Its id is the repository's (.anfs/id, lib/anfs/repo.sh); its index is named by
+# it. The old project keys (name, level, repos) are read for a while (chorus lint says so).
 #
 # A repo is matched by its git common directory, so every worktree of a governed clone is governed
 # too. The rule (`chorus check <path>`): a governed repo's default branch (origin/HEAD, else main,
@@ -91,7 +95,7 @@ EX_NOTFOUND=1
 
 CLI_TOOL=chorus
 CLI_DESCRIPTION="projects: an agent-first project manager: guard, brief, reports"
-CLI_COMMON="brief check list show lint project report"
+CLI_COMMON="brief check list show lint store report"
 
 cli_cmd list "The items of the project's source: ID KIND STATE PROGRESS UNIT TITLE
 
@@ -180,7 +184,7 @@ if ! $_CHORUS_HOT; then
 cli_cmd index "Bring the source's index current: what changed since it was read
 
 The index (anfs-adru2) is a SQLite database of the source in chorus's cache
-(\$XDG_CACHE_HOME/chorus/<source>.sqlite3), never in the repo: its items,
+(\$XDG_CACHE_HOME/chorus/<store id>.sqlite3), never in the repo: its items,
 units and catalogs, documents, attachments, Q&A questions, the project's
 commits (and their Chorus-Item trailers) and the event log's lines of its
 spaces; bodies, titles, questions and commit subjects in FTS5. Each row is
@@ -402,41 +406,31 @@ type has a home elsewhere (a standard to standards/), links to it rewritten." \
   --arg "[dir]"
 fi
 
-cli_group project "The projects chorus finds: a repo's chorus.yml (FORMAT.md 2.6)"
-cli_cmd "project list" "The projects: PROJECT LEVEL SOURCE REPOS
+cli_group store "The docs stores chorus finds: a space's repository of role docs" --default list
+cli_cmd "store list" "The docs stores: STORE SPACE LEVEL SOURCE REPOS
 
-Found among the repositories anfs knows here (anfs src ls, wsm repo list): each
-with a chorus.yml at its root is a project's source. LEVEL is the one in effect
-here (CHORUS_LEVEL, else the file's). A file that cannot be read is a warning
-naming it, and is left out; so is an id that names no repo (chorus lint)." \
-  --opt "--repo id: Only the project whose source is this wsm repository (anfs-dev/docs)" \
-  --opt "--space id: Only the project of the one chorus source of this wsm space" \
-  --alias ls --table "PROJECT:project LEVEL:level SOURCE:source REPOS:repos[] :source_type :file :source_id :prefix :ids[]"
-cli_cmd "project show" "One project: its file, level, source and repos
+Found through wsm (wsm repo ls, wsm role ls): each space's repository of
+role docs (space.yml) is a store, named by its prefix (its chorus.yml). It
+governs its space's tree's code repositories (each by the nearest store up
+the tree) and what the space's policy.governs names. LEVEL is the one in
+effect here (CHORUS_LEVEL, else the space's policy.guard). A store whose
+settings cannot be read is a warning naming it, and is left out; so is an
+id that names no repo (chorus lint). A project of chorus 0.25 (a chorus.yml
+with name:) is listed too, deprecated." \
+  --opt "--repo id: Only the store that is this wsm repository (anfs-dev/docs)" \
+  --alias ls --table "STORE:store SPACE:space LEVEL:level SOURCE:source REPOS:repos[] :id :source_type :file :source_id :prefix :ids[] :deprecated[] :project?"
+cli_cmd "store show" "One docs store: its space, id, level, settings and repos
 
 Each repo by its id, with its clone here and its git common directory, by
 which its worktrees are matched; Reported: the repos its reports also read,
 not governed (report.repos); Unresolved: the ids that name no repo here;
 Planned: the repos to come (planned:); Priorities: what each priority means
-(priorities:); adr: where its decision records are (FORMAT.md 2.6).
---repo or --space in place of PROJECT: the project whose source that is." --arg "[project]" \
-  --opt "--repo id: The wsm repository of its source (anfs-dev/docs: wsm repo list)" \
+(priorities:); adr: where its decision records are (FORMAT.md 2.6);
+Deprecated: the old project keys it was read from. --repo or --space in
+place of STORE: the store that is that repository." --arg "[store]" \
+  --opt "--repo id: The store as a wsm repository (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The wsm space whose one chorus source it is" \
-  --detail "project:Name file level level_from:- prefix source{} source.id:Source_id source.type:Source_type source.path:Source repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
-cli_cmd "project add" "Write a project's chorus.yml in its source: its repos by id
-
-The source is a repository anfs knows here (--source: its id, or its
-directory; default the current directory's); each --repo an id: a source's
-alias (core) or a wsm repository id (anfs-dev/runtime), never a path. An id
-that names no repo is refused; one not cloned here is a warning. Commit the
-file in that repo: every host finds the project from it." \
-  --opt "--source id: The project's source: a repository's id, or its directory (default .)" \
-  --opt "--repo id: A repo the project governs, by id; give it once per repo" \
-  --opt "--level level: block (the default), warn or off" \
-  --opt "--prefix prefix: Its items' id prefix (default: its name; FORMAT.md 2.4)" \
-  --arg "name"
-cli_cmd "project remove" "Delete a project's chorus.yml from its source (nothing else)" --alias rm \
-  --opt "-y --yes: Do not ask" --arg "project"
+  --detail "store:Name id space file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source repos[id,path,common] report_repos[id,path]:Reported unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
 
 Prints one line per finding (nothing when it is not governed, or allowed); --json:
@@ -562,37 +556,48 @@ cli_standard
 
 # The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  echo "A project: chorus help projects. A document: chorus help documents."
+  echo "A docs store: chorus help stores. A document: chorus help documents."
   echo "Reports: chorus help reports."
 }
 
-cli_topic projects "A project's file, its repos, and the guard on their default branch"
+cli_topic stores "A docs store, what it governs, and the guard on their default branch"
 cli_topic documents "The source's format: units, items and documents (chorus format 2.1)"
 cli_topic reports "The three reports, their period, the facts, the narrative, the checks"
 
-topic_projects() {
+topic_stores() {
   cat <<'TOPIC'
-Projects are found, not registered: a repo anfs knows here (a source: anfs src
-ls; a space's repository: wsm repo list) with chorus.yml at its root is a
-project's source (FORMAT.md 2.6):
+Docs stores are found, not registered: a space's repository with role: docs
+in its space.yml is one (FORMAT.md 2.6; wsm role ls). Its space says what it
+governs and how:
 
-  name: anfs
-  prefix: anfs                      its items' ids (default: the name)
-  level: block                      block | warn | off: the guard's default
-  repos: [core, stack, anfs-dev/runtime]   ids, never paths
-  report: {repos: [cnfs]}           read by its reports, never governed
+  repositories:
+    - {url: git@github.com:you/docs, role: docs}   the store
+    - {url: git@github.com:you/app}                code: governed by it
+    - {url: git@github.com:you/spec, role: reference}   read, never governed
+  policy:
+    guard: block                  block | warn | off (default block)
+    governs: [core, anfs-admin/website]   beyond the tree, by id
 
-An id is a source's alias (core) or a wsm repository id (anfs-dev/runtime),
-resolved through anfs src ls and wsm repo list; one that names no repo is a
-chorus lint error and a warning elsewhere. Every worktree of a governed clone
-is governed too. On a governed repo's default branch (origin/HEAD, else main,
+A code repository is governed by the nearest store up the tree: its space's,
+else its parent space's (the directory above), up to the top. An id is a
+source's alias (core) or a wsm repository id (anfs-dev/runtime), resolved
+through anfs src ls and wsm repo list; one that names no repo is a chorus
+lint error and a warning elsewhere. Every worktree of a governed clone is
+governed too. On a governed repo's default branch (origin/HEAD, else main,
 else master) check says block (exit 1) or warn, unless the person's `chorus
 skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
 
+The store's own settings are its chorus.yml: prefix (its items' ids and the
+store's name here), report: {repos: [...]}, planned, priorities, docs. Its
+id is .anfs/id on its default branch (wsm repo id --new <repo>); its index
+is $XDG_CACHE_HOME/chorus/<id>.sqlite3.
+
 Per machine, only the level: CHORUS_LEVEL (chorus config set
-CHORUS_LEVEL='anfs=warn'; a bare level is every project's). What is found is
+CHORUS_LEVEL='anfs=warn'; a bare level is every store's). What is found is
 cached ($XDG_CACHE_HOME/chorus/projects.tsv), found again when the source
-lists, a space, a clone or a chorus.yml changes.
+lists, a space, a clone, a space.yml or a chorus.yml changes. A chorus.yml
+with name:, level: and repos: (a project, chorus 0.11-0.25) is read for a
+while; chorus lint says what to move.
 TOPIC
 }
 
@@ -912,10 +917,15 @@ _wsm_source() {
     return 0
   fi
   out=$(wsm repo list --json --space="$space" 2>/dev/null) || anfs_fail 1 "wsm repo list failed"
-  while IFS=$'\t' read -r id d; do
+  # its docs store (role: docs), else the one repository that is a chorus source
+  local role
+  local -a docs=()
+  while IFS=$'\t' read -r id d role; do
     [[ -n "$d" && -d "$d" ]] || continue
+    [[ "$role" != docs ]] || docs+=("$id"$'\t'"$d")
     if [[ -d "$d/items" ]] || grep -qx 'chorus-format: 2' "$d/README.md" 2>/dev/null; then cands+=("$id"$'\t'"$d"); fi
-  done < <(jq -r --arg s "$space" '.[] | select(.space == $s) | "\(.repository)\t\(.dir // "")"' <<< "$out" 2>/dev/null)
+  done < <(jq -r --arg s "$space" '.[] | select(.space == $s) | "\(.repository)\t\(.dir // "")\t\(.role // "")"' <<< "$out" 2>/dev/null)
+  [[ ${#docs[@]} -ne 1 ]] || cands=("${docs[0]}")
   case ${#cands[@]} in
     0) anfs_fail_next 1 "wsm repo list $space" "space $space: none of its repositories here is a chorus source (format 2)" ;;
     1) REPLY="${cands[0]#*$'\t'}" ;;
@@ -945,7 +955,7 @@ EX_EXISTS=73
 PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
 SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
 # The cache's first line: a cache written by another version of this is rebuilt
-CACHE_HEAD="#chorus projects v2"
+CACHE_HEAD="#chorus projects v3"
 SKIP_DEFAULT=3600 SKIP_MAX=86400
 
 # A project's name: a file name, no dot first
@@ -1035,11 +1045,11 @@ _cache_fresh() {
 # From the cache, found again first when it is stale (wsm repo list, anfs src ls, a yq per file)
 declare -a P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=()
 declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=()
-declare -a P_UNRES=() P_REPORT=() P_RIDS=()
+declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=()
 _PROJECTS_LOADED=false
 _projects_load() {
   local name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres
-  local report rids i=0 lines c u
+  local report rids store space dep i=0 lines c u
   $_PROJECTS_LOADED && return 0
   _PROJECTS_LOADED=true
   local src="$PROJECTS_CACHE"
@@ -1055,12 +1065,13 @@ _projects_load() {
   fi
   local fd
   if [[ -n "$src" ]]; then exec {fd}< "$src"; else exec {fd}<<< "$lines"; fi
-  while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids; do
+  while IFS="$US" read -r -u "$fd" name file status level stype spath scanon scommon repos rcanon rcommon prefix sid ids unres report rids store space dep; do
     [[ -n "$name" && "$name" != "#"* ]] || continue
     P_NAME[i]="$name" P_FILE[i]="$file" P_STATUS[i]="$status" P_FLEVEL[i]="$level" P_STYPE[i]="$stype"
     P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
     P_REPOS[i]="$repos" P_RCANON[i]="$rcanon" P_RCOMMON[i]="$rcommon"
     P_PREFIX[i]="$prefix" P_SID[i]="$sid" P_IDS[i]="$ids" P_UNRES[i]="$unres" P_REPORT[i]="$report" P_RIDS[i]="$rids"
+    P_STORE[i]="$store" P_SPACE[i]="$space" P_DEP[i]="$dep"
     _level_of "$name" "$level"; P_LEVEL[i]="$REPLY" P_LFROM[i]="$LEVEL_FROM"
     i=$(( i + 1 ))
   done
@@ -1077,6 +1088,7 @@ _projects_load() {
         _PROJECTS_LOADED=false
         P_NAME=() P_FILE=() P_STATUS=() P_LEVEL=() P_FLEVEL=() P_LFROM=() P_STYPE=() P_SPATH=() P_SCANON=()
         P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_UNRES=() P_REPORT=() P_RIDS=()
+        P_STORE=() P_SPACE=() P_DEP=()
         _projects_load
         return 0
       fi
@@ -1093,7 +1105,7 @@ _projects_load() {
     [[ -n "${P_UNRES[$i]}" ]] || continue
     IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
     for u in "${us[@]}"; do
-      # a repo this host has not cloned is the host's, not the project's: project show and lint say it
+      # a repo this host has not cloned is the host's, not the project's: store show and lint say it
       [[ "$u" == error* ]] || continue
       u="${u#error }"
       anfs_warn "project ${P_NAME[$i]}: ${u%% *}: ${u#* } (chorus lint)"
@@ -1374,7 +1386,11 @@ _repos_shown() {
 # The brief of project <i> for where L_* and V_* (when in a governed repo) or WHERE say, printed
 _brief() {
   local i="$1" where="$2" what
-  printf 'chorus: this is project %s, which chorus manages (level %s).\n' "${P_NAME[$i]}" "${P_LEVEL[$i]}"
+  if [[ -n "${P_SPACE[$i]}" ]]; then
+    printf 'chorus: this is %s, the docs store of space %s, which chorus manages (level %s).\n' "${P_NAME[$i]}" "${P_SPACE[$i]}" "${P_LEVEL[$i]}"
+  else
+    printf 'chorus: this is project %s, which chorus manages (level %s).\n' "${P_NAME[$i]}" "${P_LEVEL[$i]}"
+  fi
   _disp "${P_SPATH[$i]}"
   local src="${P_SCANON[$i]}"
   if [[ -d "$src/items" ]]; then
@@ -1407,7 +1423,7 @@ _brief() {
     local -a us
     IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
     for u in "${us[@]}"; do u="${u#* }"; [[ "$u" == "- "* ]] || out+="${out:+; }${u%% *} (${u#* })"; done
-    [[ -z "$out" ]] || printf -- '- Named in its chorus.yml, not governed here: %s.\n' "$out"
+    [[ -z "$out" ]] || printf -- '- Named in its %s, not governed here: %s.\n' "${P_FILE[$i]##*/}" "$out"
   fi
   case "${P_LEVEL[$i]}" in
     block) what="is blocked" ;;
@@ -1445,13 +1461,18 @@ _brief_item() {
   done
 }
 
-# --- Commands: projects --------------------------------------------------------------------
+# --- Commands: stores ----------------------------------------------------------------------
 
-cmd_project_list() {
+# chorus project (chorus 0.11-0.25): gone, a pointer
+cmd_project() {
+  anfs_fail_next "$CLI_EX_USAGE" "chorus store list" "chorus project is gone (chorus 0.26.0): a docs store is a space's repository with role: docs in its space.yml, its guard and what it governs beyond its tree the space's policy: (chorus help stores)"
+}
+
+cmd_store_list() {
   local i repos only=""
   _projects_load
   if _wsm_source; then
-    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project (no chorus.yml there)"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "wsm role ls" "$(anfs_display "$REPLY"): no docs store (no role: docs in its space's space.yml)"
     only="$REPLY"
   fi
   {
@@ -1469,21 +1490,23 @@ cmd_project_list() {
       fi
       local unres="${P_UNRES[$i]//$RS/ }"
       [[ -z "${P_UNRES[$i]}" ]] || { local -a us; IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"; unres="${us[*]}"; }
-      anfs_row "${P_NAME[$i]}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STYPE[$i]}" "${P_FILE[$i]}" \
-        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_IDS[$i]//$RS/ }"
+      local proj=false
+      [[ "${P_DEP[$i]}" != project ]] || proj=true
+      anfs_row "${P_NAME[$i]}" "${P_SPACE[$i]:--}" "${P_LEVEL[$i]}" "${P_SPATH[$i]}" "$repos" "${P_STORE[$i]}" "${P_STYPE[$i]}" "${P_FILE[$i]}" \
+        "${P_SID[$i]}" "${P_PREFIX[$i]:-${P_NAME[$i]}}" "${P_IDS[$i]//$RS/ }" "${P_DEP[$i]}" "$proj"
     done
   } | anfs_table
 }
 
-cmd_project_show() {
+cmd_store_show() {
   local i n u
   local -a rs cs ids us rp rids
   if _wsm_source; then
-    [[ -z "${1:-}" ]] || cli_usage_err "give a project, or --repo or --space, not both"
-    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "chorus project add" "$(anfs_display "$REPLY"): the source of no project (no chorus.yml there)"
+    [[ -z "${1:-}" ]] || cli_usage_err "give a store, or --repo or --space, not both"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "wsm role ls" "$(anfs_display "$REPLY"): no docs store (no role: docs in its space's space.yml)"
   else
-    [[ -n "${1:-}" ]] || cli_usage_err "give a project (chorus project list), or --repo or --space"
-    _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$1: no such project"
+    [[ -n "${1:-}" ]] || cli_usage_err "give a store (chorus store list), or --repo or --space"
+    _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus store list" "$1: no such store"
   fi
   i="$REPLY"
   IFS="$RS" read -ra rs <<< "${P_REPOS[$i]}"
@@ -1492,12 +1515,16 @@ cmd_project_show() {
   IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
   IFS="$RS" read -ra rp <<< "${P_REPORT[$i]}"
   IFS="$RS" read -ra rids <<< "${P_RIDS[$i]}"
-  anfs_field project "${P_NAME[$i]}"
+  anfs_field store "${P_NAME[$i]}"
+  anfs_field id "${P_STORE[$i]}"
+  anfs_field space "${P_SPACE[$i]}"
   anfs_field file "${P_FILE[$i]}"
   if [[ "${P_LFROM[$i]}" == file ]]; then anfs_field level "${P_LEVEL[$i]}"
-  else anfs_field level "${P_LEVEL[$i]}" "this machine's CHORUS_LEVEL; the file's: ${P_FLEVEL[$i]}"; fi
+  else anfs_field level "${P_LEVEL[$i]}" "this machine's CHORUS_LEVEL; the store's: ${P_FLEVEL[$i]}"; fi
   anfs_field level_from "${P_LFROM[$i]}"
   anfs_field prefix "${P_PREFIX[$i]:-${P_NAME[$i]}}"
+  if [[ "${P_DEP[$i]}" == project ]]; then anfs_field project true "a chorus.yml with name: that no space calls a docs store (deprecated)"
+  else anfs_field project false; fi
   anfs_field source.id "${P_SID[$i]}"
   anfs_field source.path "${P_SPATH[$i]}"
   anfs_field source.type "${P_STYPE[$i]}"
@@ -1536,9 +1563,11 @@ cmd_project_show() {
     sev="${u%% *}" u="${u#* }"
     anfs_entry unresolved "${u%% *}" "${u#* }" "severity=$sev"
   done
+  # shellcheck disable=SC2086 # a list of words
+  [[ "${P_DEP[$i]}" == project ]] || anfs_items deprecated ${P_DEP[$i]}
   # its other settings (FORMAT.md 2.6): planned repos, what each priority means, its ADRs
   _format_lib
-  FMT_SRC="${P_FILE[$i]%/*}"
+  FMT_SRC="${P_SPATH[$i]}"
   _fmt_config
   # shellcheck disable=SC2086 # a list of words
   anfs_items planned $CFG_PLANNED
@@ -1547,19 +1576,18 @@ cmd_project_show() {
     for n in 0 1 2 3 4; do [[ -z "${CFG_PRIO[$n]:-}" ]] || anfs_field --label "P$n" "priorities.$n" "${CFG_PRIO[$n]}"; done
     anfs_group_end
   fi
-  anfs_field adr.dir "${CFG_ADR_DIR:+${P_FILE[$i]%/*}/$CFG_ADR_DIR}"
+  anfs_field adr.dir "${CFG_ADR_DIR:+${P_SPATH[$i]}/$CFG_ADR_DIR}"
   anfs_field adr.pattern "$CFG_ADR_PATTERN"
   anfs_detail
 }
 
-cmd_project_add() { _project_lib; _pj_cmd_add "$@"; }
-cmd_project_remove() { _project_lib; _pj_cmd_remove "$@"; }
-
-complete_project() {
+complete_store() {
   local i
   _projects_load 2>/dev/null
   for i in "${!P_NAME[@]}"; do printf '%s\n' "${P_NAME[$i]}"; done
 }
+# --project names a store by its label (the name projects had)
+complete_project() { complete_store; }
 complete_level() { printf '%s\n' block warn off; }
 
 # --- Commands: check, brief ---------------------------------------------------------------
@@ -1642,7 +1670,7 @@ _wrap_hanging() {
 _skip_project() {
   local name="${CLI_OPT[project]:-}"
   if [[ -n "$name" ]]; then
-    _project_index "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$name: no such project"
+    _project_index "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus store list" "$name: no such store"
   else
     _project_here || fail "$EX_NOTFOUND" "$(anfs_display "$PWD") is in no project chorus manages: name one with --project"
   fi

@@ -13,7 +13,7 @@ module Views
       register_element :turbo_frame
 
       # unit: the record (chorus show <unit>); list: the items read and filtered to it (ChorusUi::Filters);
-      # features: chorus features <unit>; detail: project show (what each priority means)
+      # features: chorus features <unit>; detail: store show (what each priority means)
       def initialize(unit:, record:, list:, filters:, features:, detail: nil, params: {})
         @unit = unit
         @record = record

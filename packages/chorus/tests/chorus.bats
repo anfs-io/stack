@@ -290,7 +290,7 @@ stub_wsm() {
   cat > "$BATS_TEST_TMPDIR/bin/wsm" <<STUB
 #!/usr/bin/env bash
 [[ "\$1 \$2" == "repo list" ]] || exit 64
-printf '%s\n' '[{"repository":"acme/docs","status":"clean","space":"acme","path":"docs","dir":"$HOME/docs"},
+printf '%s\n' '[{"repository":"acme/docs","status":"clean","space":"acme","path":"docs","dir":"$HOME/docs","role":"docs"},
  {"repository":"acme/code","status":"clean","space":"acme","path":"code","dir":"$HOME/code"},
  {"repository":"two/docs","status":"clean","space":"two","path":"docs","dir":"$HOME/docs"},
  {"repository":"two/more","status":"clean","space":"two","path":"more","dir":"$HOME/more"},
@@ -299,7 +299,7 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/wsm"
 }
 
-@test "--repo, --space: list, show, units, lint and project read a source wsm names, from anywhere (the ui's anfs rpc runs in ~)" {
+@test "--repo, --space: list, show, units, lint and store read a source wsm names, from anywhere (the ui's anfs rpc runs in ~)" {
   stub_wsm
   repo code
   cd "$HOME"
@@ -313,9 +313,9 @@ STUB
   [[ "${lines[0]}" == alpha* ]]
   run chorus lint --repo acme/docs
   [ "$status" -eq 0 ]
-  run chorus project show --repo acme/docs --json
-  [ "$(jf "$output" .project)" = acme ]
-  run chorus project ls --space acme
+  run chorus store show --repo acme/docs --json
+  [ "$(jf "$output" .store)" = acme ]
+  run chorus store ls --space acme
   [[ "$output" == acme* && "${#lines[@]}" -eq 1 ]]
   # none, not cloned, several, both, a directory too
   run chorus ls --repo acme/nope
@@ -334,6 +334,6 @@ STUB
   [ "$status" -eq 64 ]
   run chorus ls docs --repo acme/docs
   [ "$status" -eq 64 ]
-  run chorus project show acme --repo acme/docs
+  run chorus store show acme --repo acme/docs
   [ "$status" -eq 64 ]
 }

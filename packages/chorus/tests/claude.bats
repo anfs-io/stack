@@ -31,7 +31,7 @@ edit_input() {
   local why
   why=$(jf "$output" .hookSpecificOutput.permissionDecisionReason)
   [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo project anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
-  [[ "$why" == *$'\n\n'"chorus: this is project anfs, which chorus manages (level block)."* ]]
+  [[ "$why" == *$'\n\n'"chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" '.hookSpecificOutput | has("additionalContext")')" = false ]
 }
 
@@ -68,8 +68,8 @@ edit_input() {
   # no project (its chorus.yml gone; the cache, found again, lists none): the hook does not
   # start chorus at all
   git -C repo checkout -q main
-  rm docs/chorus.yml
-  chorus project list >/dev/null
+  unstore
+  chorus store list >/dev/null
   mv "$HOME/.local/bin/chorus" "$HOME/.local/bin/chorus.off"
   printf '#!/bin/sh\necho ran >> "%s/chorus.log"\n' "$BATS_TEST_TMPDIR" > "$HOME/.local/bin/chorus"
   chmod +x "$HOME/.local/bin/chorus"
@@ -96,7 +96,7 @@ edit_input() {
   local in='{"session_id":"abc","cwd":"%s","hook_event_name":"SessionStart","source":"startup"}'
   run hook session-start < <(printf "$in" "$HOME/repo")
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "chorus: this is project anfs, which chorus manages (level block)." ]
+  [ "${lines[0]}" = "chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)." ]
   run hook session-start < <(printf "$in" "$HOME/docs")
   [[ "$output" == *"- Here: its source."* ]]
   mkdir elsewhere

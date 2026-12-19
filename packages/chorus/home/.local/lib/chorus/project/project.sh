@@ -1,26 +1,41 @@
 #!/usr/bin/env bash
-# chorus's projects, found (chorus 0.11.0, anfs-daqw): a project is defined by the file chorus.yml
-# at the root of its docs repo (its source; FORMAT.md 2.6), versioned with the work. chorus finds
-# them among the repositories anfs knows here: the sources (`anfs src ls --json`) and the
-# installed spaces' repositories (`wsm repo list --json`). A repo the file names is an id, never a
-# path: a source's alias (`core`) or a wsm repository id (`anfs-dev/runtime`), resolved through
-# those two lists, never by guessing paths.
+# chorus's docs stores, found (chorus 0.26.0, anfs-49apq; before it, projects: chorus 0.11.0,
+# anfs-daqw). A docs store is a space's repository with `role: docs` in its space.yml (wsm role
+# ls); it governs the code repositories of its space's tree (each code repo by the nearest store
+# up the tree, as wsm resolves `docs`) and what the space's `policy.governs` names beyond it, at
+# the space's `policy.guard` (block, warn, off). The store's own settings are its chorus.yml
+# (FORMAT.md 2.6): `prefix` (its items' ids and its label), `report.repos`, `planned`,
+# `priorities`, `docs`. Its id is the repository's (lib/anfs/repo.sh's anfs_repo_id: .anfs/id).
 #
-#   _pj_lists               the two lists, into PJ_DIR[id] (its clone here; "" not cloned), PJ_SRC
-#                           (the source aliases), PJ_WSM (the wsm ids), PJ_ID_OF[canonical dir]
-#   _pj_discover            the projects cache's content (bin/chorus's _projects_load: CACHE_HEAD,
-#                           the watched paths, a line per project), on stdout
-#   _pj_cmd_add, _pj_cmd_remove   the writers of a repo's chorus.yml
+# For a while (deprecated, said by chorus lint): a chorus.yml's `name:`, `level:` and `repos:`, the
+# project keys of chorus 0.11-0.25, are read where the space does not say (a store's chorus.yml
+# with `repos:` and a space with no `policy.governs` keeps exactly those repos), and a repo with a
+# chorus.yml that names a project and that no space calls a docs store is still found, as before.
 #
-# Sourced by bin/chorus only when the cache is stale, and by the project commands that write: never
-# on check's and brief's path while the cache is fresh. Needs chorus's own functions (_canon,
+# A repo a store names is an id, never a path: a source's alias (`core`) or a wsm repository id
+# (`anfs-dev/runtime`), resolved through `anfs src ls --json` and `wsm repo list --json`.
+#
+#   _pj_lists               the lists, into PJ_DIR[id] (its clone here; "" not cloned), PJ_SRC
+#                           (the source aliases), PJ_WSM (the wsm ids), PJ_ID_OF[canonical dir],
+#                           PJ_ROLE[id], PJ_SPACE[id] (a wsm repo's), PJ_SPDIR[space] (installed)
+#   _pj_roles               PJ_DOCS_OF[space]: the docs store each space resolves to (wsm role ls)
+#   _pj_discover            the cache's content (bin/chorus's _projects_load: CACHE_HEAD, the
+#                           watched paths, a line per store), on stdout
+#
+# Sourced by bin/chorus only when the cache is stale, and by the commands that write: never on
+# check's and brief's path while the cache is fresh. Needs chorus's own functions (_canon,
 # _common_of, _name_ok, _expand, ...), yq and jq. The bash floor.
 
 PJ_FILE=chorus.yml
 
-declare -gA PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=()
+declare -gA PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=() PJ_ROLE=() PJ_SPACE=() PJ_SPDIR=() PJ_DOCS_OF=()
 declare -ga PJ_SRC=() PJ_WSM=() PJ_WATCH=()
-_PJ_LISTED=false
+_PJ_LISTED=false _PJ_ROLES=false
+# The repository id of a docs store (lib/anfs/repo.sh, core/anfs 0.46.0): an older core has none
+if ! declare -F anfs_repo_id >/dev/null && [[ -f "$ANFS_LIB_DIR/repo.sh" ]]; then
+  # shellcheck source=/dev/null
+  source "$ANFS_LIB_DIR/repo.sh"
+fi
 
 # The repositories anfs knows here (see the header). Each list's failure is a warning (outside
 # check and brief) and that list is empty: a project naming its ids has them unresolved
@@ -28,7 +43,7 @@ _pj_lists() {
   local out id dir space path c home sh
   $_PJ_LISTED && return 0
   _PJ_LISTED=true
-  PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=() PJ_SRC=() PJ_WSM=() PJ_WATCH=()
+  PJ_DIR=() PJ_ID_OF=() PJ_KNOWN=() PJ_SRC=() PJ_WSM=() PJ_WATCH=() PJ_ROLE=() PJ_SPACE=() PJ_SPDIR=()
   # what the lists are made from, for the cache: the source lists and their clones' directory,
   # the spaces' directory and, below, each installed space's and each clone
   sh="${WSM_SPACES_HOME:-}"
@@ -49,28 +64,67 @@ _pj_lists() {
   fi
   if command -v wsm >/dev/null 2>&1; then
     if out=$(wsm repo list --json </dev/null 2>/dev/null); then
-      while IFS=$'\t' read -r id dir space path; do
+      local role
+      while IFS=$'\t' read -r id dir space path role; do
         [[ -n "$id" ]] || continue
         [[ -n "$dir" && -d "$dir" ]] || dir=""
-        PJ_WSM+=("$id") PJ_KNOWN[$id]=wsm PJ_DIR[$id]="$dir"
+        PJ_WSM+=("$id") PJ_KNOWN[$id]=wsm PJ_DIR[$id]="$dir" PJ_ROLE[$id]="${role:-code}" PJ_SPACE[$id]="$space"
         [[ -n "$dir" ]] || continue
         _canon "$dir"; PJ_ID_OF[$REPLY]="${PJ_ID_OF[$REPLY]:-$id}"
         PJ_WATCH+=("$dir")
         # the space's directory and those above it, up to the spaces' (a repo cloned, a space installed)
         home="${dir%/"$path"}"
         [[ -n "$path" && "$home" != "$dir" ]] || continue
+        if [[ -n "$space" && -z "${PJ_SPDIR[$space]:-}" ]]; then
+          PJ_SPDIR[$space]="$home"
+          # its space.yml: roles and policy (followed: a link into the source)
+          PJ_WATCH+=("$home/space.yml")
+        fi
         c="$home"
         while [[ -n "$c" && "$c" != "$sh" && "$c" != / && "$c" == "$sh"/* ]]; do
           PJ_WATCH+=("$c")
           c="${c%/*}"
         done
         [[ "$home" == "$sh"/* ]] || PJ_WATCH+=("$home")
-      done < <(jq -r '.[] | [.repository // "", .dir // "", .space // "", .path // ""] | @tsv' <<< "$out" 2>/dev/null)
+      done < <(jq -r '.[] | [.repository // "", .dir // "", .space // "", .path // "", .role // ""] | @tsv' <<< "$out" 2>/dev/null)
     else
       $_CHORUS_HOT || anfs_warn "wsm repo list failed: the spaces' repos are not found"
     fi
   fi
   return 0
+}
+
+# The docs store each space resolves to, up the tree (wsm role ls --role=docs: a space with none
+# asks its parent), into PJ_DOCS_OF[space] (a wsm repository id). _PJ_ROLES_OK false when wsm
+# cannot say (a wsm before 0.20.0): a store then governs its own space's code repos only
+_PJ_ROLES_OK=false
+_pj_roles() {
+  local out space repo
+  $_PJ_ROLES && return 0
+  _PJ_ROLES=true
+  PJ_DOCS_OF=()
+  command -v wsm >/dev/null 2>&1 || return 0
+  out=$(wsm role list --json --role=docs </dev/null 2>/dev/null) || return 0
+  _PJ_ROLES_OK=true
+  while IFS=$'\t' read -r space repo; do
+    [[ -n "$space" && -n "$repo" ]] || continue
+    PJ_DOCS_OF[$space]="$repo"
+  done < <(jq -r '.[] | select(.role == "docs") | [.space // "", .repository // ""] | @tsv' <<< "$out" 2>/dev/null)
+}
+
+# The code repositories store <sid> (a wsm repository id) governs by the tree, RS-joined into REPLY:
+# each wsm repository of role code whose space resolves its docs to <sid>
+_pj_tree_ids() {
+  local sid="$1" r sp="${PJ_SPACE[$1]:-}" out=""
+  _pj_roles
+  for r in ${PJ_WSM[@]+"${PJ_WSM[@]}"}; do
+    [[ "${PJ_ROLE[$r]:-code}" == code ]] || continue
+    if $_PJ_ROLES_OK; then [[ "${PJ_DOCS_OF[${PJ_SPACE[$r]:-}]:-}" == "$sid" ]] || continue
+    else [[ -n "$sp" && "${PJ_SPACE[$r]:-}" == "$sp" ]] || continue
+    fi
+    out+="${out:+$RS}$r"
+  done
+  REPLY="$out"
 }
 
 # Resolve one id into REPLY (its clone's directory); 1 and PJ_WHY (unknown, not cloned here, a
@@ -96,56 +150,119 @@ _pj_resolve() {
 # warning (a repo this host has not cloned)
 _pj_sev() { case "$1" in "not cloned here"*) REPLY=warning ;; *) REPLY=error ;; esac; }
 
-# Read one chorus.yml (of the repo <id> at <dir>) into the cache's line, printed (bin/chorus's
-# _projects_load reads its fields). Its status is ok, or why the project is skipped
+# A label for a store whose settings give none, from its space's id (anfs-dev: anfsdev) into REPLY
+_pj_label() {
+  local l="${1##*/}"
+  l="${l,,}" l="${l//[^a-z0-9]/}"
+  while [[ -n "$l" && ! "$l" =~ ^[a-z] ]]; do l="${l#?}"; done
+  REPLY="${l:0:12}"
+}
+
+# Read a store (or a project of chorus 0.11-0.25: <mode> project) into the cache's line, printed
+# (bin/chorus's _projects_load reads its fields): <the store's chorus.yml> <the repo's id> <its
+# dir> [store|project]. Its status is ok, or why it is skipped. A store's guard and governs come
+# from its space's policy (space.yml), its prefix and report.repos from its chorus.yml; the old
+# keys where the space does not say, each named in the line's deprecated field
 _pj_line() {
-  local file="$1" sid="$2" sdir="$3" json name="" status="" level="" prefix="" scanon scommon=""
-  local kind id rest r
-  local -a ids=() rpaths=() rcanon=() rcommon=() unres=() rids=() report=()
+  local file="$1" sid="$2" sdir="$3" mode="${4:-project}" json='{}' name="" status="" level="" prefix="" scanon scommon=""
+  local kind id rest r space="" spfile="" pol='{}' guard="" hasrepos=false hasgov=false store="" dep=""
+  local -a ids=() rpaths=() rcanon=() rcommon=() unres=() rids=() report=() gov=()
   _canon "$sdir"; scanon="$REPLY"
   _common_of "$sdir" && scommon="$REPLY"
-  # one yq: the file as JSON; jq says what each key is
-  if ! json=$(yq -o=json -I=0 '.' "$file" 2>/dev/null); then status="not YAML"
-  else
+  if [[ -f "$file" ]] && ! json=$(yq -o=json -I=0 '.' "$file" 2>/dev/null); then status="not YAML"; json='{}'; fi
+  [[ -n "$json" && "$json" != null ]] || json='{}'
+  # one jq: what each key of chorus.yml is
+  # shellcheck disable=SC2016
+  local prog='
+    def t: type;
+    if t != "object" then "E\tnot a map (prefix:, report:, ...)"
+    else
+      ("N\t" + (if (.name|t) == "string" then .name elif .name == null then "" else "!" end)),
+      ("P\t" + (if (.prefix|t) == "string" then .prefix elif .prefix == null then "" else "!" end)),
+      ("L\t" + (if (.level|t) == "string" then .level elif .level == null then "" else "!" end)),
+      (if .repos == null then empty elif (.repos|t) != "array" then "E\trepos: not a list of ids"
+       else ("K\t", (.repos[] | if t == "string" then "R\t" + . else "X\trepos: an item is not an id" end)) end),
+      (if (.report|t) == "object" and .report.repos != null then
+         (if (.report.repos|t) != "array" then "W\treport.repos: not a list of ids; none is read"
+          else (.report.repos[] | if t == "string" then "O\t" + . else "W\treport.repos: an item is not an id; left out" end) end)
+       elif .report != null and (.report|t) != "object" then "W\treport: not a map ({repos: [...]}); none is read"
+       else empty end)
+    end'
+  while IFS=$'\t' read -r kind rest; do
+    case "$kind" in
+      E) status="$rest" ;;
+      X) [[ -n "$status" ]] || status="$rest" ;;
+      N) name="$rest" ;;
+      P) prefix="$rest" ;;
+      L) level="$rest" ;;
+      K) hasrepos=true ;;
+      R) ids+=("$rest") ;;
+      O) rids+=("$rest") ;;
+      W) unres+=("warning - $rest") ;;
+    esac
+  done < <(jq -r "$prog" <<< "$json" 2>/dev/null)
+  if [[ "$mode" == store ]]; then
+    # the space's policy (every document of its space.yml, merged: anfs-a14pw)
+    space="${PJ_SPACE[$sid]:-}" spfile="${PJ_SPDIR[$space]:-}"
+    [[ -z "$spfile" ]] || spfile="$spfile/space.yml"
+    if [[ -n "$spfile" && -f "$spfile" ]]; then
+      pol=$(yq ea -o=json -I=0 '. as $d ireduce ({}; . * ($d // {})) | .policy // {}' "$spfile" 2>/dev/null) || pol='{}'
+    fi
     # shellcheck disable=SC2016
-    local prog='
-      def t: type;
-      if t != "object" then "E\tnot a map (name:, repos:, level:)"
-      else
-        ("N\t" + (if (.name|t) == "string" then .name elif .name == null then "" else "!" end)),
-        ("P\t" + (if (.prefix|t) == "string" then .prefix elif .prefix == null then "" else "!" end)),
-        ("L\t" + (if (.level|t) == "string" then .level elif .level == null then "block" else "!" end)),
-        (if .repos == null then empty elif (.repos|t) != "array" then "E\trepos: not a list of ids"
-         else (.repos[] | if t == "string" then "R\t" + . else "X\trepos: an item is not an id" end) end),
-        (if (.report|t) == "object" and .report.repos != null then
-           (if (.report.repos|t) != "array" then "W\treport.repos: not a list of ids; none is read"
-            else (.report.repos[] | if t == "string" then "O\t" + . else "W\treport.repos: an item is not an id; left out" end) end)
-         elif .report != null and (.report|t) != "object" then "W\treport: not a map ({repos: [...]}); none is read"
-         else empty end)
-      end'
     while IFS=$'\t' read -r kind rest; do
       case "$kind" in
-        E) status="$rest" ;;
-        X) [[ -n "$status" ]] || status="$rest" ;;
-        N) name="$rest" ;;
-        P) prefix="$rest" ;;
-        L) level="$rest" ;;
-        R) ids+=("$rest") ;;
-        O) rids+=("$rest") ;;
-        W) unres+=("warning - $rest") ;;
+        E) [[ -n "$status" ]] || status="$rest" ;;
+        G) guard="$rest" ;;
+        Y) hasgov=true ;;
+        V) gov+=("$rest") ;;
       esac
-    done < <(jq -r "$prog" <<< "$json" 2>/dev/null)
-    if [[ -z "$status" ]]; then
-      if [[ -z "$name" ]]; then status="name: missing (the project's name)"
-      elif [[ "$name" == "!" ]] || ! _name_ok "$name"; then status="name: not a plain name (letters, digits, . _ -)"
-      elif [[ "$prefix" == "!" ]] || [[ -n "$prefix" && ! "$prefix" =~ ^[a-z][a-z0-9]{0,11}$ ]]; then
-        status="prefix: not an id prefix (lowercase letters and digits, a letter first, at most 12)"
-      elif [[ "$level" != block && "$level" != warn && "$level" != off ]]; then
-        status="level: ${level/#!/it} is not block, warn or off"
-      fi
+    done < <(jq -r '
+      def t: type;
+      if t != "object" then "E\tspace.yml policy: not a map"
+      else
+        (if .guard == null then empty elif (.guard|t) == "string" then "G\t" + .guard else "G\t!" end),
+        (if .governs == null then empty elif (.governs|t) != "array" then "E\tspace.yml policy.governs: not a list of ids"
+         else ("Y\t", (.governs[] | if t == "string" then "V\t" + . else "E\tspace.yml policy.governs: an item is not an id" end)) end)
+      end' <<< "$pol" 2>/dev/null)
+    # the guard: the space's policy, else chorus.yml's level: (deprecated), else block
+    if [[ -n "$guard" ]]; then level="$guard"
+    elif [[ -n "$level" ]]; then dep+="${dep:+ }level"
+    fi
+    [[ -z "$name" ]] || dep+="${dep:+ }name"
+    # what it governs: a chorus.yml's repos: while the space says nothing (exactly those, as
+    # before); else its tree's code repos and policy.governs
+    if $hasrepos && ! $hasgov; then
+      dep+="${dep:+ }repos"
+    else
+      $hasrepos && dep+="${dep:+ }repos-ignored"
+      ids=()
+      _pj_tree_ids "$sid"
+      [[ -z "$REPLY" ]] || IFS="$RS" read -ra ids <<< "$REPLY"
+      for id in ${gov[@]+"${gov[@]}"}; do
+        [[ " ${ids[*]} " == *" $id "* ]] || ids+=("$id")
+      done
     fi
   fi
-  if [[ -z "$name" || "$name" == "!" ]]; then name="${sid//\//-}"; fi
+  [[ -n "$level" ]] || level=block
+  if [[ -z "$status" ]]; then
+    if [[ "$mode" != store && -z "$name" ]]; then status="name: missing (the project's name)"
+    elif [[ "$name" == "!" ]] || [[ -n "$name" ]] && ! _name_ok "$name"; then status="name: not a plain name (letters, digits, . _ -)"
+    elif [[ "$prefix" == "!" ]] || [[ -n "$prefix" && ! "$prefix" =~ ^[a-z][a-z0-9]{0,11}$ ]]; then
+      status="prefix: not an id prefix (lowercase letters and digits, a letter first, at most 12)"
+    elif [[ "$level" != block && "$level" != warn && "$level" != off ]]; then
+      if [[ -n "$guard" ]]; then status="space.yml policy.guard: ${level/#!/it} is not block, warn or off"
+      else status="level: ${level/#!/it} is not block, warn or off"; fi
+    fi
+  fi
+  # the label: the prefix, else the old name, else the space's
+  if [[ "$mode" == store ]]; then
+    if [[ -n "$prefix" && "$prefix" != "!" ]]; then name="$prefix"
+    elif [[ -z "$name" || "$name" == "!" ]]; then _pj_label "${space:-$sid}"; name="${REPLY:-${sid//\//-}}"
+    fi
+  elif [[ -z "$name" || "$name" == "!" ]]; then name="${sid//\//-}"
+  fi
+  # the store's id: the repository's (lib/anfs/repo.sh), "" when it has none (chorus lint says so)
+  if declare -F anfs_repo_id >/dev/null && anfs_repo_id "$sdir"; then store="$REPLY"; fi
   for id in ${ids[@]+"${ids[@]}"}; do
     if _pj_resolve "$id"; then
       rpaths+=("$REPLY")
@@ -160,27 +277,45 @@ _pj_line() {
     if _pj_resolve "$id"; then report+=("$REPLY")
     else _pj_sev "$PJ_WHY"; unres+=("$REPLY $id report.repos: $PJ_WHY"); fi
   done
+  [[ "$mode" == store ]] || dep="project"
+  local deffile="$file"
+  [[ "$mode" != store || -z "$spfile" ]] || deffile="$spfile"
   local IFS="$RS"
-  printf '%s\n' "$name$US$file$US${status:-ok}$US$level${US}chorus$US$sdir$US$scanon$US$scommon$US${rpaths[*]}$US${rcanon[*]}$US${rcommon[*]}$US$prefix$US$sid$US${ids[*]}$US${unres[*]}$US${report[*]}$US${rids[*]}"
+  printf '%s\n' "$name$US$deffile$US${status:-ok}$US$level${US}chorus$US$sdir$US$scanon$US$scommon$US${rpaths[*]}$US${rcanon[*]}$US${rcommon[*]}$US$prefix$US$sid$US${ids[*]}$US${unres[*]}$US${report[*]}$US${rids[*]}$US$store$US$space$US$dep"
 }
 
-# The cache's content (see the header): every repo anfs knows here with a chorus.yml at its root
-# is a project's source. Two of one name: the second is skipped, naming the first
+# The cache's content (see the header): every wsm repository of role docs cloned here is a store;
+# then, for a while, every repo with a chorus.yml naming a project that no space calls a store.
+# Two of one label: the second is skipped, naming the first
 _pj_discover() {
-  local id dir f line name w
-  local -a lines=() found=()
+  local id dir f line name w mode
+  local -a found=() cands=()
   local -A seen_dir=() names=()
   _pj_lists
-  for id in ${PJ_SRC[@]+"${PJ_SRC[@]}"} ${PJ_WSM[@]+"${PJ_WSM[@]}"}; do
+  _pj_roles
+  for id in ${PJ_WSM[@]+"${PJ_WSM[@]}"}; do
+    [[ "${PJ_ROLE[$id]:-code}" == docs && -n "${PJ_DIR[$id]}" ]] && cands+=("store$US$id")
+  done
+  for id in ${PJ_SRC[@]+"${PJ_SRC[@]}"} ${PJ_WSM[@]+"${PJ_WSM[@]}"}; do cands+=("project$US$id"); done
+  for w in ${cands[@]+"${cands[@]}"}; do
+    mode="${w%%"$US"*}" id="${w#*"$US"}"
     dir="${PJ_DIR[$id]}"
     [[ -n "$dir" ]] || continue
     _canon "$dir"
     [[ -z "${seen_dir[$REPLY]:-}" ]] || continue
-    seen_dir[$REPLY]=1
     f="$dir/$PJ_FILE"
-    [[ -f "$f" ]] || continue
-    PJ_WATCH+=("$f")
-    line=$(_pj_line "$f" "$id" "$dir")
+    if [[ "$mode" == project ]]; then
+      [[ -f "$f" ]] || continue
+      # a store's own settings (no name:) in a repo no space calls a store: not a project
+      yq -e '.name != null' "$f" >/dev/null 2>&1 || { yq -e 'tag == "!!map"' "$f" >/dev/null 2>&1 && continue; }
+    fi
+    seen_dir[$REPLY]=1
+    PJ_WATCH+=("$f" "$dir/.anfs/id")
+    # an id written and not committed yet: found again at the repo's next commit (its index)
+    if [[ -f "$dir/.anfs/id" ]] && declare -F anfs_repo_id >/dev/null && ! anfs_repo_id "$dir"; then
+      _common_of "$dir" && PJ_WATCH+=("$REPLY/index")
+    fi
+    line=$(_pj_line "$f" "$id" "$dir" "$mode")
     name="${line%%"$US"*}"
     if [[ -n "${names[$name]:-}" ]]; then
       local rest="${line#*"$US"}"; rest="${rest#*"$US"}"; rest="${rest#*"$US"}"
@@ -196,97 +331,4 @@ _pj_discover() {
     if [[ -e "$w" ]]; then printf '#w %s\n' "$w"; else printf '#a %s\n' "$w"; fi
   done
   [[ ${#found[@]} -eq 0 ]] || printf '%s\n' "${found[@]}" | LC_ALL=C sort
-}
-
-# --- Writing a repo's chorus.yml ------------------------------------------------------------------
-
-# The file's text, into REPLY: <name> <level> <prefix or ""> <repo ids, RS> <report ids, RS>
-_pj_text() {
-  local name="$1" level="$2" prefix="$3" id
-  local -a ids=() rids=()
-  [[ -z "$4" ]] || IFS="$RS" read -ra ids <<< "$4"
-  [[ -z "$5" ]] || IFS="$RS" read -ra rids <<< "$5"
-  REPLY="# chorus project $name: found by chorus in this repo (chorus FORMAT.md 2.6). Repos are ids,"$'\n'
-  REPLY+="# never paths: a source's alias (anfs src ls) or a wsm repository id (wsm repo list)."$'\n'
-  REPLY+="name: $name"$'\n'
-  [[ -z "$prefix" ]] || REPLY+="prefix: $prefix"$'\n'
-  REPLY+="level: $level"$'\n'
-  if [[ ${#ids[@]} -eq 0 ]]; then REPLY+="repos: []"$'\n'
-  else
-    REPLY+="repos:"$'\n'
-    for id in "${ids[@]}"; do REPLY+="  - $id"$'\n'; done
-  fi
-  if [[ ${#rids[@]} -gt 0 ]]; then
-    REPLY+="report:"$'\n'"  repos:"$'\n'
-    for id in "${rids[@]}"; do REPLY+="    - $id"$'\n'; done
-  fi
-}
-
-# The id of the repo at <dir> into REPLY (a source's alias or a wsm repository id; the clone's
-# canonical directory, or its work tree's, matched); 1 when it is none anfs knows here
-_pj_id_of_dir() {
-  local d
-  _pj_lists
-  _canon "$1"; d="$REPLY"
-  REPLY="${PJ_ID_OF[$d]:-}"
-  [[ -n "$REPLY" ]]
-}
-
-# The source's repo, named by <id or directory>, into PJ_SID and PJ_SDIR; a failure naming it
-_pj_source() {
-  local s="$1"
-  _pj_lists
-  if [[ -d "$s" ]]; then
-    _pj_id_of_dir "$s" || anfs_fail_next "$EX_NOTFOUND" "wsm repo list; anfs src ls" "$(anfs_display "$s"): not a repository anfs knows here (a source, or a space's repository)"
-    PJ_SID="$REPLY" PJ_SDIR="${PJ_DIR[$REPLY]}"
-  else
-    _pj_resolve "$s" || anfs_fail "$EX_NOTFOUND" "$s: $PJ_WHY"
-    PJ_SID="$s" PJ_SDIR="$REPLY"
-  fi
-}
-
-# Write <file> with <text>, saying what to commit
-_pj_write() {
-  local file="$1" text="$2"
-  anfs_write_atomic "$file" "$text" 644 || anfs_fail 1 "cannot write $(anfs_display "$file")"
-  rm -f -- "$PROJECTS_CACHE" 2>/dev/null || true
-}
-
-# chorus project add <name> [--source id|dir] --repo id... [--level] [--prefix]
-_pj_cmd_add() {
-  local name="$1" level="${CLI_OPT[level]:-block}" prefix="${CLI_OPT[prefix]:-}" file id ids=""
-  local -a repos=()
-  _name_ok "$name" || cli_usage_err "$name: a project's name is a plain name (letters, digits, . _ -)"
-  [[ "$level" == block || "$level" == warn || "$level" == off ]] || cli_usage_err "--level: block, warn or off, not $level"
-  [[ -z "$prefix" || "$prefix" =~ ^[a-z][a-z0-9]{0,11}$ ]] ||
-    cli_usage_err "--prefix: lowercase letters and digits, a letter first, at most 12"
-  [[ -z "${CLI_OPT[repo]:-}" ]] || mapfile -t repos <<< "${CLI_OPT[repo]}"
-  _pj_source "${CLI_OPT[source]:-.}"
-  file="$PJ_SDIR/$PJ_FILE"
-  [[ ! -e "$file" ]] || anfs_fail "$EX_EXISTS" "$(anfs_display "$file"): the repo defines a project already: edit it, or chorus project remove it first"
-  for id in ${repos[@]+"${repos[@]}"}; do
-    [[ -n "$id" ]] || continue
-    _pj_resolve "$id" || {
-      _pj_sev "$PJ_WHY"
-      [[ "$REPLY" == warning ]] || anfs_fail "$EX_NOTFOUND" "--repo $id: $PJ_WHY"
-      anfs_warn "--repo $id: $PJ_WHY: written anyway"
-    }
-    ids+="${ids:+$RS}$id"
-  done
-  _pj_text "$name" "$level" "$prefix" "$ids" ""
-  _pj_write "$file" "$REPLY"
-  if anfs_json_on; then anfs_result project "$name" file "$file"; return 0; fi
-  echo "chorus: project $name written ($(anfs_display "$file")); commit it in that repo: git add $PJ_FILE && git commit --only -- $PJ_FILE"
-}
-
-# chorus project remove <name>: its source's chorus.yml, deleted (nothing else)
-_pj_cmd_remove() {
-  local name="$1" i file
-  _project_index_any "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$name: no such project"
-  i="$REPLY" file="${P_FILE[$i]}"
-  anfs_confirm "This deletes $(anfs_display "$file") (chorus no longer finds project $name; nothing else is touched)" "Remove project $name?"
-  rm -f -- "$file" || anfs_fail 1 "cannot remove $(anfs_display "$file")"
-  rm -f -- "$PROJECTS_CACHE" 2>/dev/null || true
-  if anfs_json_on; then anfs_result project "$name" status removed file "$file"; return 0; fi
-  echo "chorus: project $name removed ($(anfs_display "$file")); commit it in that repo: git commit --only -- $PJ_FILE"
 }

@@ -41,9 +41,9 @@ with_repos() {
   [ "$status" -eq 1 ]
 }
 
-@test "project show lists them; a value that is not a list is a warning, no repos" {
+@test "store show lists them; a value that is not a list is a warning, no repos" {
   with_repos "    - ~/cnfs\n"
-  run chorus --json project show anfs
+  run chorus --json store show anfs
   [ "$(jf "$output" '.report_repos | map(.path) | join(" ")')" = "$HOME/cnfs" ]
   project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/core\nreport:\n  repos: ~/cnfs\n"
   run chorus report facts --json --since "2026-12-15 00:00 +08"

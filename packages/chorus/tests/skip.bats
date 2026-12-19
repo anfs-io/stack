@@ -41,7 +41,7 @@ SKIPS=.local/state/chorus/skips.jsonl
   run chorus skip "from home"
   [ "$status" -eq 1 ] && [[ "$output" == *"~ is in no project chorus manages: name one with --project"* ]]
   run chorus skip --project nope "x"
-  [ "$status" -eq 1 ] && [[ "$output" == *"nope: no such project"* ]]
+  [ "$status" -eq 1 ] && [[ "$output" == *"nope: no such store"* ]]
   cd docs
   run chorus skip "from the source"
   [ "$status" -eq 0 ]

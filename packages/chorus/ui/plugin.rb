@@ -138,7 +138,7 @@ Anfs::Plugin.define("items", label: "Items") do
 
   # A unit's page: its objective and text (chorus show <unit>), its items (the list read, filtered to
   # it, as the list filters), its feature catalog (chorus features <unit>; what each priority means:
-  # project show) and its documents
+  # store show) and its documents
   branch "units" do |r|
     projects, failed, project = ChorusUi.context(plugin, r)
     r.get :unit do |unit|
@@ -149,7 +149,7 @@ Anfs::Plugin.define("items", label: "Items") do
       filters = ChorusUi::Filters.parse(r.query_string, list.ok? ? Array(list.rows).select { it["unit"] == unit } : [])
       plugin_page(unit, Views::Units::Show.new(unit:, record: read.call("show", unit), list:, filters:,
                                                features: read.call("features", unit),
-                                               detail: read.call("project", "show"), params: r.GET))
+                                               detail: read.call("store", "show"), params: r.GET))
     end
   end
 

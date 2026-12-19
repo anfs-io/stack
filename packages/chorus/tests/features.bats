@@ -144,13 +144,13 @@ setup() {
   [[ "$output" != *"area/records:"* && "$output" != *"ref/twenty"* ]]
 }
 
-@test "chorus.yml: planned, priorities, adr shown by project show; wrong ones and ADR names linted" {
+@test "chorus.yml: planned, priorities, adr shown by store show; wrong ones and ADR names linted" {
   printf 'planned: [mail, "a b"]\npriorities:\n  1: a small team misses it in week one\n  7: nope\nadr: {dir: adrs, pattern: "[0-9][0-9][0-9][0-9]-*.md"}\n' >> chorus.yml
   mkdir -p adrs
   touch adrs/0002-sessions.md adrs/sessions.md adrs/README.md
-  run chorus project show acme
+  run chorus store show acme
   [[ "$output" == *"Planned:"*"- mail"*"Priorities:"*"P1: a small team misses it in week one"*"ADR directory: $HOME/docs/adrs"* || "$output" == *"ADR directory: ~/docs/adrs"* ]]
-  run chorus --json project show acme
+  run chorus --json store show acme
   [ "$(jf "$output" '.priorities["1"]')" = "a small team misses it in week one" ]
   [ "$(jf "$output" '.adr.pattern')" = "[0-9][0-9][0-9][0-9]-*.md" ]
   run chorus lint

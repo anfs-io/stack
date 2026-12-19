@@ -1,6 +1,7 @@
 [
  {
-  "project": "anfs",
+  "store": "anfs",
+  "space": "anfs-dev",
   "level": "block",
   "source": "/home/me/spaces/anfs-dev/docs",
   "repos": [
@@ -9,8 +10,9 @@
    "/home/me/.local/share/anfs/sources/anfs-dev",
    "/home/me/spaces/anfs-dev/runtime"
   ],
+  "id": "tkj76y3abc",
   "source_type": "chorus",
-  "file": "/home/me/spaces/anfs-dev/docs/chorus.yml",
+  "file": "/home/me/spaces/anfs-dev/space.yml",
   "source_id": "anfs-dev/docs",
   "prefix": "anfs",
   "ids": [
@@ -18,6 +20,8 @@
    "stack",
    "anfs-dev",
    "anfs-dev/runtime"
-  ]
+  ],
+  "deprecated": [],
+  "project": false
  }
 ]

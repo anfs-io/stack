@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# The Items plugin's reading of chorus's JSON (chorus list|show|project list --json, wsm repo list
-# --json): which project, how items group, sort and sit on the board, an item's body as sections.
+# The Items plugin's reading of chorus's JSON (chorus list|show|store list --json, wsm repo list
+# --json): which docs store (a project, as the pages still say), how items group, sort and sit on
+# the board, an item's body as sections.
 # No I/O here but through the plugin's read (the toolkit API).
 require "date"
 
@@ -30,16 +31,21 @@ module ChorusUi
   NEEDS = /\A\*\*Needs the person:\*\*\s*/
   DAY = 86_400
 
-  Project = Data.define(:name, :repo, :source)
+  # A docs store (chorus store list): name its label (its prefix), space the space it is the docs of
+  # (none: a project of chorus 0.25), the label people pick it by
+  Project = Data.define(:name, :repo, :source, :space) do
+    def initialize(name:, repo:, source:, space: nil) = super
+    def label = space || name
+  end
 
   module_function
 
-  # The chorus projects the ui can address: each project chorus found (its docs repo's chorus.yml),
-  # whose source is one of wsm's repositories (chorus --repo takes the repository's id): its
-  # source_id when that is one, else matched by directory. Nil when a read failed: the error is the
-  # result's.
+  # The docs stores the ui can address: each store chorus found (a space's repository of role docs,
+  # anfs-49apq), whose source is one of wsm's repositories (chorus --repo takes the repository's
+  # id): its source_id when that is one, else matched by directory. Nil when a read failed: the
+  # error is the result's.
   def projects(plugin)
-    projects = plugin.read("chorus", "project", "list")
+    projects = plugin.read("chorus", "store", "list")
     repos = plugin.read("wsm", "repo", "list")
     failed = [projects, repos].find { !it.ok? }
     return [[], failed] if failed
@@ -52,9 +58,12 @@ module ChorusUi
     by_dir = repos.to_h { [it["dir"], it["repository"]] }
     projects.filter_map do |project|
       repo = ids.include?(project["source_id"]) ? project["source_id"] : by_dir[project["source"]]
-      repo && Project.new(name: project["project"], repo:, source: project["source"])
+      repo && Project.new(name: project["store"], repo:, source: project["source"], space: space_of(project))
     end
   end
+
+  # A store's space (chorus store list's space; - or none: a project of chorus 0.25)
+  def space_of(row) = [nil, "", "-"].include?(row["space"]) ? nil : row["space"]
 
   # Every project's list read: [[project, result]]
   def lists(plugin, projects) = projects.map { [it, plugin.read("chorus", "list", "--repo", it.repo)] }

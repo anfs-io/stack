@@ -74,7 +74,7 @@ _fmt_require_v2() {
   done
   shopt -u nullglob
   [[ -d "$FMT_SRC/units" ]] ||
-    anfs_fail_next 1 "chorus project list" "$(anfs_display "$FMT_SRC") is not a chorus source (no items/ or units/)"
+    anfs_fail_next 1 "chorus store list" "$(anfs_display "$FMT_SRC") is not a chorus source (no items/ or units/)"
 }
 
 # --- Units and items --------------------------------------------------------------------------
@@ -644,14 +644,15 @@ _fmt_url_only() {
   printf '%s\n' "$1"
 }
 
-# The project's definition (FORMAT.md 2.6), [lint: project]: chorus.yml unreadable or wrong (the
-# project is skipped); each id it names that resolves to no repo here, an error naming it (a
+# The store's definition (FORMAT.md 2.6), [lint: project]: its settings unreadable or wrong (the
+# store is skipped); each id it governs that resolves to no repo here, an error naming it (a
 # source's alias anfs does not know, a wsm repository wsm does not, a path); one not cloned here, a
-# warning. A chorus.yml in a source anfs does not list: a warning (no project is found from it)
+# warning. A store with no id (.anfs/id), the old project keys it is still read from, and a
+# project of chorus 0.25 (a chorus.yml with name: that no space calls a store): warnings saying
+# what to move. A chorus.yml in a repo anfs does not list: a warning (nothing is found from it)
 _fmt_lint_project() {
-  local i pi="" u sev id why ln
+  local i pi="" u sev id why ln d f=chorus.yml
   local -a us
-  [[ -f "$FMT_SRC/chorus.yml" ]] || return 0
   for i in "${!P_NAME[@]}"; do
     if [[ "${P_SCANON[$i]}" == "$FMT_SRC" ]] ||
        { _common_of "$FMT_SRC" && [[ -n "${P_SCOMMON[$i]}" && "$REPLY" == "${P_SCOMMON[$i]}" ]]; }; then
@@ -659,20 +660,43 @@ _fmt_lint_project() {
     fi
   done
   if [[ -z "$pi" ]]; then
-    _lint chorus.yml 0 project warning "this repo is not one anfs knows here (anfs src ls, wsm repo list): no project is found from it"
+    [[ -f "$FMT_SRC/chorus.yml" ]] || return 0
+    _lint chorus.yml 0 project warning "this repo is not one anfs knows here (anfs src ls, wsm repo list): no docs store is found from it"
     return 0
   fi
-  [[ "${P_STATUS[$pi]}" == ok ]] || _lint chorus.yml 0 project error "${P_STATUS[$pi]}: the project is skipped"
+  # where an old key is, its line
+  _fmt_lint_key_line() { ln=$(grep -n -m1 -E "^$1:" "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0; }
+  if [[ "${P_DEP[$pi]}" == project ]]; then
+    _fmt_lint_key_line name
+    _lint chorus.yml "$ln" project warning "a project (name: in chorus.yml) is deprecated: make this repo its space's docs store (role: docs in the space's space.yml), the guard and what it governs beyond the space's tree its policy: (guard:, governs:), and keep prefix: here (chorus help stores)"
+  else
+    for d in ${P_DEP[$pi]}; do
+      case "$d" in
+        name)  _fmt_lint_key_line name
+               _lint chorus.yml "$ln" project warning "name: is deprecated: a store is named by its prefix: (and its space); remove it" ;;
+        level) _fmt_lint_key_line level
+               _lint chorus.yml "$ln" project warning "level: is deprecated: the guard is the space's policy.guard (space.yml); move it there" ;;
+        repos) _fmt_lint_key_line repos
+               _lint chorus.yml "$ln" project warning "repos: is deprecated: a store governs its space's tree; name the rest in the space's policy.governs (space.yml), then remove it" ;;
+        repos-ignored) _fmt_lint_key_line repos
+               _lint chorus.yml "$ln" project warning "repos: is not read: the space's policy.governs is; remove it" ;;
+      esac
+    done
+    [[ -n "${P_STORE[$pi]}" ]] ||
+      _lint .anfs/id 0 project warning "the store has no id: wsm repo id --new ${P_SID[$pi]}, then commit .anfs/id (its index is named by it)"
+  fi
+  [[ "${P_STATUS[$pi]}" == ok ]] || _lint chorus.yml 0 project error "${P_STATUS[$pi]}: the store is skipped"
   [[ -n "${P_UNRES[$pi]}" ]] || return 0
+  [[ -f "$FMT_SRC/chorus.yml" ]] || f="${P_FILE[$pi]}"
   IFS="$RS" read -ra us <<< "${P_UNRES[$pi]}"
   for u in "${us[@]}"; do
     sev="${u%% *}" u="${u#* }" id="${u%% *}" why="${u#* }"
     ln=0
     if [[ "$id" != - ]]; then
       ln=$(grep -n -m1 -F -- "$id" "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0
-      _lint chorus.yml "$ln" project "$sev" "$id: $why"
+      _lint "$f" "$ln" project "$sev" "$id: $why"
     else
-      _lint chorus.yml 0 project "$sev" "$why"
+      _lint "$f" 0 project "$sev" "$why"
     fi
   done
 }
@@ -917,7 +941,7 @@ _fmt_lint_config() {
     for e in $CFG_PLANNED; do
       [[ -z "${PJ_KNOWN[$e]:-}" ]] && continue
       n=$(grep -n -m1 -F -- "$e" "$FMT_SRC/chorus.yml" 2>/dev/null) && n="${n%%:*}" || n=0
-      _lint chorus.yml "$n" project warning "planned: $e is a repo anfs knows now: move it to repos (or report.repos)"
+      _lint chorus.yml "$n" project warning "planned: $e is a repo anfs knows now: move it to its space (or its policy.governs, or report.repos)"
     done
   fi
   [[ -n "$CFG_ADR_DIR" ]] || return 0

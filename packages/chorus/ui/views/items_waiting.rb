@@ -63,7 +63,7 @@ module Views
             span { item["unit"].to_s }
             if @multi
               span { "·" }
-              span { project.name }
+              span { project.label }
             end
             span(class: "ml-auto tabular-nums", title: "created #{item["created"]}") do
               ChorusUi.age(item["created"]).then { it == "today" ? "today" : "#{it} ago" }

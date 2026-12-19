@@ -22,11 +22,9 @@ setup() { chorus_setup; }
   [[ "$output" == *"never an agent's: refused when CHORUS_AGENT is set (77)"* ]]
   run chorus hooks status --help
   [[ "$output" == *"STATUS is the adapter's state"* ]]
-  run chorus project list --help
-  [[ "$output" == *"A file that cannot be read is a warning"* ]]
-  run chorus project add --help
-  [[ "$output" == *"never a path"* ]]
-  run chorus project show --help
+  run chorus store list --help
+  [[ "$output" == *"is a warning naming it, and is left out"* ]]
+  run chorus store show --help
   [[ "$output" == *"its worktrees are matched"* ]]
   run chorus skip list --help
   [[ "$output" == *"STATUS is live, ended"* ]]

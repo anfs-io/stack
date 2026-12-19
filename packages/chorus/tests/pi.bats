@@ -32,7 +32,7 @@ recording_chorus() {
   local why
   why=$(jf "$output" .call.reason)
   [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo project anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
-  [[ "$why" == *$'\n\n'"chorus: this is project anfs, which chorus manages (level block)."* ]]
+  [[ "$why" == *$'\n\n'"chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" '.notified[0][0]')" = error ]
   run adapter pi "$PI" edit edit "$HOME/repo/README.md" "$HOME"
   [ "$(jf "$output" .call.block)" = true ]
@@ -86,7 +86,7 @@ recording_chorus() {
   [ "$status" -eq 0 ]
   [ "$(jf "$output" .call)" = null ]
   [ "$(jf "$output" '.result.content[0].text')" = done ]
-  [[ "$(jf "$output" '.result.content[1].text')" == "chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is project anfs"* ]]
+  [[ "$(jf "$output" '.result.content[1].text')" == "chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is anfs, the docs store"* ]]
   [ "$(jf "$output" '.notified[0][0]')" = warning ]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
   chorus skip --project anfs "the person's reason" >/dev/null
@@ -108,9 +108,9 @@ recording_chorus() {
   run adapter pi "$PI" edit write "$HOME/repo/f" "$HOME"
   [ "$(jf "$output" .call.block)" = true ]
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "pi --json check -- $HOME/repo/f" ]
-  # no project (its chorus.yml gone; the cache, found again, lists none): an edit runs no chorus
-  rm docs/chorus.yml
-  "$CHORUS" project list >/dev/null
+  # no store (its space's role: docs gone; the cache, found again, lists none): an edit runs no chorus
+  unstore
+  "$CHORUS" store list >/dev/null
   rm -f "$BATS_TEST_TMPDIR/calls"
   run adapter pi "$PI" edit write "$HOME/repo/f" "$HOME"
   [ "$(jf "$output" .call)" = null ] && [ "$(jf "$output" .result)" = null ]
@@ -150,7 +150,7 @@ recording_chorus() {
   run adapter pi "$PI" brief "$HOME/repo"
   [ "$status" -eq 0 ]
   [ "$(jf "$output" .returned)" = null ]
-  [[ "$(jf "$output" .chorus)" == "chorus: this is project anfs, which chorus manages (level block)."* ]]
+  [[ "$(jf "$output" .chorus)" == "chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" .stale)" = x ]
   run adapter pi "$PI" brief "$HOME/docs"
   [[ "$(jf "$output" .chorus)" == *"- Here: its source."* ]]

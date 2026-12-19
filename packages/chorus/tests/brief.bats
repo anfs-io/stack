@@ -9,7 +9,7 @@ setup() { chorus_setup; }
   governed
   run chorus brief repo
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "chorus: this is project anfs, which chorus manages (level block)." ]
+  [ "${lines[0]}" = "chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)." ]
   [[ "$output" == *"- Its work is written down in its source (chorus format): ~/docs. Read the plan"* ]]
   [[ "$output" == *"- Here: ~/repo, branch main (the default branch is main). A change here is blocked (level block): work on a branch."* ]]
   [[ "$output" == *"- It governs these repos, and every worktree of them: ~/repo."* ]]
@@ -30,7 +30,7 @@ setup() { chorus_setup; }
   mkdir -p docs/units
   run chorus brief docs/units
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "chorus: this is project anfs, which chorus manages (level block)." ]
+  [ "${lines[0]}" = "chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)." ]
   [[ "$output" == *"- Here: its source."* ]]
   git -C docs worktree add -q -b job "$HOME/work/job/docs"
   run chorus brief work/job/docs
@@ -38,7 +38,7 @@ setup() { chorus_setup; }
   # a space's directory: ~/space holds the source (docs) directly
   mkdir space
   git init -q -b main space/docs
-  rm docs/chorus.yml
+  jq 'map(select(.repository != "anfs/docs"))' "$STUB/wsm.json" > "$STUB/w" && mv "$STUB/w" "$STUB/wsm.json"
   project anfs "source: {path: ~/space/docs}\nrepos: [~/repo]\n"
   run chorus brief space
   [[ "$output" == *"- Here: the directory that holds its source or a repo it governs."* ]]

@@ -19,7 +19,7 @@ One docs repo is the project's source (like anfs's `anfs-dev/docs`), holding eve
 
 ```
 <docs>/
-  chorus.yml                  the project: name, prefix, repos, planned, priorities, docs (2.6)
+  chorus.yml                  the store's settings: prefix, planned, priorities, docs (2.6)
   README.md                   "chorus-format: 2.1" on a line of its own
   units/<engine>.md           a unit per engine (or gem, or app): objective, areas, boundary, decisions
   units/<engine>.features.md  its feature catalog: the FEATURES.md, moved (2.7)
@@ -39,7 +39,7 @@ reviewed work.
 
 | Today | Format 2 |
 |---|---|
-| a project (a space of several repos) | one project, `chorus.yml` in the docs repo; one `prefix` (`cnfs`), engines as units |
+| a project (a space of several repos) | one docs store, the space's `role: docs`; one `prefix` (`cnfs`) in its `chorus.yml`, engines as units |
 | an engine, a gem, an app | a unit, `units/<engine>.md`; its repo in `repos:` (a gem of a monorepo: the monorepo) |
 | a repo that does not exist yet ("a future mail engine") | `planned: [mail]` in chorus.yml |
 | P1-P3 and their definitions | the row's `P`; the definitions in chorus.yml's `priorities:` (`1: a small team misses it in week one`) |
@@ -67,10 +67,12 @@ reviewed work.
 
 Each step is a commit in the docs repo (`git commit --only -- <paths>`); `chorus lint` after each.
 
-1. **The project.** `chorus project add <name> --source <docs repo id> --repo <code repo id>...`
-   writes `chorus.yml`; add `prefix`, `planned`, `priorities` (each P's meaning, from the
-   FEATURES.md definitions: write it once here, not per file) and `adr` by hand. Add
-   `chorus-format: 2` to the README. `chorus project show <name>` says what it found.
+1. **The store.** In the space's `space.yml` (its source), the docs repo gets `role: docs`, and
+   `policy: {governs: [...]}` names any code repo outside the space's tree (FORMAT.md 2.6);
+   `wsm repo id --new <docs repo id>`, then commit `.anfs/id`. In the docs repo, `chorus.yml`:
+   `prefix`, `planned`, `priorities` (each P's meaning, from the FEATURES.md definitions: write
+   it once here, not per file) and `adr`. Add `chorus-format: 2` to the README. `chorus store
+   show <prefix>` says what it found.
 2. **The units.** One per engine: `units/<engine>.md` with `type: unit`, `id`, `objective` (one
    sentence), `state` (`active` for one being built, `idea` for one surveyed only), and `tags`: an
    `area/<x>` for each area heading of its FEATURES.md. Its body: the boundary, the decisions

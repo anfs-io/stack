@@ -136,7 +136,7 @@ _rp_project() {
   local name="${1:-}" i n=0 only=""
   _projects_load
   if [[ -n "$name" ]]; then
-    _project_index "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus project list" "$name: no such project"
+    _project_index "$name" || anfs_fail_next "$EX_NOTFOUND" "chorus store list" "$name: no such store"
     RP_I="$REPLY"
   elif _project_here; then
     RP_I="$REPLY"
@@ -146,8 +146,8 @@ _rp_project() {
       n=$(( n + 1 )) only="$i"
     done
     [[ $n -eq 1 ]] || {
-      [[ $n -eq 0 ]] && anfs_fail_next 69 "chorus project list" "chorus finds no project here (a repo's chorus.yml): a report is of a project"
-      cli_usage_err "which project? --project NAME (chorus project list)"
+      [[ $n -eq 0 ]] && anfs_fail_next 69 "chorus store list" "chorus finds no docs store here (a space's repository of role docs): a report is of a store"
+      cli_usage_err "which store? --project NAME (chorus store list)"
     }
     RP_I="$only"
   fi

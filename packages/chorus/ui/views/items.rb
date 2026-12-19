@@ -92,7 +92,7 @@ module Views
         div(class: "ml-auto flex items-center gap-3 text-sm text-muted-foreground") do
           span(class: "items-readonly", title: "Writes are for the machine running the ui " \
                                                "(or ANFS_UI_REMOTE_ACTIONS=1)") { "Read-only here" } unless @may_act
-          @projects.size > 1 ? project_select : (span(class: "items-project") { @project.name } if @project)
+          @projects.size > 1 ? project_select : (span(class: "items-project") { @project.label } if @project)
         end
       end
 
@@ -100,11 +100,11 @@ module Views
         form(method: "get", action: "/items/project", class: "items-project") do
           input(type: "hidden", name: "back", value: @here) if @here
           label(class: "flex items-center gap-2") do
-            span(class: "sr-only") { "Project" }
+            span(class: "sr-only") { "Space" }
             render RubyUI::NativeSelect.new(name: "repo", class: "h-8 bg-background pointer-coarse:h-11",
                                             data: { action: "change->items--items#project" }) do
               @projects.each do |project|
-                option(value: project.repo, selected: project == @project) { "#{project.name} (#{project.repo})" }
+                option(value: project.repo, selected: project == @project) { "#{project.label} (#{project.repo})" }
               end
             end
           end
@@ -117,9 +117,9 @@ module Views
         return failure(@failed) if @failed
 
         p(class: "muted") do
-          plain "No chorus project whose source wsm knows. "
-          code { "chorus project list" }
-          plain " lists the projects; "
+          plain "No docs store whose repository wsm knows. "
+          code { "chorus store list" }
+          plain " lists the stores (a space's repository of role docs); "
           code { "wsm repo list" }
           plain " the repositories (the source must be one)."
         end

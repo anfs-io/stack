@@ -53,7 +53,7 @@ setup() { chorus_setup; }
   [ "$(jf "$output" .verdict)" = block ]
   [ "$(jf "$output" .level)" = block ]
   [ "$(jf "$output" .skip)" = null ]
-  [[ "$(jf "$output" .brief)" == "chorus: this is project anfs"* ]]
+  [[ "$(jf "$output" .brief)" == "chorus: this is anfs, the docs store"* ]]
   # a relative path is the current directory's
   cd repo
   run chorus check ./src/../x --json
@@ -147,7 +147,7 @@ setup() { chorus_setup; }
   [ "$status" -eq 1 ]
 }
 
-@test "the cache: built once, read after; found again when a chorus.yml changes or goes" {
+@test "the cache: built once, read after; found again when a space.yml or chorus.yml changes" {
   governed
   chorus check repo/f >/dev/null || true
   [ -f .cache/chorus/projects.tsv ]
@@ -164,9 +164,8 @@ setup() { chorus_setup; }
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\nlevel: warn\n"
   run chorus check repo/f
   [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning:"* ]]
-  # the project removed (its chorus.yml deleted): not governed
-  touch -t 200001010000 .cache/chorus/projects.tsv
-  rm docs/chorus.yml
+  # the store removed (its space's role: docs gone): not governed
+  unstore
   run chorus check repo/f
   [ "$status" -eq 0 ] && [ -z "$output" ]
 }

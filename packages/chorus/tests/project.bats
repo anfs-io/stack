@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
-# chorus project: the projects chorus finds (anfs-daqw), each defined by its docs repo's
-# chorus.yml, among the repositories anfs knows (stub anfs src ls, stub wsm repo list); the cache
-# check and brief read; the level per machine; add and remove, the writers of the file.
+# The projects of chorus 0.10-0.25 (anfs-daqw), read for a while (anfs-49apq: deprecated; a
+# docs store is a space's role: docs now, stores.bats): a repo anfs knows whose chorus.yml has
+# name: and that no space calls its docs; listed by chorus store (SPACE -); the cache check and
+# brief read; the level per machine (CHORUS_LEVEL, every store's).
 # Run: bats packages/chorus/tests/project.bats </dev/null
 
 load helper
@@ -24,16 +25,16 @@ acme() {
 @test "found, not registered: no ~/.config/chorus/projects; a repo anfs knows with chorus.yml is a project's source" {
   acme 'name: acme\nprefix: ac\nlevel: warn\nrepos:\n  - core\n  - acme/runtime\nreport:\n  repos: [stack]\n'
   [ ! -e .config/chorus ]
-  run chorus project list
+  run chorus store list
   [ "$status" -eq 0 ]
-  [ "$output" = "acme"$'\t'"warn"$'\t'"~/spaces/acme/docs"$'\t'"~/core ~/spaces/acme/runtime" ]
-  run chorus project ls --json
+  [ "$output" = "acme"$'\t'"-"$'\t'"warn"$'\t'"~/spaces/acme/docs"$'\t'"~/core ~/spaces/acme/runtime" ]
+  run chorus store ls --json
   [ "$(jf "$output" '.[0].source_id')" = acme/docs ]
   [ "$(jf "$output" '.[0].prefix')" = ac ]
   [ "$(jf "$output" '.[0].file')" = "$HOME/spaces/acme/docs/chorus.yml" ]
   [ "$(jf "$output" '.[0].ids | join(",")')" = "core,acme/runtime" ]
   [ "$(jf "$output" '.[0].repos | join(",")')" = "$HOME/core,$HOME/spaces/acme/runtime" ]
-  run chorus project show acme
+  run chorus store show acme
   [ "$status" -eq 0 ]
   [ "$output" = "Name: acme
 File: ~/spaces/acme/docs/chorus.yml
@@ -49,8 +50,9 @@ Repos:
 
 Reported:
   - stack  (~/stack)" ]
-  run chorus project show --repo acme/docs --json
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "project,file,level,level_from,prefix,source,repos,report_repos,unresolved,planned,priorities,adr" ]
+  run chorus store show --repo acme/docs --json
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,file,level,level_from,prefix,project,source,repos,report_repos,unresolved,deprecated,planned,priorities,adr" ]
+  [ "$(jf "$output" .project)" = true ]
   [ "$(jf "$output" '.repos[0] | [.id, .path, .common] | join(",")')" = "core,$HOME/core,$HOME/core/.git" ]
   [ "$(jf "$output" '.source.id')" = acme/docs ]
   [ "$(jf "$output" '.level_from')" = file ]
@@ -85,7 +87,7 @@ Reported:
   [ "$(jf "$output" '[.sources[].repo] | sort | join(",")')" = "core,docs,runtime,stack" ]
   [ "$(jf "$output" '.sources[] | select(.repo == "stack") | .governed')" = false ]
   run chorus lint
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ] && [[ "$output" == *"chorus.yml"$'\t'"1"$'\t'"project"$'\t'"warning"$'\t'"a project (name: in chorus.yml) is deprecated"* ]]
 }
 
 @test "an id that names no repo: a lint error naming it, a warning elsewhere; one not cloned here a lint warning; the rest governed" {
@@ -97,13 +99,13 @@ Reported:
   [[ "$output" == *$'\t'"project"$'\t'"warning"$'\t'"acme/events: not cloned here (wsm repo install acme/events)"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"~/stack: a path, not an id"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"gone: report.repos: no such source (anfs src ls)"* ]]
-  run chorus project list
+  run chorus store list
   [ "$status" -eq 0 ]
   [[ "$output" == *"project acme: nope: no such source (anfs src ls) (chorus lint)"* ]]
   [[ "$output" == *"project acme: acme/nope: no such wsm repository"* ]]
   [[ "$output" != *"acme/events"* ]]
-  [[ "$output" == *"acme"$'\t'"block"$'\t'"~/spaces/acme/docs"$'\t'"~/core" ]]
-  run --separate-stderr chorus project show acme --json
+  [[ "$output" == *"acme"$'\t'"-"$'\t'"block"$'\t'"~/spaces/acme/docs"$'\t'"~/core" ]]
+  run --separate-stderr chorus store show acme --json
   [ "$(jf "$output" '[.unresolved[] | .id + "=" + .severity] | join(",")')" = "nope=error,acme/nope=error,acme/events=warning,~/stack=error,gone=error" ]
   # check says nothing of it; the brief names them
   run chorus check core/f
@@ -125,22 +127,22 @@ Reported:
     n=$(( n + 1 ))
     mkdir -p "bad$n" && printf '%b' "$y" > "bad$n/chorus.yml" && src "bad$n" "bad$n"
   done
-  run chorus project list
+  run chorus store list
   [ "$status" -eq 0 ]
   [[ "$output" == *"~/bad1/chorus.yml: not YAML; the project is skipped"* ]]
-  [[ "$output" == *"~/bad2/chorus.yml: not a map (name:, repos:, level:)"* ]]
-  [[ "$output" == *"~/bad3/chorus.yml: name: missing"* ]]
+  [[ "$output" == *"~/bad2/chorus.yml: not a map (prefix:, report:, ...)"* ]]
+  [[ "$output" != *"~/bad3/chorus.yml"* ]] # no name: no project (a store is a space's role: docs)
   [[ "$output" == *"~/bad4/chorus.yml: level: strict is not block, warn or off"* ]]
   [[ "$output" == *"~/bad5/chorus.yml: prefix: not an id prefix"* ]]
   [[ "$output" == *"~/bad6/chorus.yml: repos: an item is not an id"* ]]
   [[ "$output" == *"~/bad9/chorus.yml: the name dup is ~/bad7/chorus.yml's too"* ]]
   [[ "$output" == *"~/bad8/chorus.yml: name: not a plain name"* ]]
-  [[ "$output" == *"acme"$'\t'"block"* ]]
+  [[ "$output" == *"acme"$'\t'"-"$'\t'"block"* ]]
   # never a block of everything: check still answers for the good project
   run chorus check core/f
   [ "$status" -eq 1 ]
   run chorus lint bad4
-  [ "$status" -eq 1 ] && [[ "$output" == *"chorus.yml"$'\t'"0"$'\t'"project"$'\t'"error"$'\t'"level: strict is not block, warn or off: the project is skipped"* ]]
+  [ "$status" -eq 1 ] && [[ "$output" == *"chorus.yml"$'\t'"0"$'\t'"project"$'\t'"error"$'\t'"level: strict is not block, warn or off: the store is skipped"* ]]
   # a chorus.yml in a repo anfs does not list: lint warns, no project is found from it
   mkdir loose && printf 'name: loose\n' > loose/chorus.yml
   run chorus lint loose
@@ -155,10 +157,10 @@ Reported:
   grep -q "CHORUS_LEVEL=acme=warn" .config/chorus/chorus.local.env
   run chorus check core/f --json
   [ "$(jf "$output" .verdict)" = warn ] && [ "$(jf "$output" .level)" = warn ]
-  run chorus project show acme --json
+  run chorus store show acme --json
   [ "$(jf "$output" .level)" = warn ] && [ "$(jf "$output" .level_from)" = CHORUS_LEVEL ]
-  run chorus project show acme
-  [[ "$output" == *"Level: warn (this machine's CHORUS_LEVEL; the file's: block)"* ]]
+  run chorus store show acme
+  [[ "$output" == *"Level: warn (this machine's CHORUS_LEVEL; the store's: block)"* ]]
   # another project's word does not apply; a bare level is every project's; one's wins over it
   CHORUS_LEVEL="other=warn" run chorus check core/f --json
   [ "$(jf "$output" .verdict)" = block ]
@@ -168,58 +170,15 @@ Reported:
   [ "$status" -eq 0 ] && [ "$(jf "$output" .verdict)" = allowed ] && [[ "$(jf "$output" .reason)" == *"guard is off here (level off)"* ]]
   CHORUS_LEVEL=off run chorus brief core
   [[ "$output" == *"(level off)"* && "$output" == *"is not checked here (level off)"* ]]
-  CHORUS_LEVEL=strict run chorus project list
+  CHORUS_LEVEL=strict run chorus store list
   [[ "$output" == *"CHORUS_LEVEL: strict is not <level> or <project>=<level>"* ]]
-}
-
-@test "add writes chorus.yml in its source, repos by id; refuses an unknown id, a bad name or level; exists is 73; remove deletes it" {
-  repo core && src core core
-  repo spaces/acme/docs && wsm_repo acme/docs spaces/acme/docs
-  wsm_repo acme/later -
-  run chorus project add acme --source acme/docs --repo core --repo acme/later --level warn --prefix ac
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"acme/later: not cloned here (wsm repo install acme/later): written anyway"* ]]
-  [[ "$output" == *"chorus: project acme written (~/spaces/acme/docs/chorus.yml); commit it in that repo"* ]]
-  run cat spaces/acme/docs/chorus.yml
-  [[ "$output" == *$'name: acme\nprefix: ac\nlevel: warn\nrepos:\n  - core\n  - acme/later'* ]]
-  [ ! -e .config/chorus/projects ]
-  run chorus project show acme --json
-  [ "$(jf "$output" .level)" = warn ]
-  # the source by its directory (the current one by default)
-  repo spaces/acme/other && wsm_repo acme/other spaces/acme/other
-  cd spaces/acme/other
-  run chorus project add other --repo core
-  [ "$status" -eq 0 ] && [ -f chorus.yml ]
-  cd "$HOME"
-  run chorus project add x --source acme/docs
-  [ "$status" -eq 73 ] && [[ "$output" == *"the repo defines a project already"* ]]
-  run chorus project add y --source acme/nope
-  [ "$status" -eq 1 ] && [[ "$output" == *"acme/nope: no such wsm repository"* ]]
-  run chorus project add y --source core --repo nope
-  [ "$status" -eq 1 ] && [[ "$output" == *"--repo nope: no such source (anfs src ls)"* ]]
-  [ ! -e core/chorus.yml ]
-  run chorus project add ../x --source core
-  [ "$status" -eq 64 ]
-  run chorus project add y --source core --level strict
-  [ "$status" -eq 64 ] && [[ "$output" == *"--level: block, warn or off"* ]]
-  mkdir plain
-  run chorus project add y --source plain
-  [ "$status" -eq 1 ] && [[ "$output" == *"not a repository anfs knows here"* ]]
-  # remove: asks; deletes the file only
-  run chorus project remove acme
-  [ "$status" -eq 77 ] && [ -f spaces/acme/docs/chorus.yml ]
-  run chorus project rm acme -y
-  [ "$status" -eq 0 ] && [[ "$output" == *"project acme removed"* ]]
-  [ ! -e spaces/acme/docs/chorus.yml ] && [ -d spaces/acme/docs/.git ]
-  run chorus project show acme
-  [ "$status" -eq 1 ]
 }
 
 @test "no projects: the lists are empty, check and brief say nothing" {
   repo repo
-  run chorus project list
+  run chorus store list
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  run chorus project list --json
+  run chorus store list --json
   [ "$output" = "[]" ]
   run chorus check repo/x
   [ "$status" -eq 0 ] && [ -z "$output" ]
@@ -228,14 +187,14 @@ Reported:
   # and no wsm, no anfs at all
   rm "$BATS_TEST_TMPDIR/bin/wsm" "$BATS_TEST_TMPDIR/bin/anfs"
   rm -rf .cache
-  run chorus project list
+  run chorus store list
   [ "$status" -eq 0 ] && [ -z "$output" ]
 }
 
 @test "completion offers the projects' names" {
   governed
   repo other
-  project other "source: {path: ~/other}\n"
-  run chorus __complete project show ""
+  project_v1 other "source: {path: ~/other}\n"
+  run chorus __complete store show ""
   [[ "$output" == *anfs* && "$output" == *other* ]]
 }

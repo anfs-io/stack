@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034,SC2153,SC2190 # the globals are format.sh's and chorus's (I_*, U_*, R_*, DOC_*, P_*)
 # chorus's index of a source (anfs-adru2): one SQLite database per source, in chorus's cache
-# ($XDG_CACHE_HOME/chorus/<source>.sqlite3), never in the repo. Git stays the single truth: the
+# ($XDG_CACHE_HOME/chorus/<store id>.sqlite3), never in the repo. Git stays the single truth: the
 # index holds only what can be read again from git (and the event log's files), so deleting it
 # loses nothing (chorus index --rebuild, or any read, builds it again). Sourced by chorus after
 # format.sh, for chorus index and the readers that use it (chorus list). The display still reads
@@ -54,15 +54,22 @@ IDX_MONTH_RE='^[0-9]{4}-[0-9]{2}(\.bus)?\.jsonl$'
 # --- Where, and whether -----------------------------------------------------------------------
 
 # 0 when FMT_SRC can be indexed: CHORUS_INDEX is not off, sqlite3 is here, the source is the top
-# of a git work tree. IDX_DB: its database: <project>.sqlite3 for a project's own source, else
-# <directory>-<hash of its path>.sqlite3 (a worktree of it, a source no project has)
+# of a git work tree. IDX_DB: its database: <store id>.sqlite3 for a docs store's own clone (its
+# repository's id, .anfs/id: anfs-49apq), <label>.sqlite3 for one with no id yet (a project of
+# chorus 0.25, as it was named then), else <directory>-<hash of its path>.sqlite3 (a worktree of
+# it, a source no store has)
 _idx_usable() {
   local name top
   IDX_DB=""
   [[ "${CHORUS_INDEX:-}" != off ]] || return 1
   command -v sqlite3 >/dev/null 2>&1 || return 1
   if [[ -n "${FMT_PI:-}" && "$FMT_SRC" == "${P_SCANON[$FMT_PI]}" ]]; then
-    name="${P_NAME[$FMT_PI]}"
+    name="${P_STORE[$FMT_PI]:-${P_NAME[$FMT_PI]}}"
+    # the index of the name it had (the label) is the old one: rebuilt under the id, the old file gone
+    if [[ -n "${P_STORE[$FMT_PI]:-}" && -f "$CHORUS_CACHE_HOME/${P_NAME[$FMT_PI]}.sqlite3" &&
+          ! -f "$CHORUS_CACHE_HOME/$name.sqlite3" ]]; then
+      rm -f -- "$CHORUS_CACHE_HOME/${P_NAME[$FMT_PI]}.sqlite3" "$CHORUS_CACHE_HOME/${P_NAME[$FMT_PI]}.sqlite3-journal" 2>/dev/null || true
+    fi
   else
     name="${FMT_SRC##*/}-$(printf '%s' "$FMT_SRC" | git hash-object --stdin)"
     name="${name:0:$(( ${#FMT_SRC##*/} + 9 ))}"

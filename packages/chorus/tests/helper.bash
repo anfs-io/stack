@@ -104,8 +104,11 @@ esac
 STUBEOF
   cat > "$BATS_TEST_TMPDIR/bin/wsm" <<STUBEOF
 #!/usr/bin/env bash
-[[ "\$1 \${2:-}" == "repo list" ]] || exit 64
-cat "$STUB/wsm.json"
+case "\$1 \${2:-}" in
+  "repo list") cat "$STUB/wsm.json" ;;
+  "role list") [[ -f "$STUB/roles.json" ]] || exit 64; cat "$STUB/roles.json" ;;
+  *) exit 64 ;;
+esac
 STUBEOF
   chmod +x "$BATS_TEST_TMPDIR/bin/anfs" "$BATS_TEST_TMPDIR/bin/wsm"
   export STUB
@@ -120,13 +123,23 @@ src() {
   rm -f "$HOME/.cache/chorus/projects.tsv"
 }
 
-# A wsm repository: <id> (<space>/<path>) <dir, ~-relative or absolute; - not cloned>
+# A wsm repository: <id> (<space>/<path>) <dir, ~-relative or absolute; - not cloned> [role]
+# [space] (default: the id's first segment)
 wsm_repo() {
-  local d="$2" id="$1"
+  local d="$2" id="$1" role="${3:-code}" space="${4:-${1%%/*}}"
   [[ "$d" == - || "$d" == /* ]] || d="$HOME/${d#\~/}"
-  jq --arg r "$id" --arg d "$d" '. + [{repository: $r, status: (if $d == "-" then "not installed" else "clean" end),
-      space: ($r | split("/")[0]), path: ($r | split("/")[1:] | join("/")), dir: (if $d == "-" then null else $d end)}]' \
+  jq --arg r "$id" --arg d "$d" --arg role "$role" --arg sp "$space" '. + [{repository: $r, status: (if $d == "-" then "not installed" else "clean" end),
+      space: $sp, path: ($r | ltrimstr($sp + "/")), dir: (if $d == "-" then null else $d end), role: $role}]' \
     "$STUB/wsm.json" > "$STUB/wsm.tmp" && mv "$STUB/wsm.tmp" "$STUB/wsm.json"
+  rm -f "$HOME/.cache/chorus/projects.tsv"
+}
+
+# What wsm role ls --role=docs says: <space> <the repository its docs resolve to> [from]; the stub
+# answers role list only once one is given (a wsm before 0.20.0 has none)
+wsm_role() {
+  [[ -f "$STUB/roles.json" ]] || printf '[]\n' > "$STUB/roles.json"
+  jq --arg s "$1" --arg r "$2" --arg f "${3:-own}" '. + [{space: $s, role: "docs", repository: $r, from: $f, dir: ""}]' \
+    "$STUB/roles.json" > "$STUB/roles.tmp" && mv "$STUB/roles.tmp" "$STUB/roles.json"
   rm -f "$HOME/.cache/chorus/projects.tsv"
 }
 
@@ -143,10 +156,55 @@ repo_id() {
   printf '%s\n' "$id"
 }
 
-# A project, as chorus 0.10's file said it: <name> <yaml, \n-escaped: source.path, repos (paths),
-# level, prefix, report.repos>. Written as its source's chorus.yml (FORMAT.md 2.6), each path the
-# id of a repo the stubs know (made a source when none), so the tests say what they did
+# A docs store, as chorus 0.10's project file said it: <name> <yaml, \n-escaped: source.path,
+# repos (paths), level, prefix, report.repos>. Written as chorus 0.26 has it (FORMAT.md 2.6): the
+# source a wsm repository of role docs (the one at that directory, else <name>/<its directory's
+# name>, in the space <name> whose directory is the one above it), the space's space.yml its
+# policy (guard: the level; governs: the repos, each path the id of a repo the stubs know, made a
+# source when none), the store's chorus.yml its prefix (default the name, its label) and
+# report.repos. So the tests say what they did. project_v1 writes the old file instead
 project() {
+  local name="$1" y sp p tag out sid space path spdir pol
+  y=$(printf '%b' "$2")
+  sp=$(yq -r '.source.path // ""' <<< "$y")
+  sp="${sp/#\~/$HOME}"
+  mkdir -p "$sp"
+  sid=$(jq -r --arg d "$sp" 'map(select(.dir == $d)) | .[0].repository // empty' "$STUB/wsm.json")
+  if [[ -n "$sid" ]]; then
+    jq --arg r "$sid" 'map(if .repository == $r then .role = "docs" else . end)' "$STUB/wsm.json" > "$STUB/wsm.tmp" &&
+      mv "$STUB/wsm.tmp" "$STUB/wsm.json"
+  else
+    sid="$name/${sp##*/}"
+    wsm_repo "$sid" "$sp" docs "$name"
+  fi
+  space=$(jq -r --arg r "$sid" 'map(select(.repository == $r)) | .[0].space' "$STUB/wsm.json")
+  path=$(jq -r --arg r "$sid" 'map(select(.repository == $r)) | .[0].path' "$STUB/wsm.json")
+  spdir="${sp%/"$path"}"
+  out="prefix: $(yq -r ".prefix // \"$name\"" <<< "$y")"$'\n'
+  if [[ "$(yq -r '.report | tag' <<< "$y")" != '!!null' ]]; then
+    out+="report:"$'\n'"$(_ids_yaml repos "$(yq -o=json -I=0 '.report.repos' <<< "$y")" "  ")"$'\n'
+  fi
+  printf '%s' "$out" > "$sp/chorus.yml"
+  # its id (.anfs/id, read from its default branch): committed where the store is a git clone
+  if [[ ! -f "$sp/.anfs/id" ]]; then
+    mkdir -p "$sp/.anfs" && printf '%s\n' "$(printf '%s' "$name" | shasum | tr '0189' 'abcd' | cut -c1-10)" > "$sp/.anfs/id"
+    if git -C "$sp" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+      git -C "$sp" add .anfs/id && git -C "$sp" commit -q -m "store id" -- .anfs/id
+    fi
+  fi
+  pol="policy:"$'\n'
+  tag=$(yq -r '.level | tag' <<< "$y")
+  [[ "$tag" == '!!null' ]] || pol+="  guard: $(yq -r '.level' <<< "$y")"$'\n'
+  p=$(_ids_yaml governs "$(yq -o=json -I=0 '.repos' <<< "$y")" "  ")
+  [[ -z "$p" ]] || pol+="$p"$'\n'
+  [[ "$pol" != "policy:"$'\n' ]] || pol="policy: {}"$'\n'
+  printf 'repositories: []\n%s' "$pol" > "$spdir/space.yml"
+  rm -f "$HOME/.cache/chorus/projects.tsv"
+}
+
+# A project as chorus 0.10-0.25's chorus.yml said it (name, prefix, level, repos, report.repos:
+# deprecated, read for a while), at its source, a repo the stubs know (made a source when none)
+project_v1() {
   local name="$1" y sp p tag out
   y=$(printf '%b' "$2")
   sp=$(yq -r '.source.path // ""' <<< "$y")
@@ -183,6 +241,16 @@ _ids_yaml() {
       if [[ "$p" == "~"* || "$p" == /* ]]; then p="${p/#\~/$HOME}"; p=$(repo_id "$p"); fi
       printf '%s%s: %s\n' "$ind" "$key" "$p" ;;
   esac
+}
+
+# A docs store taken away: its space's repository is no longer role: docs (an edit of its
+# space.yml, which the cache watches: written again, the cache older)
+unstore() {
+  local d
+  jq 'map(if .role == "docs" then .role = "code" else . end)' "$STUB/wsm.json" > "$STUB/wsm.tmp" &&
+    mv "$STUB/wsm.tmp" "$STUB/wsm.json"
+  for d in $(jq -r '.[] | .dir // empty' "$STUB/wsm.json"); do [[ ! -f "${d%/*}/space.yml" ]] || touch "${d%/*}/space.yml"; done
+  [[ ! -f "$HOME/.cache/chorus/projects.tsv" ]] || touch -t 200001010000 "$HOME/.cache/chorus/projects.tsv"
 }
 
 # The usual fixture: ~/repo governed by project anfs (level <level>, default block), its source

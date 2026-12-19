@@ -47,7 +47,7 @@ oc() { adapter opencode "$OC" "$@"; }
   local why
   why=$(jf "$output" .blocked)
   [[ "$why" == "chorus: this change is blocked: $HOME/repo/src/a.sh is on the default branch (main) of a repo project anfs governs: work on a branch (or a job's worktree). Do not ask for a skip: tell the person, who decides."* ]]
-  [[ "$why" == *$'\n\n'"chorus: this is project anfs, which chorus manages (level block)."* ]]
+  [[ "$why" == *$'\n\n'"chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" .after)" = null ]
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/new.md\",\"content\":\"x\"}"
   [[ "$(jf "$output" .blocked)" == "chorus: this change is blocked: $HOME/repo/new.md"* ]]
@@ -102,7 +102,7 @@ oc() { adapter opencode "$OC" "$@"; }
   governed warn
   run oc "$HOME" edit edit "{\"path\":\"$HOME/repo/f\"}"
   [ "$(jf "$output" .blocked)" = null ]
-  [[ "$(jf "$output" .after)" == "done"$'\n\n'"chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is project anfs"* ]]
+  [[ "$(jf "$output" .after)" == "done"$'\n\n'"chorus: warning: $HOME/repo/f is on the default branch (main)"*"say so to the person."*"chorus: this is anfs, the docs store"* ]]
   project anfs "source: {path: ~/docs}\nrepos: [~/repo]\n"
   chorus skip --project anfs "the person's reason" >/dev/null
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
@@ -123,9 +123,9 @@ oc() { adapter opencode "$OC" "$@"; }
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [[ "$(jf "$output" .blocked)" == "chorus: this change is blocked"* ]]
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode --json check -- $HOME/repo/f" ]
-  # no project (its chorus.yml gone; the cache, found again, lists none): an edit runs no chorus
-  rm docs/chorus.yml
-  "$CHORUS" project list >/dev/null
+  # no store (its space's role: docs gone; the cache, found again, lists none): an edit runs no chorus
+  unstore
+  "$CHORUS" store list >/dev/null
   rm -f "$BATS_TEST_TMPDIR/calls"
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [ "$(jf "$output" .blocked)" = null ] && [ "$(jf "$output" .after)" = done ]
@@ -163,7 +163,7 @@ oc() { adapter opencode "$OC" "$@"; }
   run oc "$HOME/repo" brief s1
   [ "$status" -eq 0 ]
   [ "$(jf "$output" '.first[0]')" = base ]
-  [[ "$(jf "$output" '.first[1]')" == "chorus: this is project anfs, which chorus manages (level block)."* ]]
+  [[ "$(jf "$output" '.first[1]')" == "chorus: this is anfs, the docs store of space anfs, which chorus manages (level block)."* ]]
   [ "$(jf "$output" '.second')" = "$(jf "$output" '.first')" ]
   # no session: nothing
   [ "$(jf "$output" '.nosession | join("|")')" = base ]
@@ -176,7 +176,7 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$(jf "$output" '.first | join("|")')" = base ] && [ "$(jf "$output" '.second | join("|")')" = base ]
   # the session's own directory, not where the plugin was loaded
   run oc "$HOME/elsewhere" brief s4 "$HOME/repo"
-  [[ "$(jf "$output" '.first[1]')" == "chorus: this is project anfs"* ]]
+  [[ "$(jf "$output" '.first[1]')" == "chorus: this is anfs, the docs store"* ]]
 }
 
 @test "shell create.before: CHORUS_AGENT=opencode in every shell, so an agent's skip is refused" {

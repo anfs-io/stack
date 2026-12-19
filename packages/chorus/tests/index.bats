@@ -11,7 +11,9 @@ load helper
 item() { file "docs/items/$1.md" "---\ntype: item\n$2---\n\n${3:-}"; }
 commit_docs() { git -C "$HOME/docs" add -A && git -C "$HOME/docs" commit -qm "${1:-docs}"; }
 code_commit() { git -C "$HOME/code" commit -q --allow-empty -m "$(printf '%s\n\nChorus-Item: %s' "$1" "$2")"; }
-DB() { sqlite3 "$HOME/.cache/chorus/acme.sqlite3" "$@"; }
+# The store's index: named by its id (.anfs/id, anfs-49apq)
+IDX() { printf '%s/.cache/chorus/%s.sqlite3' "$HOME" "$(cat "$HOME/docs/.anfs/id")"; }
+DB() { sqlite3 "$(IDX)" "$@"; }
 event() { mkdir -p "$HOME/.local/state/anfs/events/host"; printf '%s' "$2" >> "$HOME/.local/state/anfs/events/host/$1"; }
 
 # Every table as rows, in an order that is the data's (not the rowids'), positions as ranks: what
@@ -59,6 +61,7 @@ setup() {
   item acme-x9z2-two "id: acme-x9z2\ntitle: \"Two: quoted\"\nkind: bug\nstate: draft\nunit: alpha\nafter: [acme-k3q7]\nneeds: person\n" "**Needs the person:** a key.\n"
   file docs/items/acme-k3q7-build-the-one.research.md "---\ntype: research\ndescription: What we found\n---\n\n# Found\n\nText.\n"
   file docs/notes/plan.md "# A note\n\nOn indexes.\n"
+  file docs/.anfs/id "acme2store\n"
   commit_docs init
   project acme "source: {type: chorus, path: ~/docs}\nrepos: [~/code]\nprefix: acme\n"
   code_commit "the first" acme-k3q7
@@ -71,9 +74,9 @@ setup() {
 
 @test "index: chorus list reads it, and prints what it printed from the files" {
   same_as_files
-  [ -f "$HOME/.cache/chorus/acme.sqlite3" ]
+  [ -f "$(IDX)" ]
   run chorus index --path
-  [ "$output" = "$HOME/.cache/chorus/acme.sqlite3" ]
+  [ "$output" = "$(IDX)" ]
   [ "$(DB "SELECT count(*) FROM items")" = 2 ]
   # progress from the code repo: the item's id, and a catalog row's slug (no item: its own)
   [ "$(jf "$(chorus ls --json)" '.[] | select(.id == "acme-k3q7") | "\(.progress) \(.merged) \(.tasks_done)/\(.tasks_total) \(.priority)"')" = "merged 1 1/2 1" ]
@@ -85,9 +88,9 @@ setup() {
   same_as_files
   [ "$(jf "$(chorus ls --json)" '.[] | select(.id == "acme-x9z2") | "\(.progress) \(.unmerged) \(.branches | join(","))"')" = "active 1 code:acme-x9z2-fix" ]
   # CHORUS_INDEX=off: no index is read or made
-  rm -f "$HOME/.cache/chorus/acme.sqlite3"
+  rm -f "$(IDX)"
   CHORUS_INDEX=off chorus ls >/dev/null
-  [ ! -f "$HOME/.cache/chorus/acme.sqlite3" ]
+  [ ! -f "$(IDX)" ]
 }
 
 @test "index: what it holds, each row stamped; FTS5 with snippets" {
@@ -200,7 +203,7 @@ setup() {
   [ "$incremental" = "$rebuilt" ] || { diff <(printf '%s\n' "$incremental") <(printf '%s\n' "$rebuilt") >&2; false; }
   same_as_files
   # and deleting it loses nothing: the next read builds it again
-  rm -f "$HOME/.cache/chorus/acme.sqlite3"
+  rm -f "$(IDX)"
   same_as_files
   [ "$(dump)" = "$rebuilt" ]
 }
@@ -226,7 +229,7 @@ setup() {
   run chorus ls
   [ "$status" -eq 0 ]
   [[ "$output" == *acme-k3q7* ]]
-  [ ! -f "$HOME/.cache/chorus/acme.sqlite3" ]
+  [ ! -f "$(IDX)" ]
   run chorus index
   [ "$status" -eq 1 ]
   [[ "$output" == *"not the top of a git work tree"* ]]

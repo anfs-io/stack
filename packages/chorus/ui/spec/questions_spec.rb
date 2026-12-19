@@ -14,7 +14,7 @@ RSpec.describe "the Items plugin's questions" do
   let(:questions) { fixture("questions-anfs-skck.json") }
   let(:fixtures) do
     {
-      %w[chorus project list] => fixture("project-list.json"),
+      %w[chorus store list] => fixture("store-list.json"),
       %w[wsm repo list] => fixture("wsm-repo-list.json"),
       ["chorus", "list", "--repo", repo] => fixture("list.json"),
       ["chorus", "show", "anfs-skck", "--repo", repo] => fixture("show-anfs-skck.json"),

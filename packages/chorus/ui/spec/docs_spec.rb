@@ -13,7 +13,7 @@ RSpec.describe "the Documents pages" do
   let(:reads) { [] }
   let(:fixtures) do
     {
-      %w[chorus project list] => fixture("project-list.json"),
+      %w[chorus store list] => fixture("store-list.json"),
       %w[wsm repo list] => fixture("wsm-repo-list.json"),
       ["chorus", "list", "--repo", repo] => fixture("list.json"),
       ["chorus", "docs", "--repo", repo] => fixture("docs.json"),
@@ -22,7 +22,7 @@ RSpec.describe "the Documents pages" do
       ["chorus", "show", "anfs-v19zc", "--repo", repo] => fixture("show-anfs-v19zc.json"),
       ["chorus", "show", "toolkit-api", "--repo", repo] => fixture("show-unit-toolkit-api.json"),
       ["chorus", "features", "toolkit-api", "--repo", repo] => [],
-      ["chorus", "project", "show", "--repo", repo] => fixture("project-show.json"),
+      ["chorus", "store", "show", "--repo", repo] => fixture("store-show.json"),
       %w[anfs inbox ls] => []
     }
   end

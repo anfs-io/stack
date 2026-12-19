@@ -224,9 +224,9 @@ setup() {
   [ "${#lines[@]}" -eq 2 ] && [[ "${lines[1]}" == next:* ]]
   run chorus config set CHORUS_UI_URL=https://ui.example.ts.net/
   [ "$status" -eq 0 ]
-  # the source is an anfs source's alias (docs), not a wsm repository id: no ?repo=
-  [ "$(chorus project list --json | jq -r '.[0].source_id')" = docs ]
-  local q=""
+  # a store is a wsm repository (its space's role: docs): ?repo=<its id>
+  [ "$(chorus store list --json | jq -r '.[0].source_id')" = acme/docs ]
+  local q="?repo=acme/docs"
   run chorus show acme-k3q7 --url
   [ "$status" -eq 0 ] && [ "$output" = "https://ui.example.ts.net/items/acme-k3q7$q" ]
   run chorus show alpha --url

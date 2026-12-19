@@ -1,17 +1,15 @@
 # chorus
 
 `chorus`, an agent-first project manager (anfs-io/docs, `units/chorus.md`): as Jira or GitHub
-issues are for people, but it meets the agent where it works. It knows the projects it manages,
-tells an agent which project it is in when its session starts, and stops (or warns) a change to a
+issues are for people, but it meets the agent where it works. It knows the docs stores it manages,
+tells an agent which one it is in when its session starts, and stops (or warns) a change to a
 governed repo's default branch at the agent's first edit, from whatever directory the session
-started in. Code repos do not know chorus: there is no chorus file in a code repo; a project is
-defined in its docs repo (its source), by `chorus.yml`, and chorus finds it.
+started in. Code repos do not know chorus: there is no chorus file in a code repo; a docs store is
+a space's repository with `role: docs` in its `space.yml`, and chorus finds it through wsm.
 
 ```bash
-chorus project list [--json]     # PROJECT LEVEL SOURCE REPOS: the projects found here
-chorus project show <name>|--repo <wsm repo id>   # its file, level, source, repos by id (each clone and its git common directory)
-chorus project add anfs --source anfs-dev/docs --repo core --repo anfs-dev/runtime   # writes the source's chorus.yml
-chorus project remove <name>     # deletes its chorus.yml, nothing else
+chorus store list [--json]       # STORE SPACE LEVEL SOURCE REPOS: the docs stores found here
+chorus store show <name>|--repo <wsm repo id>   # its id, space, level, settings, repos by id (each clone and its git common directory)
 
 chorus check <path> [--json]     # may <path> be changed now: exit 1 for block
 chorus brief [dir]               # what an agent should know on starting in <dir>
@@ -27,53 +25,71 @@ chorus report list | check <file>           # the reports written; a report's ch
 chorus timer install|remove|status          # the daily reports' user timer (launchd, systemd)
 ```
 
-## Projects
+## Docs stores
 
-A project is defined in its docs repo, by `chorus.yml` at its root (FORMAT.md 2.6), versioned
-with the work: every host gets it from `git pull`. Nothing is registered per machine.
+A docs store is a space's repository of role `docs` (FORMAT.md 2.6); what it governs and how hard
+is its space's `policy:`, in the same `space.yml`; its own settings are its `chorus.yml`; its id
+is `.anfs/id`. All versioned with the work: every host gets them from `git pull`. Nothing is
+registered per machine. `chorus project` is gone (chorus 0.26.0): `chorus store`.
 
 ```yaml
-name: anfs
-prefix: anfs                         # its items' ids (default: the name)
-level: block                         # block (the default) | warn | off: the guard's default
-repos: [core, stack, anfs-dev, anfs-dev/runtime]   # what it governs: ids, never paths
-report: {repos: [cnfs, anfs-dev/events]}           # read by its reports, never governed
+# ~/spaces/anfs-dev/space.yml (the space's, in its source)
+repositories:
+  - {url: git@github.com:anfs-io/docs, role: docs}
+  - {url: git@github.com:anfs-io/runtime}               # role: code, the default
+  - {url: git@github.com:anfs-io/events, role: reference}
+policy:
+  guard: block                                          # block (the default) | warn | off
+  governs: [core, stack, anfs-dev]                      # beyond the tree: ids, never paths
 ```
 
-- **Found, not registered.** chorus looks through the repositories anfs knows on this host: the
-  sources (`anfs src ls --json`) and the installed spaces' repositories (`wsm repo list --json`).
-  Each with a `chorus.yml` at its root is a project's source; `--repo <wsm id>` and `--space`
-  address one from anywhere. Two of one name: the second is skipped, naming the first.
-- **Ids, never paths.** A repo is a source's alias (`core`) or a wsm repository id
-  (`anfs-dev/runtime`; one with a `/`), resolved through those two lists, never by guessing a
-  path. An id that names no repo (no such source or wsm repository, or a path) is a `chorus lint`
-  error naming it (rule `project`), and a warning from the other commands (not check's: the brief
-  names them); one known but not cloned on this host is a lint warning, and not governed here
-  until it is. A file that cannot be read (not YAML, not a map, no name, a level that is not
-  block, warn or off, a bad prefix) is a warning naming it, and that project is skipped; it never
-  blocks anything.
+```yaml
+# the store's chorus.yml
+prefix: anfs                                            # its items' ids, and its name
+report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, never governed
+```
+
+- **Found through wsm.** chorus asks wsm for the installed spaces' repositories (`wsm repo list
+  --json`, each with its `role`) and where each space's docs are (`wsm role list --json
+  --role=docs`: the nearest up the tree), and anfs for the sources (`anfs src ls --json`). Each
+  cloned repository of role docs is a store; `--repo <wsm id>` and `--space` address one from
+  anywhere. A store is named by its prefix (its label in briefs, skips, `CHORUS_LEVEL` and
+  `--project`); `store list` says its space beside it.
+- **What it governs.** The code repositories (role `code`, the default) of every space whose docs
+  resolve to it: its own space's and its child spaces' that have no docs of their own. Then what
+  its space's `policy.governs` names: ids, never paths, a source's alias (`core`) or a wsm
+  repository id (`anfs-dev/runtime`; one with a `/`), resolved through those two lists. A
+  `reference` repository is read, never governed; the store itself only when `governs` names it.
+  An id that names no repo (no such source or wsm repository, or a path) is a `chorus lint` error
+  naming it (rule `project`), and a warning from the other commands (not check's: the brief names
+  them); one known but not cloned on this host is a lint warning, and not governed here until it
+  is. Settings that cannot be read (a `chorus.yml` that is not YAML or not a map, a bad prefix, a
+  guard that is not block, warn or off) are a warning naming the file, and that store is skipped;
+  it never blocks anything.
+- **Its id and index.** `.anfs/id` on the store's default branch (`wsm repo id --new <repo>`,
+  then commit it; lib/anfs/repo.sh's `anfs_repo_id`) is the store's id; its index is
+  `$XDG_CACHE_HOME/chorus/<id>.sqlite3` (the label's without one, which `chorus lint` warns of).
+- **Read for a while** (deprecated, linted): `chorus.yml`'s `name:`, `level:` (when the policy has
+  no `guard`) and `repos:` (in place of the tree, when the policy has no `governs`); a repo anfs
+  knows whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE
+  `-`). An older wsm (no `role list`): a store governs its own space's code repositories.
 - A repo is matched by its **git common directory**, so every worktree of a governed clone,
-  wherever it is (`~/work/<job>/core`), is governed too. The source is not governed unless
-  `repos:` names it.
-- `report.repos` (optional, default none): repos the project's reports read too (their commits
+  wherever it is (`~/work/<job>/core`), is governed too.
+- `report.repos` (optional, default none): repos the store's reports read too (their commits
   and version bumps, as a governed repo's), without governing them: `check` never blocks there.
 - **Per machine, only the level.** `CHORUS_LEVEL`, chorus's setting (`chorus config set
-  CHORUS_LEVEL='anfs=warn'`, in `chorus.local.env`): `<project>=<level>` for one project, a bare
-  `<level>` for every one (spaces or commas between). It wins over the file's; `project show`
+  CHORUS_LEVEL='anfs=warn'`, in `chorus.local.env`): `<store>=<level>` for one store, a bare
+  `<level>` for every one (spaces or commas between). It wins over the policy's; `store show`
   says which is in effect (`level_from`). `off`: check allows (and says why), the brief says the
   change is not checked.
-- **The cost.** Finding them runs `anfs src ls` and `wsm repo list` (about a second together on
-  the Mac it was written on) and a yq per `chorus.yml`, so it is done once into
-  `$XDG_CACHE_HOME/chorus/projects.tsv` (CACHE) with the paths it was found from: the source lists
-  (`~/.config/anfs/{user,system}.list`), the sources' directory, the spaces' directory and each
-  installed space's, each clone, each `chorus.yml`. A later run stats those (no process) and finds
-  them again only when one changed (a source added, a space installed or a repo cloned, a `git
-  pull` that changed a `chorus.yml`), or a governed repo that was not a git repository has become
-  one. `check` and `brief` read only the cache: their budget is unchanged.
-- **The writers.** `project add` writes the source's `chorus.yml` (`--source`: the repo's id or
-  directory, default the current directory's; each `--repo` an id: an unknown one is refused, one
-  not cloned here a warning) and `project remove` deletes it (it asks; `-y`); commit the file in
-  that repo (`git commit --only -- chorus.yml`).
+- **The cost.** Finding them runs `anfs src ls`, `wsm repo list` and `wsm role list` and a yq per
+  store, so it is done once into `$XDG_CACHE_HOME/chorus/projects.tsv` (CACHE) with the paths it
+  was found from: the source lists, the sources' directory, the spaces' directory and each
+  installed space's (and its `space.yml`), each clone, each `chorus.yml` and `.anfs/id`. A later
+  run stats those (no process) and finds them again only when one changed. `check` and `brief`
+  read only the cache: their budget is unchanged.
+- **No writers.** A store is made by its `space.yml` (`role: docs`, `policy:`) and its
+  `chorus.yml`, edited and committed in their repos.
 
 ## check
 
@@ -282,7 +298,7 @@ that reads it. Agents give the person the printed link, never one built by hand.
 
 Every one of these takes `--repo <id>` or `--space <id>` in place of the current directory (the
 ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `features`, `units`, `new
-item`, `new doc`, `docs`, `decisions`, `lint`, `state`, `promote`, `set`, `verify`, and `project list|show`. `--repo` is a wsm repository's id
+item`, `new doc`, `docs`, `decisions`, `lint`, `state`, `promote`, `set`, `verify`, and `store list|show`. `--repo` is a wsm repository's id
 (`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
 when exactly one of its repositories here is a chorus format 2 source (`items/`, or `chorus-format:
 2` in its README; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
@@ -315,7 +331,7 @@ item's, else that of commits whose trailer is its slug), `ITEM`, `FEATURE`, `ARE
 else the heading above its table). `--json` adds `slug`, `what`, `ref`, `done`, `deferred`, `p` (the
 P cell as written), `file`, `line`. `show <unit>` adds `catalog` (the file) and `features` (the
 rows: slug, priority, feature, item, state, progress); `show <unit>#<slug>` is the row's item, or
-the row itself (`kind: feature`, its What as the body, its commits). `project show` adds
+the row itself (`kind: feature`, its What as the body, its commits). `store show` adds
 `planned`, `priorities` (what each priority means) and `adr` (the ADRs' directory and names:
 `docs.adr`, else its alias `adr`), chorus.yml's keys of FORMAT.md 2.6.
 
@@ -532,7 +548,7 @@ writes no service. `chorus notify status` shows the service, the bus it reads an
 ## The index (anfs-adru2)
 
 Each source has an index: one SQLite database in chorus's cache,
-`$XDG_CACHE_HOME/chorus/<project>.sqlite3` (a worktree of it, or a source no project has:
+`$XDG_CACHE_HOME/chorus/<store id>.sqlite3` (its `.anfs/id`; without one its label; a worktree of it, or a source no store has:
 `<directory>-<hash>.sqlite3`), never in the repo (`~/.local/lib/chorus/index/index.sh`). Git stays
 the single truth: the index holds only what can be read again from git and the event log's files,
 so deleting it loses nothing. It holds the items (their front matter as columns, what their bodies
@@ -571,7 +587,7 @@ files (`chorus show`, an item's page).
 people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
 chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
 verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show features units docs decisions
-questions "project list" "project show"`, writes `state promote set answer`; nothing else of chorus is reachable over
+questions "store list" "store show"`, writes `state promote set answer`; nothing else of chorus is reachable over
 the API). Its routes are the Roda conventions' (anfs-dev's `standards/roda-apps.md`): a unit and the
 documents are top-level resources of their own (the plugin's branches), ids, units and documents'
 paths are Roda's named matchers (`:item_id`, `:unit`, `:doc_path`) and every URL one of Roda's
@@ -641,9 +657,9 @@ job (Activity) running `chorus state <id> <state> --repo <repo>` or `chorus set 
 --repo <repo>` (one commit, with the trailer); the page refreshes when it ends. The body is edited
 in an editor, never here.
 
-The project is chorus's `--repo <wsm repository id>`: a setting per browser (the Project select, a
-cookie; `?repo=anfs-dev/docs` too), by default the first project chorus found (`project list`)
-whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
+The project is a docs store, chorus's `--repo <wsm repository id>`: a setting per browser (the
+select, each store labelled by its space, `anfs-dev (anfs-dev/docs)`; a cookie; `?repo=anfs-dev/docs`
+too), by default the first store chorus found (`store list`) whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
 page says which; the same setting for the Items, the units' and the documents' pages. A page that
 named its project (`?repo=`) keeps it in every link it has (the plugin's path declarations, and the
 filters, which keep it with the view), so another project's item opens that project's unit, list and

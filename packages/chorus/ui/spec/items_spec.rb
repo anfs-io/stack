@@ -14,14 +14,14 @@ RSpec.describe "the Items plugin" do
   let(:reads) { [] }
   let(:fixtures) do
     {
-      %w[chorus project list] => fixture("project-list.json"),
+      %w[chorus store list] => fixture("store-list.json"),
       %w[wsm repo list] => fixture("wsm-repo-list.json"),
       ["chorus", "list", "--repo", repo] => fixture("list.json"),
       ["chorus", "show", "anfs-skck", "--repo", repo] => fixture("show-anfs-skck.json"),
       # written for anfs-krnm (anfs's docs keep no catalog yet), in chorus features' and project show's keys
       ["chorus", "features", "crm", "--repo", repo] => fixture("features-crm.json"),
       ["chorus", "features", "toolkit-api", "--repo", repo] => [],
-      ["chorus", "project", "show", "--repo", repo] => fixture("project-show.json"),
+      ["chorus", "store", "show", "--repo", repo] => fixture("store-show.json"),
       ["chorus", "show", "crm", "--repo", repo] => { "id" => "crm", "kind" => "unit", "state" => "active",
                                                      "fields" => { "objective" => "Contacts and deals" },
                                                      "body" => "# crm\n\nThe CRM.\n", "documents" => [] },
@@ -608,19 +608,27 @@ RSpec.describe "the Items plugin" do
       expect(last_response.headers["location"]).to eq("/items")
     end
 
-    it "addresses a project by its source's wsm id (chorus 0.11: found from its chorus.yml), the directory aside" do
-      fixtures[%w[chorus project list]] = fixture("project-list.json").map { it.merge("source" => "/elsewhere/docs") }
+    it "addresses a store by its wsm id (a space's role: docs), the directory aside, labelled by its space" do
+      fixtures[%w[chorus store list]] = fixture("store-list.json").map { it.merge("source" => "/elsewhere/docs") }
 
       get "/items"
 
-      expect(body).to include('<span class="items-project">anfs</span>') # one project: its name, no choice
-      fixtures[%w[chorus project list]] += [fixture("project-list.json").first.merge("project" => "cnfs",
-                                                                                     "source_id" => "cnfs/docs")]
+      expect(body).to include('<span class="items-project">anfs-dev</span>') # one store: its space, no choice
+      cnfs = { "store" => "cnfs", "space" => "cnfs", "source_id" => "cnfs/docs" }
+      fixtures[%w[chorus store list]] += [fixture("store-list.json").first.merge(cnfs)]
       fixtures[%w[wsm repo list]] += [{ "repository" => "cnfs/docs", "dir" => "/x" }]
       ui.opts[:plugins]["items"].changed!
       get "/items"
-      expect(body).to include('<option value="anfs-dev/docs" selected>anfs (anfs-dev/docs)</option>',
+      expect(body).to include('<option value="anfs-dev/docs" selected>anfs-dev (anfs-dev/docs)</option>',
                               '<option value="cnfs/docs">cnfs (cnfs/docs)</option>')
+    end
+
+    it "labels a project of chorus 0.25 (no space) by its name" do
+      fixtures[%w[chorus store list]] = fixture("store-list.json").map { it.merge("space" => "-", "project" => true) }
+
+      get "/items"
+
+      expect(body).to include('<span class="items-project">anfs</span>')
     end
 
     it "says so when no project can be addressed" do
@@ -628,7 +636,7 @@ RSpec.describe "the Items plugin" do
 
       get "/items"
 
-      expect(body).to include("No chorus project whose source wsm knows")
+      expect(body).to include("No docs store whose repository wsm knows")
     end
   end
 
@@ -645,14 +653,14 @@ RSpec.describe "the Items plugin" do
     def crumb_links = crumbs.scan(%r{<a href="([^"]*)"[^>]*>([^<]+)</a>})
 
     before do
-      fixtures[%w[chorus project list]] += [fixture("project-list.json").first.merge("project" => "rws",
-                                                                                     "source_id" => rws)]
+      fixtures[%w[chorus store list]] += [fixture("store-list.json").first.merge("store" => "rws", "space" => "rws",
+                                                                                 "source_id" => rws)]
       fixtures[%w[wsm repo list]] += [{ "repository" => rws, "dir" => "/home/me/spaces/rws/docs" }]
       fixtures[["chorus", "show", "rws-udlp", "--repo", rws]] = rws_item
       fixtures[["chorus", "list", "--repo", rws]] = fixture("list.json").first(3).map { it.merge("unit" => "sites") }
       fixtures[["chorus", "show", "sites", "--repo", rws]] = fixtures[["chorus", "show", "crm", "--repo", repo]]
       fixtures[["chorus", "features", "sites", "--repo", rws]] = []
-      fixtures[["chorus", "project", "show", "--repo", rws]] = fixture("project-show.json")
+      fixtures[["chorus", "store", "show", "--repo", rws]] = fixture("store-show.json")
     end
 
     it "links an item's unit, Blocked by, Blocks and the breadcrumb to that project" do
