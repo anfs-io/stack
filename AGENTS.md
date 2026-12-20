@@ -4,6 +4,9 @@ The anfs-io definitions (one item each of the catalog, by kind: packages (ppm), 
 its conventions are in the `core` source (anfs-io/system): read its AGENTS.md for how packages,
 layering, hooks and declared software work.
 
+**Layering: stack may use core; core never uses or names stack** (core AGENTS.md, "Layering"). A
+harness's or a stack tool's side of anything is an adapter here, behind a contract core defines.
+
 ## Documentation
 
 How anfs works, for consumers (the people who use it), is core's `docs/` (core AGENTS.md,
