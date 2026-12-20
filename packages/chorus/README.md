@@ -5,9 +5,16 @@ issues are for people, but it meets the agent where it works. It knows the docs 
 tells an agent which one it is in when its session starts, and stops (or warns) a change to a
 governed repo's default branch at the agent's first edit, from whatever directory the session
 started in. Code repos do not know chorus: there is no chorus file in a code repo; a docs store is
-the repository a space's `space.yml` names in `stores: {docs:}`, and chorus finds it through wsm.
+the repository a space's `space.yml` names in `stores: {docs:}`, and chorus finds it through dsm.
+
+The records themselves (units, items, documents, questions, the register) are core/dsm's, which
+chorus depends on: `dsm list`, `dsm show`, `dsm new item`, ... (core/dsm's README). chorus is the
+workflow on top: the guard, the brief, skips, the harness adapters, reports and notifications. Its
+old records verbs (`chorus list`, ...) still work for a while, as aliases of dsm's ("The records",
+below).
 
 ```bash
+dsm ...                          # the records: list, show, new, state, set, search, ask, notice, lint, migrate
 chorus store list [--json]       # STORE SPACE LEVEL SOURCE REPOS: the docs stores found here
 chorus store show <name>|--repo <wsm repo id>|--space <wsm space>   # its id, space, register, level, settings, the repos the guard covers
 
@@ -28,8 +35,8 @@ chorus timer install|remove|status          # the daily reports' user timer (lau
 ## Docs stores
 
 A docs store is the repository its space's `space.yml` names in `stores: {docs:}` (FORMAT.md
-2.6); what the guard covers and how hard is the space's `guard:`, in the same `space.yml`; its
-own settings are its `chorus.yml`; its id is `.anfs/id`. All versioned with the work: every host
+2.6, dsm's); what the guard covers and how hard is the space's `guard:`, in the same `space.yml`;
+its settings are dsm's `.anfs/store.yml`, chorus's `report:` its `chorus.yml`; its id is `.anfs/id`. All versioned with the work: every host
 gets them from `git pull`. Nothing is registered per machine. `chorus project` is gone (chorus
 0.26.0): `chorus store`.
 
@@ -47,8 +54,12 @@ guard:
 ```
 
 ```yaml
-# the store's chorus.yml
+# the store's .anfs/store.yml (dsm's)
 prefix: anfs                                            # its items' ids, and its name
+```
+
+```yaml
+# the store's chorus.yml (chorus's own keys only)
 report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, never governed
 ```
 
@@ -59,25 +70,26 @@ report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, n
   `--repo <wsm id>` and `--space` address one from anywhere (from the cache, no wsm, once found).
   A store is named by its prefix (its label in briefs, skips, `CHORUS_LEVEL` and `--store`);
   `store list` says its space beside it.
-- **Two halves** (anfs-hgiui). The store finder (`lib/chorus/project/stores.sh`): the stores, their
-  ids, the tree, the register; what format and index read. The guard (`project/guard.sh`): its
-  level, what it covers; what check, brief and lint read.
+- **Two halves** (anfs-hgiui). The store finder is dsm's (`~/.local/lib/dsm/stores.sh`, sourced
+  through `dsm.sh`): the stores, their ids, the tree, the register, `stores.also`. The guard is
+  chorus's (`project/guard.sh`): its level, what it covers (`guard.also`, `guard.except`), the
+  reports' `report.repos`; what check, brief and lint read.
 - **What its items count, what it guards.** The tree: the repositories of every space whose docs
   resolve to it (its own space's and its child spaces' that have no docs of their own), but the
   stores. Then what `guard.also` names: ids, never paths, a source's alias (`core`) or a wsm
   repository id (`anfs-dev/runtime`; one with a `/`), resolved through those two lists. Its items
-  count their commits (`Chorus-Item:`). The guard covers them but what `guard.except` names (by
+  count their commits (`Dsm-Item:`; dsm counts the tree and `stores.also`). The guard covers them but what `guard.except` names (by
   name, `<space>/<name>` for a child space's); the store itself only when `also` names it. An id
   that names no repo (no such source or wsm repository, or a path) is a `chorus lint` error naming
   it (rule `project`), and a warning from the other commands (not check's: the brief names them);
   one known but not cloned on this host is a lint warning, and not governed here until it is (a
-  tree repository not cloned is left out). Settings that cannot be read (a `chorus.yml` that is not
+  tree repository not cloned is left out). Settings that cannot be read (a `.anfs/store.yml` or `chorus.yml` that is not
   YAML or not a map, a bad prefix) are a warning naming the file, and that store is skipped; a
   `guard:` that is not a map, or a level that is not block, warn or off, skips its guard only. It
   never blocks anything.
 - **Its id and index.** `.anfs/id` on the store's default branch (`wsm repo id --new <repo>`,
   then commit it; lib/anfs/repo.sh's `anfs_repo_id`) is the store's id; its index is
-  `$XDG_CACHE_HOME/chorus/<id>.sqlite3` (the label's without one, which `chorus lint` warns of).
+  `$XDG_CACHE_HOME/dsm/<id>.sqlite3` (the label's without one, which `dsm lint` warns of).
 - **Read for a while** (deprecated, linted): the old shape of a `space.yml` with no `stores:`
   (`role: docs`, `role: register`, `role: reference` as except, `policy.guard`, `policy.governs`,
   `policy.notices`; `wsm migrate` rewrites it); an older wsm (no `file` in `wsm ls --json`): the
@@ -95,14 +107,15 @@ report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, n
   change is not checked.
 - **The cost.** Finding them runs `anfs src ls`, `wsm repo list`, `wsm ls` (each installed
   space's directory, the store its docs resolve to and its register: `#d` lines), a yq over every
-  `space.yml` and one per store, so it is done once into `$XDG_CACHE_HOME/chorus/stores.tsv`
+  `space.yml` and one per store, so dsm does it once into `$XDG_CACHE_HOME/dsm/stores.tsv`
   with the paths it was found from: the source lists, the sources' directory, the spaces'
-  directory and each installed space's (and its `space.yml`), each clone, each `chorus.yml` and
-  `.anfs/id`. The guard is cached beside it (`projects.tsv`, the name the harness adapters
+  directory and each installed space's (and its `space.yml`), each clone, each `.anfs/store.yml` (or old
+  `chorus.yml`) and `.anfs/id`. The guard is cached in chorus's (`$XDG_CACHE_HOME/chorus/projects.tsv`, the name the harness adapters
   read), found again when `stores.tsv` or a store's `space.yml` or `chorus.yml` changes. A later
   run stats those (no process) and finds them again only when one changed. `check` and `brief`
   read only the caches.
-- **No writers.** A store is made by its `space.yml` (`stores:`, `guard:`) and its `chorus.yml`,
+- **No writers.** A store is made by its `space.yml` (`stores:`, `guard:`), its `.anfs/store.yml`
+  and its `chorus.yml`,
   edited and committed in their repos.
 
 ## check
@@ -204,7 +217,7 @@ object, or a link, is refused. Remove deletes the file when nothing else is left
 
 | Event | Handler | What |
 | --- | --- | --- |
-| SessionStart | `hook session-start` (sync, 5 s) | `chorus brief` of the session's `cwd` on stdout (Claude's context); nothing outside a project. Also `export CHORUS_AGENT=claude-code` into `CLAUDE_ENV_FILE` |
+| SessionStart | `hook session-start` (sync, 5 s) | `chorus brief` of the session's `cwd` on stdout (Claude's context); nothing outside a project. Also `export CHORUS_AGENT=claude-code` and `export DSM_AGENT=claude-code` into `CLAUDE_ENV_FILE` |
 | PreToolUse `Edit\|Write\|MultiEdit\|NotebookEdit` | `hook pre-edit` (sync, 5 s) | the tool input's `file_path` (or `notebook_path`) to `chorus check --json`. block: `permissionDecision: deny`, the reason and the brief; warn, or a change a skip lets through: the message as `additionalContext`, no decision; otherwise nothing |
 
 - The output fields are Claude Code's hooks documentation's of 2026-12-11. A warn sends no
@@ -252,80 +265,102 @@ codemode script's tool calls reach `tool_call` too, and are checked the same way
 stack's `skills/chorus/SKILL.md` (psm), with the default format's method in its
 `references/method.md` (the old `skills/methodology.md`).
 
-## Chorus documents (format 2, 2.1)
+## The records: dsm's (format 2.5)
 
-A project's source is in chorus format 2 (2.1 adds documents, below): [FORMAT.md](FORMAT.md) is the one source of its rules
-(versioned; `chorus lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
+**The records moved to core/dsm** (chorus 0.34.0, anfs-hgiui): units, items, documents, questions,
+the register, the index and search are dsm's, and so is their format (core/dsm's FORMAT.md; this
+package's [FORMAT.md](FORMAT.md) keeps only chorus's own keys). chorus depends on core/dsm and
+reads the stores through its library (`~/.local/lib/dsm/dsm.sh`). What follows describes the
+records as dsm has them; core/dsm's README is the reference.
+
+- **Aliases, for a compatibility window.** `chorus list`, `show`, `new`, `state`, `set`, `units`,
+  `search`, `ask`, `notice`, `migrate` and the other records verbs exec `dsm` with the same
+  arguments: the same output, nothing extra (with `-v`, a one-line deprecation note on stderr).
+  Use `dsm ...`. `chorus lint` stays chorus's (dsm lint plus the guard's findings), and so do
+  `chorus store list|show` (dsm's store, with the guard's level and the repos it covers).
+- **The trailer** is `Dsm-Item: <id>`. Commits made before with `Chorus-Item:` keep counting
+  through the store's `.anfs/commits-map.tsv`, which `dsm migrate` writes (run it again to map
+  what a host still on chorus 0.33 commits meanwhile). chorus's reports read both trailers.
+- **Settings.** `CHORUS_UI_URL` and `CHORUS_INDEX` are dsm's now, `DSM_UI_URL` and `DSM_INDEX`
+  (`dsm config set ...`). chorus passes `CHORUS_UI_URL` on as `DSM_UI_URL` when that is unset, and
+  its `install.sh` copies it into dsm's settings once.
+- **The caches** move to `~/.cache/dsm/` (`<store id>.sqlite3`, `stores.tsv`); the guard's
+  `projects.tsv` stays in chorus's.
+- **The store's settings** are `.anfs/store.yml` (`prefix`, `format`, `planned`, `priorities`,
+  `docs`); `chorus.yml` keeps only `report:` (`dsm migrate` moves the rest).
+
+A store's source is in format 2 (2.1 adds documents, below; core/dsm's FORMAT.md is the one source
+of its rules, versioned; `dsm lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
 `### D<n>.`, a generated list of its items), and `items/<id>-<slug>.md`, one file per piece of
 work, `kind` plan, bug, idea or task, `state` draft, ready, done or dropped. Ids are beads-style,
-`<prefix>-<base36>` (`anfs-7k3q`; the prefix its `chorus.yml`'s `prefix:`, else its name). Whether
-an item is active or merged comes from git: the trailer `Chorus-Item: <id>` on its commits, and a
+`<prefix>-<base36>` (`anfs-7k3q`; the prefix its `.anfs/store.yml`'s `prefix:`). Whether
+an item is active or merged comes from git: the trailer `Dsm-Item: <id>` on its commits, and a
 branch named for it. A unit may keep a **feature catalog** (FORMAT.md 2.7): a table row per
 feature, in build order, in its `## Features` section or `units/<unit>.features.md`; a row is
-addressed by its slug, `<unit>#<slug>` (`chorus show`, and the trailer `Chorus-Item:
-crm#deal-outcome`), and becomes an item only when it needs more than a row (`chorus promote
+addressed by its slug, `<unit>#<slug>` (`dsm show`, and the trailer `Dsm-Item:
+crm#deal-outcome`), and becomes an item only when it needs more than a row (`dsm promote
 crm#deal-outcome`). Tags with a meaning (2.8): `area/<x>` (a unit's product areas), `ref/<x>`
 (provenance), `deferred`. A project that plans in FEATURES.md and ROADMAP.md files converts by
 [CONVERTING.md](CONVERTING.md).
 
 ```bash
-chorus ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a] [--unblocked]   # ID KIND STATE PROGRESS UNIT TITLE
-chorus next [dir]                                    # what can start: ready, nothing open in its after:; by priority, then unblocks
-chorus graph [<id>] [--unit u] [--format mermaid]    # the after: graph as layers: DEPTH ID STATE UNBLOCKS TITLE, or Mermaid
-chorus show <id|old name|path|unit|unit#slug>       # an item's fields, its progress, its files
-chorus features [unit]                               # a unit's feature catalog: # UNIT P STATE PROGRESS ITEM FEATURE AREA
-chorus units [ls|sync [-n]]                          # the units; rewrite their generated lists
-chorus new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
-chorus state <id> <draft|ready|done|dropped> [--note TEXT]   # state, closed:, a log line; one commit
-chorus promote <id>|<unit#slug>                      # kind plan, the plan's sections it lacks; a catalog's row made an item
-chorus set <id> priority|assignee|unit|after|tags <value>    # one field ('-' takes it out); one commit
-chorus verify <id> [--by actor]                      # the person's review: verified: {by, at}; one commit
-chorus lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
-chorus format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
-chorus migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
-chorus docs [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # PATH TYPE DATE STATUS UNIT TITLE (2.1)
-chorus decisions [dir]                               # every ADR and unit decision, newest first: DATE DECISION STATUS UNIT TITLE
-chorus show <path>                                   # a document: its fields, both directions of every relation
-chorus new doc --type adr|standard|guide|note [--unit u] [--items ids] [--description text] Title words   # at its type's home
-chorus new item --attach research|review|findings <id> [description]   # a typed attachment of an item
-chorus migrate --to 2.1 [-n] [--commit] [--move] [dir]   # 2 to 2.1: documents given front matter in place
-chorus show <id|path|unit> --url                     # only its page in the anfs ui (CHORUS_UI_URL)
-chorus ask <id> --question TEXT [--type bool|select|multi|text] [--options a,b] | --from FILE   # questions beside it (2.10); its link
-chorus answer <id> <Q> [value] [--note TEXT] [--discuss|--withdraw]   # the ui's write path too; one commit, question.answered
-chorus wait <id> [--answered all|any] [--timeout S]  # in the background: 0 once answered, 1 at the timeout
-chorus questions [id] [--state open,...]             # ITEM Q STATE TYPE ANSWER PROMPT, every item's
-chorus notice publish TITLE --summary TEXT [--document REF] [--audience S] [--responsible S] [--consulted S] [--informed S] [--comment-by D|--proposed] [--supersedes ID] [--expires D]   # to the register (2.12)
-chorus notice list [--in-force] [--space S]          # the register, oldest first: ID STATE DATE PUBLISHER ROLE STATUS TITLE
-chorus notice show <id>                              # one notice: RACI and each space's status, its responses, what names it
-chorus notice respond <id> [--question Q] [--ack yes|no] [--comment TEXT] [--discuss]   # the asking space's response
-chorus notice final <id> | withdraw <id> [--reason TEXT]   # the publisher's, or a space's above it
+dsm ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a] [--unblocked]   # ID KIND STATE PROGRESS UNIT TITLE
+dsm next [dir]                                    # what can start: ready, nothing open in its after:; by priority, then unblocks
+dsm graph [<id>] [--unit u] [--format mermaid]    # the after: graph as layers: DEPTH ID STATE UNBLOCKS TITLE, or Mermaid
+dsm show <id|old name|path|unit|unit#slug>       # an item's fields, its progress, its files
+dsm features [unit]                               # a unit's feature catalog: # UNIT P STATE PROGRESS ITEM FEATURE AREA
+dsm units [ls|sync [-n]]                          # the units; rewrite their generated lists
+dsm new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
+dsm state <id> <draft|ready|done|dropped> [--note TEXT]   # state, closed:, a log line; one commit
+dsm promote <id>|<unit#slug>                      # kind plan, the plan's sections it lacks; a catalog's row made an item
+dsm set <id> priority|assignee|unit|after|tags <value>    # one field ('-' takes it out); one commit
+dsm verify <id> [--by actor]                      # the person's review: verified: {by, at}; one commit
+dsm lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
+dsm format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
+dsm migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
+dsm docs [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # PATH TYPE DATE STATUS UNIT TITLE (2.1)
+dsm decisions [dir]                               # every ADR and unit decision, newest first: DATE DECISION STATUS UNIT TITLE
+dsm show <path>                                   # a document: its fields, both directions of every relation
+dsm new doc --type adr|standard|guide|note [--unit u] [--items ids] [--description text] Title words   # at its type's home
+dsm new item --attach research|review|findings <id> [description]   # a typed attachment of an item
+dsm migrate --to 2.1 [-n] [--commit] [--move] [dir]   # 2 to 2.1: documents given front matter in place
+dsm show <id|path|unit> --url                     # only its page in the anfs ui (DSM_UI_URL)
+dsm ask <id> --question TEXT [--type bool|select|multi|text] [--options a,b] | --from FILE   # questions beside it (2.10); its link
+dsm answer <id> <Q> [value] [--note TEXT] [--discuss|--withdraw]   # the ui's write path too; one commit, question.answered
+dsm wait <id> [--answered all|any] [--timeout S]  # in the background: 0 once answered, 1 at the timeout
+dsm questions [id] [--state open,...]             # ITEM Q STATE TYPE ANSWER PROMPT, every item's
+dsm notice publish TITLE --summary TEXT [--document REF] [--audience S] [--responsible S] [--consulted S] [--informed S] [--comment-by D|--proposed] [--supersedes ID] [--expires D]   # to the register (2.12)
+dsm notice list [--in-force] [--space S]          # the register, oldest first: ID STATE DATE PUBLISHER ROLE STATUS TITLE
+dsm notice show <id>                              # one notice: RACI and each space's status, its responses, what names it
+dsm notice respond <id> [--question Q] [--ack yes|no] [--comment TEXT] [--discuss]   # the asking space's response
+dsm notice final <id> | withdraw <id> [--reason TEXT]   # the publisher's, or a space's above it
 ```
 
-**Questions beside an item** (FORMAT.md 2.10, anfs-nvjor): a long proposal asks with `chorus ask`
+**Questions beside an item** (FORMAT.md 2.10, anfs-nvjor): a long proposal asks with `dsm ask`
 (its questions in `items/<id>.qa.yml`, never in the item's prose or the chat), gives the person the
-link it prints, and runs `chorus wait <id>` as a background command; the person answers in the ui's
-answer panel (or `chorus answer`), each answer a commit and a `question.answered` event that wakes
+link it prints, and runs `dsm wait <id>` as a background command; the person answers in the ui's
+answer panel (or `dsm answer`), each answer a commit and a `question.answered` event that wakes
 the wait (which also sees the file change, a pull). `format/qa.sh` holds the four commands and
 lint's `qa` rule; `_qa_follow` is the one way chorus waits on the bus for an item (subject, types,
 the file).
 
-**The register** (FORMAT.md 2.12, anfs-zil8n): `chorus notice` publishes a notice to the register
+**The register** (FORMAT.md 2.12, anfs-zil8n): `dsm notice` publishes a notice to the register
 the asking space resolves to (its `stores: {register:}` up the tree; the top's docs store by default):
-`notices/<id>.yml`, one commit with `Chorus-Item: <id>`, then a `notice.published` event. RACI per
+`notices/<id>.yml`, one commit with `Dsm-Item: <id>`, then a `notice.published` event. RACI per
 notice; Consulted spaces respond through a Q&A sidecar (`notices/<id>.qa.yml`, the answer panel on
 the notice's page), Responsible ones act through an item whose `refs:` names the notice; each
 space's status is computed from those, never kept. Naming a space Responsible or Consulted needs
 authority over it (the publisher is it or above it, or `notices.demand` in a space.yml on its
-way up). `chorus notice list --in-force` is what the brief's Above line names and the orient skill
+way up). `dsm notice list --in-force` is what the brief's Above line names and the orient skill
 reads first. `format/notice.sh` holds the commands and lint's `notice` rule.
 
-**Links to the ui** (FORMAT.md 2.9.7, anfs-xvz2x): `CHORUS_UI_URL` is the anfs ui's base URL on
-this machine (`chorus config set CHORUS_UI_URL=https://<host>.<tailnet>.ts.net`; empty, the
+**Links to the ui** (FORMAT.md 2.9.7, anfs-xvz2x): `DSM_UI_URL` is the anfs ui's base URL on
+this machine (`dsm config set DSM_UI_URL=https://<host>.<tailnet>.ts.net`; empty, the
 default: no links). Set, `new item`, `new doc` and `new item --attach` print the record's page
 after its path, `show --url` prints only it (exit 69 when the setting is empty), and the `--json`
 of `list`, `show`, `docs`, `units list` and `new` carries it as `url`: `/items/<id>`,
 `/units/<unit>`, `/docs/<path>`, with `?repo=<id>` when the source is a wsm repository. It is
-chorus's setting, not anfs's: chorus is what prints the links and the routes are its plugin's
+dsm's setting, not anfs's: dsm is what prints the links and the routes are the ui plugin's
 (core's ui serves them, and has its own address from `tsm serve ls`); a setting lives with the tool
 that reads it. Agents give the person the printed link, never one built by hand.
 
@@ -333,9 +368,8 @@ Every one of these takes `--repo <id>` or `--space <id>` in place of the current
 ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `features`, `units`, `new
 item`, `new doc`, `docs`, `decisions`, `lint`, `state`, `promote`, `set`, `verify`, and `store list|show`. `--repo` is a wsm repository's id
 (`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
-when exactly one of its repositories here is a chorus format 2 source (`items/`, or `chorus-format:
-2` in its README; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
-by guessing paths; chorus then finds the project by that source (the repo whose `chorus.yml`
+when exactly one of its repositories here is a format 2 source (`items/`, or `.anfs/store.yml`; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
+by guessing paths; dsm then finds the project by that source (the repo whose `.anfs/store.yml`
 defines it, or a worktree of it).
 
 **Progress** is read from the project's code repos only: the item's `repos:` (a governed clone's
@@ -363,11 +397,11 @@ so the index and the files say the same. An `after` entry of another store (`<st
 an id whose prefix is another store's: FORMAT.md 2.11) is read from that store's clone; one whose
 store is not on this machine, one found in several stores, and one that names nothing are never
 satisfied. Not stored in the index: another store's item changes without this index knowing.
-`chorus next` lists what can start (ready, not blocked) by priority, then `unblocks` (most first),
-then the oldest. `chorus graph` prints the graph as layers (a row per item, by depth: layer 0 can
+`dsm next` lists what can start (ready, not blocked) by priority, then `unblocks` (most first),
+then the oldest. `dsm graph` prints the graph as layers (a row per item, by depth: layer 0 can
 start, a layer's items may run side by side; `<id>`: both ways from it, through every edge, closed
 items last; `--unit`: the unit's open items with an edge and what they wait on), or
-`--format mermaid`. No critical path is weighed: chorus has no durations. `chorus set <id> after`
+`--format mermaid`. No critical path is weighed: dsm has no durations. `dsm set <id> after`
 and `new item --after` take another store's item (written bare when its prefix is that store's
 alone, else qualified) and refuse a loop; `[lint: cycle]` finds one written by hand and
 `[lint: after]` a done item whose `after` is still open.
@@ -386,11 +420,11 @@ P cell as written), `file`, `line`. `show <unit>` adds `catalog` (the file) and 
 rows: slug, priority, feature, item, state, progress); `show <unit>#<slug>` is the row's item, or
 the row itself (`kind: feature`, its What as the body, its commits). `store show` adds
 `planned`, `priorities` (what each priority means) and `adr` (the ADRs' directory and names:
-`docs.adr`, else its alias `adr`), chorus.yml's keys of FORMAT.md 2.6.
+`docs.adr`, else its alias `adr`), `.anfs/store.yml`'s keys of FORMAT.md 2.6.
 
-**The write commands** (`~/.local/lib/chorus/format/write.sh`; anfs-zr85) each change the one
+**The write commands** (`~/.local/lib/dsm/format/write.sh`; anfs-zr85) each change the one
 item's file, written atomically, rewrite the generated list of the units whose list changed, and
-commit those files with `git commit --only` and the trailer `Chorus-Item: <id>` (`--trailer` adds
+commit those files with `git commit --only` and the trailer `Dsm-Item: <id>` (`--trailer` adds
 more, `-m` sets the subject, `--no-commit` commits nothing). `--json` is the result,
 `{"result":{id, path, field, from, to, commit, units}}`. Exit 64 used wrongly, 1 otherwise.
 
@@ -416,11 +450,11 @@ more, `-m` sets the subject, `--no-commit` commits nothing). `--json` is the res
 
 ### Documents (format 2.1)
 
-A source that declares `chorus-format: 2.1` in its README has **documents** beside its work
-(FORMAT.md 2.9; `~/.local/lib/chorus/format/docs.sh`): every `.md` that is not a unit's or an
+A source that declares `format: 2.1` in its `.anfs/store.yml` has **documents** beside its work
+(FORMAT.md 2.9; `~/.local/lib/dsm/format/docs.sh`): every `.md` that is not a unit's or an
 item's own file and has a type, in its front matter or by its place (an item's `.research.md`,
 `.review.md`, `.findings.md`; `adr/`, `standards/`, `notes/`, `guides/`, `reports/`, `ROADMAP*.md`,
-`DELIVERABLE.md`). chorus derives the other side of each relation: a unit's and an item's
+`DELIVERABLE.md`). dsm derives the other side of each relation: a unit's and an item's
 documents, the standards an ADR or a unit's decision justifies, a superseded document's successor,
 and what links to a document. `lint` adds the 2.1 rules (`doc-type`, `doc-required`, `frozen`,
 `superseded`, `untyped`; `enum`, `ref`, `field` over documents); a source that declares 2 is
@@ -454,7 +488,7 @@ adds its `body` too.
 
 **`new doc`** writes `type`, `title`, the description, `unit`, `items`, `generated` (under
 `CHORUS_AGENT`) and by type: an ADR at `adr/<prefix>-NNN-<slug>.md` (one past the highest; with
-chorus.yml's `docs.adr.pattern` its numbering, `0009-<slug>.md`), `date` and `status: proposed`,
+`.anfs/store.yml`'s `docs.adr.pattern` its numbering, `0009-<slug>.md`), `date` and `status: proposed`,
 and MADR's sections; a standard at `standards/` and a guide at `guides/`, `status: draft`; a note
 at `notes/`; a project's own type at its `docs.<type>.dir`. **`new item --attach <type> <id>
 [description]`** writes `items/<id>-<slug>.<type>.md` (research, review, findings) with `type`,
@@ -465,7 +499,7 @@ at `notes/`; a project's own type at its `docs.<type>.dir`. **`new item --attach
 `**Date:**` line, else a date in its heading or its first lines, else its first commit), an ADR's
 `status`, `decision-makers` (Deciders, Authors) and `supersedes` from its MADR or Nygard lines
 (left in the body), legacy status words mapped (proposed, in progress: `draft`; a snapshot's
-dropped), `objective` made `description`; README's line made `chorus-format: 2.1`. Logs are left
+dropped), `objective` made `description`; `format: 2.1` written in `.anfs/store.yml`. Logs are left
 as they are. `--move` then moves a document whose type has a home (a standard, an ADR) there with
 `git mv` and rewrites every link to it (format 1's link rewriting). `-n` says what it would do;
 `--commit` commits what it changed (`--trailer` adds trailers), refused while the source has
@@ -473,7 +507,7 @@ changes not committed. What it cannot know (a note that is research, a proposal'
 person's or an agent's edit after it.
 
 Format 1 (`units/<unit>/NN-name/plan.md`, BACKLOG.md) is not read: list, show and lint say to run
-`chorus migrate`, which is idempotent (MIGRATION.md keeps the ids) and makes a series of commits,
+`dsm migrate`, which is idempotent (MIGRATION.md keeps the ids) and makes a series of commits,
 only the paths it changed. The front matter is read by awk, not yq (quotes, flow and block lists,
 block scalars, continued values, CRLF); `--json` gives every field.
 
@@ -606,18 +640,18 @@ too. So a reader in a store reads it, then the store above it (the docs its spac
 to: the nearest `stores: {docs:}` up the tree), up to the top, nearest first. Governance is
 unchanged: each code repo is still governed by the nearest store only.
 
-- `chorus store list --json`: `up` (the store above, by label) and `above` (every one, nearest
-  first); `chorus store show`: `Above:`, each with its space, id and source id.
+- `dsm store list --json`: `up` (the store above, by label) and `above` (every one, nearest
+  first); `dsm store show`: `Above:`, each with its space, id and source id.
 - `chorus brief`: "Above it, and read with it: org (space org)", when there is one; nothing more at
   the top.
-- `chorus list --up`: its rows and each store above's, every row's `store` its label (a key of
+- `dsm list --up`: its rows and each store above's, every row's `store` its label (a key of
   every list's `--json` since 0.27.0), STORE after ID. Each store is read from its own index
   (federated, never copied), or its files where it has none. The default (no `--up`) is the store's
   own list, as before.
-- `chorus show <id>`: an id with the prefix of a store above is read from that store (its link
+- `dsm show <id>`: an id with the prefix of a store above is read from that store (its link
   names it: `?repo=`); `--up` looks for any ref (a unit, a document's path) up the tree.
-- `chorus search <word>...` (anfs-yntw1): the words in the store's index and each store above's,
-  ATTACHed to one SQLite query: items (title, body, and their id and aka: `chorus search h6hz7`
+- `dsm search <word>...` (anfs-yntw1): the words in the store's index and each store above's,
+  ATTACHed to one SQLite query: items (title, body, and their id and aka: `dsm search h6hz7`
   finds the item, then what names it), units, documents, Q&A questions and commit subjects through
   FTS5, the event log's lines by their words. A word is a phrase as written (`anfs-7k3q` is its two
   tokens in order), all of them; `word*` a prefix; `OR`, `NOT` FTS5's, for the events too (`a NOT
@@ -635,7 +669,7 @@ unchanged: each code repo is still governed by the nearest store only.
   anfs`), applied before the limit. The ui's search reads it through anfs rpc (`meta.rpc`'s
   `search`).
   - **What it costs** (chorus 0.32.0, anfs-k5trr; `bin/bench-search`): the matches are ranked
-    first and only the rows kept get a snippet (`chorus -d search` says how many of each); the
+    first and only the rows kept get a snippet (`dsm -d search` says how many of each); the
     filters on ref, type, store, title, kind, state, unit, date and store_id are SQL, before the
     limit (a glob SQL cannot say, `[...]` or a non-ASCII one, is also matched in bash over at most
     2,000 rows, as before); the rows go to the table as SQLite writes them, no fork a row; the
@@ -647,25 +681,25 @@ unchanged: each code repo is still governed by the nearest store only.
     file once (the nearest store's), its first matching line the snippet (what matched in « »),
     the row's keys read from its front matter (a document's title else its first heading; a
     question the one the line is in). For regex, substrings, punctuation and code tokens (`chorus
-    search --grep -- '->>'`). With no index here (`CHORUS_INDEX=off`, or no sqlite3) search reads
+    search --grep -- '->>'`). With no index here (`DSM_INDEX=off`, or no sqlite3) search reads
     the files so too, each word as written (fixed, any case), every one in the file, none after
     `NOT` (no `OR`, ranking, `--since`, commits or events; a note says so). ripgrep is needed then
     (`rg`: its system package; chorus does not install it).
 
-**References across stores** (FORMAT.md 2.11, anfs-ivt4w; `~/.local/lib/chorus/format/refs.sh`): a
+**References across stores** (FORMAT.md 2.11, anfs-ivt4w; `~/.local/lib/dsm/format/refs.sh`): a
 reference is `{store: <store id>, id: <item id or doc path>}`, listed in front matter under
 `refs:` (or `<store id>:<id>`, or an id alone); an id in prose resolves by its prefix through every
 store on the machine (qualified, `<store id>:<id>`, when two stores share a prefix: the second is
 named `<prefix>.<space>`); a link to an item's file is one too.
 
-- `chorus show <id>` reads any store's id (by its prefix; `<store id>:<id>` for one store), warns
+- `dsm show <id>` reads any store's id (by its prefix; `<store id>:<id>` for one store), warns
   when an id is in two; its `refs` (what it names) and `backlinks` (what names it: every store's
-  index ATTACHed, its `links` table) in the text and `--json`; `chorus show <doc path>` a
+  index ATTACHed, its `links` table) in the text and `--json`; `dsm show <doc path>` a
   document's too (chorus 0.29.1). The ui's item page lists both.
-- `chorus lint` `[lint: xref]`: a `refs:` entry resolves; a store not here is a warning; a bare id
+- `dsm lint` `[lint: xref]`: a `refs:` entry resolves; a store not here is a warning; a bare id
   whose prefix is several stores' is a warning.
 
-Not here yet: a notice's `document` is not a backlink of that document (`chorus notice show`'s
+Not here yet: a notice's `document` is not a backlink of that document (`dsm notice show`'s
 Named by lists what names the notice); an item cannot move between stores (its id keeps its
 store's prefix); the ui's document page has no References section. Filed from anfs-kkeka.
 
@@ -677,31 +711,31 @@ departments technical, marketing and product); the same steps hold for real docu
 1. **The tree.** One wsm space per department under the top (`wsm new lgat/technical`), each with
    an id (`wsm id --new lgat/technical`). A department that keeps its own records gets a docs
    store: a repository in its `space.yml` named in `stores: {docs: <name>}`, cloned by
-   `wsm install`, with a `chorus.yml` (`prefix: tech`, unique along the branch) and `.anfs/id`
+   `wsm install`, with a `.anfs/store.yml` (`prefix: tech`, unique along the branch) and `.anfs/id`
    (`wsm repo id --new <repo>`, committed). One with none reads its parent's: start with one store
    at the top and split later. Code repositories are the space's other `repositories:`; the
    nearest store up the tree guards them, at its space's `guard.level` (but those its
-   `guard.except` names). `chorus store list` and `chorus brief <dir>` show what each resolves to.
+   `guard.except` names). `dsm store list` and `chorus brief <dir>` show what each resolves to.
 2. **Where files go.** In the store of the space that owns the document: living documents by type
-   (`chorus new doc --type guide|standard|note|adr <title>`, or a file copied into `guides/`,
+   (`dsm new doc --type guide|standard|note|adr <title>`, or a file copied into `guides/`,
    `standards/`, `notes/`, `adr/` with `type` and `title` front matter: FORMAT.md 2.9), work as
-   items (`chorus new item --kind plan|task|bug|idea <title>`, `items/<id>-<slug>.md`). What every
+   items (`dsm new item --kind plan|task|bug|idea <title>`, `items/<id>-<slug>.md`). What every
    department follows (the brand guideline, the vision) goes in the top store; a department's own
-   in its store. `chorus lint` after each batch; commit in the store's repo (`git commit --only --
-   <paths>`, a `Chorus-Item: <id>` trailer when it is an item's).
+   in its store. `dsm lint` after each batch; commit in the store's repo (`git commit --only --
+   <paths>`, a `Dsm-Item: <id>` trailer when it is an item's).
 3. **References.** Name a record of another store in front matter, `refs: [{store: <its .anfs/id>,
    id: <item id or doc path>}]`, or an item id in prose (`lgat-v1s0`: its prefix says which store).
-   `chorus show <id>` lists what it names and what names it (Backlinks), across stores; lint
+   `dsm show <id>` lists what it names and what names it (Backlinks), across stores; lint
    checks every `refs:` entry resolves.
 4. **Notices.** What everyone must know is published to the register (the top's store), not
-   copied into each department: `chorus notice publish 'Brand guideline v1' --summary '...'
+   copied into each department: `dsm notice publish 'Brand guideline v1' --summary '...'
    --document '{store: <lgat id>, id: guides/brand-guideline.md}' --responsible lgat/technical
    --consulted lgat/product --comment-by <date>` from the publisher's directory (or `--space`).
    Demanding of a peer needs `notices: {demand: [lgat/marketing]}` in a space.yml at or above
-   the peer. Consulted spaces answer (`chorus notice respond <id> --comment ...`), the publisher
-   makes it final (`chorus notice final <id>`), Responsible spaces act through an item whose
-   `refs:` names the notice; `chorus notice show <id>` has each space's status. A new version is
-   `--supersedes <old id>`; `chorus notice list --in-force` (what any space, a new one too, reads
+   the peer. Consulted spaces answer (`dsm notice respond <id> --comment ...`), the publisher
+   makes it final (`dsm notice final <id>`), Responsible spaces act through an item whose
+   `refs:` names the notice; `dsm notice show <id>` has each space's status. A new version is
+   `--supersedes <old id>`; `dsm notice list --in-force` (what any space, a new one too, reads
    first) shows only it.
 5. **A split.** When a department wants its own store, add its docs repository to its
    `space.yml` and name it in `stores: {docs:}`: its code repos move to it, references by `{store, id}` and by id keep resolving,
@@ -709,14 +743,14 @@ departments technical, marketing and product); the same steps hold for real docu
 
 ## The index (anfs-adru2)
 
-Each source has an index: one SQLite database in chorus's cache,
-`$XDG_CACHE_HOME/chorus/<store id>.sqlite3` (its `.anfs/id`; without one its label; a worktree of it, or a source no store has:
-`<directory>-<hash>.sqlite3`), never in the repo (`~/.local/lib/chorus/index/index.sh`). Git stays
+Each source has an index: one SQLite database in dsm's cache,
+`$XDG_CACHE_HOME/dsm/<store id>.sqlite3` (its `.anfs/id`; without one its label; a worktree of it, or a source no store has:
+`<directory>-<hash>.sqlite3`), never in the repo (`~/.local/lib/dsm/index/index.sh`). Git stays
 the single truth: the index holds only what can be read again from git and the event log's files,
 so deleting it loses nothing. It holds the items (their front matter as columns, what their bodies
 say, the bodies), the units and their catalogs' rows, every other document, the attachments
 (research, review, findings, log, qa, session), the questions of the Q&A sidecars
-(`items/<id>.qa.yml`), the project's repos' commits with their `Chorus-Item` trailers and branches,
+(`items/<id>.qa.yml`), the project's repos' commits with their `Dsm-Item` trailers and branches,
 and the event log's lines of the spaces the project lives in (its source's and repos'; `host` for a
 repo in none). Titles, bodies, questions and commit subjects are in FTS5 (`items_fts`, `units_fts`,
 `docs_fts`, `questions_fts`, `commits_fts`: external content, so `snippet()` works; `items_fts`
@@ -730,8 +764,8 @@ changed: the source's paths changed between the commit indexed and HEAD and thos
 HEAD (now, or when it was indexed), a repo's commits since its default branch was indexed (all of
 them after a rewrite) and its other branches when they moved, each month file from the offset
 reached (a line not yet whole waits). One guarded transaction: a refresh another finished first is
-done again from what that one wrote. `chorus index` does it now and says what it read; `--rebuild`
-from nothing; `--check` exits 1 when it is stale; `--path` prints the file. `chorus index stats
+done again from what that one wrote. `dsm index` does it now and says what it read; `--rebuild`
+from nothing; `--check` exits 1 when it is stale; `--path` prints the file. `dsm index stats
 [dir]` (chorus 0.32.0) says per store, the source's and each above it (`--here` its own): its rows
 by type, its size and schema, when it was last built and how long that took (a full build or an
 update), whether it is current, and one sample query's time (the items' most common word, ranked,
@@ -739,16 +773,16 @@ the top 20 with snippets); `--json` an array of those. A build reads its paths i
 awk's arguments are limited: ~8k paths on macOS), and stops when a batch fails rather than go on
 without the items' bodies (anfs-939eo). sqlite3 (3.38 or later,
 with FTS5 and JSON: macOS's own, Debian's `sqlite3`, a system package of this one) is needed; without
-it, or with `CHORUS_INDEX=off`, or for a source that is not the top of a git work tree, chorus reads
+it, or with `DSM_INDEX=off`, or for a source that is not the top of a git work tree, dsm reads
 the files as it did.
 
-**Readers.** `chorus list` reads it (the same rows: the specs compare it with the files' read; with
+**Readers.** `dsm list` reads it (the same rows: the specs compare it with the files' read; with
 `--json` and no list flags, SQLite writes the JSON; else the rows go through the toolkit's table, its
 filters and forms): 0.2 s for 588 items, where reading the files took 2.6 s. The ui's lists read
-`chorus list --json` through anfs rpc, so they read it too; their filters, counts and sorting stay in
+`dsm list --json` through anfs rpc, so they read it too; their filters, counts and sorting stay in
 the ui's `Anfs::Facets` (a few milliseconds over the rows): the ui runs in a container on macOS, and
 SQLite over that bind mount has no locking the host's writer shares. The display still reads the
-files (`chorus show`, an item's page).
+files (`dsm show`, an item's page).
 
 ## Items in the ui (anfs-skck)
 
@@ -841,6 +875,11 @@ documents; a page that named none links without it, the next page choosing the s
 core/ui's, tested there).
 
 ## Tests
+
+The records' tests (list, show, docs, features, graph, index, search, write, qa, notices, refs,
+migrate) moved with the code to core/dsm's `tests/` (chorus 0.34.0); the files named below that
+test the records are there now. What stays here tests the guard, the brief, skips, the hooks,
+reports and the aliases.
 
 `bats packages/chorus/tests/<file>.bats </dev/null`, against the installed core libraries (or
 `ANFS_TEST_LIB`'s). Each test runs the package's scripts linked into a temp `HOME`, as ppm links

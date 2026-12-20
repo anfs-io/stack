@@ -14,9 +14,9 @@ Tiers are always sequential: foundation → production → platform.
 
 ## Plans
 
-The fields, files, ids and markers are [FORMAT.md](../../../packages/chorus/FORMAT.md)'s, the one
+The fields, files, ids and markers are dsm's FORMAT.md (`~/.local/share/anfs/sources/core/packages/dsm/FORMAT.md`)'s, the one
 source of the rules; this is how a plan is written and sized. A plan is an item, `kind: plan`
-(`chorus new item --kind plan --unit <unit> <title>`), `items/<id>-<slug>.md`. Plans of a unit
+(`dsm new item --kind plan --unit <unit> <title>`), `items/<id>-<slug>.md`. Plans of a unit
 are ordered by `after:`, not by numbers. Each is self-contained, in FORMAT.md's optional
 sections:
 
@@ -26,7 +26,7 @@ sections:
 - **`## Log`** (or `<id>-<slug>.log.md`): what happened, under dated headings
 
 `state` is the intent (draft, ready, done, dropped); progress (active, merged) comes from git,
-from the trailer `Chorus-Item: <id>` on every commit for it. A step only the person can take is
+from the trailer `Dsm-Item: <id>` on every commit for it. A step only the person can take is
 `needs: person` and a `**Needs the person:**` line in the body (FORMAT.md 4).
 
 ## Workflow: Claude Desktop → Claude Code
@@ -79,5 +79,5 @@ Before handing off to Claude Code, verify:
 - [ ] `units/<unit>.md` exists with unit overview and completion criteria
 - [ ] Every plan is an item (`kind: plan`, `state: ready`)
 - [ ] Plan dependencies are in `after:`
-- [ ] `chorus lint` is clean
+- [ ] `dsm lint` is clean
 - [ ] Fixture/test data is defined

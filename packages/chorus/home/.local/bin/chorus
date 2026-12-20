@@ -1,62 +1,91 @@
 #!/usr/bin/env bash
-# chorus — an agent-first project manager: the projects it manages, whether a path in one may be
-# changed now, and what an agent should know on starting there (units/chorus.md, plan 01)
+# chorus — an agent-first workflow over dsm's docs stores: whether a path may be changed now (the
+# guard), what an agent should know on starting there (the brief), the person's skips, the
+# harnesses' adapters, reports and notifications (units/chorus.md, plan 01)
 #
-# Chorus manages docs stores (anfs-49apq; "projects" until chorus 0.26.0). A docs store is the
-# repository a space's space.yml names in stores: {docs: <name>}, found through wsm (wsm ls, wsm
-# repo ls; the store finder, ~/.local/lib/chorus/project/stores.sh). Its items count the commits of
-# its space's tree (each repo by the nearest store up the tree) and of guard.also; the guard (the
-# policy reader, project/guard.sh) covers them but guard.except (anfs-hgiui, anfs-pvkbg):
+# The stores, their items, units, documents, questions and the register are dsm's (core/dsm: the
+# document store manager; its FORMAT.md). chorus reads them through dsm's library
+# (~/.local/lib/dsm/dsm.sh, sourced in process: the store finder, the format), and runs dsm for the
+# rest. Its own records verbs (chorus list, show, new, state, ...) exec dsm, for a while (-v says
+# so on stderr); chorus lint is dsm's lint and the guard's findings; chorus store list and show add
+# the guard's level and the repos it covers.
 #
-#   repositories: [{url: .../docs}, {url: .../app}]   the store, and a repo of its tree
-#   stores: {docs: docs}                              register: the parent's, else the top's docs
+# The guard (project/guard.sh) covers, for each store dsm finds, the repos of its space's tree and
+# its space's stores.also, but guard.except, and guard.also (anfs-hgiui, anfs-pvkbg):
+#
+#   stores: {docs: docs, also: [core]}                dsm's: the store, the repos beyond the tree
 #   guard: {level: block, except: [], also: [core]}   block | warn | off (CHORUS_LEVEL: this
 #                                                     machine's); ids beyond the tree
 #
-# The old shape (role: docs, policy: {guard, governs}) is read for a while (wsm migrate).
-#
-# The store's own settings are its chorus.yml (FORMAT.md 2.6): prefix (its items' ids, and the
-# label chorus names it by), report.repos (read by its reports, not governed), planned,
-# priorities, docs. Its id is the repository's (.anfs/id, lib/anfs/repo.sh); its index is named by
-# it. The old project keys (name, level, repos) are read for a while (chorus lint says so).
+# The old shape (role: docs, policy: {guard, governs}) is read for a while (wsm migrate). The
+# store's chorus.yml keeps only chorus's keys: report.repos (read by its reports, not governed);
+# its old level: is read for a while (chorus lint says so).
 #
 # A repo is matched by its git common directory, so every worktree of a governed clone is governed
 # too. The rule (`chorus check <path>`): a governed repo's default branch (origin/HEAD, else main,
 # else master) is not changed in place; on any other branch, or a detached HEAD, a change is
 # allowed. A live `chorus skip` (the person's, recorded in $XDG_STATE_HOME/chorus/skips.jsonl) lets
-# changes on a store's default branches through for a while. What is found is cached in
-# $XDG_CACHE_HOME/chorus/stores.tsv (the finder) and projects.tsv (the guard), found again when
-# what it was found from changed (stats only); check and brief read only those (one git rev-parse
-# per path).
+# changes on a store's default branches through for a while. What the guard found is cached in
+# $XDG_CACHE_HOME/chorus/projects.tsv (beside dsm's stores.tsv, which it watches), found again
+# when what it was found from changed (stats only); check and brief read only those (one git
+# rev-parse per path).
 #
 # The adapters (~/.local/lib/chorus/<harness>/) translate a harness's events into `chorus brief`
 # and `chorus check`; `chorus hooks` writes and checks them: Claude Code's (hooks merged into its
 # settings.json), OpenCode's (a plugin) and Pi's (an extension), each linked into the harness's
 # own global place.
 #
-# It also lists chorus documents, as it did in stack/obsidian: markdown files that open with YAML
-# frontmatter. A unit (docs/units/<unit>.md) says its objective and status in its frontmatter; its
-# sibling directory (<unit>/) holds its plans, one directory each (01-events/plan.md, log.md),
-# whose files may have frontmatter of their own (a log's plan, job, date, summary). `chorus list`
-# reads the frontmatter of a directory's documents into one table; `chorus show` prints one
-# document's.
-#
-# The frontmatter is read by awk, without yq: `key: value` lines, quoted values ("..." and '...'),
-# flow lists ([a, b]), block lists (- a), block scalars (| and >, their lines joined) and plain
-# values that go on over indented lines (joined with spaces). A nested map is read as the text of
-# its lines. A file whose first line is not `---`, or whose frontmatter never closes, is not a
-# document.
-#
 # `chorus report <kind>...` writes what was done over a period for three readers (tech, summary,
 # direction), from facts gathered with no AI, a narrative and checks; `chorus timer` runs it daily.
-# Its code is ~/.local/lib/chorus/report/report.sh (the workflow package's, until it exists), read
-# only by those commands.
+# Its code is ~/.local/lib/chorus/report/report.sh, read only by those commands.
 #
-# Exit codes: 0 done (check: not governed, allowed or warn); 1 not found (no such path, document,
-# project or skip), or check's block; 64 usage; 69 unavailable; 73 the project exists.
+# Exit codes: 0 done (check: not governed, allowed or warn); 1 not found (no such path, store or
+# skip), or check's block; 64 usage; 69 unavailable; 73 exists. A records verb: dsm's.
 set -euo pipefail
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
 [ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+
+# The records verbs are dsm's (core/dsm): chorus <verb> execs dsm <verb>, its words as they are,
+# for a while; -v says so on stderr. The global flags before the verb are passed on. chorus's own
+# settings for them become dsm's when dsm has none (CHORUS_UI_URL, CHORUS_AGENT, CHORUS_SESSION)
+_chorus_to_dsm() {
+  local a verb="" v=false dsm
+  for a in "$@"; do
+    case "$a" in -v|--verbose) v=true ;; esac
+  done
+  for a in "$@"; do
+    case "$a" in -*) continue ;; esac
+    verb="$a"; break
+  done
+  case "$verb" in
+    help)
+      # chorus help <a records verb or topic>: dsm's
+      local seen=false got=false
+      for a in "$@"; do
+        if $seen; then
+          case "$a" in -*) continue ;; esac
+          case "$a" in documents|notices|list|ls|show|features|docs|decisions|next|graph|search|index|units|new|state|promote|verify|set|ask|answer|wait|questions|qa|notice|format|migrate) got=true ;; *) return 0 ;; esac
+          break
+        fi
+        [[ "$a" != help ]] || seen=true
+      done
+      $got || return 0 ;;
+    list|ls|show|features|docs|decisions|next|graph|search|index|units|new|state|promote|verify|set|ask|answer|wait|questions|qa|notice|format|migrate) ;;
+    *) return 0 ;;
+  esac
+  dsm=$(command -v dsm 2>/dev/null) || dsm="$HOME/.local/bin/dsm"
+  if [[ ! -x "$dsm" ]]; then
+    echo "chorus: $verb is dsm's now, and dsm is not installed: ppm install core/dsm" >&2
+    exit 69
+  fi
+  ! $v || echo "chorus: chorus $verb is dsm $verb now (core/dsm); chorus runs it for a while" >&2
+  [[ -n "${DSM_UI_URL:-}" || -z "${CHORUS_UI_URL:-}" ]] || export DSM_UI_URL="$CHORUS_UI_URL"
+  [[ -n "${DSM_AGENT:-}" || -z "${CHORUS_AGENT:-}" ]] || export DSM_AGENT="$CHORUS_AGENT"
+  [[ -n "${DSM_SESSION:-}" || -z "${CHORUS_SESSION:-}" ]] || export DSM_SESSION="$CHORUS_SESSION"
+  [[ -n "${DSM_NOW:-}" || -z "${CHORUS_NOW:-}" ]] || export DSM_NOW="$CHORUS_NOW"
+  exec "$dsm" "$@"
+}
+_chorus_to_dsm "$@"
 
 # Paths, messages, the log and the command line come from anfs
 if [[ ! -f "$HOME/.local/lib/anfs/paths.sh" ]]; then
@@ -96,494 +125,45 @@ if ! $_CHORUS_HOT && [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_
 # report's)
 anfs_tool_paths chorus
 
+# dsm's library (core/dsm): the store finder, the format, the stores' records, read in process
+_DSM_HOT=$_CHORUS_HOT
+_dsm_lib=$(anfs_lib_dir dsm)
+if [[ ! -f "$_dsm_lib/dsm.sh" ]]; then
+  echo "chorus: ~/.local/lib/dsm is missing; install core/dsm (ppm install core/dsm)" >&2
+  exit 69
+fi
+# shellcheck source=/dev/null
+source "$_dsm_lib/dsm.sh"
+unset _dsm_lib
+# chorus's settings dsm's library reads in process: its UI's address and its agent, when dsm has none
+[[ -n "${DSM_UI_URL:-}" || -z "${CHORUS_UI_URL:-}" ]] || DSM_UI_URL="$CHORUS_UI_URL"
+[[ -n "${DSM_AGENT:-}" || -z "${CHORUS_AGENT:-}" ]] || DSM_AGENT="$CHORUS_AGENT"
+
 EX_NOTFOUND=1
 
 CLI_TOOL=chorus
-CLI_DESCRIPTION="projects: an agent-first project manager: guard, brief, reports"
-CLI_COMMON="brief check list show search lint store report"
+CLI_DESCRIPTION="the workflow over dsm's docs stores: guard, brief, skips, hooks, reports"
+CLI_COMMON="brief check lint store skip report"
 
-cli_cmd list "The items of the project's source: ID KIND STATE PROGRESS UNIT TITLE
 
-The source is DIR, --repo's or --space's, else the current directory's project's
-(chorus format 2: FORMAT.md). STATE is written (draft, ready, done,
-dropped); PROGRESS is what git says, from the project's code repos (the
-item's repos:, else every governed repo but the source): active (a branch
-named for it, or its Chorus-Item commits not merged), merged (all on a
-default branch), - (nothing). Filter by any key, a comma list each:
---state ready,draft --kind bug --unit machines --needs person --assignee
-'claude*'; --sort=priority, --columns. --json has every key: priority,
-assignee, closed, tags, needs and needs_line, after and blocks, merged,
-unmerged, branches, commits, tasks_done, tasks_total, url (its page in the
-anfs ui: CHORUS_UI_URL; empty when that is), store (the docs store's label),
-blocked, blocked_by, depth and unblocks (derived from after:, FORMAT.md 7.1).
---up: the stores above too (its parent spaces' docs, up to the top), nearest
-first, STORE after ID." \
-  --alias ls --arg "[dir]" \
-  --opt "--unblocked: Only what nothing open is in the way of (chorus next)" \
-  --opt "--up: The stores above it too, up to the top (each row's store)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "ID:id KIND:kind STATE:state PROGRESS:progress UNIT:unit TITLE:title :path :needs :needs_line :after[] :blocks[] :aka[] :created :closed :priority# :assignee :tags[] :repos[] :merged# :unmerged# :branches[] :commits[] :tasks_done# :tasks_total# :url :store :blocked? :blocked_by[] :depth# :unblocks#"
-cli_cmd show "One item, unit or document: its fields, what git says of it, its files
+cli_cmd lint "Check the store: dsm lint, and the guard's settings
 
-REF is an id (anfs-7k3q), an old name (machines/09), a path, a unit, a row of
-a unit's feature catalog (crm#deal-outcome: its item, else the row), or a
-document's path (notes/x.md, an item's .research.md: FORMAT.md 2.9).
---json: list's keys, then commit_log (each commit: sha, repo, subject,
-merged), files, documents (its typed attachments and the documents naming
-it: path, type, date, status, title, description, relation), body and
-sections (the body's ## sections as text, by heading: spec, plan, tasks,
-log, ...), fields (the front matter); a unit's catalog, features (its rows:
-chorus features has every column), documents and body. A document: type,
-title, description, date, updated, status, frozen, unit, attached_to, and
-both directions of every relation: items, decisions and justifies,
-supersedes and superseded_by, links_to and linked_from. url: its page in
-the anfs ui (CHORUS_UI_URL; a catalog's row: its unit's page); --url prints
-only that. An id of any store on the machine is read from it (by its prefix:
-the stores above first), <store id>:<id> from that store; --up looks for any
-REF up the tree. refs: what it names (its refs: front matter, the ids in its
-text, its links to items), backlinks: what names it, from every store's index
-(FORMAT.md 2.11)." --arg "ref" \
-  --opt "--url: Print only its link in the anfs ui (CHORUS_UI_URL)" \
-  --opt "--up: Look for REF in the stores above too, nearest first" \
-  --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --detail "id kind path url:URL type state status progress title description date updated frozen?:- unit attached_to generated verified decision_makers priority# assignee needs needs_line:Needs_the_person created closed tasks_done#:Tasks tasks_total#:- merged#:- unmerged#:- after[] blocks[] blocked? blocked_by[]:Blocked_by depth# unblocks# aka[] tags[] repos[] branches[] commits[]:- commit_log[sha,repo,subject,merged?]:Commits items[] decisions[] justifies[] supersedes[] superseded_by[] linked_from[] links_to[] catalog features[slug,priority,feature,item,state,progress] files[] documents[path,type,date,status,title,description,relation,attached_to] refs[id,type,store,store_id,repo,path,title,state,via,resolved?,ambiguous?,url]:References backlinks[id,type,store,store_id,repo,path,title,state,via,url] body:- sections{}:- fields{}"
-cli_cmd features "A unit's feature catalog, one row per feature in build order
-
-# UNIT P STATE PROGRESS ITEM FEATURE AREA: the rows of the ## Features section
-of units/<unit>.md (or of units/<unit>.features.md), every unit's without
-UNIT (FORMAT.md 2.7). # is the row's place in its unit's order (the build
-order); P its priority (0-4: P1 is 1); STATE its item's state, else done (✓
-in its P cell), deferred, or nothing (not scheduled); PROGRESS what git says
-of its item, else of commits whose Chorus-Item: is its slug (<unit>#<slug>).
---json adds slug, what, ref, done, deferred, p (the P cell as written), file
-and line." \
-  --arg "[unit]" \
-  --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "#:n# UNIT:unit P:priority# STATE:state PROGRESS:progress ITEM:item FEATURE:feature AREA:area :slug :what :ref :done? :deferred? :p :file :line#"
-
-cli_cmd docs "The source's documents: PATH TYPE DATE STATUS UNIT TITLE
-
-Every document of the source (FORMAT.md 2.9): a .md file with a type, in its
-front matter or by its place (an item's .research.md, adr/, standards/,
-notes/, reports/). Logs and transcripts only when --type names them, or with
---all. Filter by any key, a comma list each: --type review --unit chorus
---status accepted --tags proposal; --sort=-date. --json adds description,
-items, attached_to and attached_kind (the item or unit it is an attachment
-of), decisions, supersedes, superseded_by, justifies, linked_from, updated
-(its last commit), generated, verified, tags, typed (false: by its place
-only), frozen (an accepted ADR), file and url (its page in the anfs ui)." \
-  --arg "[dir]" \
-  --opt "--all: Logs and transcripts too" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "PATH:path TYPE:type DATE:date STATUS:status UNIT:unit TITLE:title :description :items[] :attached_to :attached_kind :decisions[] :supersedes[] :superseded_by[] :justifies[] :linked_from[] :updated :generated :verified :tags[] :typed? :frozen? :file :url"
-cli_cmd decisions "Every decision, newest first: DATE DECISION STATUS UNIT TITLE
-
-The source's ADRs (adr/, or chorus.yml's docs.adr) and every unit's
-decisions (### D<n>. under ## Decisions), one log (FORMAT.md 3). A unit's
-decision is accepted, or superseded when a later one supersedes it. --json
-adds ref (an ADR's path; units/<unit>.md#d<n>), kind (adr, unit), path, line,
-by, supersedes, superseded_by and justifies (the standards it justifies)." \
-  --arg "[dir]" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "DATE:date DECISION:id STATUS:status UNIT:unit TITLE:title :ref :kind :path :line# :by :supersedes[] :superseded_by[] :justifies[]"
-
-cli_cmd next "What can start now: ID P UNBLOCKS UNIT TITLE, the first first
-
-The items whose state is ready and that nothing open is in the way of: every
-item in their after: is done or dropped (FORMAT.md 7.1; an id of another store
-is read from its clone, and one not on this machine is in the way). By
-priority (P0 first, none last), then by how many open items each unblocks,
-directly or through others (most first), then the oldest. --json adds kind,
-state, created, path, url and store." \
-  --arg "[dir]" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "ID:id P:priority# UNBLOCKS:unblocks# UNIT:unit TITLE:title :kind :state :created :path :url :store"
-cli_cmd graph "The dependency graph of after: as layers: DEPTH ID STATE UNBLOCKS TITLE
-
-A row per item, by DEPTH (the open items before it: 0 can start, and a
-layer's items may run side by side), then by UNBLOCKS (the open items waiting
-on it, directly or through others; most first). ID: that item's graph both
-ways (what it waits on and what waits on it, through every edge), its closed
-items last with no depth; --unit: the unit's open items with an after: edge,
-and the open items they wait on (the list flag --unit chooses the graph, not
-its rows); neither: every open item with an edge.
---format mermaid: the same as a Mermaid flowchart (an edge from what is first
-to what is after it; blocked items dashed, closed ones faded, another store's
-entry a node of its own). --json adds after, blocked_by, blocked, cycle (in a
-loop of after:), unit, priority, root, path, url and store. No durations: no
-critical path is weighed." \
-  --arg "[id]" \
-  --example "chorus graph anfs-rbv2c" --example "chorus graph --unit chorus --format mermaid" \
-  --opt "--format form: text (the default: the rows) or mermaid" \
-  --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "DEPTH:depth# ID:id STATE:state UNBLOCKS:unblocks# TITLE:title :after[] :blocked_by[] :blocked? :cycle? :unit :priority# :root? :path :url :store"
-
-# The format's other commands: not on the hot path (check, brief)
-if ! $_CHORUS_HOT; then
-cli_cmd search "Look for words in the stores you see: REF TYPE STORE SNIPPET
-
-The source's store (DIR's, --repo's, --space's, the current directory's) and
-each store above it (its parent spaces' docs, up to the top; --here: only
-its own), read from their indexes (FTS5): items (title, body, id and aka),
-units, documents, Q&A questions, commit subjects; and the event log's lines.
-Each word is looked for as written (anfs-hw0r8 is a phrase), all of them;
-word* is a prefix; OR and NOT in capitals are FTS5's; title:word and
-body:word look in that field only. Letters and digits are what the index
-holds: a word of neither (->>) is left out. The best matches first; what
-matched is marked « » in SNIPPET. TYPE is item, unit, doc, qa, notice (the
-register's, FORMAT.md 2.12), commit or event; filter by any key (--type
-item,doc --kind bug --store anfs --state ready), --since (2026-12-01, 7d:
-what has a date). --json adds title, kind, state, unit, date, path, url (its
-page in the anfs ui) and store_id.
---grep: the words are one regular expression (rg's, smart case), looked for
-in the stores' files (items, units, documents, Q&A, notices; no commits or
-events), unranked: each file once, its first matching line the SNIPPET, the
-nearest store first. For regex, substrings and code tokens. With no index
-(CHORUS_INDEX=off, no sqlite3) search reads the files so too, each word as
-written, every one. ripgrep (rg) is needed then." \
-  --arg "word..." --example "chorus search orient skill" --example "chorus search --type item,doc --json 'register*'" \
-  --example "chorus search title:index" --example "chorus search --grep -- 'chorus (search|list) --[a-z]+'" \
-  --opt "--here: Only the source's own store, not the stores above it" \
-  --opt "--grep: The words as a regular expression, over the files (rg)" \
-  --opt "--since date: Only what is dated since: 2026-12-01, or an age (7d, 2w)" \
-  --opt "--limit n: At most this many (default 20; 0: all)" \
-  --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "REF:ref TYPE:type STORE:store SNIPPET:snippet :title :kind :state :unit :date :path :url :store_id"
-cli_cmd index "Bring the source's index current: what changed since it was read
-
-The index (anfs-adru2) is a SQLite database of the source in chorus's cache
-(\$XDG_CACHE_HOME/chorus/<store id>.sqlite3), never in the repo: its items,
-units and catalogs, documents, attachments, Q&A questions, the project's
-commits (and their Chorus-Item trailers) and the event log's lines of its
-spaces; bodies, titles, questions and commit subjects in FTS5. Each row is
-stamped with the git blob (and commit) it came from. Git is the truth: it
-holds nothing that cannot be read again, and deleting it loses nothing. Every
-read (chorus list, the ui's lists) brings it current first, reading only what
-changed; this does so now and says what it read. --rebuild builds it from
-nothing; --check says whether it is current (exit 1 when not), changing
-nothing; --path prints its file. CHORUS_INDEX=off: no index, the files are
-read.
-chorus index stats [dir]: per store (the source's and each above it; --here:
-its own), its rows by type, its size, when it was built and how long that
-took, whether it is current, and one sample query's time (its most common
-word, ranked, the top 20 with snippets); --json." \
-  --arg "[stats]" --arg "[dir]" --example "chorus index stats --json" \
-  --opt "--here: With stats: only the source's own store" \
-  --opt "--rebuild: Build it from nothing" \
-  --opt "--check: Only say whether it is current: exit 1 when it is not" \
-  --opt "--path: Print its database's path" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list), from anywhere" \
-  --opt "--space id: The source: the one chorus source of this wsm space"
-cli_group units "The units of the project's source" --default list
-cli_cmd "units list" "The units: UNIT STATE ITEMS OPEN DONE OBJECTIVE
-
-OPEN counts the items draft or ready; DONE those done or dropped." --alias ls --arg "[dir]" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --table "UNIT:unit STATE:state ITEMS:items OPEN:open DONE:done OBJECTIVE:objective :path :url"
-cli_cmd "units sync" "Rewrite each unit's generated list of its items (## Items)" \
-  --opt "-n --dry-run: Say which units would change; write nothing" --arg "[dir]" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space"
-
-cli_group new "A new record in the project's source"
-cli_cmd "new item" "A new item with a fresh id: items/<id>-<slug>.md
-
-Prints its path, then its link in the anfs ui when CHORUS_UI_URL is set
-(--json: id, path, url). Commit it with your other paths: git add -- <file>, then
-git commit --only -- <paths>, the commit carrying Chorus-Item: <id>.
---attach research|review|findings <id> [description]: a typed attachment of
-item <id> instead, items/<id>-<slug>.<type>.md, its front matter written
-(type, date, the description: one sentence, what it concluded)." \
-  --opt "--attach type: research, review or findings: an attachment of the item the argument names" \
-  --opt "--kind kind: plan, bug, idea (the default) or task" \
-  --opt "--unit unit: The unit it belongs to" \
-  --opt "--state state: draft (the default), ready, done or dropped" \
-  --opt "--after ids: Items that must be done first (comma-separated)" \
-  --opt "--needs who: person: a step only the person can take" \
-  --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --arg "title..." \
-  --example "chorus new item --kind bug --unit machines 'pmm show misses snapshots'" \
-  --example "chorus new item --attach research anfs-7k3q 'Adopt X: it covers our gaps'"
-cli_cmd "new doc" "A new document at its type's home, its front matter written
-
---type adr (adr/, or chorus.yml's docs.adr: the next number, <prefix>-NNN-
-<slug>.md or the project's pattern's, status proposed, today's date, MADR's
-sections), standard (standards/, status draft), guide (guides/), note
-(notes/), or one of the project's types (docs.types, at docs.<type>.dir).
-Prints its path (FORMAT.md 2.9), then its link in the anfs ui when
-CHORUS_UI_URL is set (--json: path, type, url)." \
-  --opt "--type type: adr, standard, guide, note (or the project's)" \
-  --opt "--unit unit: The unit it belongs to (a standard: its owner)" \
-  --opt "--items ids: The items it concerns or came from (comma-separated)" \
-  --opt "--description text: One sentence: what it says, or concluded" \
-  --opt "--source dir: The source (default: the current directory's project's)" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
-  --arg "title..." \
-  --example "chorus new doc --type adr 'Sessions are leases'" \
-  --example "chorus new doc --type standard --unit toolkit-api 'Roda apps'"
-
-# An item's lifecycle, one commit each (anfs-zr85; ~/.local/lib/chorus/format/write.sh)
-_CHORUS_WRITE_OPTS=(
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs; default: the current directory's)"
-  --opt "--space id: The source: the one chorus source of this wsm space"
-  --opt "--no-commit: Write the file; commit nothing"
-  --opt "-m --message text: The commit's subject (default: what changed)"
-  --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
-)
-cli_cmd state "Set an item's state: draft, ready, done or dropped
-
-Writes state:, closed: (done, dropped; taken out otherwise) and a line in
-its ## Log (the date, who, the note); rewrites its unit's list of items;
-commits the files (git commit --only) with Chorus-Item: <id>. done is refused
-while the item's commits are on a branch not merged (it names the branch).
---json: the result {id, path, field, from, to, commit, units}." \
-  --arg "id" --arg "state" "${_CHORUS_WRITE_OPTS[@]}" \
-  --opt "--note text: Why, in one line (into the log)" \
-  --example "chorus state anfs-7k3q done --note 'merged in stack 0.9.0'"
-cli_cmd promote "Make an item a plan: kind plan, and the plan's sections it lacks
-
-Spec (an acceptance line to write), Plan and Tasks go below its body (before
-its ## Log), nothing removed; a line in its log; its state is not changed.
-One commit, as state's. A feature catalog's row (crm#deal-outcome) becomes a
-plan item: the feature its title, What its Spec, the row's priority, area
-and Deferred, aka the slug; the row's Item cell then names it." \
-  --arg "id" "${_CHORUS_WRITE_OPTS[@]}" \
-  --example "chorus promote 'crm#deal-outcome'"
-cli_cmd verify "Record the person's review of an item: verified: {by, at}
-
-The person's, never an agent's (refused under CHORUS_AGENT, 77): a report
-marks a claim resting on a document an agent generated and nobody verified
-since (FORMAT.md 2.1). One commit, as state's." \
-  --arg "id" "${_CHORUS_WRITE_OPTS[@]}" \
-  --opt "--by actor: Who reviewed it (default human:<user>)" \
-  --opt "--note text: Why, in one line (into the commit's subject)"
-cli_cmd set "Set a field of an item: priority, assignee, unit, after or tags
-
-priority 0 (highest) to 4; assignee an actor; unit a unit's id; after item
-ids, comma-separated (each must be an item); tags comma-separated words. An
-empty value, or -, takes the field out. One commit, as state's; a unit
-changed rewrites both units' lists." \
-  --arg "id" --arg "field" --arg "value" "${_CHORUS_WRITE_OPTS[@]}" \
-  --example "chorus set anfs-7k3q priority 1" \
-  --example "chorus set anfs-7k3q after anfs-0ld1,anfs-f1x0"
-
-# Questions beside an item, answered in the ui or here (anfs-nvjor; FORMAT.md 2.10;
-# ~/.local/lib/chorus/format/qa.sh): items/<id>.qa.yml, one commit per ask and per answer
-_CHORUS_SOURCE_OPTS=(
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs; default: the current directory's)"
-  --opt "--space id: The source: the one chorus source of this wsm space"
-)
-cli_cmd ask "Ask the person questions about an item, answered beside it in the ui
-
-A round of questions in items/<id>.qa.yml (FORMAT.md 2.10), numbered on
-from the item's last (Q1, Q2, ...: the item's prose refers to them): one
-from --question (--type bool, select, multi or text, the default; --options
-a,b,c for select and multi), or every one of --from FILE (- is stdin; YAML: a
-list of {prompt, type, options}, or {questions: [...]}). One commit of the
-file with Chorus-Item: <id>, then a question.asked event. Prints the ids and
-the item's link in the anfs ui (CHORUS_UI_URL), where the answer panel is;
-then run chorus wait <id> in the background. --json: {id, path, round,
-questions, commit, url}." \
-  --arg "id" "${_CHORUS_WRITE_OPTS[@]}" \
-  --opt "--question text: The question (one; more with --from)" \
-  --opt "--type type: bool, select, multi or text (the default)" \
-  --opt "--options list: select's and multi's choices, comma-separated" \
-  --opt "--from file: The questions as YAML (- is stdin)" \
-  --opt "--by actor: Who asks (default CHORUS_AGENT, else human:<user>)" \
-  --example "chorus ask anfs-7k3q --question 'Ship it behind a flag?' --type bool" \
-  --example "chorus ask anfs-7k3q --from questions.yml"
-cli_cmd answer "Answer an item's question: the one write path, the ui's and yours
-
-Writes the answer into items/<id>.qa.yml: value (bool true or false;
-select one of its options; multi a comma list of them, - for none; text
-any), answered_by and answered_at, state answered; --note a note (alone it
-changes only the note; - takes it out); --discuss sends it back to a
-conversation (state discuss, a value optional); --withdraw takes it back
-(the asker's). One commit with Chorus-Item: <id>, then a question.answered
-event (data: question, state, round), which wakes chorus wait. --json:
-{id, question, path, state, commit}." \
-  --arg "id" --arg "question" --arg "[value]" "${_CHORUS_WRITE_OPTS[@]}" \
-  --opt "--note text: A note with it (free text)" \
-  --opt "--discuss: Send it back to a conversation: state discuss" \
-  --opt "--withdraw: Take the question back: state withdrawn" \
-  --opt "--by actor: Who answers (default CHORUS_AGENT, else human:<user>)" \
-  --example "chorus answer anfs-7k3q Q1 yes --note 'behind ANFS_X'" \
-  --example "chorus answer anfs-7k3q Q2 --discuss --note 'neither: talk first'"
-cli_cmd wait "Wait until an item's questions are answered
-
-Waits for the questions open now: exit 0 once all of them (--answered any:
-one) are no longer open (answered, to discuss or withdrawn), 1 at the
-timeout; 0 at once when none is open. Built to run as a background
-command. Woken by the question.answered and question.asked events of the
-item (the source's space), any source.updated, and a change of the file (a
-pull); the file is read again then, never on a timer. Then prints those
-questions (--json: chorus questions' rows)." \
-  --arg "id" "${_CHORUS_SOURCE_OPTS[@]}" \
-  --opt "--answered which: all (the default) or any" \
-  --opt "--timeout secs: Give up after this long (default 3600)" \
-  --example "chorus wait anfs-7k3q --timeout 7200"
-cli_cmd questions "Questions of the source or an item: ITEM Q STATE TYPE ANSWER PROMPT
-
-Every items/<id>.qa.yml's questions, the oldest asked first. --state
-open,discuss filters. --json: a row per question: item, title, item_state,
-unit, url (the item's page), file, round, id, prompt, type, options, state,
-value (true/false, a string, a list), note, asked_by, session, asked_at,
-answered_by, answered_at." \
-  --alias qa --arg "[id]" "${_CHORUS_SOURCE_OPTS[@]}" \
-  --opt "--state states: Only these: open, answered, discuss, withdrawn (comma-separated)"
-
-# The register (anfs-zil8n; FORMAT.md 2.12; ~/.local/lib/chorus/format/notice.sh): notices to the
-# organisation in the register the asking space resolves to, one commit each write
-_CHORUS_ASKER_OPTS=(
-  --opt "--space id: The space that asks (default: the one the current directory is in)"
-  --opt "--repo id: A docs store's wsm repository id: its space asks"
-)
-cli_group notice "The register: notices to the organisation, and what is in force" --default list
-cli_cmd "notice publish" "Publish a notice to the register: what everyone is expected to know
-
-Written to the register the asking space resolves to (its register role, up
-the tree; the top's docs store by default) as notices/<id>.yml, an id with
-the register's prefix; one commit with Chorus-Item: <id>, then a
-notice.published event. --summary is what it says, enough to act on without
-the document; --document the canonical one, {store, id} (FORMAT.md 2.11).
---audience all (the default) or spaces; RACI: --responsible must act (an item
-of theirs whose refs: names the notice), --consulted must respond (chorus
-notice respond), --informed are told; the publisher is accountable. Anyone
-may inform; naming a space Responsible or Consulted needs authority over it:
-the publisher is it or above it, or its space.yml (or one above it) grants it
-(policy.notices.demand). --comment-by (or --proposed): a proposal, final with
-chorus notice final; else final now. --supersedes: an earlier notice, out of
-force once this one is final. --expires: in force through that day." \
-  --arg "title..." "${_CHORUS_ASKER_OPTS[@]}" \
-  --opt "--summary text: What it says (markdown)" \
-  --opt "--document ref: The canonical document: {store: S, id: X}, S:X or an id" \
-  --opt "--audience spaces: all (the default), or spaces, comma-separated" \
-  --opt "--responsible spaces: Must act on it (comma-separated)" \
-  --opt "--consulted spaces: Must respond to it (comma-separated)" \
-  --opt "--informed spaces: Told; nothing owed (comma-separated)" \
-  --opt "--comment-by date: A proposal, open for comment until then (YYYY-MM-DD)" \
-  --opt "--proposed: A proposal with no comment period" \
-  --opt "--supersedes id: The notice this one replaces" \
-  --opt "--expires date: In force through this day (YYYY-MM-DD)" \
-  --opt "--no-commit: Write the files; commit nothing" \
-  --opt "-m --message text: The commit's subject" \
-  --opt "--trailer text: Another trailer for the commit (give it once per trailer)" \
-  --example "chorus notice publish 'Brand guideline v2' --summary 'Use the new logo from 1 Feb' --document org-br4n --responsible org/tech --consulted org/product"
-cli_cmd "notice list" "The register, in order: ID STATE DATE PUBLISHER ROLE STATUS TITLE
-
-Every notice of the asking space's register as published, oldest first:
-proposals, final notices, withdrawals, supersessions. STATE is proposed,
-final, withdrawn, superseded (a final notice supersedes it) or expired (past
-its expires). ROLE and STATUS are the asking space's: responsible (pending,
-acknowledged, commented, acting, done), consulted (pending, acknowledged,
-commented), informed, accountable (the publisher). --in-force: final, not
-superseded or expired, and visible to the asking space (the audience is all,
-or it, a space above it or below it is named): what a newcomer reads first.
---json adds summary, audience, responsible, consulted, informed, comment_by,
-expires, supersedes, superseded_by, document, visible, in_force, owed (a
-response or action due from the asking space), pending (the addressed
-spaces still pending), written (the state as written), path, url, asker
-(the asking space) and register." \
-  --alias ls "${_CHORUS_ASKER_OPTS[@]}" \
-  --opt "--in-force: Only what is in force for the asking space" \
-  --table "ID:id STATE:state DATE:date PUBLISHER:publisher ROLE:role STATUS:status TITLE:title :summary :published_at :audience[] :responsible[] :consulted[] :informed[] :comment_by :expires :supersedes :superseded_by[] :document :visible? :in_force? :owed? :pending# :written :path :url :asker :register"
-cli_cmd "notice show" "One notice: what it says, and each addressed space's status
-
-Its fields, its summary, then RACI: each space, its role and its status, read
-from the responses (notices/<id>.qa.yml) and the items whose refs: name it
-(every store's index), never kept by hand; Named by: everything that names
-it. --json: list's keys, plus statuses (space, role, status, question,
-response, items), questions, uptake, file, register, register_repo." \
-  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
-  --opt "--url: Print only its link in the anfs ui (CHORUS_UI_URL)"
-cli_cmd "notice respond" "Respond to a notice as a Responsible or Consulted space
-
-Acknowledges it (--ack no takes that back) with --comment, a comment (- takes
-it out); --discuss asks to talk it over. Written into notices/<id>.qa.yml
-(the question of the asking space, or --question's: the ui's answer panel),
-one commit with Chorus-Item: <id>, then a notice.responded event. A
-Responsible space acts through an item of its own whose refs: names the
-notice: that is its acting and done." \
-  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
-  --opt "--comment text: A comment with it (- takes it out)" \
-  --opt "--ack yesno: Acknowledged: yes (the default) or no" \
-  --opt "--discuss: Ask to talk it over" \
-  --opt "--question q: The question answered (Q<n>), in place of the asking space's" \
-  --opt "--no-commit: Write the file; commit nothing" \
-  --opt "--trailer text: Another trailer for the commit (give it once per trailer)" \
-  --example "chorus notice respond anfs-x1y2 --space org/product --comment 'fine by us; the icons need a week'"
-cli_cmd "notice final" "Make a proposal final: in force from now
-
-The publisher's (or a space above it). Held while its comment period is open
-and a Consulted space has not responded. One commit, then notice.final." \
-  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
-  --opt "--no-commit: Write the file; commit nothing" \
-  --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
-cli_cmd "notice withdraw" "Withdraw a notice: out of force, kept in the register
-
-The publisher's (or a space above it). One commit, then notice.withdrawn." \
-  --arg "id" "${_CHORUS_ASKER_OPTS[@]}" \
-  --opt "--reason text: Why" \
-  --opt "--no-commit: Write the file; commit nothing" \
-  --opt "--trailer text: Another trailer for the commit (give it once per trailer)"
-
-cli_cmd lint "Check the source against chorus format 2 (FORMAT.md)
-
-FILE LINE RULE SEVERITY MESSAGE, a row per finding. Exit 0 clean, 1 an
-error, 2 warnings only (0 with --warn-ok). With the project's repos (the
-source is a project's): done items whose commits are not merged." --arg "[dir]" \
+FILE LINE RULE SEVERITY MESSAGE, a row per finding: dsm lint's (dsm help
+lint), then the guard's settings that are wrong or deprecated (space.yml
+guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
+--warn-ok)." --arg "[dir]" \
   --opt "--warn-ok: Warnings alone exit 0" \
   --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
-  --opt "--space id: The source: the one chorus source of this wsm space" \
+  --opt "--space id: The source: the docs store of this wsm space" \
   --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
 
-cli_group format "Chorus format 2 for other tools"
-cli_cmd "format github" "Write GitHub issue forms from the format: bug, idea or task, plan
-
-Into --out (a repo's .github/ISSUE_TEMPLATE): bug.yml, idea.yml, plan.yml and
-config.yml, their fields the items' (FORMAT.md 6.1); the unit a dropdown of the
-source's units. Run it again when the units change." --arg "[dir]" \
-  --opt "--out dir: Where to write them" \
-  --opt "--types: Also set each form's GitHub issue type (Bug, Task, Feature): only where the organization has them"
-
-cli_cmd migrate "Move a source from chorus format 1 to format 2, or 2 to 2.1
-
-Plans' directories are moved with git mv to items/<id>-<slug>.md (and
-.log.md, and their other files), BACKLOG.md's entries split into items,
-statuses mapped to state, links rewritten, units given their front matter
-and lists, MIGRATION.md written (old path → id, and what to review). It is
-idempotent: what MIGRATION.md maps keeps its id. -n says what it would do.
-
---to 2.1 (FORMAT.md 2.9): front matter written in place on every document
-that lacks it: type (its place: the directory, the part name), title (its #
-heading), date (a date in its heading or first lines, a **Date:** line, else
-its first commit), an ADR's status, date, decision-makers and supersedes
-(from its MADR or Nygard lines, left in the body), legacy status words
-mapped (a snapshot has none), objective made description; README's line
-made chorus-format: 2.1. Nothing moves but with --move: a document whose
-type has a home elsewhere (a standard to standards/), links to it rewritten." \
-  --opt "--to version: 2.1: documents, typed by front matter" \
-  --opt "--move: With --to 2.1: move a typed document to its type's home, rewriting links" \
-  --opt "-n --dry-run: Say what it would do; change nothing" \
-  --opt "--commit: Commit each step (a series of commits, only the paths it changed)" \
-  --opt "--trailer text: A trailer for each commit's message (give it once per trailer)" \
-  --arg "[dir]"
+# The records verbs: dsm's (core/dsm). chorus <verb> execs dsm <verb> (_chorus_to_dsm, above);
+# declared here for chorus's help only
+if ! $_CHORUS_HOT; then
+for _v in list show features docs decisions next graph search index units new state promote verify set ask answer wait questions notice format migrate; do
+  cli_cmd "$_v" "dsm $_v, run for a while (the records are dsm's)"
+done
+unset _v
 fi
 
 cli_group store "The docs stores chorus finds: a space's repository of role docs" --default list
@@ -745,137 +325,48 @@ cli_standard
 
 # The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  echo "A docs store: chorus help stores. A document: chorus help documents."
-  echo "The register: chorus help notices. Reports: chorus help reports."
+  echo "The guard: chorus help stores. Reports: chorus help reports."
+  echo "The stores' records (items, documents, the register): dsm help, dsm help documents."
 }
 
-cli_topic stores "A docs store, what it governs, and the guard on their default branch"
-cli_topic documents "The source's format: units, items and documents (chorus format 2.1)"
+cli_topic stores "What the guard covers in a docs store's space, and the guard on their default branch"
 cli_topic reports "The three reports, their period, the facts, the narrative, the checks"
-cli_topic notices "The register: notices, RACI, in force, who may publish what"
 
 topic_stores() {
   cat <<'TOPIC'
-Docs stores are found, not registered: the repository a space's space.yml
-names in stores: is one (FORMAT.md 2.6), by its name (wsm repo ls --json's
-name: the URL's last part, or name:). Its space says what the guard covers:
+Docs stores are dsm's (dsm help stores): the repository a space's space.yml
+names in stores: is one. Its space says what the guard covers too:
 
   repositories:
     - {url: git@github.com:you/docs}     the store
     - {url: git@github.com:you/app}      in the tree: guarded
     - {url: git@github.com:you/spec}     left out: guard.except
-  stores: {docs: docs}                   (register: the parent's, else docs)
+  stores: {docs: docs, also: [core]}     dsm's: also, beyond the tree, counts
   guard:
     level: block                         block | warn | off (default block)
     except: [spec]                       the tree's, by name, not guarded
-    also: [core, anfs-admin/website]     beyond the tree, by id
+    also: [core, anfs-admin/website]     beyond the tree, by id: guarded
 
-A repository is in the tree of the nearest store up it: its space's, else its
-parent space's (the directory above), up to the top; the store's items count
-its commits (and those of also:), and the guard covers it but for except:.
-The old shape (role: docs, role: reference, policy: {guard, governs}) is read
-for a while; chorus lint says to migrate it (wsm migrate). Reading goes
-further: a reader in a store reads every store above it too, nearest first
-(chorus list --up, chorus search, chorus show of their ids; store show's
-Above:). An id is a
-source's alias (core) or a wsm repository id (anfs-dev/runtime), resolved
-through anfs src ls and wsm repo list; one that names no repo is a chorus
-lint error and a warning elsewhere. Every worktree of a governed clone is
+The guard covers the repos whose commits count for the store's items (its
+space's tree, each repository by the nearest store up it, and stores.also)
+but for guard.except, and guard.also. The old shape (role: docs, role:
+reference, policy: {guard, governs}) is read for a while; chorus lint says
+to migrate it (wsm migrate). An id is a source's alias (core) or a wsm
+repository id (anfs-dev/runtime); one that names no repo is a chorus lint
+error and a warning elsewhere. Every worktree of a governed clone is
 governed too. On a governed repo's default branch (origin/HEAD, else main,
 else master) check says block (exit 1) or warn, unless the person's `chorus
 skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.
 
-The store's own settings are its chorus.yml: prefix (its items' ids and the
-store's name here), report: {repos: [...]}, planned, priorities, docs. Its
-id is .anfs/id on its default branch (wsm repo id --new <repo>); its index
-is $XDG_CACHE_HOME/chorus/<id>.sqlite3.
+The store's chorus.yml, beside dsm's .anfs/store.yml, keeps chorus's keys:
+report: {repos: [...]}, the repos its reports read and the guard never
+covers. Its old level: is read for a while; chorus lint says to move it.
 
 Per machine, only the level: CHORUS_LEVEL (chorus config set
-CHORUS_LEVEL='anfs=warn'; a bare level is every store's). What is found is
-cached ($XDG_CACHE_HOME/chorus/stores.tsv, the guard's projects.tsv), found again when the source
-lists, a space, a clone, a space.yml or a chorus.yml changes. A chorus.yml
-with name:, level: and repos: (a project, chorus 0.11-0.25) is read for a
-while; chorus lint says what to move.
-TOPIC
-}
-
-topic_notices() {
-  cat <<'TOPIC'
-The register is where an organisation says what everyone is expected to
-know (FORMAT.md 2.12): one place, in order of publication, as the Federal
-Register is. A space publishes to, and reads from, the register its space.yml
-resolves (role: register, up the tree; the top's docs store by default):
-
-  repositories:
-    - {url: git@github.com:org/register, role: register}   (optional)
-
-A notice is notices/<id>.yml in it, written only by chorus notice: a title,
-a summary enough to act on, the canonical document as {store, id}, the
-audience, RACI (responsible: must act, through an item of theirs whose refs:
-names it; accountable: the publisher; consulted: must respond, chorus notice
-respond; informed: told), a comment period (a proposal), supersedes, expires.
-Each addressed space's status is computed from its response and its items,
-never kept by hand. In force: final, not superseded or expired, visible to
-the asking space; chorus notice list --in-force, what orientation reads
-first.
-
-Who may publish, by default: any space may inform the whole organisation;
-naming a space Responsible or Consulted needs authority over it (the
-publisher is that space or above it) or a grant in the policy of it or a
-space above it:
-
-  policy:
-    notices:
-      demand: [org/marketing]     may name this space and those below it
-                                  Responsible or Consulted ([all]: anyone)
-TOPIC
-}
-
-topic_documents() {
-  cat <<'TOPIC'
-A project's source is in chorus format 2 (FORMAT.md, beside chorus's README):
-units/<unit>.md, one per unit (objective, state, decisions as ### D<n>.
-headings, a generated list of its items), and items/<id>-<slug>.md, every
-piece of work (kind: plan, bug, idea or task; state: draft, ready, done or
-dropped; unit, after, needs: person), its log in a "## Log" section or a
-sibling <id>-<slug>.log.md. Ids are <prefix>-<hash> (anfs-7k3q), the
-project's prefix and lowercase base36, as beads makes them; they never
-change.
-
-Everything else is a document (format 2.1, opt-in by "chorus-format: 2.1"
-in the README): typed in its front matter (type: adr, standard, guide,
-research, review, findings, report, note, ...), with a description (what it
-concluded), a date, a status by type, and relations (unit, items, decisions,
-supersedes) whose other side chorus derives. A review or an evaluation is an
-attachment of its item (<id>-<slug>.research.md, .review.md); ADRs live in
-adr/, standards in standards/; the rest where the project puts them.
-
-Progress is not written: git says it. A commit for an item carries the
-trailer Chorus-Item: <id>; a branch named for it (anfs-7k3q-cloud-init) is
-active work. chorus list shows STATE (written) and PROGRESS (derived).
-
-  chorus list [--unit U] [--state ready]   the items
-  chorus show <id|old name|unit>           one, with its files and git
-  chorus new item --kind bug "<title>"     a new item, its id allocated
-  chorus state <id> done --note "..."      state, closed:, a log line; a commit
-  chorus promote <id>                      an idea made a plan
-  chorus set <id> priority 1               priority, assignee, unit, after, tags
-  chorus units [sync]                      the units; rewrite their lists
-  chorus docs [--type review]              the documents
-  chorus decisions                         every ADR and unit decision
-  chorus show <path>                       a document, its relations
-  chorus new doc --type adr "<title>"      a document at its home
-  chorus new item --attach research <id>   a typed attachment of an item
-  chorus lint                              the source against FORMAT.md
-  chorus migrate [-n]                      format 1 to 2, once
-  chorus migrate --to 2.1 [--move]         documents given front matter
-
-Each takes --repo <wsm repository id> (anfs-dev/docs, as wsm repo list prints
-it) or --space <wsm space id> (its one chorus source) in place of the current
-directory; chorus finds the project by its source. Progress
-comes from the project's code repos (an item's repos:, else every governed
-repo but the source); the commits of state, promote and set carry
-Chorus-Item: <id>.
+CHORUS_LEVEL='anfs=warn'; a bare level is every store's). What the guard
+found is cached ($XDG_CACHE_HOME/chorus/projects.tsv, beside dsm's
+stores.tsv), found again when the stores, a space.yml or a chorus.yml
+changes.
 TOPIC
 }
 
@@ -913,390 +404,21 @@ Daily: chorus timer install (tech and summary at 18:00).
 TOPIC
 }
 
-die()  { anfs_die "$@"; }
-fail() { anfs_fail "$@"; }
+# --- Commands: lint (dsm's, and the guard's findings) --------------------------------------
 
-US="$ANFS_US"
-# Between the items of a list value, and in place of a newline inside a value
-RS=$'\x1e' GS=$'\x1d'
-
-# --- Reading frontmatter ------------------------------------------------------------------
-
-# The frontmatter of each file named, as records, one per line:
-#   <file> US US doc            the file is a document (its frontmatter opened and closed)
-#   <file> US US open           it opened and never closed
-#   <file> US <key> US s US <value>   a string (newlines in it as GS)
-#   <file> US <key> US n US         null (empty, ~, null)
-#   <file> US <key> US l US <item> RS <item>...   a list
-# A file whose first line is not --- gives no record.
-# shellcheck disable=SC2016
-_FM_AWK='
-function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
-function unquote(v,   q) {
-  q = substr(v, 1, 1)
-  if (length(v) >= 2 && (q == "\"" || q == Q) && substr(v, length(v)) == q) {
-    v = substr(v, 2, length(v) - 2)
-    if (q == "\"") { gsub(/\\"/, "\"", v); gsub(/\\\\/, "\\", v); gsub(/\\n/, GS, v); gsub(/\\t/, "\t", v) }
-    else gsub(Q Q, Q, v)
-    return v
-  }
-  # a plain value: a comment after it is not part of it
-  sub(/[ \t]+#.*$/, "", v)
-  return v
-}
-# the items of a flow list, split at the commas outside braces (a map item: {store: x, id: y})
-function flowsplit(v, items,   n, i, c, d, cur) {
-  if (index(v, "{") == 0) return split(v, items, ",")
-  n = 0; d = 0; cur = ""
-  for (i = 1; i <= length(v); i++) {
-    c = substr(v, i, 1)
-    if (c == "{") d++
-    else if (c == "}" && d > 0) d--
-    if (c == "," && d == 0) { items[++n] = cur; cur = "" } else cur = cur c
-  }
-  items[++n] = cur
-  return n
-}
-# a block map item of a list (- store: x / id: y) closed: {store: x, id: y}
-function closemap() { if (lmap) { lst = lst "}"; lmap = 0 } }
-function emit(kind, val) { out = out FILENAME US key US kind US val "\n" }
-function flush(   v, n, i, items, list) {
-  if (key == "") return
-  closemap()
-  if (mode == "list") emit("l", lst)
-  else if (mode == "block") { sub(GS "+$", "", raw); emit("s", raw) }
-  else {
-    v = trim(raw)
-    if (v ~ /^\[.*\]$/) {
-      v = substr(v, 2, length(v) - 2); list = ""
-      n = flowsplit(v, items)
-      for (i = 1; i <= n; i++) {
-        items[i] = unquote(trim(items[i]))
-        if (items[i] != "") list = list (list == "" ? "" : LS) items[i]
-      }
-      emit("l", list)
-    } else {
-      v = unquote(v)
-      if (v == "" || v == "~" || v == "null" || v == "Null" || v == "NULL") emit("n", "")
-      else emit("s", v)
-    }
-  }
-  key = ""
-}
-FNR == 1 {
-  if (infm) print FILENAME_prev US US "open"
-  infm = 0; done = 0; key = ""; out = ""; lmap = 0; FILENAME_prev = FILENAME
-  sub(/\r$/, "")
-  if ($0 ~ /^---[ \t]*$/) infm = 1
-  else done = 1
-  next
-}
-done { next }
-{
-  sub(/\r$/, "")
-  if ($0 ~ /^(---|\.\.\.)[ \t]*$/) {
-    flush(); printf "%s", out; print FILENAME US US "doc"
-    infm = 0; done = 1; next
-  }
-  if ($0 ~ /^#/) next
-  if ($0 ~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*[ \t]*:([ \t]|$)/) {
-    flush()
-    key = $0; sub(/[ \t]*:.*$/, "", key)
-    raw = $0; sub(/^[^:]*:[ \t]*/, "", raw); raw = trim(raw)
-    lst = ""
-    if (raw ~ /^[|>][-+0-9]*([ \t]+#.*)?$/) { mode = "block"; join = (substr(raw, 1, 1) == "|") ? GS : " "; raw = "" }
-    else if (raw == "") mode = "empty"
-    else mode = "plain"
-    next
-  }
-  if (key == "") next
-  if ((mode == "empty" || mode == "list") && $0 ~ /^[ \t]*- /) {
-    closemap()
-    v = $0; sub(/^[ \t]*- /, "", v)
-    v = trim(v)
-    if (v ~ /^[A-Za-z0-9_]+:[ \t]/) { lmap = 1; v = "{" v }
-    else v = unquote(v)
-    lst = lst (mode == "list" ? LS : "") v; mode = "list"; next
-  }
-  if (mode == "list" && lmap && $0 ~ /^[ \t]+[A-Za-z0-9_]+:[ \t]/) { lst = lst ", " trim($0); next }
-  if (mode == "list") next
-  if (mode == "block") { v = $0; sub(/^[ \t]+/, "", v); if (v == "" && join == " ") next; raw = raw (raw == "" ? "" : join) v; next }
-  if ($0 ~ /^[ \t]+[^ \t]/) { v = trim($0); raw = (raw == "" ? v : raw " " v); if (mode == "empty") mode = "plain" }
-}
-END { if (infm) print FILENAME_prev US US "open" }
-'
-
-_frontmatter() {
-  [[ $# -gt 0 ]] || return 0
-  printf '%s\0' "$@" | xargs -0 awk -v Q="'" -v US="$US" -v LS="$RS" -v GS="$GS" "$_FM_AWK" 2>/dev/null || true
-}
-
-# --- Documents ----------------------------------------------------------------------------
-
-# Every document read, in order: DOC_FILES; per index i, DOC_KEYS[i] (the keys, US-joined, in the
-# file's order; a key given twice is kept once, its last value), and DOC_VAL["i<US>key"],
-# DOC_KIND["i<US>key"] (s, n, l)
-declare -a DOC_FILES=() DOC_KEYS=() OPEN_FILES=()
-declare -A DOC_VAL=() DOC_KIND=()
-
-# Read the frontmatter of <file>... into DOC_*
-_read_docs() {
-  local file key kind val cur="" i=-1 keys=""
-  local -A seen=()
-  # _READ_APPEND=1: after what was read before (the documents after the units and items)
-  [[ -z "${_READ_APPEND:-}" ]] || i="${_READ_LAST:--1}"
-  while IFS="$US" read -r file key kind val; do
-    if [[ -z "$key" ]]; then
-      case "$kind" in
-        doc)
-          [[ "$cur" == "$file" ]] || { i=$(( i + 1 )); keys=""; }
-          DOC_FILES[i]="$file"; DOC_KEYS[i]="$keys"; cur="" ;;
-        open) OPEN_FILES+=("$file") ;;
-      esac
-      continue
-    fi
-    if [[ "$cur" != "$file" ]]; then
-      i=$(( i + 1 )); cur="$file"; keys=""; seen=()
-    fi
-    if [[ -z "${seen[$key]:-}" ]]; then
-      seen[$key]=1
-      keys+="${keys:+$US}$key"
-    fi
-    DOC_VAL["$i$US$key"]="$val"
-    DOC_KIND["$i$US$key"]="$kind"
-  done < <(_frontmatter "$@")
-  _READ_LAST="$i"
-}
-
-# A document's value of <key> (a list's items separated by ", "; newlines restored) into REPLY
-_val() {
-  local v="${DOC_VAL["$1$US$2"]:-}"
-  v="${v//$RS/, }"
-  REPLY="${v//$GS/$'\n'}"
-}
-
-# --- Commands: the source (chorus format 2, ~/.local/lib/chorus/format/) ---------------------
-
-# The format library, once
-_format_lib() {
-  [[ -z "${_FMT_LOADED:-}" ]] || return 0
-  anfs_require git
-  # shellcheck source=/dev/null
-  source "$CHORUS_LIB/format/format.sh"
-  _FMT_LOADED=1
-}
-
-cmd_list() { _format_lib; _fmt_cmd_list "$@"; }
-# The source's index (anfs-adru2), once: 1 when it cannot be read here (CHORUS_INDEX=off, no
-# sqlite3), and the files are read instead
-_index_lib() {
-  [[ "${CHORUS_INDEX:-}" != off ]] || return 1
-  [[ -z "${_IDX_LOADED:-}" ]] || return 0
-  [[ -f "$CHORUS_LIB/index/index.sh" ]] || return 1
-  # shellcheck source=/dev/null
-  source "$CHORUS_LIB/index/index.sh"
-  _IDX_LOADED=1
-}
-cmd_index() {
-  local stats=false
-  [[ "${1:-}" != stats ]] || { stats=true; shift; }
-  _format_lib
-  _index_lib || anfs_fail 69 "CHORUS_INDEX is off: chorus reads the files"
-  _fmt_source "${1:-}"
-  _fmt_require_v2
-  if $stats; then _idx_stats; else _idx_cmd; fi
-}
-# chorus search: the index's (FTS5); --grep, or no index here (CHORUS_INDEX=off, no sqlite3), the
-# files' (rg)
-cmd_search() {
-  _format_lib
-  # shellcheck source=/dev/null
-  source "$CHORUS_LIB/index/search.sh"
-  if [[ "${CLI_OPT[grep]:-false}" == true ]]; then _sr_grep_cmd "$@"; return; fi
-  if ! _index_lib || ! command -v sqlite3 >/dev/null 2>&1; then
-    SR_FALLBACK=1 _sr_grep_cmd "$@"
-    return
-  fi
-  _sr_cmd "$@"
-}
-cmd_show() { _format_lib; _fmt_cmd_show "$@"; }
-cmd_features() { _format_lib; _fmt_cmd_features "$@"; }
-cmd_units_list() { _format_lib; _fmt_cmd_units_list "$@"; }
-cmd_units_sync() { _format_lib; _fmt_cmd_units_sync "$@"; }
-cmd_new_item() {
-  _format_lib
-  if [[ -n "${CLI_OPT[attach]:-}" ]]; then _fmt_cmd_new_attach "$@"; else _fmt_cmd_new_item "$@"; fi
-}
-cmd_new_doc() { _format_lib; _fmt_cmd_new_doc "$@"; }
-cmd_docs() { _format_lib; _fmt_cmd_docs "$@"; }
-cmd_decisions() { _format_lib; _fmt_cmd_decisions "$@"; }
-cmd_next() { _format_lib; _gr_cmd_next "$@"; }
-cmd_graph() {
-  _format_lib
-  if [[ "${CLI_OPT[format]:-text}" == mermaid ]] && anfs_json_on; then cli_usage_err "--format mermaid is text: drop --json"; fi
-  _gr_cmd_graph "$@"
-}
 cmd_lint() { _format_lib; _guard_lib; FMT_LINT_HOOKS=(_gd_lint); _fmt_cmd_lint "$@"; }
-cmd_format_github() { _format_lib; _fmt_cmd_github "$@"; }
-_write_lib() {
-  _format_lib
-  # shellcheck source=/dev/null
-  source "$CHORUS_LIB/format/write.sh"
-}
-cmd_state() { _write_lib; _fmt_cmd_state "$@"; }
-cmd_promote() { _write_lib; _fmt_cmd_promote "$@"; }
-cmd_set() { _write_lib; _fmt_cmd_set "$@"; }
-cmd_verify() { _write_lib; _fmt_cmd_verify "$@"; }
-_qa_lib() {
-  _format_lib
-  # shellcheck source=/dev/null
-  declare -F _qa_cmd_ask >/dev/null || source "$CHORUS_LIB/format/qa.sh"
-}
-cmd_ask() { _qa_lib; _qa_cmd_ask "$@"; }
-cmd_answer() { _qa_lib; _qa_cmd_answer "$@"; }
-cmd_wait() { _qa_lib; _qa_cmd_wait "$@"; }
-cmd_questions() { _qa_lib; _qa_cmd_questions "$@"; }
-_notice_lib() {
-  _qa_lib
-  # shellcheck source=/dev/null
-  declare -F _nt_cmd_list >/dev/null || source "$CHORUS_LIB/format/notice.sh"
-}
-cmd_notice_publish() { _notice_lib; _nt_cmd_publish "$@"; }
-cmd_notice_list() { _notice_lib; _nt_cmd_list "$@"; }
-cmd_notice_show() { _notice_lib; _nt_cmd_show "$@"; }
-cmd_notice_respond() { _notice_lib; _nt_cmd_respond "$@"; }
-cmd_notice_final() { _notice_lib; _nt_cmd_final "$@"; }
-cmd_notice_withdraw() { _notice_lib; _nt_cmd_withdraw "$@"; }
-cmd_migrate() {
-  _format_lib
-  anfs_require jq "ppm install core/anfs"
-  # shellcheck source=/dev/null
-  source "$CHORUS_LIB/format/migrate.sh"
-  _mg_cmd "$@"
-}
 
-# --- A source named by wsm (--repo, --space) ----------------------------------------------
-
-# The chorus source --repo (a wsm repository id: anfs-dev/docs, as `wsm repo list` prints it) or
-# --space (a wsm space id: the store it reads, its own or the nearest up the tree; else, when
-# exactly one of its repositories is a chorus format 2 source, that one) names, into REPLY (its
-# directory, as wsm says it). 1 when neither is given; a failure when it names none (1), or a space
-# holds several (2, naming them). A store the finder found is answered from its cache, no wsm
-# (anfs-4gg9e: wsm repo list is 0.6 s of every ui read); else `wsm repo list --json`, never by
-# guessing paths
-_wsm_source() {
-  local repo="${CLI_OPT[repo]:-}" space="${CLI_OPT[space]:-}" out d id i k
-  local -a cands=()
-  [[ -n "$repo$space" ]] || return 1
-  [[ -z "$repo" || -z "$space" ]] || cli_usage_err "give --repo or --space, not both"
-  _stores_load
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok && -d "${P_SPATH[$i]}" ]] || continue
-    if [[ -n "$repo" && "${P_SID[$i]}" == "$repo" ]]; then REPLY="${P_SPATH[$i]}"; return 0; fi
-  done
-  if [[ -n "$space" ]]; then
-    for k in "${!P_SPNAME[@]}"; do
-      [[ "${P_SPNAME[$k]}" == "$space" ]] || continue
-      for i in "${!P_NAME[@]}"; do
-        [[ "${P_STATUS[$i]}" == ok && "${P_SID[$i]}" == "${P_SPSID[$k]}" && -d "${P_SPATH[$i]}" ]] || continue
-        REPLY="${P_SPATH[$i]}"; return 0
-      done
-    done
-  fi
-  anfs_require wsm "ppm install core/wsm"
-  anfs_require jq "ppm install core/anfs"
-  if [[ -n "$repo" ]]; then
-    out=$(wsm repo list --json --repository="$repo" 2>/dev/null) || anfs_fail 1 "wsm repo list failed"
-    out=$(jq -r --arg r "$repo" '.[] | select(.repository == $r) | "found\t\(.dir // "")"' <<< "$out" 2>/dev/null | head -1)
-    [[ -n "$out" ]] || anfs_fail_next 1 "wsm repo list" "$repo: no such wsm repository"
-    d="${out#found$'\t'}"
-    [[ -n "$d" && -d "$d" ]] || anfs_fail_next 1 "wsm repo install" "$repo: not cloned here"
-    REPLY="$d"
-    return 0
-  fi
-  out=$(wsm repo list --json --space="$space" 2>/dev/null) || anfs_fail 1 "wsm repo list failed"
-  # its docs store (role: docs), else the one repository that is a chorus source
-  local role
-  local -a docs=()
-  while IFS=$'\t' read -r id d role; do
-    [[ -n "$d" && -d "$d" ]] || continue
-    [[ "$role" != docs ]] || docs+=("$id"$'\t'"$d")
-    if [[ -d "$d/items" ]] || grep -qx 'chorus-format: 2' "$d/README.md" 2>/dev/null; then cands+=("$id"$'\t'"$d"); fi
-  done < <(jq -r --arg s "$space" '.[] | select(.space == $s) | "\(.repository)\t\(.dir // "")\t\(.role // "")"' <<< "$out" 2>/dev/null)
-  [[ ${#docs[@]} -ne 1 ]] || cands=("${docs[0]}")
-  case ${#cands[@]} in
-    0) anfs_fail_next 1 "wsm repo list $space" "space $space: none of its repositories here is a chorus source (format 2)" ;;
-    1) REPLY="${cands[0]#*$'\t'}" ;;
-    *) local names=""
-       for d in "${cands[@]}"; do names+="${names:+, }${d%%$'\t'*}"; done
-       anfs_fail 2 "space $space has ${#cands[@]} chorus sources ($names): name one with --repo" ;;
-  esac
-}
-
-# The project whose source is <dir> (or a worktree of it), into REPLY (its index); 1 when none
-_project_of_source() {
-  local i dir
-  _canon "$1"; dir="$REPLY"
-  _stores_load
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok ]] || continue
-    if [[ "$dir" == "${P_SCANON[$i]}" ]]; then REPLY="$i"; return 0; fi
-    if _common_of "$dir" && [[ -n "${P_SCOMMON[$i]}" && "$REPLY" == "${P_SCOMMON[$i]}" ]]; then REPLY="$i"; return 0; fi
-  done
-  REPLY=""
-  return 1
-}
-
-# --- Projects -----------------------------------------------------------------------------
+# --- The guard ----------------------------------------------------------------------------
 
 EX_EXISTS=73
-# The store finder's cache (stores.sh) and the guard's (guard.sh: projects.tsv, the name the
-# harness adapters read to know chorus may have a store here)
-STORES_CACHE="$CHORUS_CACHE_HOME/stores.tsv"
+# The guard's cache (guard.sh: projects.tsv, the name the harness adapters read to know chorus may
+# have a store here), beside dsm's store finder's (STORES_CACHE, dsm.sh)
 PROJECTS_CACHE="$CHORUS_CACHE_HOME/projects.tsv"
 SKIPS="$CHORUS_STATE_HOME/skips.jsonl"
-# The caches' first lines: a cache written by another version of this is rebuilt
-STORES_HEAD="#chorus stores v2"
-GUARD_HEAD="#chorus projects v6"
+# The cache's first line: a cache written by another version of this is rebuilt
+GUARD_HEAD="#chorus projects v7"
 SKIP_DEFAULT=3600 SKIP_MAX=86400
 
-# A project's name: a file name, no dot first
-_name_ok() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; }
-
-# <path> with a leading ~ expanded, into REPLY; 1 when it is not absolute
-_expand() {
-  REPLY="$1"
-  case "$REPLY" in
-    "~") REPLY="$HOME" ;;
-    "~/"*) REPLY="$HOME/${REPLY#\~/}" ;;
-  esac
-  [[ "$REPLY" == /* ]]
-}
-
-# The canonical path of a directory into REPLY (cd -P, no fork); <path> itself when it is not one
-_canon() {
-  local here="$PWD"
-  REPLY="$1"
-  if cd -P -- "$1" 2>/dev/null; then REPLY="$PWD"; cd -- "$here" || true; fi
-}
-
-# The canonical git common directory of the repo at <dir> into REPLY (one git); 1 when none
-_common_of() {
-  local out
-  REPLY=""
-  [[ -d "$1" ]] || return 1
-  out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-  [[ -n "$out" ]] || return 1
-  _canon "$out"
-}
-
-# The store finder (~/.local/lib/chorus/project/stores.sh: what dsm will own), once
-_project_lib() {
-  [[ -z "${_PJ_LOADED:-}" ]] || return 0
-  # shellcheck source=/dev/null
-  source "$CHORUS_LIB/project/stores.sh"
-  _PJ_LOADED=1
-}
 
 # The guard's settings (~/.local/lib/chorus/project/guard.sh: chorus's), once
 _guard_lib() {
@@ -1326,150 +448,35 @@ _level_of() {
   fi
 }
 
-# True when cache <file> (first line <head>) is there, of this version, and nothing it was found
-# from changed since: each path it watched (the store finder's: the source lists, the sources'
-# directory, the spaces' directory, each installed space's, each clone, each space.yml and
-# chorus.yml; the guard's: the stores' cache and the stores' files) is still there and not newer,
-# and each it found missing is missing still. Stats only: no process
-_cache_fresh() {
-  local file="$1" head="$2" line
-  local -a cl=()
-  [[ -f "$file" ]] || return 1
-  mapfile -t cl < "$file" 2>/dev/null || return 1
-  [[ "${cl[0]:-}" == "$head" ]] || return 1
-  for line in "${cl[@]:1}"; do
-    case "$line" in
-      "#w "*) [[ -e "${line#\#w }" && ! "${line#\#w }" -nt "$file" ]] || return 1 ;;
-      "#a "*) [[ ! -e "${line#\#a }" ]] || return 1 ;;
-      "#"*) ;;
-      *) break ;;
-    esac
-  done
-  return 0
-}
-
-# Cache <file> (first line <head>) read into fd STORE_FD, made again by <discover> first when it is
-# stale (written where it can be: else read from what was found)
-_cache_open() {
-  local file="$1" head="$2" discover="$3" lines
-  CACHE_LINES="" CACHE_SRC="$file"
-  if ! _cache_fresh "$file" "$head"; then
-    lines=$("$discover")
-    if mkdir -p -- "$CHORUS_CACHE_HOME" 2>/dev/null &&
-       anfs_write_atomic "$file" "$lines"$'\n' 600 2>/dev/null; then :
-    else
-      anfs_debug "cannot write $file"
-      CACHE_SRC="" CACHE_LINES="$lines"
-    fi
-  fi
-}
-
-# The store finder's (stores.sh; dsm's to be): every store chorus finds, into P_NAME (its label),
-# P_FILE (its space.yml; a project's chorus.yml), P_CFILE (its chorus.yml), P_STATUS, P_STYPE,
-# P_SPATH, P_SCANON, P_SCOMMON, P_REPOS, P_RCANON, P_RCOMMON (the last three RS-joined: the
-# store's repos that resolved: its tree and those beyond it, whose commits count), P_PREFIX, P_SID
-# (its source's id), P_IDS (the store's repos' ids as written, RS), P_INAMES (each one's
-# <space>/<name>), P_UNRES (RS: "<severity> <id> <why>" for each that did not resolve), P_REPORT
-# (report.repos' clones, RS), P_RIDS (their ids), P_STORE (its id), P_SPACE, P_DEP (the old keys
-# it was read from), P_UP (the store above it: its parent space's docs, a wsm repository id; ""
-# at the top: anfs-hw0r8), P_AWAY (RS: the tree's repositories not cloned here, <space>/<name>).
-# From its cache, found again first when it is stale (wsm repo list,
-# wsm ls, anfs src ls, a yq per file). format/ and index/ read only these
-declare -a P_NAME=() P_FILE=() P_CFILE=() P_STATUS=() P_STYPE=() P_SPATH=()
-declare -a P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=() P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_INAMES=() P_AWAY=()
-declare -a P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
-# each installed space's directory (canonical), the store its docs resolve to (a wsm repository
-# id), its name and its register (a wsm repository id): the cache's #d lines (anfs-kkeka)
-declare -a P_SPDIR=() P_SPSID=() P_SPNAME=() P_SPREG=()
-_STORES_LOADED=false
-_stores_reset() {
-  P_NAME=() P_FILE=() P_CFILE=() P_STATUS=() P_STYPE=() P_SPATH=() P_SCANON=() P_SCOMMON=() P_REPOS=() P_RCANON=()
-  P_RCOMMON=() P_PREFIX=() P_SID=() P_IDS=() P_INAMES=() P_AWAY=() P_UNRES=() P_REPORT=() P_RIDS=() P_STORE=() P_SPACE=() P_DEP=() P_UP=()
-  P_SPDIR=() P_SPSID=() P_SPNAME=() P_SPREG=()
-}
-_stores_discover() { _project_lib; _pj_discover; }
-_stores_load() {
-  local name file status stype spath scanon scommon repos rcanon rcommon prefix sid ids inames unres
-  local report rids store space dep up cfile i=0 c u fd
-  $_STORES_LOADED && return 0
-  _STORES_LOADED=true
-  _cache_open "$STORES_CACHE" "$STORES_HEAD" _stores_discover
-  if [[ -n "$CACHE_SRC" ]]; then exec {fd}< "$CACHE_SRC"; else exec {fd}<<< "$CACHE_LINES"; fi
-  _stores_reset
-  while IFS="$US" read -r -u "$fd" name file status stype spath scanon scommon repos rcanon rcommon prefix sid ids inames unres report rids store space dep up cfile away; do
-    if [[ "$name" == "#d "* ]]; then P_SPDIR+=("${name#\#d }") P_SPSID+=("$file") P_SPNAME+=("$status") P_SPREG+=("$stype"); continue; fi
-    [[ -n "$name" && "$name" != "#"* ]] || continue
-    P_NAME[i]="$name" P_FILE[i]="$file" P_CFILE[i]="$cfile" P_STATUS[i]="$status" P_STYPE[i]="$stype"
-    P_SPATH[i]="$spath" P_SCANON[i]="$scanon" P_SCOMMON[i]="$scommon"
-    P_REPOS[i]="$repos" P_RCANON[i]="$rcanon" P_RCOMMON[i]="$rcommon"
-    P_PREFIX[i]="$prefix" P_SID[i]="$sid" P_IDS[i]="$ids" P_INAMES[i]="$inames" P_UNRES[i]="$unres" P_REPORT[i]="$report" P_RIDS[i]="$rids"
-    P_STORE[i]="$store" P_SPACE[i]="$space" P_DEP[i]="$dep" P_UP[i]="$up" P_AWAY[i]="$away"
-    i=$(( i + 1 ))
-  done
-  exec {fd}<&-
-  # a repo that was no git repo when the cache was made and is one now: found again
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok && -n "${P_REPOS[$i]}" ]] || continue
-    local -a ws cs
-    IFS="$RS" read -ra ws <<< "${P_RCANON[$i]}"
-    IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
-    for c in "${!ws[@]}"; do
-      if [[ -z "${cs[$c]:-}" && -e "${ws[$c]}/.git" ]]; then
-        rm -f -- "$STORES_CACHE"
-        _STORES_LOADED=false
-        _stores_reset
-        _stores_load
-        return 0
-      fi
-    done
-  done
-  # check and brief say nothing of it (brief names the ids that did not resolve); the others warn
-  $_CHORUS_HOT && return 0
-  local -a us
-  for i in "${!P_NAME[@]}"; do
-    if [[ "${P_STATUS[$i]}" != ok ]]; then
-      anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_STATUS[$i]}; the store is skipped"
-      continue
-    fi
-    [[ -n "${P_UNRES[$i]}" ]] || continue
-    IFS="$RS" read -ra us <<< "${P_UNRES[$i]}"
-    for u in "${us[@]}"; do
-      # a repo this host has not cloned is the host's, not the store's: store show and lint say it
-      [[ "$u" == error* ]] || continue
-      u="${u#error }"
-      anfs_warn "store ${P_NAME[$i]}: ${u%% *}: ${u#* } (chorus lint)"
-    done
-  done
-  return 0
-}
-
 # The guard's (guard.sh; chorus's), for each store _stores_load found: P_LEVEL (in effect here),
 # P_FLEVEL (the space's), P_LFROM (file, CHORUS_LEVEL), P_GSTATUS (ok, or why the guard is skipped),
 # P_GREPOS, P_GCANON, P_GCOMMON, P_GIDS (RS: the repos it covers: the store's but guard.except),
-# P_GDEP (the old keys it was read from), P_GUNRES (RS: what it names that is no repo of the tree).
-# From its cache (projects.tsv), made again when the stores' cache or a store's files change
-declare -a P_LEVEL=() P_FLEVEL=() P_LFROM=() P_GSTATUS=() P_GREPOS=() P_GCANON=() P_GCOMMON=() P_GIDS=() P_GDEP=() P_GUNRES=()
+# P_GDEP (the old keys it was read from), P_GUNRES (RS: what it names that is no repo here), P_REPORT
+# and P_RIDS (RS: the repos its reports read, the store's chorus.yml's report.repos: those resolved,
+# and every id). From its cache (projects.tsv), made again when the stores' cache or a store's
+# files change
+declare -a P_LEVEL=() P_FLEVEL=() P_LFROM=() P_GSTATUS=() P_GREPOS=() P_GCANON=() P_GCOMMON=() P_GIDS=() P_GDEP=() P_GUNRES=() P_REPORT=() P_RIDS=()
 _GUARD_LOADED=false
 _guard_discover() { _guard_lib; _gd_discover; }
 _guard_load() {
-  local sid status level grepos gcanon gcommon gids dep unres i fd
+  local sid status level grepos gcanon gcommon gids dep unres rrepos rids i fd
   local -A at=()
   $_GUARD_LOADED && return 0
   _stores_load
   _GUARD_LOADED=true
   _cache_open "$PROJECTS_CACHE" "$GUARD_HEAD" _guard_discover
   for i in "${!P_NAME[@]}"; do at[${P_SID[$i]}]="$i"; done
-  P_LEVEL=() P_FLEVEL=() P_LFROM=() P_GSTATUS=() P_GREPOS=() P_GCANON=() P_GCOMMON=() P_GIDS=() P_GDEP=() P_GUNRES=()
+  P_LEVEL=() P_FLEVEL=() P_LFROM=() P_GSTATUS=() P_GREPOS=() P_GCANON=() P_GCOMMON=() P_GIDS=() P_GDEP=() P_GUNRES=() P_REPORT=() P_RIDS=()
   if [[ -n "$CACHE_SRC" ]]; then exec {fd}< "$CACHE_SRC"; else exec {fd}<<< "$CACHE_LINES"; fi
-  while IFS="$US" read -r -u "$fd" sid status level grepos gcanon gcommon gids dep unres; do
+  while IFS="$US" read -r -u "$fd" sid status level grepos gcanon gcommon gids dep unres rrepos rids; do
     [[ -n "$sid" && "$sid" != "#"* && -n "${at[$sid]:-}" ]] || continue
     i="${at[$sid]}"
     P_GSTATUS[i]="$status" P_FLEVEL[i]="$level" P_GREPOS[i]="$grepos" P_GCANON[i]="$gcanon" P_GCOMMON[i]="$gcommon"
-    P_GIDS[i]="$gids" P_GDEP[i]="$dep" P_GUNRES[i]="$unres"
+    P_GIDS[i]="$gids" P_GDEP[i]="$dep" P_GUNRES[i]="$unres" P_REPORT[i]="$rrepos" P_RIDS[i]="$rids"
   done
   exec {fd}<&-
   for i in "${!P_NAME[@]}"; do
-    [[ -n "${P_FLEVEL[$i]+x}" ]] || { P_GSTATUS[i]=ok P_FLEVEL[i]=block P_GREPOS[i]="" P_GCANON[i]="" P_GCOMMON[i]="" P_GIDS[i]="" P_GDEP[i]="" P_GUNRES[i]=""; }
+    [[ -n "${P_FLEVEL[$i]+x}" ]] || { P_GSTATUS[i]=ok P_FLEVEL[i]=block P_GREPOS[i]="" P_GCANON[i]="" P_GCOMMON[i]="" P_GIDS[i]="" P_GDEP[i]="" P_GUNRES[i]="" P_REPORT[i]="" P_RIDS[i]=""; }
     _level_of "${P_NAME[$i]}" "${P_FLEVEL[$i]}"; P_LEVEL[i]="$REPLY" P_LFROM[i]="$LEVEL_FROM"
     # a guard whose settings are wrong is skipped: a warning outside check and brief
     [[ "${P_GSTATUS[$i]}" == ok ]] || $_CHORUS_HOT || anfs_warn "$(anfs_display "${P_FILE[$i]}"): ${P_GSTATUS[$i]}; the guard is skipped"
@@ -1480,108 +487,7 @@ _guard_load() {
 # Both: the stores and their guard (check, brief, store, skip, report)
 _projects_load() { _stores_load; _guard_load; }
 
-# The index of project <name> into REPLY; 1 when there is none (or its file is not right)
-_project_index() {
-  local i
-  REPLY=""
-  _stores_load
-  for i in "${!P_NAME[@]}"; do
-    if [[ "${P_NAME[$i]}" == "$1" && "${P_STATUS[$i]}" == ok ]]; then REPLY="$i"; return 0; fi
-  done
-  return 1
-}
-
-# The same, a project whose file is not right too (project remove)
-_project_index_any() {
-  local i
-  REPLY=""
-  _stores_load
-  for i in "${!P_NAME[@]}"; do
-    if [[ "${P_NAME[$i]}" == "$1" ]]; then REPLY="$i"; return 0; fi
-  done
-  return 1
-}
-
-# The stores a reader in store <i> sees, nearest first (anfs-hw0r8, "Information flows
-# vertically"): <i>, then the store above it (P_UP: its parent space's docs), up to the top; into
-# CHAIN (indices). A store above that is not here (not cloned, its settings wrong) ends the walk
-# there, and so does one seen already
-declare -a CHAIN=()
-_store_chain() {
-  local i="$1" j up
-  local -A seen=()
-  CHAIN=()
-  [[ -n "$i" ]] || return 0
-  _stores_load
-  while [[ -n "$i" && -z "${seen[$i]:-}" ]]; do
-    seen[$i]=1
-    CHAIN+=("$i")
-    up="${P_UP[$i]:-}" i=""
-    [[ -n "$up" ]] || break
-    for j in "${!P_NAME[@]}"; do
-      if [[ "${P_SID[$j]}" == "$up" && "${P_STATUS[$j]}" == ok ]]; then i="$j"; break; fi
-    done
-  done
-}
-
-# --- Where a path is ----------------------------------------------------------------------
-
-# Locate <path>: L_PATH (absolute), L_DIR (the nearest existing directory at or above it), and,
-# when that is in a git work tree, L_COMMON (canonical), L_TOP (the work tree), L_BRANCH (empty:
-# detached) and L_DEFAULT (the repo's default branch). 1 when it is in no work tree.
-_locate() {
-  local p="$1" out head
-  L_PATH="" L_DIR="" L_COMMON="" L_TOP="" L_BRANCH="" L_DEFAULT="" L_GITDIR=""
-  [[ "$p" == /* ]] || p="$PWD/$p"
-  # no trailing slash, no /./ (a person's typing); .. is left to the directory walk
-  while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
-  p="${p//\/.\//\/}"
-  L_PATH="$p"
-  L_DIR="$p"
-  while [[ ! -d "$L_DIR" ]]; do
-    L_DIR="${L_DIR%/*}"
-    [[ -n "$L_DIR" ]] || L_DIR=/
-  done
-  out=$(git -C "$L_DIR" rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel 2>/dev/null) || return 1
-  { IFS= read -r L_COMMON; IFS= read -r L_GITDIR; IFS= read -r L_TOP; } <<< "$out"
-  [[ -n "$L_TOP" ]] || return 1
-  _canon "$L_COMMON"; L_COMMON="$REPLY"
-  # HEAD, read: ref: refs/heads/<branch>, or a commit (detached); a reftable repo's says .invalid
-  { IFS= read -r head < "$L_GITDIR/HEAD"; } 2>/dev/null || head=""
-  if [[ -z "$head" || "$head" == "ref: refs/heads/.invalid" ]]; then
-    head=$(git -C "$L_DIR" symbolic-ref -q HEAD 2>/dev/null) && head="ref: $head" || head=""
-  fi
-  case "$head" in
-    "ref: refs/heads/"*) L_BRANCH="${head#ref: refs/heads/}" ;;
-    *) L_BRANCH="" ;;
-  esac
-  _default_branch
-}
-
-# The default branch of the repo at L_COMMON into L_DEFAULT: origin/HEAD, else main, else master
-# (else main). Files read, no git, but in a reftable repo
-_default_branch() {
-  local line packed=""
-  L_DEFAULT=""
-  if [[ -d "$L_COMMON/reftable" ]]; then
-    line=$(git -C "$L_DIR" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) && L_DEFAULT="${line#refs/remotes/origin/}"
-    if [[ -z "$L_DEFAULT" ]]; then
-      if git -C "$L_DIR" show-ref -q --verify refs/heads/main 2>/dev/null; then L_DEFAULT=main
-      elif git -C "$L_DIR" show-ref -q --verify refs/heads/master 2>/dev/null; then L_DEFAULT=master
-      fi
-    fi
-  else
-    { IFS= read -r line < "$L_COMMON/refs/remotes/origin/HEAD"; } 2>/dev/null || line=""
-    [[ "$line" != "ref: refs/remotes/origin/"* ]] || L_DEFAULT="${line#ref: refs/remotes/origin/}"
-    if [[ -z "$L_DEFAULT" ]]; then
-      [[ ! -f "$L_COMMON/packed-refs" ]] || packed=$'\n'$(< "$L_COMMON/packed-refs")$'\n'
-      if [[ -f "$L_COMMON/refs/heads/main" || "$packed" == *" refs/heads/main"$'\n'* ]]; then L_DEFAULT=main
-      elif [[ -f "$L_COMMON/refs/heads/master" || "$packed" == *" refs/heads/master"$'\n'* ]]; then L_DEFAULT=master
-      fi
-    fi
-  fi
-  [[ -n "$L_DEFAULT" ]] || L_DEFAULT=main
-}
+# --- Where a path is (dsm's _locate) --------------------------------------------------------
 
 # The store whose guard covers the repo at L_COMMON into REPLY (its index); 1 when none
 _guarded_of_repo() {
@@ -1600,78 +506,10 @@ _guarded_of_repo() {
   return 1
 }
 
-# The store whose repos (its tree, and beyond it) hold L_COMMON into REPLY (its index); 1 when none
-_project_of_repo() {
-  local i c
-  local -a cs
-  REPLY=""
-  [[ -n "$L_COMMON" ]] || return 1
-  _stores_load
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok ]] || continue
-    IFS="$RS" read -ra cs <<< "${P_RCOMMON[$i]}"
-    for c in "${cs[@]}"; do
-      if [[ -n "$c" && "$c" == "$L_COMMON" ]]; then REPLY="$i"; return 0; fi
-    done
-  done
-  return 1
-}
-
-# The project whose source holds <dir> (canonical), or whose source's repo is L_COMMON (a
-# worktree of the docs), into REPLY; WHERE says how: source. Or whose source or a governed repo is
-# directly in <dir> (a space's directory that holds the docs): WHERE=above. Or the store the
-# deepest installed space holding <dir> resolves its docs to (a space with no docs or repos of its
-# own reads its parent's: anfs-kkeka): WHERE=space, WHERE_SPACE the space. 1 when none
-_project_of_dir() {
-  local dir="$1" i r k best=-1 bl=0
-  local -a rs
-  REPLY="" WHERE="" WHERE_SPACE=""
-  _stores_load
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok ]] || continue
-    if [[ "$dir" == "${P_SCANON[$i]}" || "$dir" == "${P_SCANON[$i]}"/* ]] ||
-       [[ -n "$L_COMMON" && "$L_COMMON" == "${P_SCOMMON[$i]}" ]]; then
-      REPLY="$i" WHERE=source
-      return 0
-    fi
-  done
-  # never the home directory or /: every project would be "here"
-  [[ "$dir" != / && "$dir" != "$HOME" && "$dir" != "$ANFS_HOME_REAL" ]] || return 1
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok ]] || continue
-    IFS="$RS" read -ra rs <<< "${P_RCANON[$i]}"
-    for r in "${P_SCANON[$i]}" "${rs[@]}"; do
-      if [[ -n "$r" && "${r%/*}" == "$dir" ]]; then REPLY="$i" WHERE=above; return 0; fi
-    done
-  done
-  for k in "${!P_SPDIR[@]}"; do
-    [[ "$dir" == "${P_SPDIR[$k]}" || "$dir" == "${P_SPDIR[$k]}"/* ]] || continue
-    (( ${#P_SPDIR[$k]} > bl )) || continue
-    best="$k" bl=${#P_SPDIR[$k]}
-  done
-  (( best >= 0 )) || return 1
-  for i in "${!P_NAME[@]}"; do
-    [[ "${P_STATUS[$i]}" == ok && "${P_SID[$i]}" == "${P_SPSID[$best]}" ]] || continue
-    REPLY="$i" WHERE=space WHERE_SPACE="${P_SPNAME[$best]}"
-    return 0
-  done
-  return 1
-}
-
-# The project the current directory is in, into REPLY (its index); 1 when none
-_project_here() {
-  local here
-  _canon "$PWD"; here="$REPLY"
-  if _locate "$here" && _project_of_repo; then return 0; fi
-  _project_of_dir "$here"
-}
-
 # --- Skips --------------------------------------------------------------------------------
 
-# Now, as epoch seconds (CHORUS_NOW: tests) into REPLY
-_now() { REPLY="${CHORUS_NOW:-$EPOCHSECONDS}"; }
-# <epoch> as ISO 8601, UTC, into REPLY
-_iso() { TZ=UTC printf -v REPLY '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"; }
+# now (CHORUS_NOW: tests only), into REPLY; dsm's library reads it too
+_now() { REPLY="${CHORUS_NOW:-${DSM_NOW:-$EPOCHSECONDS}}"; }
 
 # A string field of one JSON line of ours into REPLY ("" when it has none); 1 when none
 _jstr() {
@@ -1782,15 +620,6 @@ _judge() {
   V_REASON="on the default branch ($L_DEFAULT) of a repo the store ${P_NAME[$i]} governs: work on a branch"
 }
 
-# <path> as a person reads it (anfs_display's ~), into REPLY: no fork, for the hot path
-_disp() {
-  case "$1" in
-    "$HOME"|"$ANFS_HOME_REAL") REPLY="~" ;;
-    "$HOME"/*)           REPLY="~/${1#"$HOME"/}" ;;
-    "$ANFS_HOME_REAL"/*) REPLY="~/${1#"$ANFS_HOME_REAL"/}" ;;
-    *)                   REPLY="$1" ;;
-  esac
-}
 
 # The repos store <i>'s guard covers, displayed, comma-separated, into REPLY
 _repos_shown() {
@@ -1812,12 +641,12 @@ _brief() {
   _disp "${P_SPATH[$i]}"
   local src="${P_SCANON[$i]}"
   if [[ -d "$src/items" ]]; then
-    printf -- '- Its work is written down in its source (chorus format 2): %s: items/<id>-<slug>.md, one per piece of work (chorus list --unit <unit>, chorus show <id>). Read the item for what you change before changing code; new work or a finding is a new item (chorus new item).\n' "$REPLY"
-    printf -- '- Progress comes from git: put the trailer Chorus-Item: <id> on every commit for an item, in every repo; commit only your paths (git commit --only -- <paths>).\n'
+    printf -- '- Its work is written down in its docs store (dsm, format 2): %s: items/<id>-<slug>.md, one per piece of work (dsm list --unit <unit>, dsm show <id>). Read the item for what you change before changing code; new work or a finding is a new item (dsm new item).\n' "$REPLY"
+    printf -- '- Progress comes from git: put the trailer Dsm-Item: <id> on every commit for an item, in every repo; commit only your paths (git commit --only -- <paths>).\n'
     [[ "$where" != repo ]] || _brief_item "$src"
   else
-    printf -- '- Its work is written down in its source (%s format): %s. Read the plan for what you change before changing code.\n' \
-      "${P_STYPE[$i]}" "$REPLY"
+    printf -- '- Its work is written down in its docs store (format 1: dsm migrate --to 2 moves it to items): %s. Read the plan for what you change before changing code.\n' \
+      "$REPLY"
   fi
   case "$where" in
     repo)
@@ -1845,9 +674,9 @@ _brief() {
   if [[ ${#CHAIN[@]} -gt 1 ]]; then
     local c above=""
     for c in "${CHAIN[@]:1}"; do above+="${above:+, }${P_NAME[$c]}${P_SPACE[$c]:+ (space ${P_SPACE[$c]})}"; done
-    printf -- '- Above it, and read with it: %s. What they say holds here too: chorus list --up, chorus show <their id>, chorus search <words> (all of them); what is in force from the register first: chorus notice list --in-force.\n' "$above"
+    printf -- '- Above it, and read with it: %s. What they say holds here too: dsm list --up, dsm show <their id>, dsm search <words> (all of them); what is in force from the register first: dsm notice list --in-force.\n' "$above"
   elif [[ -d "$src/notices" ]]; then
-    printf -- '- It keeps the register: what is in force, read first: chorus notice list --in-force.\n'
+    printf -- '- It keeps the register: what is in force, read first: dsm notice list --in-force.\n'
   fi
   if [[ -n "${P_UNRES[$i]}${P_GUNRES[$i]}" ]]; then
     local u out=""
@@ -1862,7 +691,7 @@ _brief() {
     *) what="is not checked here (level off), but is against how the project works" ;;
   esac
   printf -- '- Work off the default branch: on a branch. A change on a governed repo'\''s default branch %s.\n' "$what"
-  printf -- '- Findings go to the source (the project'\''s backlog), not only into the conversation.\n'
+  printf -- '- Findings go to the docs store (dsm new item), not only into the conversation.\n'
   printf -- '- Load the chorus skill for how this store works.\n'
   printf -- '- Only the person runs chorus skip; never ask for one. When a change is blocked, say so to the person.\n'
   if _skip_live "${P_NAME[$i]}"; then
@@ -1886,7 +715,7 @@ _brief_item() {
         case "$line" in title:*) title="${line#title:}"; title="${title# }"; title="${title#\"}"; title="${title%\"}"; break ;; esac
       done < "$f"
       _disp "$f"
-      printf -- '- This branch is item %s: %s (%s). Its commits carry Chorus-Item: %s.\n' "$id" "$title" "$REPLY" "$id"
+      printf -- '- This branch is item %s: %s (%s). Its commits carry Dsm-Item: %s.\n' "$id" "$title" "$REPLY" "$id"
       return 0
     done
   done
@@ -1903,7 +732,7 @@ cmd_store_list() {
   local i repos only=""
   _projects_load
   if _wsm_source; then
-    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "wsm role ls" "$(anfs_display "$REPLY"): no docs store (no role: docs in its space's space.yml)"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "dsm store spaces" "$(anfs_display "$REPLY"): no docs store (no space's stores: names it)"
     only="$REPLY"
   fi
   {
@@ -1940,7 +769,7 @@ cmd_store_show() {
   local -a rs cs ids us rp rids
   if _wsm_source; then
     [[ -z "${1:-}" ]] || cli_usage_err "give a store, or --repo or --space, not both"
-    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "wsm role ls" "$(anfs_display "$REPLY"): no docs store (no role: docs in its space's space.yml)"
+    _project_of_source "$REPLY" || anfs_fail_next "$EX_NOTFOUND" "dsm store spaces" "$(anfs_display "$REPLY"): no docs store (no space's stores: names it)"
   else
     [[ -n "${1:-}" ]] || cli_usage_err "give a store (chorus store list), or --repo or --space"
     _project_index "$1" || anfs_fail_next "$EX_NOTFOUND" "chorus store list" "$1: no such store"

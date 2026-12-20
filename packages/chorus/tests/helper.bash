@@ -5,7 +5,8 @@
 # nothing reaches the real ~/.config/chorus, ~/.claude, ~/.config/opencode, ~/.pi or the skips
 # (PI_CODING_AGENT_DIR and OPENCODE_* unset). anfs's libraries are
 # ANFS_TEST_LIB's (stack's convention: a core checkout's lib/anfs), else the installed ones, linked
-# in. PATH is the stubs', bash's, git's, yq's and jq's directories and the system's. Git
+# in; dsm (core/dsm: the stores and their records, which chorus reads and runs) is DSM_TEST_PKG's,
+# else that core checkout's packages/dsm, else the installed one. PATH is the stubs', bash's, git's, yq's and jq's directories and the system's. Git
 # repositories are made in the test (repo, worktree); none has a remote but the one a test adds.
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
@@ -40,6 +41,15 @@ chorus_setup() {
   local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" ]] || skip "anfs's libraries are not installed at $lib"
   lib=$(cd -P "$lib" && pwd -P)
+  local dsm="${DSM_TEST_PKG:-$lib/../../../../../dsm}"
+  if [[ -f "$dsm/home/.local/lib/dsm/dsm.sh" ]]; then
+    dsm=$(cd -P "$dsm" && pwd -P)
+    DSM_TLIB="$dsm/home/.local/lib/dsm" DSM_TBIN="$dsm/home/.local/bin/dsm"
+  elif [[ -f "$HOME/.local/lib/dsm/dsm.sh" ]]; then
+    DSM_TLIB=$(cd -P "$HOME/.local/lib/dsm" && pwd -P) DSM_TBIN=$(cd -P "$HOME/.local/bin" && pwd -P)/dsm
+  else
+    skip "dsm (core/dsm) is not installed, and no DSM_TEST_PKG"
+  fi
   mkdir -p "$BATS_TEST_TMPDIR/home" "$BATS_TEST_TMPDIR/bin"
   # BATS_TEST_TMPDIR sits under /var on macOS, a symlink to /private/var: HOME canonical, so the
   # paths chorus prints and stores compare equal
@@ -48,7 +58,8 @@ chorus_setup() {
   XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
   unset ANFS_CONFIG_HOME ANFS_DATA_HOME ANFS_CACHE_HOME ANFS_STATE_HOME ANFS_DEBUG ANFS_TABLE ANFS_JSON
-  unset CHORUS_CONFIG_HOME CHORUS_DATA_HOME CHORUS_STATE_HOME CHORUS_CACHE_HOME CHORUS_AGENT CHORUS_NOW
+  unset CHORUS_CONFIG_HOME CHORUS_DATA_HOME CHORUS_STATE_HOME CHORUS_CACHE_HOME CHORUS_AGENT CHORUS_NOW CHORUS_UI_URL
+  unset DSM_CONFIG_HOME DSM_DATA_HOME DSM_STATE_HOME DSM_CACHE_HOME DSM_AGENT DSM_SESSION DSM_NOW DSM_LIB DSM_UI_URL DSM_INDEX
   unset PPM_STATE_HOME CLAUDE_ENV_FILE "${!CLAUDE@}" PI_CODING_AGENT_DIR "${!OPENCODE@}"
   unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
   unset COLUMNS NO_COLOR GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
@@ -60,6 +71,8 @@ chorus_setup() {
   mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
   ln -s "$lib" "$HOME/.local/lib/anfs"
   ln -s "$PKG/home/.local/lib/chorus" "$HOME/.local/lib/chorus"
+  ln -s "$DSM_TLIB" "$HOME/.local/lib/dsm"
+  ln -s "$DSM_TBIN" "$HOME/.local/bin/dsm"
   ln -s "$PKG/home/.local/bin/chorus" "$HOME/.local/bin/chorus"
   CHORUS="$HOME/.local/bin/chorus"
   HOOK="$HOME/.local/lib/chorus/claude/hook"
@@ -72,6 +85,7 @@ chorus_setup() {
 }
 
 chorus() { "$CHORUS" "$@"; }
+dsm() { "$HOME/.local/bin/dsm" "$@"; }
 
 # A file in the test HOME: <path relative to ~> <content, \n-escaped>
 file() {
@@ -121,7 +135,7 @@ src() {
   [[ "$d" == /* ]] || d="$HOME/${d#\~/}"
   jq --arg s "$1" --arg p "$d" '. + [{source: $s, status: "clean", path: $p}]' "$STUB/src.json" > "$STUB/src.tmp" &&
     mv "$STUB/src.tmp" "$STUB/src.json"
-  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/dsm/stores.tsv"
 }
 
 # A wsm repository: <id> (<space>/<path>) <dir, ~-relative or absolute; - not cloned> [role]
@@ -132,7 +146,7 @@ wsm_repo() {
   jq --arg r "$id" --arg d "$d" --arg role "$role" --arg sp "$space" '. + [{repository: $r, status: (if $d == "-" then "not installed" else "clean" end),
       space: $sp, path: ($r | ltrimstr($sp + "/")), dir: (if $d == "-" then null else $d end), role: $role}]' \
     "$STUB/wsm.json" > "$STUB/wsm.tmp" && mv "$STUB/wsm.tmp" "$STUB/wsm.json"
-  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/dsm/stores.tsv"
 }
 
 # What wsm role ls --role=docs says: <space> <the repository its docs resolve to> [from] [parent]
@@ -143,7 +157,7 @@ wsm_role() {
   jq --arg s "$1" --arg r "$2" --arg f "${3:-own}" --arg p "${4:-}" \
     '. + [{space: $s, role: "docs", repository: $r, from: $f, dir: "", parent: (if $p == "" then null else $p end)}]' \
     "$STUB/roles.json" > "$STUB/roles.tmp" && mv "$STUB/roles.tmp" "$STUB/roles.json"
-  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/dsm/stores.tsv"
 }
 
 # What wsm ls says of an installed space: <space> <dir, ~-relative or absolute> (its space.yml's
@@ -170,13 +184,13 @@ repo_id() {
 }
 
 # A docs store, as chorus 0.10's project file said it: <name> <yaml, \n-escaped: source.path,
-# repos (paths), level, prefix, report.repos>. Written as chorus 0.26 has it (FORMAT.md 2.6): the
+# repos (paths), level, prefix, report.repos>. Written as chorus 0.34 and dsm have it: the
 # source a wsm repository of role docs (the one at that directory, else <name>/<its directory's
 # name>, in the space <name> whose directory is the one above it), the space's space.yml naming it
-# (stores: {docs: <its path>}) and its guard (guard.level: the level; guard.also: the repos, each
-# path the id of a repo the stubs know, made a source when none; the stub wsm still says role docs,
-# as a wsm before 0.23 does), the store's chorus.yml its prefix (default the name, its label) and
-# report.repos. So the tests say what they did. project_v1 writes the old file instead
+# (stores: {docs: <its path>, also: the repos}) and its guard (guard.level: the level; guard.also:
+# the repos, each path the id of a repo the stubs know, made a source when none; the stub wsm still
+# says role docs, as a wsm before 0.23 does), the store's .anfs/store.yml its prefix (default the
+# name, its label), its chorus.yml report.repos. project_v1 writes the old file instead
 project() {
   local name="$1" y sp p tag out sid space path spdir pol
   y=$(printf '%b' "$2")
@@ -194,11 +208,14 @@ project() {
   space=$(jq -r --arg r "$sid" 'map(select(.repository == $r)) | .[0].space' "$STUB/wsm.json")
   path=$(jq -r --arg r "$sid" 'map(select(.repository == $r)) | .[0].path' "$STUB/wsm.json")
   spdir="${sp%/"$path"}"
+  # dsm's settings (.anfs/store.yml: the prefix), chorus's (chorus.yml: report.repos) where any
+  mkdir -p "$sp/.anfs"
   out="prefix: $(yq -r ".prefix // \"$name\"" <<< "$y")"$'\n'
+  [[ ! -f "$sp/.anfs/store.yml" ]] || out+="$(grep -v '^prefix:' "$sp/.anfs/store.yml" || true)"
+  printf '%s\n' "${out%$'\n'}" > "$sp/.anfs/store.yml"
   if [[ "$(yq -r '.report | tag' <<< "$y")" != '!!null' ]]; then
-    out+="report:"$'\n'"$(_ids_yaml repos "$(yq -o=json -I=0 '.report.repos' <<< "$y")" "  ")"$'\n'
+    printf 'report:\n%s\n' "$(_ids_yaml repos "$(yq -o=json -I=0 '.report.repos' <<< "$y")" "  ")" > "$sp/chorus.yml"
   fi
-  printf '%s' "$out" > "$sp/chorus.yml"
   # its id (.anfs/id, read from its default branch): committed where the store is a git clone
   if [[ ! -f "$sp/.anfs/id" ]]; then
     mkdir -p "$sp/.anfs" && printf '%s\n' "$(printf '%s' "$name" | shasum | tr '0189' 'abcd' | cut -c1-10)" > "$sp/.anfs/id"
@@ -213,8 +230,9 @@ project() {
   p=$(_ids_yaml also "$(yq -o=json -I=0 '.repos' <<< "$y")" "  ")
   [[ -z "$p" ]] || pol+="$p"$'\n'
   [[ "$pol" != "guard:"$'\n' ]] || pol="guard: {}"$'\n'
-  printf 'repositories: []\nstores: {docs: %s}\n%s' "$path" "$pol" > "$spdir/space.yml"
-  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
+  # stores.also: the same repos, whose commits count (dsm's, as dsm migrate writes it)
+  printf 'repositories: []\nstores:\n  docs: %s\n%s%s' "$path" "${p:+$p$'\n'}" "$pol" > "$spdir/space.yml"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/dsm/stores.tsv"
 }
 
 # A project as chorus 0.10-0.25's chorus.yml said it (name, prefix, level, repos, report.repos:
@@ -236,7 +254,7 @@ project_v1() {
     out+="report:"$'\n'"$(_ids_yaml repos "$(yq -o=json -I=0 '.report.repos' <<< "$y")" "  ")"$'\n'
   fi
   printf '%s' "$out" > "$sp/chorus.yml"
-  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/chorus/stores.tsv"
+  rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/dsm/stores.tsv"
 }
 
 # <key> <JSON value> <indent>: the key with each path made an id (a list), or the value as it is
@@ -265,7 +283,7 @@ unstore() {
   jq 'map(if .role == "docs" then .role = "code" else . end)' "$STUB/wsm.json" > "$STUB/wsm.tmp" &&
     mv "$STUB/wsm.tmp" "$STUB/wsm.json"
   for d in $(jq -r '.[] | .dir // empty' "$STUB/wsm.json"); do [[ ! -f "${d%/*}/space.yml" ]] || touch "${d%/*}/space.yml"; done
-  [[ ! -f "$HOME/.cache/chorus/stores.tsv" ]] || touch -t 200001010000 "$HOME/.cache/chorus/stores.tsv"
+  [[ ! -f "$HOME/.cache/dsm/stores.tsv" ]] || touch -t 200001010000 "$HOME/.cache/dsm/stores.tsv"
 }
 
 # The usual fixture: ~/repo governed by project anfs (level <level>, default block), its source

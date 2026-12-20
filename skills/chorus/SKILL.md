@@ -14,22 +14,22 @@ project you are in; its check stops (or warns about) a change on a governed repo
 1. Run `chorus brief` in the directory you work in (it is what the session's start showed, if it
    started there). Nothing printed: chorus does not manage it; this skill does not apply.
 2. The project's source holds the work. Find the item for what you are asked to change
-   (`chorus list --unit <unit>`, `chorus show <id>`) and read it before changing code; when there
+   (`dsm list --unit <unit>`, `dsm show <id>`) and read it before changing code; when there
    is none, say so to the person rather than inventing one. Asked to pick work, take it from
-   `chorus next` (ready, and nothing open in its `after:`), not `--state ready`: a ready item may
-   still be blocked (`chorus show <id>`'s Blocked by; `chorus graph <id>`).
+   `dsm next` (ready, and nothing open in its `after:`), not `--state ready`: a ready item may
+   still be blocked (`dsm show <id>`'s Blocked by; `dsm graph <id>`).
 3. `chorus check <path>` says whether a path may be changed now, and why.
 4. What the stores above it say holds here too (the brief's "Above it"): first what is in force
-   from the register (`chorus notice list --in-force`: notices to the organisation, FORMAT.md
-   2.12), then `chorus list --up`, `chorus search <words>` (this store and every one above),
-   `chorus show <their id>`. In a space you have not seen, load the orient skill first.
+   from the register (`dsm notice list --in-force`: notices to the organisation, FORMAT.md
+   2.12), then `dsm list --up`, `dsm search <words>` (this store and every one above),
+   `dsm show <their id>`. In a space you have not seen, load the orient skill first.
 
 ## Working
 
 - **What is owed to the register is done through chorus**: a notice naming your space Consulted is
-  answered with `chorus notice respond <id>` (or the notice's page in the ui); one naming it
+  answered with `dsm notice respond <id>` (or the notice's page in the ui); one naming it
   Responsible is acted on through an item whose `refs:` names the notice (`{store: <register id>,
-  id: <notice id>}`). What applies to everyone is published as a notice (`chorus notice publish`),
+  id: <notice id>}`). What applies to everyone is published as a notice (`dsm notice publish`),
   never copied into other stores.
 - **Work off the default branch**: on a branch, or in a job's worktrees where the project uses
   them. A governed repo's default branch is not changed in place, and every worktree of a governed
@@ -39,11 +39,11 @@ project you are in; its check stops (or warns about) a change on a governed repo
   it on a branch.
 - **Findings go to the source**, not only to the conversation: what you learned that matters
   later (a bug in a tool, a loose end, a decision made) is a new item in the project's source
-  (`chorus new item --kind bug|idea|task --unit <unit> <title>`), so the next session finds it.
-- **Commits carry the item**: the trailer `Chorus-Item: <id>` on every commit for an item, in
+  (`dsm new item --kind bug|idea|task --unit <unit> <title>`), so the next session finds it.
+- **Commits carry the item**: the trailer `Dsm-Item: <id>` on every commit for an item, in
   every repo; that is how its progress is known (never write progress by hand). Work on a row of
-  a unit's feature catalog that has no item carries the row's slug, `Chorus-Item: <unit>#<slug>`
-  (`chorus features <unit>`); `chorus promote <unit>#<slug>` makes it an item when it needs one.
+  a unit's feature catalog that has no item carries the row's slug, `Dsm-Item: <unit>#<slug>`
+  (`dsm features <unit>`); `dsm promote <unit>#<slug>` makes it an item when it needs one.
   In the source, commit only your paths: `git commit --only -m ... -- <paths>`, never `-a`.
 - **What waits on the person** is `needs: person` in the item's front matter, and the step under
   the marker `**Needs the person:**` in its body. When the step is taken, take `needs` off; when
@@ -56,33 +56,32 @@ project you are in; its check stops (or warns about) a change on a governed repo
   ends with `<source>: N unpushed`: say those to the person.
 - **What you write down that is not work is a document** (a source declaring `chorus-format: 2.1`;
   FORMAT.md 2.9), typed in its front matter. A review or an evaluation you did for an item is that
-  item's attachment: `chorus new item --attach research|review|findings <id> "<what it
+  item's attachment: `dsm new item --attach research|review|findings <id> "<what it
   concluded>"`, then the text under it; its `description` is the conclusion, one sentence. An ADR,
-  a standard, a guide or a note: `chorus new doc --type adr|standard|guide|note [--unit u] Title`
-  (an ADR numbered for you). `chorus docs` lists them, `chorus decisions` every decision, `chorus
+  a standard, a guide or a note: `dsm new doc --type adr|standard|guide|note [--unit u] Title`
+  (an ADR numbered for you). `dsm docs` lists them, `dsm decisions` every decision, `dsm
   show <path>` one with what refers to it. An accepted ADR is not edited: a new one supersedes it.
 - **A long proposal, review or evaluation is written, not told**: as an item, or a typed document
   attached to one (above), never only in the conversation. The person reads it in the anfs ui,
   on a phone too. Report it in ONE line, what it is, then its link, then the numbered decisions
   or questions the person must answer: not a summary of it. Add a one-line recommendation only
   where your view differs from the document's.
-- **Questions for the person are asked, not listed in chat**: `chorus ask <id> --from q.yml` (or
+- **Questions for the person are asked, not listed in chat**: `dsm ask <id> --from q.yml` (or
   `--question TEXT --type bool|select|multi|text [--options a,b]`) writes them beside the item
   (`items/<id>.qa.yml`, FORMAT.md 2.10) and prints its link; the item's prose refers to them as
-  Q1, Q2. Report the link in one line, then run `chorus wait <id>` as a background command (exit 0
-  once answered) and carry on; when it ends, read the answers (`chorus questions <id>`) and act.
+  Q1, Q2. Report the link in one line, then run `dsm wait <id>` as a background command (exit 0
+  once answered) and carry on; when it ends, read the answers (`dsm questions <id>`) and act.
   A question in `discuss` is the person's wish to talk it over: take it up in the conversation.
-- **Links are chorus's**: `chorus new item` and `new doc` print the record's ui link after its
-  path, `chorus show <id|path> --url` prints it alone (`url` in `--json`). Give the person that
-  link; never build one by hand. None printed: the machine has no `CHORUS_UI_URL` (`chorus
-  config`); give the path, and say so.
-- Run `chorus lint` after changing the source; fix what it flags.
+- **Links are dsm's**: `dsm new item` and `new doc` print the record's ui link after its
+  path, `dsm show <id|path> --url` prints it alone (`url` in `--json`). Give the person that
+  link; never build one by hand. None printed: the machine has no `DSM_UI_URL` (`dsm config`); give the path, and say so.
+- Run `chorus lint` after changing the source (dsm lint, and the guard's findings); fix what it flags.
 - A warn (the project's level) does not stop the change, but it is against how the project works:
   say so to the person.
 
 ## The method
 
 How the work is written down is the source's. Chorus's format is
-[FORMAT.md](../../packages/chorus/FORMAT.md) (format 2.1), the one source of its rules: read it before
+dsm's FORMAT.md (core/dsm: `~/.local/share/anfs/sources/core/packages/dsm/FORMAT.md`, format 2.5), the one source of its rules: read it before
 writing an item, a log, a decision or a document. [references/method.md](references/method.md) is how a plan
 is sized and handed over.

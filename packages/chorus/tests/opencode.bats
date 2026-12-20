@@ -135,7 +135,7 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$(jf "$output" '.first | length')" -eq 1 ]
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode brief -- $HOME/repo" ]
   # no cache at all: an edit asks chorus (which finds the projects)
-  rm -f "$BATS_TEST_TMPDIR/calls" .cache/chorus/projects.tsv .cache/chorus/stores.tsv
+  rm -f "$BATS_TEST_TMPDIR/calls" .cache/chorus/projects.tsv .cache/dsm/stores.tsv
   run oc "$HOME" edit write "{\"path\":\"$HOME/repo/f\"}"
   [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "opencode --json check -- $HOME/repo/f" ]
 }

@@ -21,7 +21,7 @@
  *                        fails the tool call with it); warn, or a change a skip lets through: the
  *                        call goes on and the message is added to its result (execute.after);
  *                        not governed or allowed: nothing.
- *   shell.hook("create.before")     CHORUS_AGENT=opencode in every shell the session runs: a skip
+ *   shell.hook("create.before")     CHORUS_AGENT and DSM_AGENT=opencode in every shell the session runs: a skip
  *                        an agent runs is refused (77).
  *
  * chorus missing or failing is not a block: the edit goes through and the agent is told chorus
@@ -136,7 +136,7 @@ function chorus(args: string[]): string {
 		encoding: "utf8",
 		timeout: TIMEOUT_MS,
 		stdio: ["ignore", "pipe", "pipe"],
-		env: { ...process.env, CHORUS_AGENT: AGENT },
+		env: { ...process.env, CHORUS_AGENT: AGENT, DSM_AGENT: AGENT },
 	});
 	const out = typeof r.stdout === "string" ? r.stdout : "";
 	if (!r.error && !r.signal && (r.status === 0 || (r.status === 1 && out.trim()))) return out;
@@ -318,7 +318,7 @@ async function setup(ctx: any) {
 	});
 
 	await ctx.shell.hook("create.before", async (event: any) => {
-		if (event && event.env) event.env.CHORUS_AGENT = AGENT;
+		if (event && event.env) { event.env.CHORUS_AGENT = AGENT; event.env.DSM_AGENT = AGENT; }
 	});
 }
 

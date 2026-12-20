@@ -16,7 +16,7 @@ store() {
   local d="$1" p="$2" id="$3"
   shift 3
   repo "$d"
-  file "$d/chorus.yml" "prefix: $p\n"
+  file "$d/.anfs/store.yml" "prefix: $p\n"
   file "$d/.anfs/id" "$id\n"
   while [[ $# -ge 2 ]]; do file "$d/$1" "$2"; shift 2; done
   git -C "$d" add -A && git -C "$d" commit -q -m docs
@@ -42,8 +42,8 @@ tree() {
   file spaces/org/space.yml 'repositories: []\npolicy: {guard: block}\n'
   file spaces/org/tech/space.yml 'repositories: []\npolicy: {guard: block}\n'
   file spaces/org/tech/mobile/space.yml 'repositories: []\n'
-  git -C spaces/org/tech/rails commit -q --allow-empty -m "rails: the brand pages" -m "Chorus-Item: tech-r41l"
-  rm -f .cache/chorus/projects.tsv .cache/chorus/stores.tsv
+  git -C spaces/org/tech/rails commit -q --allow-empty -m "rails: the brand pages" -m "Dsm-Item: tech-r41l"
+  rm -f .cache/chorus/projects.tsv .cache/dsm/stores.tsv
 }
 
 @test "store list and show: the store above each, nearest first; the top has none" {
@@ -65,7 +65,7 @@ tree() {
   run chorus brief spaces/org/tech/mobile/app
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "chorus: this is tech, the docs store of space org/tech, which chorus manages (level block)." ]
-  [[ "$output" == *"- Above it, and read with it: org (space org). What they say holds here too: chorus list --up"* ]]
+  [[ "$output" == *"- Above it, and read with it: org (space org). What they say holds here too: dsm list --up"* ]]
   run chorus brief spaces/org/docs
   [[ "$output" != *"Above it"* ]]
 }
@@ -109,7 +109,7 @@ tree() {
   run chorus list --up --store org
   [ "${#lines[@]}" -eq 1 ] && [[ "${lines[0]}" == org-br4n* ]]
   # each from its own index, named by its store's id; the files read the same rows
-  [ -f "$HOME/.cache/chorus/a1b2c3d4e5.sqlite3" ] && [ -f "$HOME/.cache/chorus/f6g7h8i9j0.sqlite3" ]
+  [ -f "$HOME/.cache/dsm/a1b2c3d4e5.sqlite3" ] && [ -f "$HOME/.cache/dsm/f6g7h8i9j0.sqlite3" ]
   local idx="$(chorus list --up --json)"
   [ "$(CHORUS_INDEX=off chorus list --up --json)" = "$idx" ]
   # the top: --up is its own list

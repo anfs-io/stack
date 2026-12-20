@@ -148,7 +148,7 @@ statuses() { chorus notice show "$1" --space "${2:-lgat}" --json | jq -r '[.stat
   publish_v1
   chorus notice respond "$V1" --space lgat/product
   chorus notice final "$V1" --space lgat/marketing
-  git -C "$M/website" commit -q --allow-empty -m "website: the vision page" -m "Chorus-Item: lgat-v1s0"
+  git -C "$M/website" commit -q --allow-empty -m "website: the vision page" -m "Dsm-Item: lgat-v1s0"
   org_own_docs lgat/marketing mkt "$ORG_MKT_ID" \
     items/mkt-l0g0-the-new-logo.md "$(org_item mkt-l0g0 'The new logo' ready 'Per the guideline.' "refs: [{store: $ORG_LGAT_ID, id: guides/brand-guideline.md}, {store: $ORG_LGAT_ID, id: $V1}]\n")"
   # governance moved: the website is marketing's store's now

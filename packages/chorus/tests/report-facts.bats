@@ -51,8 +51,8 @@ facts() { chorus report facts --json --since "2026-12-15 00:00 +08" "$@"; }
   [ "$(jf "$output" '.docs.open_counts | to_entries | map("\(.key)=\(.value)") | join(" ")')" = "idea=1 plan=1 task=1" ]
 }
 
-@test "a commit's Chorus-Item trailer groups it, not inferred; an item's file, too" {
-  commit_at core 9000 "$(printf 'something\n\nChorus-Item: anfs-10nx')" README.md 'next\n'
+@test "a commit's Dsm-Item trailer groups it, not inferred; an item's file, too" {
+  commit_at core 9000 "$(printf 'something\n\nDsm-Item: anfs-10nx')" README.md 'next\n'
   commit_at docs 9100 "a note on the next plan" items/anfs-10nx-next.md '---\ntype: item\nid: anfs-10nx\ntitle: chorus next\nkind: plan\nstate: ready\nunit: cli\naka: [cli/10]\n---\n\n# 10, ready\n'
   run facts
   [ "$(jf "$output" '.groups | map(select(.group == "anfs-10nx"))[0] | "\(.inferred) \(.commits | join(","))"')" = "false core $(git -C "$HOME/core" log -1 --format=%h --grep=something),docs $(git -C "$HOME/docs" log -1 --format=%h --grep='a note')" ]

@@ -231,14 +231,14 @@ _rp_repo_facts() {
 # a unit's file, a unit's name before "decision", "plan" or "unit"
 # shellcheck disable=SC2016
 _RP_JQ_COMMITS='
-def clean: gsub("\r"; "") | split("\n") | map(select(test("^(Co-Authored-By|Claude-Session|Signed-off-by|Chorus-[A-Za-z]+):"; "i") | not)) | join("\n") | sub("^\\s+"; "") | sub("\\s+$"; "");
+def clean: gsub("\r"; "") | split("\n") | map(select(test("^(Co-Authored-By|Claude-Session|Signed-off-by|Chorus-[A-Za-z]+|Dsm-[A-Za-z]+):"; "i") | not)) | join("\n") | sub("^\\s+"; "") | sub("\\s+$"; "");
 ($units.names | sort_by(-length) | join("|")) as $alt |
 ($units.aka // {}) as $aka |
 (($units.items // []) | map({key:.id, value:true}) | from_entries) as $isid |
 def toid: if . == null then null else ($aka[.] // .) end;
 split("\u001e")[1:] | map(split("\u001f")) |
 map({repo:$repo, sha:.[0], short:.[1], time:(.[2]|tonumber), author:.[3], subject:.[4],
-     trailer:([(.[5] // "") | scan("(?m)^Chorus-Item: *([a-z][a-z0-9]*-[0-9a-z]+)")] | map(.[0]) | first),
+     trailer:([(.[5] // "") | scan("(?m)^(?:Dsm|Chorus)-Item: *([a-z][a-z0-9]*-[0-9a-z]+)")] | map(.[0]) | first),
      body:(.[5] | clean | .[0:1500]),
      files:((.[6] // "") | split("\n") | map(select(length > 0)) | .[0:40])}) |
 map(select(.time >= $s and .time < $e)) |
@@ -480,16 +480,18 @@ _rp_events() {
     jq -n '{status:"anfs events ls failed", counts:{}, items:[]}'
 }
 
-# The project's extra repos, reported on and never governed (its chorus.yml's `report: {repos:
-# [...]}`, the ids resolved when the project was found), into RP_EXTRA. Read here only, so check
-# and brief never read it
+# The store's extra repos, reported on and never governed (its chorus.yml's `report: {repos:
+# [...]}`, the ids resolved with the guard: guard.sh), into RP_EXTRA
 _rp_extra() {
   local u id k=0 why
   local -a us=() rids=() paths=()
   RP_EXTRA=()
-  [[ -z "${P_REPORT[$RP_I]}" ]] || IFS="$RS" read -ra paths <<< "${P_REPORT[$RP_I]}"
-  [[ -z "${P_RIDS[$RP_I]}" ]] || IFS="$RS" read -ra rids <<< "${P_RIDS[$RP_I]}"
-  [[ -z "${P_UNRES[$RP_I]}" ]] || IFS="$RS" read -ra us <<< "${P_UNRES[$RP_I]}"
+  _guard_load
+  [[ -z "${P_REPORT[$RP_I]:-}" ]] || IFS="$RS" read -ra paths <<< "${P_REPORT[$RP_I]}"
+  [[ -z "${P_RIDS[$RP_I]:-}" ]] || IFS="$RS" read -ra rids <<< "${P_RIDS[$RP_I]}"
+  # what did not resolve: the store's (dsm's finder) and the guard's (report.repos among them)
+  local un="${P_UNRES[$RP_I]}${P_UNRES[$RP_I]:+${P_GUNRES[$RP_I]:+$RS}}${P_GUNRES[$RP_I]:-}"
+  [[ -z "$un" ]] || IFS="$RS" read -ra us <<< "$un"
   # in the file's order; an id that did not resolve here is a repo missing (missing:<id>), and a
   # warning when it names nothing (not when it is only not cloned here)
   for id in ${rids[@]+"${rids[@]}"}; do

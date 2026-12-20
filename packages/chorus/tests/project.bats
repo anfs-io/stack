@@ -42,7 +42,7 @@ Level: warn
 Prefix: ac
 Source id: acme/docs
 Source: ~/spaces/acme/docs
-Source type: chorus
+Source type: docs
 
 Repos:
   - core  (~/core)
@@ -71,7 +71,7 @@ Reported:
   acme 'name: acme\nrepos: [core, acme/runtime]\nreport: {repos: [stack]}\n'
   [ ! -e .config/chorus/projects ]
   run chorus brief core
-  [[ "$output" == *"this is project acme"*"(chorus format 2): ~/spaces/acme/docs"* ]]
+  [[ "$output" == *"this is project acme"*"(dsm, format 2): ~/spaces/acme/docs"* ]]
   run chorus check --json spaces/acme/runtime/f
   [ "$status" -eq 1 ] && [ "$(jf "$output" .project)" = acme ] && [ "$(jf "$output" .verdict)" = block ]
   # the source is not governed unless it names itself
@@ -87,7 +87,8 @@ Reported:
   [ "$(jf "$output" '[.sources[].repo] | sort | join(",")')" = "core,docs,runtime,stack" ]
   [ "$(jf "$output" '.sources[] | select(.repo == "stack") | .governed')" = false ]
   run chorus lint
-  [ "$status" -eq 2 ] && [[ "$output" == *"chorus.yml"$'\t'"1"$'\t'"project"$'\t'"warning"$'\t'"a project (name: in chorus.yml) is deprecated"* ]]
+  [ "$status" -eq 1 ] && [[ "$output" == *"chorus.yml"$'\t'"1"$'\t'"project"$'\t'"warning"$'\t'"a project (name: in chorus.yml) is deprecated"* ]]
+  [[ "$output" == *"chorus.yml"$'\t'"0"$'\t'"migrate"$'\t'"error"$'\t'"the store is not migrated to dsm"* ]]
 }
 
 @test "an id that names no repo: a lint error naming it, a warning elsewhere; one not cloned here a lint warning; the rest governed" {
@@ -101,7 +102,7 @@ Reported:
   [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"gone: report.repos: no such source (anfs src ls)"* ]]
   run chorus store list
   [ "$status" -eq 0 ]
-  [[ "$output" == *"store acme: nope: no such source (anfs src ls) (chorus lint)"* ]]
+  [[ "$output" == *"store acme: nope: no such source (anfs src ls) (dsm lint)"* ]]
   [[ "$output" == *"store acme: acme/nope: no such wsm repository"* ]]
   [[ "$output" != *"acme/events"* ]]
   [[ "$output" == *"acme"$'\t'"-"$'\t'"block"$'\t'"~/spaces/acme/docs"$'\t'"~/core" ]]
@@ -130,7 +131,7 @@ Reported:
   run chorus store list
   [ "$status" -eq 0 ]
   [[ "$output" == *"~/bad1/chorus.yml: not YAML; the store is skipped"* ]]
-  [[ "$output" == *"~/bad2/chorus.yml: not a map (prefix:, report:, ...)"* ]]
+  [[ "$output" == *"~/bad2/chorus.yml: not a map (prefix:, docs:, ...)"* ]]
   [[ "$output" != *"~/bad3/chorus.yml"* ]] # no name: no project (a store is a space's role: docs)
   [[ "$output" == *"~/bad4/chorus.yml: level: strict is not block, warn or off"* ]]
   [[ "$output" == *"~/bad5/chorus.yml: prefix: not an id prefix"* ]]

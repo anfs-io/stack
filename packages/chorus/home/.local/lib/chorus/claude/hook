@@ -7,8 +7,11 @@
 #   hook session-start   SessionStart, sync: `chorus brief` of the session's cwd on stdout
 #                        (Claude Code adds a SessionStart hook's plain stdout to Claude's
 #                        context); nothing outside a project. It also writes
-#                        `export CHORUS_AGENT=claude-code` into CLAUDE_ENV_FILE, so a skip an
-#                        agent runs from the session's Bash is refused (chorus skip new, 77).
+#                        `export CHORUS_AGENT=claude-code` and `export DSM_AGENT=claude-code`
+#                        into CLAUDE_ENV_FILE, so a skip an agent runs from the session's Bash
+#                        is refused (chorus skip new, 77), and so is dsm verify; what it writes
+#                        with dsm is generated: {by: claude-code}. And `export DSM_SESSION=<the
+#                        session's id>`, which dsm records with a question the agent asks.
 #   hook pre-edit        PreToolUse (Edit|Write|MultiEdit|NotebookEdit), sync: tool_input's
 #                        file_path (or notebook_path) to `chorus check --json`. block: the
 #                        decision deny, its reason the check's and the brief (so an agent that
@@ -116,6 +119,13 @@ _hook_session_start() {
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
     grep -qx 'export CHORUS_AGENT=claude-code' "$CLAUDE_ENV_FILE" 2>/dev/null ||
       printf '%s\n' 'export CHORUS_AGENT=claude-code' >> "$CLAUDE_ENV_FILE" 2>/dev/null || true
+    grep -qx 'export DSM_AGENT=claude-code' "$CLAUDE_ENV_FILE" 2>/dev/null ||
+      printf '%s\n' 'export DSM_AGENT=claude-code' >> "$CLAUDE_ENV_FILE" 2>/dev/null || true
+    # the session's id, which dsm records with a question an agent asks (dsm reads only DSM_SESSION)
+    if _hook_str session_id && [ -n "$REPLY" ] && [ -z "${REPLY//[A-Za-z0-9._-]/}" ]; then
+      grep -q '^export DSM_SESSION=' "$CLAUDE_ENV_FILE" 2>/dev/null ||
+        printf 'export DSM_SESSION=%s\n' "$REPLY" >> "$CLAUDE_ENV_FILE" 2>/dev/null || true
+    fi
   fi
   _hook_str cwd || REPLY="$PWD"
   cwd="$REPLY"

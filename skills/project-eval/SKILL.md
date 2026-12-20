@@ -43,9 +43,9 @@ its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**` marker
    - `chorus brief` names the project and its source; read the source's README, its root docs
      (for anfs: CHORUS.md, AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
      AGENTS.md;
-   - the units: `chorus units` (or `ls units/`) and their objectives; for each area X touches,
-     `chorus list --unit <unit>` and `chorus show <id>` of the items that matter; feature
-     catalogs where kept (`chorus features <unit>`);
+   - the units: `dsm units` (or `ls units/`) and their objectives; for each area X touches,
+     `dsm list --unit <unit>` and `dsm show <id>` of the items that matter; feature
+     catalogs where kept (`dsm features <unit>`);
    - earlier evaluations: `grep -ril '<X>\|<its category>' items/ notes/` (the category in a
      few words: "orchestrat", "front end", "message bus") - an evaluation of X or its peers, or a
      contract written for its kind (anfs: `notes/orchestrators-eval.md`), is the baseline; say
@@ -69,7 +69,7 @@ its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**` marker
 
 ## Output
 
-**One item** in the project's source: `chorus new item --kind plan --needs person --unit <best
+**One item** in the project's source: `dsm new item --kind plan --needs person --unit <best
 unit> "Evaluate: <X> vs <project> (<focus>)"` (FORMAT has no research kind: a plan whose Plan is
 the research; `--kind idea` for a one-paragraph look). `--needs person` writes an empty
 `**Needs the person:**` line under the title: delete it, the marker belongs above the
@@ -90,15 +90,15 @@ recommendations. State `draft`. Its body, in this order:
   - **Follow**: when X is worth watching, one line to add to the project's news item (anfs:
     anfs-pu32, "follow X: why, what to watch"); proposed, not written there.
   - **Sources**: every primary link read, with the date read.
-- When the research runs past about 80 lines, put it in a typed attachment: `chorus new item
+- When the research runs past about 80 lines, put it in a typed attachment: `dsm new item
   --attach research <id> "<the verdict in one sentence>"` writes `items/<id>-<slug>.research.md`
   with its front matter (`type: research`, `date`, the `description`: what it concluded, which the
   ui lists); under it a heading naming the item, the sources and the baseline. Keep the item, at
   most about 130 lines, to the verdict, table, ideas, recommendations and links. (A source still
   in format 2, without `--attach`: the same file by hand, the same front matter.)
-- `chorus units sync` (the unit's item list), then `chorus lint` clean (`chorus show <id>` lists
+- `dsm units sync` (the unit's item list), then `dsm lint` clean (`dsm show <id>` lists
   the attachment under `documents`); commit only your paths
-  (the item, its attachment, the unit) with `Chorus-Item: <id>`; never push.
+  (the item, its attachment, the unit) with `Dsm-Item: <id>`; never push.
 
 **Report to the caller in at most 12 lines**: the item id and path; the verdict; the table's
 verdict counts or its top rows; the numbered recommendations, one line each; the follow line if

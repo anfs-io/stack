@@ -91,7 +91,7 @@ edit_input() {
   [[ "$(jf "$output" .hookSpecificOutput.additionalContext)" == *"let through by the person's skip until"*"the person's exception"* ]]
 }
 
-@test "session-start: the brief of cwd on stdout; nothing outside a project; CHORUS_AGENT into CLAUDE_ENV_FILE" {
+@test "session-start: the brief of cwd on stdout; nothing outside a project; CHORUS_AGENT, DSM_AGENT and DSM_SESSION into CLAUDE_ENV_FILE" {
   governed
   local in='{"session_id":"abc","cwd":"%s","hook_event_name":"SessionStart","source":"startup"}'
   run hook session-start < <(printf "$in" "$HOME/repo")
@@ -103,10 +103,14 @@ edit_input() {
   export CLAUDE_ENV_FILE="$BATS_TEST_TMPDIR/env"
   run hook session-start < <(printf "$in" "$HOME/elsewhere")
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  [ "$(cat "$CLAUDE_ENV_FILE")" = "export CHORUS_AGENT=claude-code" ]
+  [ "$(cat "$CLAUDE_ENV_FILE")" = "export CHORUS_AGENT=claude-code"$'\n'"export DSM_AGENT=claude-code"$'\n'"export DSM_SESSION=abc" ]
   # once
   hook session-start < <(printf "$in" "$HOME/repo") >/dev/null
-  [ "$(wc -l < "$CLAUDE_ENV_FILE")" -eq 1 ]
+  [ "$(wc -l < "$CLAUDE_ENV_FILE")" -eq 3 ]
+  # a session id that is not a plain word is not written
+  rm "$CLAUDE_ENV_FILE"
+  hook session-start < <(printf '{"session_id":"a b;c","cwd":"%s"}' "$HOME/elsewhere") >/dev/null
+  [ "$(wc -l < "$CLAUDE_ENV_FILE")" -eq 2 ]
 }
 
 @test "the hook runs under macOS's bash 3.2 too" {

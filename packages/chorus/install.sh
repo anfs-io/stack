@@ -1,10 +1,9 @@
 # stack/chorus
 #
-# Installs chorus (~/.local/bin/chorus), an agent-first project manager (units/chorus.md): the
-# docs stores it finds (the repository a space's space.yml names in stores:, through wsm), whether a path may be
-# changed now (chorus check), what an agent should know on starting there (chorus brief), and the
-# person's way past the guard (chorus skip). It still lists chorus documents (chorus ls, show), as
-# it did in stack/obsidian.
+# Installs chorus (~/.local/bin/chorus), the workflow over dsm's docs stores (units/chorus.md):
+# whether a path in a store's repos may be changed now (chorus check), what an agent should know on
+# starting there (chorus brief), and the person's way past the guard (chorus skip). The stores and
+# their records are dsm's (core/dsm, a dependency); chorus's records verbs exec dsm, for a while.
 #
 # The harness adapters are in ~/.local/lib/chorus/<harness>/ (one link). post_install writes the
 # adapter of each installed harness (chorus hooks install: Claude Code's hooks merged into
@@ -25,16 +24,29 @@
 
 _chorus() { "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/home/.local/bin/chorus" "$@"; }
 
+# CHORUS_UI_URL (chorus.local.env) into dsm.local.env as DSM_UI_URL, when dsm has none
+_chorus_ui_url() {
+  local cf="${XDG_CONFIG_HOME:-$HOME/.config}/chorus/chorus.local.env" df="${XDG_CONFIG_HOME:-$HOME/.config}/dsm/dsm.local.env" v
+  [[ -f "$cf" ]] || return 0
+  ! grep -q '^DSM_UI_URL=.' "$df" 2>/dev/null || return 0
+  v=$(sed -n 's/^CHORUS_UI_URL=//p' "$cf" | tail -1)
+  [[ -n "$v" ]] || return 0
+  command -v dsm >/dev/null 2>&1 && dsm config set "DSM_UI_URL=$v" >/dev/null 2>&1 && return 0
+  mkdir -p "${df%/*}" && printf 'DSM_UI_URL=%s\n' "$v" >> "$df"
+}
+
 post_install() {
   _chorus hooks install || ppm_fail "stack/chorus could not write its harness hooks (above): fix that, then chorus hooks install" || true
   if [[ -f "${NATS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/nats}/port" ]]; then
     _chorus notify install || ppm_fail "stack/chorus could not write chorus-notify (above): fix that, then chorus notify install" || true
   fi
+  # its ui's address, dsm's now: copied to dsm's settings once, when dsm has none (never printed)
+  _chorus_ui_url
   # what it found (anfs-ijkp): the stores, or how to declare one when there is none
   local stores
   stores=$(_chorus store list 2>/dev/null | cut -f1 | paste -sd, - | sed 's/,/, /g') || stores=""
   if [[ -n "$stores" ]]; then
-    user_message "chorus manages the docs stores $stores (chorus store list); each space's guard: in its space.yml says what the guard covers (chorus help stores)"
+    user_message "chorus guards the docs stores $stores (chorus store list); each space's guard: in its space.yml says what it covers (chorus help stores)"
   else
     user_message "chorus found no docs store here: a space names its own in its space.yml, stores: {docs: <repository name>} (chorus help stores)"
   fi
@@ -43,5 +55,5 @@ post_install() {
 post_remove() {
   _chorus hooks remove || true
   _chorus notify remove || true
-  user_message "Left in place: each docs store's chorus.yml and .anfs/id, and \$XDG_STATE_HOME/chorus (the skips' record)."
+  user_message "Left in place: each docs store's chorus.yml (report.repos), and \$XDG_STATE_HOME/chorus (the skips' record)."
 }

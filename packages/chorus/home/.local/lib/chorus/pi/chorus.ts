@@ -13,7 +13,7 @@
  *                        change a skip lets through: the call goes on and the message is added to
  *                        its result (tool_result), and shown to the person when Pi has a UI;
  *                        not governed or allowed: nothing.
- *   the bash tool        CHORUS_AGENT=pi in Pi's own environment, which every bash call's
+ *   the bash tool        CHORUS_AGENT=pi and DSM_AGENT=pi in Pi's own environment, which every bash call's
  *                        environment is copied from: a skip an agent runs is refused (77).
  *
  * Written against Pi 1.4.0 and checked against Pi 1.9.0 (its docs/extensions.md and
@@ -127,7 +127,7 @@ function chorus(args: string[]): string {
 		encoding: "utf8",
 		timeout: TIMEOUT_MS,
 		stdio: ["ignore", "pipe", "pipe"],
-		env: { ...process.env, CHORUS_AGENT: AGENT },
+		env: { ...process.env, CHORUS_AGENT: AGENT, DSM_AGENT: AGENT },
 	});
 	const out = typeof r.stdout === "string" ? r.stdout : "";
 	if (!r.error && !r.signal && (r.status === 0 || (r.status === 1 && out.trim()))) return out;
@@ -200,6 +200,7 @@ function brief(dir: string): string | null {
 export default function chorusExtension(pi: ExtensionAPI) {
 	// every bash call's environment is a copy of Pi's own (process.env, read at each call)
 	process.env.CHORUS_AGENT = AGENT;
+	process.env.DSM_AGENT = AGENT;
 
 	// messages for a tool call that goes on, added to its result: toolCallId -> text
 	const notes = new Map<string, string>();
