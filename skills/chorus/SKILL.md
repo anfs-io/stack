@@ -1,87 +1,60 @@
 ---
 name: chorus
-description: How to work in a project chorus manages. Use it for any change in a project chorus manages, and whenever a chorus brief (at a session's start) or a chorus block (on an edit) says so; also when asked where a project's plans, backlog or findings go, or why an edit was blocked on a default branch.
+description: How to work in a project chorus manages - its brief, the guard on governed repos' default branches, skips, reports - with the records (items, questions, notices) through the dsm skill. Use it for any change in a project chorus manages, and whenever a chorus brief (at a session's start) or a chorus block (on an edit) says so; also when asked why an edit was blocked on a default branch, which repos a space governs, or for a report of what was done.
 ---
 
 # chorus
 
-Chorus manages projects from outside them: it knows each project's source (where its work is
-written down), the repos it governs, and its level (block or warn). Its brief tells you which
-project you are in; its check stops (or warns about) a change on a governed repo's default branch.
+Chorus is the workflow over a space's docs store: it knows which repos the space governs and the
+guard's level (block, warn or off). Its brief tells you where you are; its check stops (or warns
+about) a change on a governed repo's default branch. The records themselves (items, units,
+documents, questions, the register) are dsm's: **load the `dsm` skill** for how to read and write
+them, and its FORMAT.md for their rules.
 
 ## Before changing anything
 
 1. Run `chorus brief` in the directory you work in (it is what the session's start showed, if it
    started there). Nothing printed: chorus does not manage it; this skill does not apply.
-2. The project's source holds the work. Find the item for what you are asked to change
-   (`dsm list --unit <unit>`, `dsm show <id>`) and read it before changing code; when there
-   is none, say so to the person rather than inventing one. Asked to pick work, take it from
-   `dsm next` (ready, and nothing open in its `after:`), not `--state ready`: a ready item may
-   still be blocked (`dsm show <id>`'s Blocked by; `dsm graph <id>`).
+2. Load the `dsm` skill. Find the item for what you are asked to change (`dsm list --unit
+   <unit>`, `dsm show <id>`) and read it before changing code; when there is none, say so to the
+   person rather than inventing one. Asked to pick work, take it from `dsm next`.
 3. `chorus check <path>` says whether a path may be changed now, and why.
-4. What the stores above it say holds here too (the brief's "Above it"): first what is in force
-   from the register (`dsm notice list --in-force`: notices to the organisation, FORMAT.md
-   2.12), then `dsm list --up`, `dsm search <words>` (this store and every one above),
-   `dsm show <their id>`. In a space you have not seen, load the orient skill first.
+4. What the stores above say holds here too (the brief's "Above it"): `dsm notice list
+   --in-force` first, then `dsm list --up` and `dsm search <words>`. In a space you have not seen,
+   load the orient skill first.
+
+## The guard
+
+- **Governed repos** are the space's repositories (and its child spaces' with no docs of their
+  own), less the guard's `except:`, plus its `also:`; `chorus store show` lists them. Every
+  worktree of a governed clone is governed too.
+- **Work off the default branch**: on a branch, or in a job's worktrees where the project uses
+  them. A governed repo's default branch is not changed in place. A warn (the space's level) does
+  not stop the change, but it is against how the project works: say so to the person.
+- **Never ask for `chorus skip`**, and never run it. It is the person's way past the guard, and it
+  is recorded (`chorus skip list`). When a change is blocked, tell the person what was blocked and
+  why, and offer to do it on a branch.
 
 ## Working
 
-- **What is owed to the register is done through chorus**: a notice naming your space Consulted is
-  answered with `dsm notice respond <id>` (or the notice's page in the ui); one naming it
-  Responsible is acted on through an item whose `refs:` names the notice (`{store: <register id>,
-  id: <notice id>}`). What applies to everyone is published as a notice (`dsm notice publish`),
-  never copied into other stores.
-- **Work off the default branch**: on a branch, or in a job's worktrees where the project uses
-  them. A governed repo's default branch is not changed in place, and every worktree of a governed
-  clone is governed too.
-- **Never ask for `chorus skip`**, and never run it. It is the person's way past the guard, and it
-  is recorded. When a change is blocked, tell the person what was blocked and why, and offer to do
-  it on a branch.
-- **Findings go to the source**, not only to the conversation: what you learned that matters
-  later (a bug in a tool, a loose end, a decision made) is a new item in the project's source
-  (`dsm new item --kind bug|idea|task --unit <unit> <title>`), so the next session finds it.
-- **Commits carry the item**: the trailer `Dsm-Item: <id>` on every commit for an item, in
-  every repo; that is how its progress is known (never write progress by hand). Work on a row of
-  a unit's feature catalog that has no item carries the row's slug, `Dsm-Item: <unit>#<slug>`
-  (`dsm features <unit>`); `dsm promote <unit>#<slug>` makes it an item when it needs one.
-  In the source, commit only your paths: `git commit --only -m ... -- <paths>`, never `-a`.
-- **What waits on the person** is `needs: person` in the item's front matter, and the step under
-  the marker `**Needs the person:**` in its body. When the step is taken, take `needs` off; when
-  the work is done, `state: done`.
+- **Commits carry the item**: `Dsm-Item: <id>` on every commit for an item, in every repo (the
+  dsm skill has the rest). Findings go to the store as new items, not only to the conversation.
 - **Never drop a commit when you sync.** Never `git reset --hard` or `git reset --keep` a clone
-  onto its upstream (a source, a worktree, the project's source, runtime) while its branch has
-  commits the upstream lacks (`git log @{u}..HEAD`; `anfs src ls`'s AHEAD): push them, or keep
-  them on a branch (`git branch <name> <sha>`) first. When a sync would drop commits, stop and
-  ask the person. `anfs src update` keeps them itself (it rebases only when that is clean) and
-  ends with `<source>: N unpushed`: say those to the person.
-- **What you write down that is not work is a document** (a source declaring `chorus-format: 2.1`;
-  FORMAT.md 2.9), typed in its front matter. A review or an evaluation you did for an item is that
-  item's attachment: `dsm new item --attach research|review|findings <id> "<what it
-  concluded>"`, then the text under it; its `description` is the conclusion, one sentence. An ADR,
-  a standard, a guide or a note: `dsm new doc --type adr|standard|guide|note [--unit u] Title`
-  (an ADR numbered for you). `dsm docs` lists them, `dsm decisions` every decision, `dsm
-  show <path>` one with what refers to it. An accepted ADR is not edited: a new one supersedes it.
-- **A long proposal, review or evaluation is written, not told**: as an item, or a typed document
-  attached to one (above), never only in the conversation. The person reads it in the anfs ui,
-  on a phone too. Report it in ONE line, what it is, then its link, then the numbered decisions
-  or questions the person must answer: not a summary of it. Add a one-line recommendation only
-  where your view differs from the document's.
-- **Questions for the person are asked, not listed in chat**: `dsm ask <id> --from q.yml` (or
-  `--question TEXT --type bool|select|multi|text [--options a,b]`) writes them beside the item
-  (`items/<id>.qa.yml`, FORMAT.md 2.10) and prints its link; the item's prose refers to them as
-  Q1, Q2. Report the link in one line, then run `dsm wait <id>` as a background command (exit 0
-  once answered) and carry on; when it ends, read the answers (`dsm questions <id>`) and act.
-  A question in `discuss` is the person's wish to talk it over: take it up in the conversation.
-- **Links are dsm's**: `dsm new item` and `new doc` print the record's ui link after its
-  path, `dsm show <id|path> --url` prints it alone (`url` in `--json`). Give the person that
-  link; never build one by hand. None printed: the machine has no `DSM_UI_URL` (`dsm config`); give the path, and say so.
-- Run `chorus lint` after changing the source (dsm lint, and the guard's findings); fix what it flags.
-- A warn (the project's level) does not stop the change, but it is against how the project works:
-  say so to the person.
+  onto its upstream (a source, a worktree, the docs store, runtime) while its branch has commits
+  the upstream lacks (`git log @{u}..HEAD`; `anfs src ls`'s AHEAD): push them, or keep them on a
+  branch (`git branch <name> <sha>`) first. When a sync would drop commits, stop and ask the
+  person. `anfs src update` keeps them itself (it rebases only when that is clean) and ends with
+  `<source>: N unpushed`: say those to the person.
+- Run `chorus lint` after changing the store (dsm lint, and the guard's settings); fix what it
+  flags.
+
+## Reports
+
+`chorus report [tech|summary|direction]` writes what was done over a period, from the governed
+repos' commits and the store's changes; `chorus report list` shows the reports written, `chorus
+report facts` the facts a report states. A report is written when the person asks, or by the
+timer they set up (`chorus timer`): do not start one on your own.
 
 ## The method
 
-How the work is written down is the source's. Chorus's format is
-dsm's FORMAT.md (core/dsm: `~/.local/share/anfs/sources/core/packages/dsm/FORMAT.md`, format 2.5), the one source of its rules: read it before
-writing an item, a log, a decision or a document. [references/method.md](references/method.md) is how a plan
-is sized and handed over.
+[references/method.md](references/method.md) is how a plan is sized and handed over.

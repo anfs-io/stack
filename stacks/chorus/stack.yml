@@ -1,4 +1,4 @@
-version: 0.5.1
+version: 0.6.0
 description: "Scale up to several machines and agents: the bus, anfsd, the dashboard, chorus"
 # The chorus stack (units/chorus.md decision 20, 2026-12-15). The base, core/system, is the toolkit
 # with no background process; install this when you want more than one machine, or agents run for
@@ -10,11 +10,12 @@ description: "Scale up to several machines and agents: the bus, anfsd, the dashb
 # `anfs remove chorus` stops and removes them again; the toolkit stays.
 stacks: [core/system]
 packages: [core/nats, core/anfsd, stack/chorus]
-# chorus's skill, linked from this source (live: it points at packages/chorus/FORMAT.md), not a copy;
+# chorus's skill, linked from this source (live), not a copy, and core's dsm, the records it works
+# over (core/system asks for it too; chorus's skill tells the agent to load it);
 # core's anfs-ui-page, how to build a page of the ui this stack runs (until a container can ask for
-# its own skills, the stack that runs it asks); and core's orient, how an agent learns a space chorus
-# manages (its store, the stores above it, then chorus search: anfs-hw0r8); stack's project-eval,
+# its own skills, the stack that runs it asks); and core's orient, how an agent learns a space (its
+# store, the stores above it, then dsm search: anfs-hw0r8); stack's project-eval,
 # the one shape for reviewing an outside project against ours, which a space's own eval skill builds on
-skills: [stack/chorus, core/anfs-ui-page, core/orient, stack/project-eval]
+skills: [stack/chorus, core/dsm, core/anfs-ui-page, core/orient, stack/project-eval]
 containers:
   - core/ui: { status: running }
