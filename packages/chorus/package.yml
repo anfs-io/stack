@@ -1,14 +1,13 @@
 version: 0.36.0
 author: rjayroach
-description: "chorus, the workflow over dsm's docs stores: guard, brief, skips, hooks, reports"
+description: "chorus, the workflow over dsm's docs stores: guard, brief, skips, hooks"
 categories: [ai]
 # dsm (core/dsm): the stores and their records, which chorus reads in process (its library) and
 # runs (its records verbs exec dsm, for a while); its sqlite3 is dsm's
 depends:
   - core/dsm
 # ~/.local/lib/chorus is one link: the harness adapters (claude/hook, claude/settings,
-# opencode/chorus.ts, pi/chorus.ts), the guard (project/guard.sh) and the report (report/:
-# report.sh, the kinds' specs, the timer's templates)
+# opencode/chorus.ts, pi/chorus.ts) and the guard (project/guard.sh)
 links: [.local/lib/chorus/]
 # The ui's Guard on a space's page (anfs-hgiui; the records pages are core/dsm's plugin): ui/ is the
 # plugin pcm mounts into core/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc,

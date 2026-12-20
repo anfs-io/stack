@@ -2,7 +2,7 @@
 # chorus store (anfs-49apq): a docs store is a space's repository of role docs (wsm's space.yml
 # role:), found through wsm, not a chorus.yml; it governs the code repositories of its tree (the
 # spaces whose docs resolve to it: wsm role ls) and what its space's policy.governs names; its
-# guard is policy.guard; its prefix and report.repos are its own chorus.yml; its id is .anfs/id
+# guard is policy.guard; its prefix is its own chorus.yml (and an old report.repos); its id is .anfs/id
 # and names its index. The old chorus.yml keys (name, level, repos) are read for a while, linted.
 # Run: bats packages/chorus/tests/stores.bats </dev/null
 
@@ -42,7 +42,7 @@ acme_v2() {
   repo spaces/acme/sub/code && wsm_repo acme/sub/code spaces/acme/sub/code code acme/sub
   file spaces/acme/docs/items/ac-7k3q-first.md '---\ntype: item\nid: ac-7k3q\ntitle: First\nkind: plan\nstate: ready\n---\n'
   file spaces/acme/docs/.anfs/id 'k7m2q4x9za\n'
-  # dsm's settings and chorus's (as dsm migrate leaves them); or [chorus.yml]: a store from before
+  # dsm's settings (as dsm migrate leaves them); or [chorus.yml]: a store from before
   # dsm (chorus 0.33), its settings there, not migrated
   local stores="stores: {docs: docs, also: [core]}"
   if [[ -n "${2:-}" ]]; then
@@ -50,7 +50,6 @@ acme_v2() {
     stores="stores: {docs: docs}"
   else
     file spaces/acme/docs/.anfs/store.yml 'prefix: ac\n'
-    file spaces/acme/docs/chorus.yml 'report:\n  repos: [stack]\n'
   fi
   git -C spaces/acme/docs add -A && git -C spaces/acme/docs commit -q -m items
   file spaces/acme/space.yml "repositories: []\n$stores\n${1:-guard: {level: warn, except: [events], also: [core]}\n}"
@@ -123,7 +122,8 @@ acme_v2() {
   [ "$(jf "$output" '.[0].deprecated | join(",")')" = "unmigrated,roles,policy,governs" ]
   run chorus store show ac --json
   [ "$(jf "$output" '[.store, .id, .space, .level, .level_from] | join(",")')" = "ac,k7m2q4x9za,acme,warn,file" ]
-  [ "$(jf "$output" '.report_repos[0].id')" = stack ]
+  [ "$(jf "$output" 'has("report_repos")')" = false ]
+  [ "$(jf "$output" '[.unresolved[] | select(.id == "report.repos") | .severity] | join(",")')" = warning ]
   # the guard: the tree and governs are governed, the store itself and a reference repo not
   run chorus check spaces/acme/sub/code/f
   [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning: ~/spaces/acme/sub/code/f is on the default branch (main) of a repo the store ac governs"* ]]

@@ -102,7 +102,7 @@ repo() {
 # --- The repositories anfs knows (chorus finds projects among them: anfs-daqw) ----------------
 # Stub anfs and wsm, reading what the test registered: `anfs src ls --json` prints
 # $STUB/src.json ({source, path}), `wsm repo list --json` $STUB/wsm.json (wsm's keys; filters
-# ignored: chorus filters), `anfs events ...` $STUB/events.jsonl (the report's event log);
+# ignored: chorus filters), `anfs events ...` $STUB/events.jsonl;
 # `anfs notify ...` keeps its argv in $STUB/notified, failing (69) while $STUB/notify-fail exists
 stubs() {
   STUB="$BATS_TEST_TMPDIR/stub"
@@ -192,7 +192,8 @@ repo_id() {
 # (stores: {docs: <its path>, also: the repos}) and its guard (guard.level: the level; guard.also:
 # the repos, each path the id of a repo the stubs know, made a source when none; the stub wsm still
 # says role docs, as a wsm before 0.23 does), the store's .anfs/store.yml its prefix (default the
-# name, its label), its chorus.yml report.repos. project_v1 writes the old file instead
+# name, its label), its chorus.yml an old report.repos (read by nothing now: lint warns). project_v1
+# writes the old file instead
 project() {
   local name="$1" y sp p tag out sid space path spdir pol
   y=$(printf '%b' "$2")
@@ -210,7 +211,7 @@ project() {
   space=$(jq -r --arg r "$sid" 'map(select(.repository == $r)) | .[0].space' "$STUB/wsm.json")
   path=$(jq -r --arg r "$sid" 'map(select(.repository == $r)) | .[0].path' "$STUB/wsm.json")
   spdir="${sp%/"$path"}"
-  # dsm's settings (.anfs/store.yml: the prefix), chorus's (chorus.yml: report.repos) where any
+  # dsm's settings (.anfs/store.yml: the prefix), chorus.yml's old report.repos where any
   mkdir -p "$sp/.anfs"
   out="prefix: $(yq -r ".prefix // \"$name\"" <<< "$y")"$'\n'
   [[ ! -f "$sp/.anfs/store.yml" ]] || out+="$(grep -v '^prefix:' "$sp/.anfs/store.yml" || true)"
@@ -306,80 +307,3 @@ installed() {
 
 # A JSON field of <json>: <json> <jq filter>
 jf() { jq -r "$2" <<< "$1"; }
-
-# --- Reports (report.bats, report-facts.bats, report-check.bats, timer.bats) --------------------
-
-# 15 Dec 2026, 00:00 in +08, the fixtures' day
-T0=1797264000
-
-# commit_at <repo> <seconds after T0> <message> [<file> <content>]...: a commit at that time
-commit_at() {
-  local r="$HOME/$1" t=$(( T0 + $2 )) msg="$3"
-  shift 3
-  while [[ $# -ge 2 ]]; do
-    mkdir -p "$(dirname "$r/$1")"
-    printf '%b' "$2" > "$r/$1"
-    git -C "$r" add -- "$1"
-    shift 2
-  done
-  GIT_AUTHOR_DATE="@$t +0800" GIT_COMMITTER_DATE="@$t +0800" git -C "$r" commit -q --allow-empty -m "$msg"
-}
-
-# The report fixture: project anfs governing ~/core, its source ~/docs (both with commits before
-# and in the period 00:00 → 06:00 of 15 Dec 2026, +08), an unmerged branch, an event log (a stub
-# anfs), and a narrative command (bin/narrate) that keeps its prompt and prints NARRATIVE's file
-report_fixture() {
-  export TZ='<+08>-8' CHORUS_NOW=$(( T0 + 6 * 3600 )) CHORUS_REPORT_HOST=testhost CHORUS_TEST_OS=linux
-  export CHORUS_REPORT_NARRATIVE="$BATS_TEST_TMPDIR/bin/narrate" CHORUS_REPORT_RETRIES=0
-  git init -q -b main "$HOME/core"
-  commit_at core -3600 "old: before the period" packages/anfs/package.yml 'version: 0.1.0\n'
-  commit_at core 3600 "anfs 0.2.0: cli/09, actions speak JSON" packages/anfs/package.yml 'version: 0.2.0\n'
-  commit_at core 7200 "a fix with no plan" README.md 'fixed\n'
-  git -C "$HOME/core" checkout -q -b work
-  commit_at core 5400 "work in progress on the next thing"
-  git -C "$HOME/core" checkout -q main
-  git init -q -b main "$HOME/docs"
-  # the docs, in chorus format 2 (FORMAT.md): a unit, its plans (cli/09 and cli/10 before), a
-  # backlog idea and bug
-  commit_at docs -7200 "docs: the start" \
-    units/cli.md '---\ntype: unit\nid: cli\nobjective: one CLI\nstate: active\n---\n\n# cli\n' \
-    items/anfs-09ac-actions.md '---\ntype: item\nid: anfs-09ac\ntitle: Actions speak JSON\nkind: plan\nstate: draft\nunit: cli\naka: [cli/09]\n---\n\n# 09\n' \
-    items/anfs-10nx-next.md '---\ntype: item\nid: anfs-10nx\ntitle: chorus next\nkind: plan\nstate: draft\nunit: cli\naka: [cli/10]\n---\n\n# 10\n' \
-    items/anfs-0ld1-old-entry.md '---\ntype: item\nid: anfs-0ld1\ntitle: Old entry\nkind: idea\nstate: draft\n---\n\nStill open.\n' \
-    items/anfs-f1x0-fixed-thing.md '---\ntype: item\nid: anfs-f1x0\ntitle: Fixed thing\nkind: bug\nstate: ready\n---\n\nBroken.\n' \
-    ROADMAP.md '# Roadmap\n\n- [ ] `cli/09`: actions\n- [ ] `cli/10`: next\n' \
-    DELIVERABLE.md '# The deliverable\n\n| # | Milestone | Done when | Status |\n|---|---|---|---|\n| M1 | **One toolkit** | every tool passes; cli | **Started.** cli/09 open |\n| M2 | **Machines** | machines from repos | **Not started.** |\n'
-  commit_at docs 10800 "cli/09: done; backlog; decided" \
-    units/cli.md '---\ntype: unit\nid: cli\nobjective: one CLI\nstate: active\n---\n\n# cli\n\n## Decisions\n\n### D1. JSON Lines for actions\n\n*Decided 2026-12-15 by human:person.*\n' \
-    items/anfs-09ac-actions.md '---\ntype: item\nid: anfs-09ac\ntitle: Actions speak JSON\nkind: plan\nstate: done\nunit: cli\naka: [cli/09]\n---\n\n# 09\n' \
-    items/anfs-09ac-actions.log.md '## 2026-12-15\n\nDone.\n' \
-    items/anfs-f1x0-fixed-thing.md '---\ntype: item\nid: anfs-f1x0\ntitle: Fixed thing\nkind: bug\nstate: done\n---\n\nBroken; fixed.\n' \
-    items/anfs-pu5h-push-the-repos.md '---\ntype: item\nid: anfs-pu5h\ntitle: Push the repos\nkind: task\nstate: ready\nneeds: person\n---\n\n**Needs the person:** the push, from their key.\n' \
-    ROADMAP.md '# Roadmap\n\n- [x] `cli/09`: actions (done 2026-12-15)\n- [ ] `cli/10`: next\n' \
-    notes/idea.md '# An idea\n' \
-    DELIVERABLE.md '# The deliverable\n\n| # | Milestone | Done when | Status |\n|---|---|---|---|\n| M1 | **One toolkit** | every tool passes; cli | **Nearly done.** cli/09 done |\n| M2 | **Machines** | machines from repos | **Not started.** |\n'
-  project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/core\nlevel: block\n"
-  # the event log: anfs events ls's JSON lines (the stub anfs prints them)
-  cat > "$STUB/events.jsonl" <<'EVENTS'
-{"type":"io.anfs.package.installed","subject":"core/ppm","time":"2026-12-14T15:00:00.123Z","actor":"shell:tester","data":{"package":"ppm","version":"0.11.2","from":"0.11.1"}}
-{"type":"io.anfs.site.applied","subject":"home","time":"2026-12-14T21:00:00Z","actor":"shell:tester","data":{}}
-EVENTS
-  # the narrative: keeps each prompt (prompt-1, prompt-2, ...), prints NARRATIVE's file (or a
-  # body naming only facts)
-  cat > "$BATS_TEST_TMPDIR/bin/narrate" <<'STUB'
-#!/usr/bin/env bash
-n=1; while [[ -e "$BATS_TEST_TMPDIR/prompt-$n" ]]; do n=$((n + 1)); done
-cat > "$BATS_TEST_TMPDIR/prompt-$n"
-pwd > "$BATS_TEST_TMPDIR/narrate-pwd"
-if [[ -n "${NARRATIVE:-}" ]]; then cat "$NARRATIVE"; else printf '## Done\n\n- Actions speak JSON.\n'; fi
-STUB
-  chmod +x "$BATS_TEST_TMPDIR/bin/narrate"
-  export BATS_TEST_TMPDIR
-  cd "$HOME/docs" || return 1
-}
-
-# A report body for the narrative stub to print: <body, \n-escaped>
-narrative() {
-  printf '%b' "$1" > "$BATS_TEST_TMPDIR/narrative.md"
-  export NARRATIVE="$BATS_TEST_TMPDIR/narrative.md"
-}

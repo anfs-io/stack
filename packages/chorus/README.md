@@ -9,7 +9,9 @@ the repository a space's `space.yml` names in `stores: {docs:}`, and chorus find
 
 The records themselves (units, items, documents, questions, the register) are core/dsm's, which
 chorus depends on: `dsm list`, `dsm show`, `dsm new item`, ... (core/dsm's README). chorus is the
-workflow on top: the guard, the brief, skips, the harness adapters and reports. Its
+workflow on top: the guard, the brief, skips and the harness adapters. Reports of what was done
+are core/rsm's (`rsm run <entry>`, its README; chorus wrote them before rsm: `chorus report` and
+`chorus timer` now say so and exit 64). Its
 old records verbs (`chorus list`, ...) still work for a while, as aliases of dsm's ("The records",
 below).
 
@@ -25,18 +27,13 @@ chorus skip "<reason>" [--store NAME] [--for 2h]   # the person's way past the g
 chorus skip list | end [--store NAME]               # (--project: its old name, a warning)
 
 chorus hooks status|install|remove   # the harness adapters (Claude Code, OpenCode, Pi)
-
-chorus report tech summary [--since WHEN]   # what was done since the last report of each kind
-chorus report facts [kind] [--json]         # the facts a report states, gathered with no AI
-chorus report list | check <file>           # the reports written; a report's checks
-chorus timer install|remove|status          # the daily reports' user timer (launchd, systemd)
 ```
 
 ## Docs stores
 
 A docs store is the repository its space's `space.yml` names in `stores: {docs:}` (FORMAT.md
 2.6, dsm's); what the guard covers and how hard is the space's `guard:`, in the same `space.yml`;
-its settings are dsm's `.anfs/store.yml`, chorus's `report:` its `chorus.yml`; its id is `.anfs/id`. All versioned with the work: every host
+its settings are dsm's `.anfs/store.yml`; its id is `.anfs/id`. All versioned with the work: every host
 gets them from `git pull`. Nothing is registered per machine. `chorus project` is gone (chorus
 0.26.0): `chorus store`.
 
@@ -58,11 +55,6 @@ guard:
 prefix: anfs                                            # its items' ids, and its name
 ```
 
-```yaml
-# the store's chorus.yml (chorus's own keys only)
-report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, never governed
-```
-
 - **Found through wsm.** chorus asks wsm for the installed spaces (`wsm ls --json`, each with its
   `space.yml`) and their repositories (`wsm repo list --json`, each with its `name`), and anfs
   for the sources (`anfs src ls --json`); it reads each `space.yml`'s `stores:` itself (one yq).
@@ -72,8 +64,8 @@ report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, n
   `store list` says its space beside it.
 - **Two halves** (anfs-hgiui). The store finder is dsm's (`~/.local/lib/dsm/stores.sh`, sourced
   through `dsm.sh`): the stores, their ids, the tree, the register, `stores.also`. The guard is
-  chorus's (`project/guard.sh`): its level, what it covers (`guard.also`, `guard.except`), the
-  reports' `report.repos`; what check, brief and lint read.
+  chorus's (`project/guard.sh`): its level, what it covers (`guard.also`, `guard.except`); what
+  check, brief and lint read.
 - **What its items count, what it guards.** The tree: the repositories of every space whose docs
   resolve to it (its own space's and its child spaces' that have no docs of their own), but the
   stores. Then what `guard.also` names: ids, never paths, a source's alias (`core`) or a wsm
@@ -98,8 +90,9 @@ report: {repos: [cnfs, anfs-dev/events]}                # read by its reports, n
   whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE `-`).
 - A repo is matched by its **git common directory**, so every worktree of a governed clone,
   wherever it is (`~/work/<job>/core`), is governed too.
-- `report.repos` (optional, default none): repos the store's reports read too (their commits
-  and version bumps, as a governed repo's), without governing them: `check` never blocks there.
+- A `chorus.yml`'s `report.repos` (chorus's reports' before rsm) is read by nothing now: a
+  `chorus lint` warning says to take it out (rsm's reports read `space.yml`'s `reports:`, an
+  entry's `repos:`).
 - **Per machine, only the level.** `CHORUS_LEVEL`, chorus's setting (`chorus config set
   CHORUS_LEVEL='anfs=warn'`, in `chorus.local.env`): `<store>=<level>` for one store, a bare
   `<level>` for every one (spaces or commas between). It wins over the space's; `store show`
@@ -280,14 +273,14 @@ records as dsm has them; core/dsm's README is the reference.
   `chorus store list|show` (dsm's store, with the guard's level and the repos it covers).
 - **The trailer** is `Dsm-Item: <id>`. Commits made before with `Chorus-Item:` keep counting
   through the store's `.anfs/commits-map.tsv`, which `dsm migrate` writes (run it again to map
-  what a host still on chorus 0.33 commits meanwhile). chorus's reports read both trailers.
+  what a host still on chorus 0.33 commits meanwhile). rsm's reports read both trailers.
 - **Settings.** `CHORUS_UI_URL` and `CHORUS_INDEX` are dsm's now, `DSM_UI_URL` and `DSM_INDEX`
   (`dsm config set ...`). chorus passes `CHORUS_UI_URL` on as `DSM_UI_URL` when that is unset, and
   its `install.sh` copies it into dsm's settings once.
 - **The caches** move to `~/.cache/dsm/` (`<store id>.sqlite3`, `stores.tsv`); the guard's
   `projects.tsv` stays in chorus's.
 - **The store's settings** are `.anfs/store.yml` (`prefix`, `format`, `planned`, `priorities`,
-  `docs`); `chorus.yml` keeps only `report:` (`dsm migrate` moves the rest).
+  `docs`); `chorus.yml` keeps only an old `report:`, read by nothing now (`dsm migrate` moves the rest).
 
 A store's source is in format 2 (2.1 adds documents, below; core/dsm's FORMAT.md is the one source
 of its rules, versioned; `dsm lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
@@ -514,111 +507,12 @@ block scalars, continued values, CRLF); `--json` gives every field.
 Exit codes: 0 done (an empty list too); 1 not found, or lint's errors; 2 lint's warnings only;
 64 used wrongly.
 
-## Reports
-
-`chorus report <kind>...` writes what was done over a period, for three readers (anfs-io/docs,
-`units/workflow/01-report`). It is the workflow package's (`units/chorus.md` decision 14; its name
-is open question 6) and lives here until that package exists: `report.sh` and the kinds' specs
-are in `~/.local/lib/chorus/report/`, sourced only by the report and timer commands. It needs no
-bus and no daemon.
-
-| Kind | Reader | Measured against |
-| --- | --- | --- |
-| `tech` | the person: internals welcome | commits, versions, plans, backlog |
-| `summary` | a project or product manager: plain, no internals | the same facts, as outcomes |
-| `direction` | the CEO, weekly or per milestone | the source's `DELIVERABLE.md` milestones, in words, no percentages |
-
-**The period.** The first line under the title is `**Period: <start> → <end> (<tz>)**`, local
-time. A report starts where the last report of the same kind of the same project ended, so there
-is no gap and no overlap: `$XDG_STATE_HOME/chorus/reports.jsonl` (STATE) records each report's
-`{at, project, kind, start_epoch, end_epoch, file, findings}`; `chorus report list` shows them. The
-end is now (to the minute) unless `--until`; the first report of a kind needs `--since` (or `-i`).
-`--since`/`--until` take `now`, `30m`/`12h`/`2d`/`1w` ago, `2026-12-15` (local midnight),
-`2026-12-15 13:05`, either with a zone (`Z`, `+08`, `+0800`, `+08:00`). The file is
-`<source>/reports/<YYYY-MM-DD>THHMM-<kind>.md` (the end; `CHORUS_REPORT_DIR`); the same end again
-is 73 unless `-f`. The project: `--project`, else the current directory's, else the only one.
-
-**1. The facts, no AI** (`chorus report facts [kind] --json`; `chorus report --facts` is the same),
-from this machine's checkouts, read-only:
-
-- each governed repo (by its git common directory; one not there is a source `missing`): its
-  default branch's commits whose committer time is in the period (subject, body without the
-  trailers, files), each grouped by plan (`unit/NN` in the message, else a `units/<unit>/NN-*/`
-  path, else `units/<unit>.md`, else "<unit> decision"); version bumps (`version:` in a
-  `package.yml` or `stack.yml`); local branches not merged with commits in the period;
-- each repo of its `chorus.yml`'s `report.repos` the same way, marked `governed: false`;
-- the source (a git repo; its diff from the last commit before the start to the last before the
-  end, `reports/` left out): plans and units whose frontmatter `status:` changed, ROADMAP lines
-  ticked (`[x]`, `~~`), BACKLOG entries added and done (`**Done**`, struck through), decisions
-  added ("Decided/Decision N/Agreed (the person ...)", such headings, a unit's new numbered bold
-  items), documents added and changed (note, review, adr, log, plan, unit, doc), the open plans,
-  and **what waits on the person** (BACKLOG, ROADMAP, the open plans and the plans changed): a
-  line with the marker `**Needs the person:**` (exact, bold or not; `marked: true`, listed first),
-  else, as a fallback, one saying "waits for the person", "the person's step", "needs you", "by
-  hand, before" and the like (`marked: false`); outside a done entry (`**Done**`, `**Done:`,
-  struck through), and not in quotes or backticks (a document that names the convention);
-- with no kind: `DELIVERABLE.md`'s milestone table at the start and the end (each milestone's
-  status, whether it changed, the units it names, and the commits and plan changes of those
-  units), milestones added or dropped, and the document itself;
-- for `direction`, the facts are trimmed to what it needs (from 600 KB to 40 KB for a busy week):
-  per milestone, the units and plans it names (`cli/03`, a range `machines/06-08`; a unit by a
-  plan of it, by its name in the milestone's name, or anywhere in the row outside backticks)
-  with their status at the end and a plan's log, their status changes in the period, and the
-  commits counted by unit or plan (no subjects); a unit's commits go to the milestones that name
-  it most closely, a plan's to those naming the plan, and a commit with no plan is its package's
-  unit when a unit has the package's name. Also: commits counted outside every milestone and with
-  no unit; ROADMAP ticks; the person's decisions ("(the person" in the heading); DELIVERABLE.md
-  added, changed (its lines) or unchanged; what waits on the person; and the facts'
-  identifiers, for the check. No version, branch, event item or document list;
-- the event log, through `anfs events ls --all --since`: counts per type and the items (type,
-  subject, actor, version).
-
-**2. The narrative.** `CHORUS_REPORT_NARRATIVE` (default `claude -p --safe-mode --tools ""
---no-session-persistence`: Claude Code headless, with no CLAUDE.md, hooks or tools) is run by `sh`
-in an empty directory, the prompt on its stdin: `report/common.md` and `report/<kind>.md` (the
-rules and the kind's sections), the newest report of the kind in the reports directory as the
-example of its format, and the facts. Its stdout is the body: a fence, a title or a Period line
-it writes anyway is taken out, and chorus writes the title and the Period line itself. It is
-stopped after `CHORUS_REPORT_TIMEOUT` seconds (900). Any headless harness that reads a prompt on
-stdin and prints Markdown will do. Nothing done in the period (no commit, document or event):
-nothing is written, the narrative is not run and the state is kept.
-
-**3. The checks** (`chorus report check <file>`: `CHECK DETAIL`, exit 1 on a finding; the period
-from the state, else the file's Period line, and the facts gathered again):
-
-- every kind: each commit hash it names is a commit of the period; each version (`x.y.z`) is in
-  the facts; each plan (`unit/NN`) is in the facts;
-- `summary` and `direction`: no internals: no code span, path, URL, IP address, `.local`-style
-  host, commit, version or plan, and none of the facts' identifiers (the repos', the packages'
-  whose version changed, the events' subjects', `anfs`, `chorus`, `git`, this host's name) as a
-  lowercase word; `CHORUS_REPORT_PLAIN_WORDS` are names that are plain English too (core, stack,
-  docs, ...). A product's name as people write it (Bitwarden) is not a finding;
-- `direction`: no percentages; every milestone named.
-
-A finding makes `report new` ask the narrative again with the findings, `CHORUS_REPORT_RETRIES`
-times (1); what is left is written and recorded, each finding a warning, exit 1.
-
-**Delivery.** The files; `--notify` also tells you (`anfs notify`: Notifications). `chorus timer install [--at 18:00]` writes and loads a user timer that
-runs `chorus report new tech summary --notify --project <project>` each day: a launchd agent
-(`~/Library/LaunchAgents/io.anfs.chorus-report.plist`, `StartCalendarInterval`) or a systemd
-user service and timer (`chorus-report.{service,timer}`, `Persistent=true`), from the templates
-in `report/timer/`, with the PATH it was installed with (the narrative command must be on it);
-its output goes to `$XDG_STATE_HOME/chorus/timer.log`. `-n` prints the files. `chorus timer
-status` says whether it is loaded and when; `chorus timer remove` unloads and deletes it.
-`direction` is not on the timer: it is weekly or per milestone, by hand.
-
-**Settings** (`chorus config list`; `~/.config/chorus/chorus.env` documents them): `CHORUS_LEVEL`
-(the guard's level on this machine: Projects), `CHORUS_REPORT_NARRATIVE`, `CHORUS_REPORT_TIMEOUT`, `CHORUS_REPORT_RETRIES`, `CHORUS_REPORT_DIR`,
-`CHORUS_REPORT_PLAIN_WORDS`.
-
 **The hot path.** `chorus check` and `chorus brief` run at every edit and session start, so on
-their command lines the report's and the timer's commands and the config group are not declared
-(check.bats's timing test: under 50 ms).
+their command lines the config group is not declared (check.bats's timing test: under 50 ms).
 
 ## Notifications
 
-chorus has no notifier of its own: `chorus report --notify` (and the timer's) tells you through
-core's `anfs notify`. Which of the bus's events reach you is each space's `rules:` (`- {on:
+chorus has no notifier of its own: core's `anfs notify` tells you. Which of the bus's events reach you is each space's `rules:` (`- {on:
 report.filed, notify: person}`; anfsd, core/anfsd's README), none until a space says so; `anfs bus
 notify-test` tries it. chorus before 0.36.0 ran its own (`chorus-notify`): installing this one
 again (`ppm upgrade`) stops and deletes that service, and moves `CHORUS_NOTIFY_CMD` to anfs's
@@ -791,15 +685,15 @@ packages/chorus/ui`.
 
 The records' tests (list, show, docs, features, graph, index, search, write, qa, notices, refs,
 migrate) moved with the code to core/dsm's `tests/` (chorus 0.34.0); the files named below that
-test the records are there now. What stays here tests the guard, the brief, skips, the hooks,
-reports and the aliases.
+test the records are there now. What stays here tests the guard, the brief, skips, the hooks and
+the aliases. The reports are core/rsm's, with their tests.
 
 `bats packages/chorus/tests/<file>.bats </dev/null`, against the installed core libraries (or
 `ANFS_TEST_LIB`'s). Each test runs the package's scripts linked into a temp `HOME`, as ppm links
 them, with git repositories made in the test, and stub `anfs` and `wsm` that list the sources and
 repositories the test registers (helper.bash: `src`, `wsm_repo`; `project` writes a source's
 `chorus.yml`, each path made an id); no test has a `~/.config/chorus/projects`. `project.bats`
-(found, not registered; the acceptance: brief, check, report facts, list and show from a space's
+(found, not registered; the acceptance: brief, check, list and show from a space's
 docs repo; unresolved ids; files that cannot be read; `CHORUS_LEVEL`; add, remove, import), `check.bats` (its timing test is
 tagged `slow`: `bats --filter-tags '!slow'` skips it), `brief.bats`, `skip.bats`, `claude.bats`
 (the hook with fixture inputs; the writer's merge, ownership, refusals and states), `opencode.bats`
@@ -810,14 +704,7 @@ else PATH; skipped without one; `pi.bats`'s 5 s timeout test is `slow`; OpenCode
 `TESTED` and `--probe`, with stub `opencode` and `pi`), `chorus.bats` (the documents: list, show, their JSON, filters, progress, `--repo` and `--space` with a stub wsm), `docs.bats` (format 2.1's documents: docs, decisions, show of a path and an item's and a unit's documents, the 2.1 lint rules and the opt-in, new doc, new item --attach, migrate --to 2.1 and --move, chorus.yml's docs), `write.bats` (state, promote, set), `qa.bats` (ask, answer, wait, questions, the events, lint's qa), `org.bats` (an organisation end to end, anfs-kkeka, over `fixtures/org-tree.bash`'s LGAT-shaped
 tree, reusable by `load fixtures/org-tree`: governance by the nearest store, inherited reads, a
 reference and its backlink, a notice with its responses and the in-force view of a space made
-later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `graph.bats` (the ready queue, anfs-rbv2c: a temp machine of two stores; blocked, depth and unblocks from the index and the files, another store's entry, `next`, `graph` as layers and Mermaid, `[lint: cycle]`, `[lint: after]`, `set after` refusing a loop, the search's one-phrase note), `search.bats` (search's work, anfs-k5trr: snippets only for the rows kept and the filters in SQL, counted with `-d`, the one-phrase note over 300 rows; an item's id and aka, `title:` and `body:`, the parse's errors, the events' OR and NOT, `--grep` and the fallback with no index, `index stats`, a source no store owns), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and the
-reports': `report-facts.bats` (the facts from fixture repos and docs with commits at set times,
-`TZ` +08 and `CHORUS_NOW`, and a stub `anfs` for the event log), `report.bats` (the period from
-the state, the file, the narrative through a stub command that keeps its prompt: no model is
-ever called, the cleaning, retries, failures, the timeout, `-n`, `--notify`), `report-check.bats`
-(the checks), `report-direction.bats` (direction's trimmed facts and a run), `report-waits.bats`
-(the marker and the phrases), `report-repos.bats` (`report.repos`), `help.bats` (every summary one
-line, its details after a blank line) and `timer.bats` (the launchd and systemd files, with stub `launchctl` and
-`systemctl`: nothing is loaded). The
+later, supersession, a split), `notices.bats` (the register, anfs-zil8n: a temp tree org, org/marketing, org/tech, org/product; publish with Responsible and Consulted peers, the statuses from responses and items, who may publish and the grant, order, in force, visibility, supersession, expiry, withdrawal, lint's notice, search and the brief), `index.bats` (the index: list from it equals list from the files, what it holds and its stamps, FTS5, a stale index found and refreshed before a read, a rebuild equals the incremental refreshes), `hierarchy.bats` (the stores above, anfs-hw0r8: a temp tree org, org/tech, org/tech/mobile with no docs; store list and show, the brief, `list --up` from the index and the files, `show` up the tree, `search` over every store with its types, filters, `--here`, `--since`, events and links), `graph.bats` (the ready queue, anfs-rbv2c: a temp machine of two stores; blocked, depth and unblocks from the index and the files, another store's entry, `next`, `graph` as layers and Mermaid, `[lint: cycle]`, `[lint: after]`, `set after` refusing a loop, the search's one-phrase note), `search.bats` (search's work, anfs-k5trr: snippets only for the rows kept and the filters in SQL, counted with `-d`, the one-phrase note over 300 rows; an item's id and aka, `title:` and `body:`, the parse's errors, the events' OR and NOT, `--grep` and the fallback with no index, `index stats`, a source no store owns), `features.bats` (feature catalogs: the view, show, progress by slug, promote of a row, lint's features and tags rules, chorus.yml's planned, priorities and adr, verify), and `help.bats` (every summary one
+line, its details after a blank line). The
 adapters in the harnesses themselves (real OpenCode 2.5.1 sessions; Pi 1.9.0 driven by a scripted
 model) were run by hand: `02-harnesses/log.md`, 02b.

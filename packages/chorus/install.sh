@@ -14,8 +14,12 @@
 # stack/pi) and run `chorus hooks install` again.
 #
 # ~/.config/chorus/chorus.env (the settings) is linked; nothing else is written into
-# ~/.config/chorus: a docs store is declared in its space's space.yml. `chorus timer install`
-# (the daily reports) is the person's to run: an install loads no timer.
+# ~/.config/chorus: a docs store is declared in its space's space.yml.
+#
+# Reports are core/rsm's (rsm run <entry>): chorus before rsm wrote them (chorus report) and ran
+# them daily (chorus timer). post_install and post_remove unload and delete that timer when it is
+# there, and take chorus.local.env's CHORUS_REPORT_* lines out, said (rsm's narrative command is
+# RSM_NARRATIVE: rsm help narrative). The reports written stay where they are, in the stores.
 #
 # Notifications are core's (anfs notify; which events, a space's rules:): chorus before 0.36.0 had
 # its own, the chorus-notify service, which post_install (an upgrade installs again) and
@@ -51,6 +55,33 @@ _chorus_old_notify() {
   user_message "Removed the chorus-notify service: notifications are anfs notify's now, and a space turns on the events it wants in its space.yml (rules: - {on: report.filed, notify: person}); anfs bus notify-test tries it"
 }
 
+# The daily reports' timer of chorus before rsm (chorus timer install), unloaded and deleted
+_chorus_old_timer() {
+  local label=io.anfs.chorus-report unit=chorus-report f n=0
+  local ud="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  local -a files=("$HOME/Library/LaunchAgents/$label.plist" "$ud/$unit.service" "$ud/$unit.timer")
+  for f in "${files[@]}"; do [[ ! -e "$f" ]] || n=$(( n + 1 )); done
+  [[ $n -gt 0 ]] || return 0
+  if [[ -e "${files[0]}" ]] && command -v launchctl >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  fi
+  if [[ -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user disable --now "$unit.timer" >/dev/null 2>&1 || true
+  fi
+  rm -f -- "${files[@]}" "${XDG_STATE_HOME:-$HOME/.local/state}/chorus/timer.log"
+  [[ ! -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 || true
+  user_message "Removed chorus's daily reports' timer: reports are rsm's now (core/rsm: rsm run <entry>; a space's reports: in its space.yml)"
+}
+
+# chorus.local.env's CHORUS_REPORT_* lines (chorus before rsm), taken out, said
+_chorus_old_report_settings() {
+  local f="${XDG_CONFIG_HOME:-$HOME/.config}/chorus/chorus.local.env" names
+  [[ -f "$f" ]] && grep -q '^CHORUS_REPORT' "$f" || return 0
+  names=$(grep -o '^CHORUS_REPORT[A-Z_]*' "$f" | sort -u | paste -sd' ' -)
+  sed -i.bak '/^CHORUS_REPORT/d' "$f" && rm -f -- "$f.bak"
+  user_message "Took $names out of $(anfs_display "$f" 2>/dev/null || echo "$f"): reports are rsm's now; its narrative command is RSM_NARRATIVE (rsm help narrative)"
+}
+
 # chorus.local.env's CHORUS_NOTIFY* lines, read once: CHORUS_NOTIFY_CMD to anfs.local.env's
 # ANFS_NOTIFY_CMD when anfs has none (never printed), then every one taken out
 _chorus_old_notify_settings() {
@@ -72,6 +103,8 @@ post_install() {
   _chorus hooks install || ppm_fail "stack/chorus could not write its harness hooks (above): fix that, then chorus hooks install" || true
   _chorus_old_notify
   _chorus_old_notify_settings
+  _chorus_old_timer
+  _chorus_old_report_settings
   # its ui's address, dsm's now: copied to dsm's settings once, when dsm has none (never printed)
   _chorus_ui_url
   # what it found (anfs-ijkp): the stores, or how to declare one when there is none
@@ -87,5 +120,6 @@ post_install() {
 post_remove() {
   _chorus hooks remove || true
   _chorus_old_notify
-  user_message "Left in place: each docs store's chorus.yml (report.repos), and \$XDG_STATE_HOME/chorus (the skips' record)."
+  _chorus_old_timer
+  user_message "Left in place: \$XDG_STATE_HOME/chorus (the skips' record)."
 }

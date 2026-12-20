@@ -56,9 +56,10 @@ setup() {
   [ "$status" -eq 0 ]
   printf 'level: warn\nreport:\n  repos: [nope]\n' > chorus.yml
   run chorus lint
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]   # warnings only
   [[ "$output" == *"chorus.yml"*"level: is deprecated"* ]]
-  [[ "$output" == *"chorus.yml"*"nope: report.repos: no such source"* ]]
+  # report.repos: chorus's reports' until reports were rsm's, read by nothing now
+  [[ "$output" == *"chorus.yml"$'\t'"2"$'\t'"project"$'\t'"warning"$'\t'"read by nothing now: reports are rsm's"* ]]
   # dsm lint has none of the guard's
   run dsm lint
   [[ "$output" != *"level: is deprecated"* ]]
@@ -67,7 +68,7 @@ setup() {
 @test "the options every tool takes: help, --version, an unknown option or command" {
   run chorus help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Commands:"*"brief"*"check"* ]]
+  [[ "$output" == *"Commands:"*"check"*"brief"* ]]
   [[ "$output" == *"-d, --debug"* ]]
   [[ "$output" == *"chorus help stores"* ]]
   run chorus help stores

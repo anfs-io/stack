@@ -1,16 +1,17 @@
 ---
 type: note
-title: "chorus: the guard's and the reports' keys"
+title: "chorus: the guard's keys"
 format: 2.5
 ---
 
-# chorus: the guard's and the reports' keys
+# chorus: the guard's keys
 
 The records' format (units, items, documents, questions, the register's notices, progress from
 git) is dsm's: core/dsm's FORMAT.md, installed at
 `~/.local/share/anfs/sources/core/packages/dsm/FORMAT.md`. Format 2.5 of the
 records is dsm's; this document is chorus's own keys, the workflow chorus puts on top of a store:
-the guard on a governed repo's default branch, the person's skips, and the reports. chorus reads
+the guard on a governed repo's default branch and the person's skips. Reports are core/rsm's
+(its README), never chorus's. chorus reads
 the records only through dsm (its library, `~/.local/lib/dsm/dsm.sh`, and its CLI with `--json`).
 
 ## 1. The guard: a space's `guard:`
@@ -66,35 +67,21 @@ while, recorded in `$XDG_STATE_HOME/chorus/skips.jsonl` (append only; `skip end`
 An agent's skip is refused (exit 77): the harness adapters put `CHORUS_AGENT` in the agent's
 environment. Only the person runs it; an agent never asks for one.
 
-## 2. The store's `chorus.yml`: the reports' repos
+## 2. The store's `chorus.yml`: old keys
 
-dsm's settings are the store's `.anfs/store.yml`. What is chorus's stays in the store's
-`chorus.yml`, beside it, read by chorus only:
+dsm's settings are the store's `.anfs/store.yml`. A store's `chorus.yml`, beside it, holds only
+keys from before, read by chorus only:
 
-```yaml
-# the store's chorus.yml
-report:
-  repos: [cnfs, anfs-dev/events]   # optional: read by its reports (commits, version bumps), never guarded
-```
-
-- `report.repos`: ids, never paths, resolved through anfs (`anfs src ls`, `wsm repo list`). An id
-  that names no repo here is a **[lint: project]** error; one not cloned a warning. `check` never
-  blocks there.
+- `report.repos` (the repos chorus's reports read, before rsm) is read by nothing now: a **[lint:
+  project]** warning says to take it out. rsm's reports read `space.yml`'s `reports:` (an entry's
+  `repos:`).
 - **Read for a while** (chorus 0.26.0, deprecated): `chorus.yml`'s `level:` (the guard, when the
   space's has none), `repos:` (what it covers, in place of the tree, when the space's `guard` has
   no `also`) and `name:` (the label; now dsm's `prefix:` in `.anfs/store.yml`). Each is a **[lint:
   project]** warning saying where it goes now.
 - `dsm migrate` moves dsm's keys out of `chorus.yml` and removes the file when nothing is left.
 
-## 3. Reports
-
-`chorus report` writes `reports/<date>-<kind>.md` in the store (a document of type `report`, dsm's
-FORMAT.md 2.9), from facts gathered with no AI: the records read through dsm (items, their
-progress from `Dsm-Item:` trailers and the commits' map), the commits and version bumps of the
-store's repos and of `report.repos`. Its commit scan reads both trailers, `Dsm-Item:` and the old
-`Chorus-Item:`, so a host not yet on dsm is still reported.
-
-## 4. The records verbs, for a while
+## 3. The records verbs, for a while
 
 chorus's records verbs (`chorus list`, `show`, `new`, `state`, `set`, `units`, `search`, `ask`,
 `notice`, `migrate`, ...) run dsm's for a compatibility window: the same output, nothing extra (a
@@ -103,8 +90,10 @@ one-line deprecation note on stderr with `-v`). Use `dsm ...`. Two stay chorus's
 - `chorus lint` is dsm lint plus the guard's findings (1, 2).
 - `chorus store list|show` are dsm's store, with the guard's level and the repos it covers added.
 
-## 5. Changes
+## 4. Changes
 
+- 2026-12-21 (core/rsm, anfs-esvxe): reports are rsm's; `chorus report`, `chorus timer` and
+  `report.repos` went (section 2 says what is left of `chorus.yml`).
 - **2.5**, 2026-12-20 (chorus 0.34.0, dsm 0.1.0, anfs-hgiui): the records moved to dsm (core/dsm),
   their format with them; this document keeps chorus's own keys. Commits carry `Dsm-Item:`.
 - Earlier versions: dsm's FORMAT.md section 11.

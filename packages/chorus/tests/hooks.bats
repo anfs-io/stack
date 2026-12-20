@@ -177,6 +177,38 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [ "$(cat .config/anfs/anfs.local.env)" = 'ANFS_NOTIFY_CMD=ntfy -t "$ANFS_NOTIFY_TITLE" "$ANFS_NOTIFY_MESSAGE"' ]
 }
 
+# Reports are core/rsm's: an upgrade (post_install) unloads and deletes chorus's daily reports'
+# timer (launchd's plist, systemd's service and timer) and takes chorus.local.env's CHORUS_REPORT_*
+# out; post_remove takes the timer too
+@test "install.sh: the old daily reports' timer and its settings go on upgrade" {
+  mkdir -p Library/LaunchAgents .config/systemd/user .local/state/chorus .config/chorus
+  touch Library/LaunchAgents/io.anfs.chorus-report.plist .config/systemd/user/chorus-report.service \
+    .config/systemd/user/chorus-report.timer .local/state/chorus/timer.log
+  printf '#!/bin/sh\necho "launchctl $*" >> "%s/svc.log"\n' "$STUB" > "$BATS_TEST_TMPDIR/bin/launchctl"
+  printf '#!/bin/sh\necho "systemctl $*" >> "%s/svc.log"\n' "$STUB" > "$BATS_TEST_TMPDIR/bin/systemctl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/launchctl" "$BATS_TEST_TMPDIR/bin/systemctl"
+  printf 'CHORUS_LEVEL=warn\nCHORUS_REPORT_NARRATIVE=x -p\nCHORUS_REPORT_RETRIES=0\n' > .config/chorus/chorus.local.env
+  run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
+    source "$1/install.sh"; post_install' _ "$PKG"
+  [ "$status" -eq 0 ] && [[ "$output" != *FAIL* ]] || { echo "$output"; false; }
+  [ ! -e Library/LaunchAgents/io.anfs.chorus-report.plist ] && [ ! -e .config/systemd/user/chorus-report.timer ]
+  [ ! -e .config/systemd/user/chorus-report.service ] && [ ! -e .local/state/chorus/timer.log ]
+  grep -q 'launchctl bootout gui/.*/io.anfs.chorus-report' "$STUB/svc.log"
+  grep -q 'systemctl --user disable --now chorus-report.timer' "$STUB/svc.log"
+  [[ "$output" == *"MSG: Removed chorus's daily reports' timer: reports are rsm's now"* ]]
+  [ "$(cat .config/chorus/chorus.local.env)" = CHORUS_LEVEL=warn ]
+  [[ "$output" == *"MSG: Took CHORUS_REPORT_NARRATIVE CHORUS_REPORT_RETRIES out of"*"RSM_NARRATIVE"* ]]
+  # again: nothing left, nothing said
+  run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
+    source "$1/install.sh"; post_install' _ "$PKG"
+  [[ "$output" != *"daily reports' timer"* && "$output" != *"CHORUS_REPORT"* ]]
+  # post_remove takes a timer too
+  touch Library/LaunchAgents/io.anfs.chorus-report.plist
+  run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
+    source "$1/install.sh"; post_remove' _ "$PKG"
+  [ ! -e Library/LaunchAgents/io.anfs.chorus-report.plist ]
+}
+
 # A stub harness on PATH: <name> <--version's output> [<the rest of its script>]
 harness() {
   printf '#!/bin/sh\nif [ "$1" = --version ]; then echo "%s"; exit 0; fi\n%s\n' "$2" "${3:-}" > "$BATS_TEST_TMPDIR/bin/$1"

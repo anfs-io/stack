@@ -1,6 +1,6 @@
 ---
 name: chorus
-description: How to work in a project chorus manages - its brief, the guard on governed repos' default branches, skips, reports - with the records (items, questions, notices) through the dsm skill. Use it for any change in a project chorus manages, and whenever a chorus brief (at a session's start) or a chorus block (on an edit) says so; also when asked why an edit was blocked on a default branch, which repos a space governs, or for a report of what was done.
+description: How to work in a project chorus manages - its brief, the guard on governed repos' default branches, skips - with the records (items, questions, notices) through the dsm skill. Use it for any change in a project chorus manages, and whenever a chorus brief (at a session's start) or a chorus block (on an edit) says so; also when asked why an edit was blocked on a default branch, or which repos a space governs.
 ---
 
 # chorus
@@ -50,10 +50,9 @@ them, and its FORMAT.md for their rules.
 
 ## Reports
 
-`chorus report [tech|summary|direction]` writes what was done over a period, from the governed
-repos' commits and the store's changes; `chorus report list` shows the reports written, `chorus
-report facts` the facts a report states. A report is written when the person asks, or by the
-timer they set up (`chorus timer`): do not start one on your own.
+Reports of what was done are rsm's (core/rsm), not chorus's: `rsm space` lists the space's,
+`rsm facts <entry>` says what one would state, `rsm history` the ones written. A report is written
+when the person asks: do not start one on your own.
 
 ## The method
 

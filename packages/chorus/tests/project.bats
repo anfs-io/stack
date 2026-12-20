@@ -23,7 +23,7 @@ acme() {
 }
 
 @test "found, not registered: no ~/.config/chorus/projects; a repo anfs knows with chorus.yml is a project's source" {
-  acme 'name: acme\nprefix: ac\nlevel: warn\nrepos:\n  - core\n  - acme/runtime\nreport:\n  repos: [stack]\n'
+  acme 'name: acme\nprefix: ac\nlevel: warn\nrepos:\n  - core\n  - acme/runtime\n'
   [ ! -e .config/chorus ]
   run chorus store list
   [ "$status" -eq 0 ]
@@ -46,17 +46,13 @@ Source type: docs
 
 Repos:
   - core  (~/core)
-  - acme/runtime  (~/spaces/acme/runtime)
-
-Reported:
-  - stack  (~/stack)" ]
+  - acme/runtime  (~/spaces/acme/runtime)" ]
   run chorus store show --repo acme/docs --json
-  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,for_space,register,file,level,level_from,prefix,project,source,above,repos,report_repos,unresolved,deprecated,planned,priorities,adr" ]
+  [ "$(jf "$output" '[keys_unsorted[]] | join(",")')" = "store,id,space,for_space,register,file,level,level_from,prefix,project,source,above,repos,unresolved,deprecated,planned,priorities,adr" ]
   [ "$(jf "$output" .project)" = true ]
   [ "$(jf "$output" '.repos[0] | [.id, .path, .common] | join(",")')" = "core,$HOME/core,$HOME/core/.git" ]
   [ "$(jf "$output" '.source.id')" = acme/docs ]
   [ "$(jf "$output" '.level_from')" = file ]
-  [ "$(jf "$output" '.report_repos[0].path')" = "$HOME/stack" ]
   # the guard and the brief, from it
   run chorus check core/f
   [ "$status" -eq 0 ] && [[ "$output" == "chorus: warning: ~/core/f is on the default branch (main) of a repo the store acme governs"* ]]
@@ -67,7 +63,7 @@ Reported:
   [[ "$output" == *"items/ac-"* ]]
 }
 
-@test "acceptance: a space with a format 2 docs repo and stub wsm and anfs: brief, the guard, report facts, list and show all find it" {
+@test "acceptance: a space with a format 2 docs repo and stub wsm and anfs: brief, the guard, list and show all find it" {
   acme 'name: acme\nrepos: [core, acme/runtime]\nreport: {repos: [stack]}\n'
   [ ! -e .config/chorus/projects ]
   run chorus brief core
@@ -82,10 +78,9 @@ Reported:
   cd spaces/acme/docs
   run chorus show acme-7k3q
   [ "$status" -eq 0 ] && [[ "$output" == *"First"* ]]
-  run chorus report facts --store acme --since 1d --json
-  [ "$status" -eq 0 ]
-  [ "$(jf "$output" '[.sources[].repo] | sort | join(",")')" = "core,docs,runtime,stack" ]
-  [ "$(jf "$output" '.sources[] | select(.repo == "stack") | .governed')" = false ]
+  # chorus report is gone: rsm's
+  run chorus report facts --store acme
+  [ "$status" -eq 64 ] && [[ "$output" == *"chorus report is gone: reports are rsm's"* ]]
   run chorus lint
   [ "$status" -eq 1 ] && [[ "$output" == *"chorus.yml"$'\t'"1"$'\t'"project"$'\t'"warning"$'\t'"a project (name: in chorus.yml) is deprecated"* ]]
   [[ "$output" == *"chorus.yml"$'\t'"0"$'\t'"migrate"$'\t'"error"$'\t'"the store is not migrated to dsm"* ]]
@@ -99,7 +94,7 @@ Reported:
   [[ "$output" == *"chorus.yml"$'\t'"5"$'\t'"project"$'\t'"error"$'\t'"acme/nope: no such wsm repository (wsm repo list)"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"warning"$'\t'"acme/events: not cloned here (wsm repo install acme/events)"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"~/stack: a path, not an id"* ]]
-  [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"gone: report.repos: no such source (anfs src ls)"* ]]
+  [[ "$output" == *$'\t'"project"$'\t'"warning"$'\t'"read by nothing now: reports are rsm's"* ]]
   run chorus store list
   [ "$status" -eq 0 ]
   [[ "$output" == *"store acme: nope: no such source (anfs src ls) (dsm lint)"* ]]
@@ -107,7 +102,7 @@ Reported:
   [[ "$output" != *"acme/events"* ]]
   [[ "$output" == *"acme"$'\t'"-"$'\t'"block"$'\t'"~/spaces/acme/docs"$'\t'"~/core" ]]
   run --separate-stderr chorus store show acme --json
-  [ "$(jf "$output" '[.unresolved[] | .id + "=" + .severity] | join(",")')" = "nope=error,acme/nope=error,acme/events=warning,~/stack=error,gone=error" ]
+  [ "$(jf "$output" '[.unresolved[] | .id + "=" + .severity] | join(",")')" = "nope=error,acme/nope=error,acme/events=warning,~/stack=error,report.repos=warning" ]
   # check says nothing of it; the brief names them
   run chorus check core/f
   [ "$status" -eq 1 ] && [[ "$output" != *nope* ]]

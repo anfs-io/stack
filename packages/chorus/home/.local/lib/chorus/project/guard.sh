@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The guard's settings (chorus's), beside dsm's store finder (core/dsm: ~/.local/lib/dsm/stores.sh).
-# For each store the finder found: the level its space's space.yml sets, the repos the guard covers
-# and the repos its reports read, into the guard's cache (bin/chorus's _guard_load: GUARD_HEAD, the
+# For each store the finder found: the level its space's space.yml sets and the repos the guard
+# covers, into the guard's cache (bin/chorus's _guard_load: GUARD_HEAD, the
 # watched paths, a line per store).
 #
 #   guard: {level: block, except: [events], also: [core, anfs-admin/website]}
@@ -14,8 +14,9 @@
 # the line's deprecated field (chorus lint says what to move): the space's policy.guard (level) and
 # policy.governs (also), and a chorus.yml's level:.
 #
-# The store's chorus.yml (beside its .anfs/store.yml, dsm's) keeps what is chorus's: report.repos,
-# the repos its reports read and the guard never covers.
+# The store's chorus.yml (beside its .anfs/store.yml, dsm's) is the old place of level:. Its
+# report.repos, the repos chorus's reports read until reports were core/rsm's, is read by nothing
+# now: a warning (rsm's reports read space.yml's reports:, an entry's repos:).
 #
 # Sourced by bin/chorus only when the guard's cache is stale, and by chorus lint (_gd_lint).
 # Needs the store finder's P_* (dsm's _stores_load), its resolver (_pj_lists, _pj_resolve), yq and
@@ -37,7 +38,7 @@ _gd_add() {
 # gcommon gids dep unres
 _gd_line() {
   local i="$1" f="${P_FILE[$i]}" cf="${P_SPATH[$i]}/chorus.yml" kind rest level="" from="" status="" dep="" e n gov=false
-  local -a except=() also=() ids=() names=() rs=() cs=() ms=() gr=() gc=() gm=() gi=() unres=() us=() rr=() ri=()
+  local -a except=() also=() ids=() names=() rs=() cs=() ms=() gr=() gc=() gm=() gi=() unres=() us=()
   local -A seen=()
   local json='{}'
   if [[ "$f" == */space.yml && -f "$f" ]]; then
@@ -123,19 +124,12 @@ _gd_line() {
   done
   # guard.also: covered too, whether or not the space's stores.also names them (dsm's)
   for e in ${also[@]+"${also[@]}"}; do _gd_add "$e" guard.also; done
-  # report.repos (the store's chorus.yml): read by its reports, never covered
-  if [[ -f "$cf" ]]; then
-    if ! yq -e '.report.repos == null or (.report.repos | tag == "!!seq")' "$cf" >/dev/null 2>&1; then
-      unres+=("warning - report.repos: not a list of ids; none is read")
-    fi
-    while IFS= read -r e; do
-      [[ -n "$e" ]] || continue
-      ri+=("$e")
-      if _pj_resolve "$e"; then rr+=("$REPLY"); else _pj_sev "$PJ_WHY"; unres+=("$REPLY $e report.repos: $PJ_WHY"); fi
-    done < <(yq -r '.report.repos // [] | .[] | select(tag == "!!str")' "$cf" 2>/dev/null)
+  # report.repos (the store's chorus.yml): chorus's reports' until they were rsm's; read by nothing
+  if [[ -f "$cf" ]] && yq -e '.report.repos != null' "$cf" >/dev/null 2>&1; then
+    unres+=("warning report.repos report.repos: read by nothing now: reports are rsm's (space.yml's reports:, an entry's repos:); take it out")
   fi
   local IFS="$RS"
-  printf '%s\n' "${P_SID[$i]}$US${status:-ok}$US$level$US${gr[*]}$US${gc[*]}$US${gm[*]}$US${gi[*]}$US$dep$US${unres[*]}$US${rr[*]}$US${ri[*]}"
+  printf '%s\n' "${P_SID[$i]}$US${status:-ok}$US$level$US${gr[*]}$US${gc[*]}$US${gm[*]}$US${gi[*]}$US$dep$US${unres[*]}"
 }
 
 # The guard cache's content: GUARD_HEAD, what it watches (the stores' cache, the source lists the
@@ -172,8 +166,8 @@ _gd_lint() {
     for u in "${us[@]}"; do
       sev="${u%% *}" u="${u#* }" id="${u%% *}" why="${u#* }"
       [[ "$why" == report.repos:* ]] || continue
-      ln=$(grep -n -m1 -F -- "$id" "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0
-      _lint chorus.yml "$ln" project "$sev" "$id: $why"
+      ln=$(grep -n -m1 -E '^ *report:' "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0
+      _lint chorus.yml "$ln" project "$sev" "${why#report.repos: }"
     done
     return 0
   fi
@@ -197,8 +191,8 @@ _gd_lint() {
   for u in "${us[@]}"; do
     sev="${u%% *}" u="${u#* }" id="${u%% *}" why="${u#* }"
     if [[ "$why" == report.repos:* ]]; then
-      ln=$(grep -n -m1 -F -- "$id" "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0
-      _lint chorus.yml "$ln" project "$sev" "$id: $why"
+      ln=$(grep -n -m1 -E '^ *report:' "$FMT_SRC/chorus.yml" 2>/dev/null) && ln="${ln%%:*}" || ln=0
+      _lint chorus.yml "$ln" project "$sev" "${why#report.repos: }"
       continue
     fi
     ln=$(grep -n -m1 -F -- "$id" "$f" 2>/dev/null) && ln="${ln%%:*}" || ln=0
