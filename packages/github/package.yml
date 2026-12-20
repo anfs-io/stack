@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+title: GitHub
+description: "GitHub for vrm: waits for a tag's release on GitHub and prints its SHA256SUMS"
+categories: [pdt]
+# vrm runs the adapter (VRM_ARTIFACTS: vrm help artifacts); curl and jq are the base's
+depends: [vrm]
+# ~/.local/lib/vrm.d/github is one link: the artifacts adapter
+links: [.local/lib/vrm.d/github/]
