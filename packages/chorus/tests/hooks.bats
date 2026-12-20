@@ -151,6 +151,32 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [[ "$output" == *"FAIL: stack/chorus could not write its harness hooks"* ]]
 }
 
+# chorus before 0.36.0 had its own notifier: an upgrade (post_install) stops and deletes its
+# service and state; chorus.local.env's CHORUS_NOTIFY* read once (the command moved to anfs's
+# ANFS_NOTIFY_CMD, its text variables renamed, unless anfs has one), then taken out
+@test "install.sh: the old chorus-notify service and settings go on upgrade" {
+  mkdir -p Library/LaunchAgents .local/state/chorus .config/chorus
+  touch Library/LaunchAgents/io.anfs.chorus-notify.plist .local/state/chorus/notify.seen
+  printf '#!/bin/sh\necho "launchctl $*" >> "%s/svc.log"\n' "$STUB" > "$BATS_TEST_TMPDIR/bin/launchctl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/launchctl"
+  printf 'CHORUS_LEVEL=warn\nCHORUS_NOTIFY_EVENTS=report.filed\nCHORUS_NOTIFY_CMD="ntfy -t \"$CHORUS_NOTIFY_TITLE\" \"$CHORUS_NOTIFY_MESSAGE\""\n' > .config/chorus/chorus.local.env
+  run env ANFS_SERVICE_OS=macos bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
+    source "$1/install.sh"; post_install' _ "$PKG"
+  [ "$status" -eq 0 ] && [[ "$output" != *FAIL* ]] || { echo "$output"; false; }
+  [ ! -e Library/LaunchAgents/io.anfs.chorus-notify.plist ] && [ ! -e .local/state/chorus/notify.seen ]
+  grep -q 'launchctl bootout gui/.*/io.anfs.chorus-notify' "$STUB/svc.log"
+  [[ "$output" == *"MSG: Removed the chorus-notify service"* ]]
+  [ "$(cat .config/anfs/anfs.local.env)" = 'ANFS_NOTIFY_CMD=ntfy -t "$ANFS_NOTIFY_TITLE" "$ANFS_NOTIFY_MESSAGE"' ]
+  [ "$(cat .config/chorus/chorus.local.env)" = CHORUS_LEVEL=warn ]
+  [[ "$output" == *"MSG: Took CHORUS_NOTIFY_CMD CHORUS_NOTIFY_EVENTS out of"* ]]
+  # again: nothing left to do, nothing said; anfs's own command is never replaced
+  printf 'CHORUS_NOTIFY_CMD=other\n' >> .config/chorus/chorus.local.env
+  run env ANFS_SERVICE_OS=macos bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
+    source "$1/install.sh"; post_install' _ "$PKG"
+  [[ "$output" != *"Removed the chorus-notify"* && "$output" != *"is anfs's ANFS_NOTIFY_CMD now"* ]]
+  [ "$(cat .config/anfs/anfs.local.env)" = 'ANFS_NOTIFY_CMD=ntfy -t "$ANFS_NOTIFY_TITLE" "$ANFS_NOTIFY_MESSAGE"' ]
+}
+
 # A stub harness on PATH: <name> <--version's output> [<the rest of its script>]
 harness() {
   printf '#!/bin/sh\nif [ "$1" = --version ]; then echo "%s"; exit 0; fi\n%s\n' "$2" "${3:-}" > "$BATS_TEST_TMPDIR/bin/$1"

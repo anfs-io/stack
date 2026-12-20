@@ -1,4 +1,4 @@
-version: 0.35.0
+version: 0.36.0
 author: rjayroach
 description: "chorus, the workflow over dsm's docs stores: guard, brief, skips, hooks, reports"
 categories: [ai]

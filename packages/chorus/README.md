@@ -9,7 +9,7 @@ the repository a space's `space.yml` names in `stores: {docs:}`, and chorus find
 
 The records themselves (units, items, documents, questions, the register) are core/dsm's, which
 chorus depends on: `dsm list`, `dsm show`, `dsm new item`, ... (core/dsm's README). chorus is the
-workflow on top: the guard, the brief, skips, the harness adapters, reports and notifications. Its
+workflow on top: the guard, the brief, skips, the harness adapters and reports. Its
 old records verbs (`chorus list`, ...) still work for a while, as aliases of dsm's ("The records",
 below).
 
@@ -598,8 +598,7 @@ from the state, else the file's Period line, and the facts gathered again):
 A finding makes `report new` ask the narrative again with the findings, `CHORUS_REPORT_RETRIES`
 times (1); what is left is written and recorded, each finding a warning, exit 1.
 
-**Delivery.** The files; `--notify` adds an OS notification (`osascript` on macOS,
-`notify-send` on Linux). `chorus timer install [--at 18:00]` writes and loads a user timer that
+**Delivery.** The files; `--notify` also tells you (`anfs notify`: Notifications). `chorus timer install [--at 18:00]` writes and loads a user timer that
 runs `chorus report new tech summary --notify --project <project>` each day: a launchd agent
 (`~/Library/LaunchAgents/io.anfs.chorus-report.plist`, `StartCalendarInterval`) or a systemd
 user service and timer (`chorus-report.{service,timer}`, `Persistent=true`), from the templates
@@ -616,22 +615,14 @@ status` says whether it is loaded and when; `chorus timer remove` unloads and de
 their command lines the report's and the timer's commands and the config group are not declared
 (check.bats's timing test: under 50 ms).
 
-## Notifications from every host (chorus notify)
+## Notifications
 
-With the chorus stack, the bus joins hosts (core/nats: a hub and its leaves, units/remote-agents
-03). `chorus-notify`, a user service written at install (launchd `io.anfs.chorus-notify`, systemd
-`chorus-notify.service`, after the bus), runs `chorus notify run`: a durable consumer,
-`chorus-notify-<host>`, on the stream `ANFS` (the hub's, through its JetStream domain, on a leaf),
-filtered to the types of `CHORUS_NOTIFY_EVENTS`, as the bus's reader user. Each event from a host
-of `CHORUS_NOTIFY_HOSTS` (empty: every host) becomes one OS notification (osascript, notify-send;
-`CHORUS_NOTIFY_CMD` in their place) naming the next command:
-
-    chorus: a report filed on mbp2
-    r-20261215-1: the build is red. Next: anfs report show r-20261215-1 --host mbp2
-
-Once each: the ids notified are kept in `$XDG_STATE_HOME/chorus/notify.seen`. `CHORUS_NOTIFY=off`
-writes no service. `chorus notify status` shows the service, the bus it reads and the settings;
-`chorus notify handle -v` notifies the event lines on its stdin, as run does, and says why not.
+chorus has no notifier of its own: `chorus report --notify` (and the timer's) tells you through
+core's `anfs notify`. Which of the bus's events reach you is each space's `rules:` (`- {on:
+report.filed, notify: person}`; anfsd, core/anfsd's README), none until a space says so; `anfs bus
+notify-test` tries it. chorus before 0.36.0 ran its own (`chorus-notify`): installing this one
+again (`ppm upgrade`) stops and deletes that service, and moves `CHORUS_NOTIFY_CMD` to anfs's
+`ANFS_NOTIFY_CMD`.
 
 ## The stores above (anfs-hw0r8)
 

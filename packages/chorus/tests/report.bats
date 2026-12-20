@@ -133,12 +133,14 @@ SINCE="2026-12-15 00:00 +08"
   [[ "$output" == *"exited 124"* ]]
 }
 
-@test "--notify: an OS notification (notify-send on Linux)" {
-  printf '#!/usr/bin/env bash\nprintf "%%s|" "$@" > "$BATS_TEST_TMPDIR/notified"\n' > "$BATS_TEST_TMPDIR/bin/notify-send"
-  chmod +x "$BATS_TEST_TMPDIR/bin/notify-send"
+@test "--notify: the person told through core's anfs notify; when it fails, a warning and the report still written" {
   run chorus report tech --notify --since "$SINCE"
   [ "$status" -eq 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/notified")" = "chorus: anfs|The tech report is written|" ]
+  [ "$(cat "$STUB/notified")" = "notify|--from|chorus|--|chorus: anfs|The tech report is written|" ]
+  touch "$STUB/notify-fail"
+  run chorus report tech --notify --since "$SINCE" --force
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not notified (anfs log anfs says why)"* ]]
 }
 
 @test "usage: a kind that is not one, no project, CHORUS_REPORT_DIR" {

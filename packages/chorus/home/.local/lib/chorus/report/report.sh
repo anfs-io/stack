@@ -874,18 +874,12 @@ def inner: $kind == "summary" or $kind == "direction";
 
 # --- Delivery ---------------------------------------------------------------------------------
 
-# An OS notification: <title> <message>. macOS: osascript; Linux: notify-send. Nothing elsewhere.
+# Tell the person: <title> <message>, through core's one notifier (anfs notify: terminal-notifier,
+# osascript, notify-send or ANFS_NOTIFY_CMD; ANFS_NOTIFY=off drops it). Never fails the report.
 _rp_notify() {
-  local title="$1" msg="$2"
-  case "${CHORUS_TEST_OS:-$OSTYPE}" in
-    darwin*|macos)
-      command -v osascript >/dev/null 2>&1 || return 0
-      title="${title//\"/\'}" msg="${msg//\"/\'}"
-      osascript -e "display notification \"$msg\" with title \"$title\"" >/dev/null 2>&1 || true ;;
-    *)
-      command -v notify-send >/dev/null 2>&1 || return 0
-      notify-send "$title" "$msg" >/dev/null 2>&1 || true ;;
-  esac
+  command -v anfs >/dev/null 2>&1 || { anfs_warn "not notified: no anfs on PATH"; return 0; }
+  anfs notify --from chorus -- "$1" "$2" >/dev/null 2>&1 || anfs_warn "not notified (anfs log anfs says why)"
+  return 0
 }
 
 # Append a report's record to the state: <kind> <start> <end> <file> <findings>

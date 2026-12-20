@@ -17,10 +17,11 @@
 # ~/.config/chorus: a docs store is declared in its space's space.yml. `chorus timer install`
 # (the daily reports) is the person's to run: an install loads no timer.
 #
-# chorus-notify (chorus notify: the bus's events from every host as OS notifications) is a user
-# service that comes with the chorus stack: post_install writes and loads it when the bus is here
-# (core/nats's STATE: the chorus stack installs core/nats first) and CHORUS_NOTIFY is on;
-# post_remove unloads and deletes it.
+# Notifications are core's (anfs notify; which events, a space's rules:): chorus before 0.36.0 had
+# its own, the chorus-notify service, which post_install (an upgrade installs again) and
+# post_remove stop and delete, with its state; the CHORUS_NOTIFY* lines of chorus.local.env are
+# read once: CHORUS_NOTIFY_CMD becomes anfs's ANFS_NOTIFY_CMD (its text variables renamed) when
+# anfs has none, and every one is taken out, said.
 
 _chorus() { "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/home/.local/bin/chorus" "$@"; }
 
@@ -35,11 +36,42 @@ _chorus_ui_url() {
   mkdir -p "${df%/*}" && printf 'DSM_UI_URL=%s\n' "$v" >> "$df"
 }
 
+# The chorus-notify service of chorus before 0.36.0, unloaded and deleted, with its state
+_chorus_old_notify() {
+  local lib="${ANFS_LIB_DIR:-$HOME/.local/lib/anfs}" st="${XDG_STATE_HOME:-$HOME/.local/state}/chorus"
+  rm -f -- "$st/notify.seen" "$st/notify.err" "$st/notify.batch" "$st/notify.log"
+  [[ -f "$lib/service.sh" ]] || return 0
+  # shellcheck source=/dev/null
+  source "$lib/service.sh"
+  # shellcheck disable=SC2034
+  declare -gA CHORUS_OLD_NOTIFY_SVC=([label]=io.anfs.chorus-notify [unit]=chorus-notify.service [by]=stack/chorus)
+  anfs_service_file CHORUS_OLD_NOTIFY_SVC
+  [[ -f "$REPLY" ]] || return 0
+  anfs_service_remove CHORUS_OLD_NOTIFY_SVC
+  user_message "Removed the chorus-notify service: notifications are anfs notify's now, and a space turns on the events it wants in its space.yml (rules: - {on: report.filed, notify: person}); anfs bus notify-test tries it"
+}
+
+# chorus.local.env's CHORUS_NOTIFY* lines, read once: CHORUS_NOTIFY_CMD to anfs.local.env's
+# ANFS_NOTIFY_CMD when anfs has none (never printed), then every one taken out
+_chorus_old_notify_settings() {
+  local f="${XDG_CONFIG_HOME:-$HOME/.config}/chorus/chorus.local.env" af="${XDG_CONFIG_HOME:-$HOME/.config}/anfs/anfs.local.env" cmd names
+  [[ -f "$f" ]] && grep -q '^CHORUS_NOTIFY' "$f" || return 0
+  names=$(grep -o '^CHORUS_NOTIFY[A-Z_]*' "$f" | sort -u | paste -sd' ' -)
+  cmd=$(sed -n 's/^CHORUS_NOTIFY_CMD=//p' "$f" | tail -1)
+  case "$cmd" in \"*\") cmd="${cmd#\"}"; cmd="${cmd%\"}" ;; \'*\') cmd="${cmd#\'}"; cmd="${cmd%\'}" ;; esac
+  if [[ -n "$cmd" ]] && ! grep -q '^ANFS_NOTIFY_CMD=.' "$af" 2>/dev/null; then
+    cmd="${cmd//CHORUS_NOTIFY_TITLE/ANFS_NOTIFY_TITLE}" cmd="${cmd//CHORUS_NOTIFY_MESSAGE/ANFS_NOTIFY_MESSAGE}"
+    mkdir -p "${af%/*}" && printf 'ANFS_NOTIFY_CMD=%s\n' "$cmd" >> "$af"
+    user_message "CHORUS_NOTIFY_CMD is anfs's ANFS_NOTIFY_CMD now: moved to $(anfs_display "$af" 2>/dev/null || echo "$af") (the text in ANFS_NOTIFY_TITLE and ANFS_NOTIFY_MESSAGE)"
+  fi
+  sed -i.bak '/^CHORUS_NOTIFY/d' "$f" && rm -f -- "$f.bak"
+  user_message "Took $names out of $(anfs_display "$f" 2>/dev/null || echo "$f"): chorus notifies nothing now; anfs notify does, for the events a space's rules: turn on (anfs.env: ANFS_NOTIFY, ANFS_NOTIFY_CMD)"
+}
+
 post_install() {
   _chorus hooks install || ppm_fail "stack/chorus could not write its harness hooks (above): fix that, then chorus hooks install" || true
-  if [[ -f "${NATS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/nats}/port" ]]; then
-    _chorus notify install || ppm_fail "stack/chorus could not write chorus-notify (above): fix that, then chorus notify install" || true
-  fi
+  _chorus_old_notify
+  _chorus_old_notify_settings
   # its ui's address, dsm's now: copied to dsm's settings once, when dsm has none (never printed)
   _chorus_ui_url
   # what it found (anfs-ijkp): the stores, or how to declare one when there is none
@@ -54,6 +86,6 @@ post_install() {
 
 post_remove() {
   _chorus hooks remove || true
-  _chorus notify remove || true
+  _chorus_old_notify
   user_message "Left in place: each docs store's chorus.yml (report.repos), and \$XDG_STATE_HOME/chorus (the skips' record)."
 }

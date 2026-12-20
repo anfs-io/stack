@@ -102,7 +102,8 @@ repo() {
 # --- The repositories anfs knows (chorus finds projects among them: anfs-daqw) ----------------
 # Stub anfs and wsm, reading what the test registered: `anfs src ls --json` prints
 # $STUB/src.json ({source, path}), `wsm repo list --json` $STUB/wsm.json (wsm's keys; filters
-# ignored: chorus filters), `anfs events ...` $STUB/events.jsonl (the report's event log)
+# ignored: chorus filters), `anfs events ...` $STUB/events.jsonl (the report's event log);
+# `anfs notify ...` keeps its argv in $STUB/notified, failing (69) while $STUB/notify-fail exists
 stubs() {
   STUB="$BATS_TEST_TMPDIR/stub"
   mkdir -p "$STUB" "$BATS_TEST_TMPDIR/bin"
@@ -113,6 +114,7 @@ stubs() {
 case "\$1 \${2:-}" in
   "src ls"|"src list") cat "$STUB/src.json" ;;
   events*) [[ ! -f "$STUB/events.jsonl" ]] || cat "$STUB/events.jsonl" ;;
+  notify*) printf '%s|' "\$@" > "$STUB/notified"; [[ ! -f "$STUB/notify-fail" ]] || exit 69 ;;
   *) exit 64 ;;
 esac
 STUBEOF
