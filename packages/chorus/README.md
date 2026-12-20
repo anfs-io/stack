@@ -784,95 +784,17 @@ the ui's `Anfs::Facets` (a few milliseconds over the rows): the ui runs in a con
 SQLite over that bind mount has no locking the host's writer shares. The display still reads the
 files (`dsm show`, an item's page).
 
-## Items in the ui (anfs-skck)
+## The guard in the ui
 
-`ui/` is a core/ui plugin (chorus 0.23 needs core/ui 0.25: its entries in the rail, Items and Documents in Work with their pages as their trees (`nav`'s `section:`, `icon:` and block); 0.23's `Anfs::Facets`, the filters' model `ChorusUi::Filters` subclasses, and `Views::ListPage` and `ListTable`, the page and the table List and Board are built from; 0.21's `FilterLayout` `head:`, the page's header above the panes; 0.19's `Views::FilterSidebar`, `FilterLayout`, `FilterFold` and `FilterOpen` with their script; 0.16's `matcher`, `path` and `plugin_act`, 0.15's `Anfs::Plugin#branch` for `/units` and `/docs`, and 0.12's `Anfs::Sort`, `Anfs::Back`, `Views::SortHead`, `Views::SortSelect` and `Views::Crumbs`; an older ui skips the plugin and names it on Home): the Items pages, a Linear-like front end on a project's items for
-people who don't work in chat. package.yml declares it (`meta: {ui: {plugin: ui}}`), so installing
-chorus brings the pages (pcm mounts `ui/` into the ui at its next `pcm up ui`), and declares the
-verbs the ui may run through `anfs rpc` (`meta.rpc`: reads `list show search features units docs decisions
-questions "store list" "store show"`, writes `state promote set answer`; nothing else of chorus is reachable over
-the API). Its routes are the Roda conventions' (anfs-dev's `standards/roda-apps.md`): a unit and the
-documents are top-level resources of their own (the plugin's branches), ids, units and documents'
-paths are Roda's named matchers (`:item_id`, `:unit`, `:doc_path`) and every URL one of Roda's
-paths (`item_path`, `unit_path`, `items_path`, `docs_path`, `decisions_path`, `doc_path`), both
-declared once in `ui/plugin.rb` (`matcher`, `path`); a write is `PATCH /items/:id`.
-
-| Page | Path | What |
-|---|---|---|
-| List | `/items` | a table, one line per item: ID, Title, State, Kind, Priority, Unit, Waiting on (you, else the assignee), Updated (closed, else created), each header sorting the whole filtered list on the server (below); not grouped unless the sidebar's Group asks (state, unit, area); done and dropped left out unless a state filter asks (this week's folded at the bottom after the last page, all of them a link away); on a phone two lines a row and a Sort select; 50 a page (`?page=`, `?per=` 1-200: below); the store's items and those of the stores above it (`chorus list --up`, anfs-hw0r8), a Store facet when there are two, each item linked (and written) in its own store |
-| Board | `/items/board` | the filtered items: active (derived from git: read only), ready (what can start), blocked (ready, but an item of its `after` is open: chorus list's derived `blocked`, read only, each card saying what it waits on; the column only when one is), draft, done (the latest 30); on a phone one column at a time (`?column=`, Ready by default). A blocked draft is marked on its card |
-| Search | `/items/search?q=` | `chorus search` over the store and those above it (anfs-hw0r8): Ref, what was found (its title, the snippet under it, what matched marked), Type, Store; each linked to its page in its own store (a commit or an event has none); a sidebar of what it found (Type, Store when there are two, Kind, State, Unit), the words kept by Clear; the top bar's box (core/ui 0.31's `search`) sends its words here |
-| Item | `/items/<id>` | its breadcrumb (Work › Items › its id: Items goes back to the list, board, Waiting on you or unit it was opened from, as it was), its id, state and unit, the title, what it needs from you (the whole ask, once), then the body's sections as Markdown on the left and its properties on the right (folded under the title on a phone); its documents (its typed attachments, the documents naming it: type, title, what it concluded); its commits folded to a line ("11 commits, all merged"), then its Log. Its properties say After, Blocked by (the open ones), Blocks, Depth and Unblocks; its **Dependencies** (`chorus graph <id>`, anfs-rbv2c) are a Mermaid flowchart, both ways (core/ui's diagram), then the same as layers, each item linked (mermaid's strict security makes no node a link), none when it has no graph |
-| Unit | `/units/<unit>` | its objective and state, its items (the List's component over the items of the unit: open ones, sorted and paged in its own address; a link to `/items?unit=<unit>`), its feature catalog in build order (`chorus features <unit>`: #, P, feature and what, area, state, the item or the row's slug; what each priority means), its documents (its own, its items' attachments, those naming its items) and its file's text; the dependencies of its open items (`chorus graph --unit <unit>`, as on an item's page); `/items/units/<unit>` redirects here |
-| Documents | `/docs` | `chorus docs`: a row per document (logs left out), its title and under it its description, then type, date, status, unit; newest first, paged; a select per filter (type, status, unit, tag, month: the choices the documents have) and a search over the title, description and path, in the URL |
-| Decisions | `/docs/decisions` | `chorus decisions`: every ADR and every unit's decision, newest first: date, the decision (`<unit> D<n>`, ADR), status, unit, title (superseded by what); filtered by kind, status, unit, month; each opens where it is written (the ADR's page; the unit's page at `#d<n>`) |
-| Document | `/docs/<path>` | `chorus show <path>`: type, status, date, the title and its description, superseded by what, then its text on the left and its relations on the right, both ways (unit, attached to, items, decisions, justifies, supersedes, superseded by, linked from, links to: each a link to its page) |
-| Questions | `/items/questions` | every project's open questions (`chorus questions`, FORMAT.md 2.10), the oldest asked first, beside the shared filter sidebar (state: open by default, project, unit, item, type, asked by) and sortable by question, item, type, asker and age; each opens its item's page at its form (`#qa-Q1`). Its count is the rail's under Items, and the questions are a section of Home (the plugin's `attention`). It reads the files through chorus now; the index once anfs-adru2 lands |
-| Register | `/register` | the register of the store's space (`chorus notice list --repo`, FORMAT.md 2.12): a row per notice, newest first, its state, publisher, the space's role and status, beside the shared filter sidebar (state, published by, my role) and sortable by each column. A notice's page (`/register/<id>`) is what it says, each addressed space's role and status with its response and the items acting on it, what names it, and the answer panel (the responses, posted as `chorus notice respond`). Its count, what the stores' spaces owe a response or an action, is the rail's under Work, and the notices are a section of Home ("Notices for you") |
-| On a space's page | `/spaces/<space>` | core/ui 0.33's `space_section` (anfs-qen3r; an older ui has none): the docs store the space reads (`chorus store show --space`, 0.33: this space's, or inherited from the space above that has it), its prefix and id, its register, the guard in effect (the store's space's `guard.level`, or this machine's `CHORUS_LEVEL`) and the repos it covers, its open items and how many wait on you, the notices in force for the space (`chorus notice list --space <space> --in-force`), and links to Items, Register and Search on that store. None for a space with no docs store, here or above |
-| Waiting on you | `/items/waiting` | every project's `needs: person` items not done or dropped, the longest waiting first, each with its whole ask; on a phone one at a time (`?at=`, Previous, Next); then `anfs inbox ls`. Its count is on the ui's Work place, and the items are the first section of Home (the plugin's `attention`) |
-
-**The filter sidebar** (List and Board, the same filters; anfs-oyg9s): beside the list, core/ui's
-`Views::FilterSidebar` (the one Activity has, used through the plugin interface: `Views::Items::Sidebar`
-subclasses it, and its script is the ui's, `facets` and `filter-sidebar`, not a copy). A search over
-id and title (`/`); every filter's choices as checkboxes, each with how many items it would show given
-the other filters (a long list, units or tags, has a search of its own, in the page), the ticked left
-out or shown only by the link beside its title (`not=<key>`); on the List **Group** (none, the
-default, state, unit, area when an item has an `area/` tag: Linear's). The count and Clear are in the
-page's header with the tabs, fixed above the sidebar and the list on a desktop. On a desktop the sidebar's « or the arrow at the table's top-left corner folds it away (the
-arrow then brings it back), kept per browser for every page that has one; on a phone it is a sheet
-the Filters button opens. Filtered here, over the one `chorus list` read (`ui/lib/filters.rb`, core/ui's `Anfs::Facets`: the parse, match, counts and links Events' filters share), not by passing chorus
-its flags: the choices and counts need every item anyway, and one cached read serves every change.
-The filters are declared once (state, kind, unit, priority, needs, blocked: yes or no for an open item, chorus's derived `blocked`; assignee, tags), only declared
-params are read and a value must be one of its filter's choices (from the items; `none`: no value),
-so nothing else reaches a match or a link. **The URL is the view** (share it, bookmark it: saved
-views): `?state=ready&state=draft&unit=chorus&not=unit&q=rpc&group=unit&sort=updated&dir=desc` (repeated or comma lists;
-`not=<key>` or chorus's leading `^` negates; filters AND), and the project the page named (`?repo=`)
-rides along in the form and every link. The sidebar is a GET form reloading the page's Turbo frame
-with `data-turbo-action="advance"` (the address bar and Back follow); a box sends it as it is ticked,
-the search after a pause, and the focus comes back after; without JS its Apply button sends it.
-
-**Order** (anfs-6vcb): a header of the List is a link (the ui's `Views::SortHead`: `aria-sort` and an arrow on the sorted one) to `?sort=<column>&dir=asc|desc`, its first click A to Z (Updated's the newest first), the sorted one's the other way, from page 1; the whole filtered list is sorted (the ui's `Anfs::Sort` over `ui/lib/sorting.rb`'s columns) before it is paged, and grouped, within each group. State sorts as the board reads (active, ready, blocked, draft, done, dropped), Priority as a number (none last either way), Waiting on with you first, Updated by date; ties the latest changed first, then by id. The default is Priority, the most urgent first, and is left out of links. On a phone the headers are hidden and a Sort select (the column and the order) makes the same choice. Every item link carries the page it is on as `?back=` (the ui's `Anfs::Back`; `ChorusUi.back` takes only an Items page), so the item's breadcrumb goes back to it as it was.
-
-**Pages** (anfs-i1rk): the List shows 50 items a page with the ui's pager (`Anfs::Pager`, pagy's
-maths; `Views::Pager`, ruby_ui's Pagination: core/containers/ui's README), `?page=2`, `?per=` 1 to
-200, kept with the filters in every link and the sidebar's form (a changed filter starts at page 1).
-What is paged is the filtered list in its order, and when grouped in its grouped order: the groups are within the page, a group's
-header counts all of it, and one that began on the page before says "continued". The Board is not
-paged (its columns; Done the latest 30). chorus is read whole and paged here: `chorus list` has no
-limit or offset, and one would save nothing, the cost being the read of every item and git's log,
-which the sidebar's counts and the groups need whole.
-
-**The answer panel** (anfs-nvjor): on an item's page, beside the document (above its properties
-in the side column; above the body on a phone), the item's questions (`chorus questions <id>`), each
-a form of its own: a checkbox for bool (unticked is No), a select, checkboxes for multi, a textarea
-for text, and a note. Save is `POST /items/<id>/answers` (q, value, note; act answer or discuss), a
-job running `chorus answer <id> <Q> --repo <repo> [--note ...] [--discuss] -- <value>` (the plugin's
-action `answer`, `ui/lib/questions.rb`): one commit, then `question.answered`, which wakes the
-asker's `chorus wait`. A question saved is saved alone (the rest stay open); answered ones say by
-whom and when and can be changed; Discuss sends one back to a conversation. Read-only elsewhere.
-
-Writes are offered only to a viewer who may act (the ui's `may_act?`: the machine running it,
-unless `ANFS_UI_REMOTE_ACTIONS=1`); elsewhere the pages say "Read-only here". The bar of verbs shows
-once a row is selected, never on a touch screen.
-
-Keys (`?` lists them): J/K move, Enter opens, `/` searches, F adds a filter, S sets the state (draft, ready, done,
-dropped), P the priority (0-4), ⌘K every verb for the selection, ⌘. copies the id, ⌘⇧. the
-branch name (`<id>-<slug>`, a branch chorus derives progress from), Esc goes back. A write is one
-job (Activity) running `chorus state <id> <state> --repo <repo>` or `chorus set <id> priority <n>
---repo <repo>` (one commit, with the trailer); the page refreshes when it ends. The body is edited
-in an editor, never here.
-
-The project is a docs store, chorus's `--repo <wsm repository id>`: a setting per browser (the
-select, each store labelled by its space, `anfs-dev (anfs-dev/docs)`; a cookie; `?repo=anfs-dev/docs`
-too), by default the first store chorus found (`store list`) whose source is a wsm repository (its `source_id`, else its directory in `wsm repo list`); the
-page says which; the same setting for the Items, the units' and the documents' pages. A page that
-named its project (`?repo=`) keeps it in every link it has (the plugin's path declarations, and the
-filters, which keep it with the view), so another project's item opens that project's unit, list and
-documents; a page that named none links without it, the next page choosing the same project. Its specs
-(`items_spec.rb`, `docs_spec.rb`, `questions_spec.rb`), with the ui's bundle and recorded `chorus`/`wsm` JSON
-(`ui/spec/fixtures`): `core/containers/ui/bin/plugin-spec packages/chorus/ui` (the sidebar's JS is
-core/ui's, tested there).
+`ui/` is a core/ui plugin (package.yml's `meta: {ui: {plugin: ui}}`; pcm mounts it into the ui at
+its next `pcm up ui`). The records pages (Items, Board, Waiting on you, Questions, Search,
+Documents, the Register, a unit's, an item's and a document's pages, the space page's Records) are
+core/dsm's plugin (anfs-hgiui; core/dsm's README, "The records in the ui"), at the same URLs. Chorus
+adds the **Guard** section of a space's page (core/ui 0.33's `space_section`): the level in effect on
+the docs store the space reads (`chorus store show --space <space>`: the space's `guard.level`, the
+guard of the space above it inherits it from, or this machine's `CHORUS_LEVEL`) and the repos it
+covers; none for a space with no docs store. Its spec: `core/containers/ui/bin/plugin-spec
+packages/chorus/ui`.
 
 ## Tests
 

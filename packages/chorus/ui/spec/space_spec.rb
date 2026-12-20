@@ -1,31 +1,24 @@
 # frozen_string_literal: true
 
-# Chorus on a space's page (anfs-qen3r): the plugin's section of /spaces/<space> (core/ui's
+# Chorus on a space's page (anfs-qen3r, anfs-hgiui): the guard section of /spaces/<space> (core/ui's
 # space_section), for a space whose docs store is its own and one that inherits it; none for a space
-# with no docs store. The reads are real --json (wsm show anfs-dev and anfs-dev/orig, their space.yml
-# cut short; the store's list, store show --space and the register's notices of the other specs).
+# with no docs store. The reads are real --json (wsm show anfs-dev and anfs-dev/orig, their
+# space.yml cut short; chorus store show --space).
 # Run: core/containers/ui/bin/plugin-spec <this ui/>
 require "plugin_helper"
 
-RSpec.describe "the Items plugin on a space's page" do
+RSpec.describe "the chorus plugin on a space's page" do
   include PluginHelper
 
   let(:dir) { File.expand_path("..", __dir__) }
-  let(:repo) { "anfs-dev/docs" }
-  let(:in_force) { fixture("notices.json").select { it["in_force"] } }
   let(:none) { fixture("wsm-show-anfs-dev.json").merge("space" => "lone") }
   let(:fixtures) do
     {
-      %w[chorus store list] => fixture("store-list.json"),
-      %w[wsm repo list] => fixture("wsm-repo-list.json"),
       %w[wsm show anfs-dev] => fixture("wsm-show-anfs-dev.json"),
       %w[wsm show anfs-dev/orig] => fixture("wsm-show-anfs-dev-orig.json"),
       %w[wsm show lone] => none,
       %w[chorus store show --space anfs-dev] => fixture("store-show.json"),
-      %w[chorus store show --space anfs-dev/orig] => fixture("store-show-orig.json"),
-      ["chorus", "list", "--repo", repo] => fixture("list.json"),
-      %w[chorus notice list --space anfs-dev --in-force] => in_force,
-      %w[chorus notice list --space anfs-dev/orig --in-force] => []
+      %w[chorus store show --space anfs-dev/orig] => fixture("store-show-orig.json")
     }
   end
 
@@ -35,26 +28,21 @@ RSpec.describe "the Items plugin on a space's page" do
     end
   end
 
-  def section = last_response.body[%r{<section [^>]*data-plugin-section="chorus".*?</section>}m]
+  def section = last_response.body[%r{<section [^>]*data-plugin-section="guard".*?</section>}m]
 
-  it "shows the space's own docs store: its prefix and id, the guard, the open items, the notices in force, links" do
+  it "shows the guard on the space's own docs store: its level, where it is set, the repos it covers" do
     get "/spaces/anfs-dev"
 
     expect(last_response).to be_ok
-    expect(section).to include(">Chorus</h2>", ">anfs</strong>", "tkj76y3abc", "anfs-dev/docs, this space&#39;s",
-                               ">block</code>", "the store&#39;s space&#39;s guard (space.yml)",
-                               "on anfs-dev/runtime, core", ">Register<", ">anfs-dev/docs</code>")
-    open = fixture("list.json").count { !%w[done dropped].include?(it["state"]) }
-    expect(section).to match(%r{<a href="/items\?repo=anfs-dev/docs" class="chorus-open[^"]*">#{open}</a>})
-    expect(in_force).not_to be_empty
-    in_force.each { expect(section).to include(%(href="/register/#{it["id"]}?repo=anfs-dev/docs")) }
-    expect(section).to include('href="/register?repo=anfs-dev/docs"', 'href="/items/search?repo=anfs-dev/docs"')
+    expect(section).to include(">Guard</h2>", ">block</code>", "the space&#39;s guard (space.yml)",
+                               "anfs-dev/runtime, core")
+    expect(section).not_to include("Open items", "/items")
   end
 
-  it "says a docs store inherited from above, and no notices in force" do
+  it "says a guard inherited from above" do
     get "/spaces/anfs-dev/orig"
 
-    expect(section).to include("inherited from", 'href="/spaces/anfs-dev"', "no notices in force")
+    expect(section).to include(">block</code>", "the guard of anfs-dev (space.yml)")
   end
 
   it "adds nothing for a space with no docs store" do

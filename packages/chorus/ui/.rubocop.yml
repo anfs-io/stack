@@ -1,4 +1,4 @@
-# The Items plugin is linted with the ui's bundle and rules (core/containers/ui/.rubocop.yml):
+# The chorus plugin is linted with the ui's bundle and rules (core/containers/ui/.rubocop.yml):
 # core/containers/ui/bin/plugin-spec runs its specs, then RuboCop with this file.
 AllCops:
   TargetRubyVersion: 3.4

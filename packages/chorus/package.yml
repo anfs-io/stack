@@ -1,4 +1,4 @@
-version: 0.34.0
+version: 0.35.0
 author: rjayroach
 description: "chorus, the workflow over dsm's docs stores: guard, brief, skips, hooks, reports"
 categories: [ai]
@@ -10,9 +10,10 @@ depends:
 # opencode/chorus.ts, pi/chorus.ts), the guard (project/guard.sh) and the report (report/:
 # report.sh, the kinds' specs, the timer's templates)
 links: [.local/lib/chorus/]
-# The ui's Items and Documents pages (anfs-skck, anfs-v19zc): ui/ is the plugin pcm mounts into core/ui (container.yml
-# plugins: ui.plugin); its reads and writes go through anfs rpc, which runs only these verbs of
-# chorus (a write under the ui's write grant only). The records verbs among them exec dsm
+# The ui's Guard on a space's page (anfs-hgiui; the records pages are core/dsm's plugin): ui/ is the
+# plugin pcm mounts into core/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc,
+# which runs only these verbs of chorus. The records verbs among them exec dsm (kept for a while,
+# as the verbs are)
 meta:
   ui: {plugin: ui}
   rpc:
