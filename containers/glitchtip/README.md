@@ -40,7 +40,7 @@ creates; no sign-up form needed.
 The `bind` hook sets GlitchTip up for a consumer and prints its DSN, through
 the Django ORM in the web container. pcm runs it once `web` is healthy.
 
-A pcm definition declares it:
+A pcm resource declares it:
 
 ```yaml
 x-pcm:

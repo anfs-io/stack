@@ -46,7 +46,7 @@ resolver on another address (systemd-resolved's 127.0.0.53, libvirt's on a pmm n
 5. `~/.config/pcm/containers/dnsmasq/local.env` (0600): `DNSMASQ_DNS_PORT`; a line of the
    person's is kept;
 6. `pcm up dnsmasq` when it is not running; when it runs and `cim.conf`, `local.env` or the
-   definition changed, `pcm down dnsmasq` then `pcm up` (dnsmasq reads its config at start alone);
+   resource changed, `pcm down dnsmasq` then `pcm up` (dnsmasq reads its config at start alone);
 7. every name answered at `listen:port` with its address (`dnsq.py query`: the host's python3,
    no package).
 

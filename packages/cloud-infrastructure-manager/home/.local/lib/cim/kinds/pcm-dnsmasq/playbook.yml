@@ -28,7 +28,7 @@
 #   5. ~/.config/pcm/containers/dnsmasq/local.env (0600): DNSMASQ_DNS_PORT; a line of the person's
 #      is kept
 #   6. pcm up dnsmasq when it is not running; when it runs and cim.conf, local.env or the
-#      definition changed, pcm down then pcm up (dnsmasq reads its config at start alone)
+#      resource changed, pcm down then pcm up (dnsmasq reads its config at start alone)
 #   7. it answers: every name in cim.conf at listen:port, as declared (dnsq.py: the host's python3)
 # verify: the same looked at, every name answered with its address, and lookup resolves through it.
 
@@ -125,7 +125,7 @@
           and add stack's source for that account (anfs src add stack), then plan again
         quiet: true
 
-    - name: The dnsmasq definition
+    - name: The dnsmasq resource
       ansible.builtin.command:
         argv: ["{{ dns_pcm }}", path, dnsmasq]
       environment: {PATH: "{{ dns_path }}"}
@@ -154,12 +154,12 @@
         dns_def_version: >-
           {{ (((dns_def_manifest.content | default('') | b64decode | from_yaml) or {}).version | default('0', true)) | string }}
 
-    - name: The definition against the one last brought up (anfs-fmeta)
+    - name: The resource against the one last brought up (anfs-fmeta)
       ansible.builtin.include_role:
-        name: pcm_definition
+        name: pcm_resource
       vars:
-        pcm_definition_name: dnsmasq
-        pcm_definition_dir: "{{ dns_def.stdout | trim }}"
+        pcm_resource_name: dnsmasq
+        pcm_resource_dir: "{{ dns_def.stdout | trim }}"
 
     # 1. the address, and who holds the port on it
     - name: The host's IPv4 addresses
@@ -290,7 +290,7 @@
         dns_why: >-
           {{ (['cim.conf changed'] if dns_conf_set is changed else [])
              + (['its settings changed'] if dns_env_set is changed else [])
-             + ([pcm_definition.what] if pcm_definition.changed else []) }}
+             + ([pcm_resource.what] if pcm_resource.changed else []) }}
 
     - name: pcm down dnsmasq (it reads its config at start alone)
       ansible.builtin.command:
@@ -306,10 +306,10 @@
 
     - name: What was brought up, recorded
       ansible.builtin.include_role:
-        name: pcm_definition
+        name: pcm_resource
         tasks_from: record
       vars:
-        pcm_definition_name: dnsmasq
+        pcm_resource_name: dnsmasq
       when: dns.mode == 'apply'
 
     # 7. it answers

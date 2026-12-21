@@ -3,7 +3,7 @@
 # pcm service: the proxy (x-pcm.provides: proxy). Services that declare
 # x-pcm.ingress depend on it implicitly, so `pcm up <service>` starts it first.
 # It routes each service's hosts to its container over the shared network,
-# from the labels this definition's `labels` hook gives the container.
+# from the labels this resource's `labels` hook gives the container.
 # Every variable, with its default, lives in .env.schema.
 
 x-pcm:

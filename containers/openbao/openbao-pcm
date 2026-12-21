@@ -1,5 +1,5 @@
 #!/bin/sh
-# openbao-pcm — what the openbao definition's containers run (busybox sh, OpenBao's image):
+# openbao-pcm — what the openbao resource's containers run (busybox sh, OpenBao's image):
 #
 #   openbao-pcm server          the server: the state made on the first start, the listener's
 #                               certificate, then `bao server` with the audit log rotated daily

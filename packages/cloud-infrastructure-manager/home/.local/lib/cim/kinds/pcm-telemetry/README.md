@@ -98,7 +98,7 @@ LAN with node_exporter (a router's members, `lan_agents`) in the last 5 minutes 
 journald logs from each of them in the last 15 (VictoriaLogs, by `_HOSTNAME`).
 
 **Dashboards**: telemetry 0.5.0 ships the site's in Grafana's Site folder (Site overview, Proxmox
-VE, TrueNAS, Node Exporter Full) and its own in Telemetry; `dashboards/check` in the definition
+VE, TrueNAS, Node Exporter Full) and its own in Telemetry; `dashboards/check` in the resource
 asks Grafana's API whether their panels return data (the container's README, Dashboards).
 `cim service show telemetry --json` publishes the endpoints. Destroy is refused (it holds data).
 

@@ -3,7 +3,7 @@
 Self-hosted identity provider — SSO via OAuth2 / OIDC / SAML, plus user and
 application management. In a dev environment it stands in for whatever IdP your
 app will authenticate against in production, so you can build and test real
-OIDC/SAML flows locally. On a site it is the tenant IdP (anfs-g0fl): the same definition, with
+OIDC/SAML flows locally. On a site it is the tenant IdP (anfs-g0fl): the same resource, with
 the host's secrets, a Base URL and the site's sign-in policy (MFA required).
 
 The stack is the authentik `server` + `worker`, using the shared pcm postgres
@@ -45,7 +45,7 @@ wizard. The password is the host's (below, "Secrets"); on a dev host it is gener
 `pcm exec -s server authentik -- printenv AUTHENTIK_BOOTSTRAP_PASSWORD` prints it. Both are
 read only on that first start: afterwards change the password in authentik.
 
-The database lives in the shared postgres, not under this definition's data dir, so
+The database lives in the shared postgres, not under this resource's data dir, so
 an `authentik` database that already existed keeps its admin (bootstrap is skipped).
 If that admin has no password (the wizard was never finished), set one with
 `pcm exec -s worker authentik -- ak changepassword akadmin`.
@@ -54,7 +54,7 @@ If that admin has no password (the wizard was never finished), set one with
 
 ### From a dependent: the bind hook
 
-A definition that depends on authentik gets an OAuth2/OpenID client registered on
+A resource that depends on authentik gets an OAuth2/OpenID client registered on
 `pcm up`, and it is removed again on `pcm remove`:
 
 ```yaml
@@ -113,7 +113,7 @@ host, the one in `ISSUER`. For a browser on another machine, give the server's a
 `AUTHENTIK_LISTEN` set to an address that machine reaches: the ports bind 127.0.0.1 by default); discovery
 at that host then says `"issuer": "http://172.31.16.185:9000/application/o/<slug>/"`.
 
-An app that isn't a pcm definition calls the same hooks through pcm:
+An app that isn't a pcm resource calls the same hooks through pcm:
 
 ```sh
 pcm bind --as partitia/shop authentik slug=shop \
@@ -208,7 +208,7 @@ System > Settings or the API, not here. Scheme and host only, no path.
 ### Secrets
 
 `AUTHENTIK_SECRET_KEY` and `AUTHENTIK_BOOTSTRAP_PASSWORD` are `@sensitive` in the schema, and the
-definition names no vault (anfs-g0fl: CNFS and LGAT run it with no OpenBao). Where they come from
+resource names no vault (anfs-g0fl: CNFS and LGAT run it with no OpenBao). Where they come from
 is the host's:
 
 - **A site:** cim sets them (`local.env`, or the environment pcm runs in, from fnox with OpenBao
@@ -262,8 +262,8 @@ database on start, so there is no `upgrade` hook. It does not support skipping a
 than one line (more than three months between `year.month` versions), so `pcm upgrade -n` says
 so before anything stops.
 
-**An install on 2026.5.x (0.7.x of this definition)** must step through the lines, each at its
-latest patch, before it runs this definition's 2026.11.1. Before the first `pcm up` with 0.8.0,
+**An install on 2026.5.x (0.7.x of this resource)** must step through the lines, each at its
+latest patch, before it runs this resource's 2026.11.1. Before the first `pcm up` with 0.8.0,
 pin its tag and step:
 
 ```sh
@@ -279,7 +279,7 @@ Read each line's release notes first (`https://docs.goauthentik.io/releases/<lin
 
 The **embedded outpost** (proxy and LDAP providers, e.g. traefik forward-auth) runs inside the
 `server` container on ports 9000/9443: it needs no container socket and no root, and works as
-this definition is. What is off here is authentik deploying **managed outposts** as separate
+this resource is. What is off here is authentik deploying **managed outposts** as separate
 containers, which needs the container socket in the worker (and root). To enable that, add
 `${PCM_PODMAN_SOCKET}` to `x-pcm.allow_mounts`, mount it at `/var/run/docker.sock` on the worker,
 set `user: root` there, and declare `PCM_PODMAN_SOCKET` (`@required`) in the schema, as `dockge`

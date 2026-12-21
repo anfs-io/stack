@@ -4,7 +4,7 @@
 #
 # The socket is mode 0600 in grafana-run/, which grafana-start makes 0700 before Grafana starts:
 # root and a container of this account that mounts the dir can open it, nobody else. Only this
-# file mounts it; a foreign definition would need it in its x-pcm.allow_mounts.
+# file mounts it; a foreign resource would need it in its x-pcm.allow_mounts.
 services:
   grafana:
     environment:

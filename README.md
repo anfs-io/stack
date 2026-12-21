@@ -7,7 +7,7 @@ It is in anfs's default `system.yml` (alias `stack`), above the toolkit itself (
 packages/<name>/     ppm
 containers/<name>/   pcm
 skills/<name>/       psm
-stacks/<name>/       anfs (stack.yml: definitions installed together)
+stacks/<name>/       anfs (stack.yml: resources installed together)
 ```
 
 **The `chorus` stack** (`stacks/chorus`) is how you scale up from the base install: when you want

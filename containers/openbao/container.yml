@@ -1,4 +1,4 @@
-version: 0.1.0
+version: 0.1.1
 description: The machine-secrets store (KV, transit, AppRole, audit); Raft, static seal, self-init, TLS, daily snapshots
 upstream: ghcr.io/openbao/openbao
 license: MPL-2.0

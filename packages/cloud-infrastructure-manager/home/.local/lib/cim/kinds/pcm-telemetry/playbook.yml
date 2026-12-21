@@ -26,8 +26,8 @@
 #      entry put on the LAN with it (a router's members: site.json's lan_agents, from their
 #      lan_hosts); VictoriaMetrics reads it within 30 s
 #   4. pcm up telemetry, when local.env changed, a compose service is not running, or the
-#      definition is not the one last brought up (its version, compose.yml, the files it mounts:
-#      roles/pcm_definition, shared by every pcm-* kind; kept in the entry's run directory)
+#      resource is not the one last brought up (its version, compose.yml, the files it mounts:
+#      roles/pcm_resource, shared by every pcm-* kind; kept in the entry's run directory)
 #   5. Grafana's admin logs in with cim's password; else it is reset to it (grafana cli)
 # With grafana.socket true (README.md, "Grafana on its socket"), 2 also writes GRAFANA_SOCKET=true,
 # GRAFANA_ROOT_URL and GRAFANA_AUTH_PROXY=true; 5 is not done (password login is off): instead
@@ -196,7 +196,7 @@
           and add stack's source for that account (anfs src add stack), then plan again
         quiet: true
 
-    - name: The telemetry definition
+    - name: The telemetry resource
       ansible.builtin.command:
         argv: ["{{ tel_pcm }}", path, telemetry]
       environment: {PATH: "{{ tel_path }}"}
@@ -221,12 +221,12 @@
           if tel_def.rc != 0 else 'is ' ~ (tel_def_manifest.content | b64decode | from_yaml).version ~ ', and cim needs 0.4.0 or later (anfs src update stack)' }}
         quiet: true
 
-    - name: The definition against the one last brought up (anfs-fmeta)
+    - name: The resource against the one last brought up (anfs-fmeta)
       ansible.builtin.include_role:
-        name: pcm_definition
+        name: pcm_resource
       vars:
-        pcm_definition_name: telemetry
-        pcm_definition_dir: "{{ tel_def.stdout | trim }}"
+        pcm_resource_name: telemetry
+        pcm_resource_dir: "{{ tel_def.stdout | trim }}"
 
     - name: Lingering for {{ ansible_facts.user_id }}
       ansible.builtin.stat:
@@ -376,14 +376,14 @@
       ansible.builtin.command:
         argv: ["{{ tel_pcm }}", up, telemetry]
       environment: {PATH: "{{ tel_path }}"}
-      when: tel.mode == 'apply' and (tel_settings_changed or tel_down | length > 0 or pcm_definition.changed)
+      when: tel.mode == 'apply' and (tel_settings_changed or tel_down | length > 0 or pcm_resource.changed)
 
     - name: What was brought up, recorded
       ansible.builtin.include_role:
-        name: pcm_definition
+        name: pcm_resource
         tasks_from: record
       vars:
-        pcm_definition_name: telemetry
+        pcm_resource_name: telemetry
       when: tel.mode == 'apply'
 
     - name: VictoriaMetrics answers
@@ -455,7 +455,7 @@
           {%- endif -%}
           {%- set why = ([tel_down | join(', ') ~ ' not running'] if tel_down else [])
                         + (['its settings changed'] if tel_settings_changed else [])
-                        + ([pcm_definition.what] if pcm_definition.changed else []) -%}
+                        + ([pcm_resource.what] if pcm_resource.changed else []) -%}
           {%- if why -%}
           {%- set _ = l.append(['~', 'pcm up telemetry on ' ~ inventory_hostname ~ ': ' ~ why | join('; ')]) -%}
           {%- endif -%}

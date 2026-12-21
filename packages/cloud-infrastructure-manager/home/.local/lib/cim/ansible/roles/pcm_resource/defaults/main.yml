@@ -1,0 +1,13 @@
+# pcm_resource: what a pcm service kind (pcm-telemetry, pcm-openbao, any pcm-*) last brought up
+# of its container resource, against the resource now, so a new resource (a version, a
+# compose.yml, a file it mounts) is a `pcm up` in the plan (anfs-fmeta). Its interface:
+#   pcm_resource_name     the resource (telemetry)
+#   pcm_resource_dir      where it is on the host (`pcm path <name>`)
+#   pcm_resource_record   where cim keeps what was last brought up, on the site host (the
+#                           entry's run directory: <entry_dir>/pcm-definition.json)
+# It sets pcm_resource (version, hash, was_version, was_hash, changed, what) on the host; the
+# kind's playbook runs `pcm up` when changed, then includes tasks_from: record (after a passing
+# apply) to keep it.
+pcm_resource_name: ""
+pcm_resource_dir: ""
+pcm_resource_record: "{{ entry_dir | default('') }}/pcm-definition.json"

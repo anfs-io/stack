@@ -1,6 +1,6 @@
 # Two file providers.
 #
-# site: the dashboards this definition ships (dashboards/, mounted file by file under
+# site: the dashboards this resource ships (dashboards/, mounted file by file under
 # /var/lib/grafana/anfs-dashboards/<folder>/), each folder a Grafana folder: Site (the RWS site's:
 # Site overview, Proxmox VE, TrueNAS, Node Exporter Full) and Telemetry (VictoriaMetrics' and
 # VictoriaLogs' own). Pinned (README.md, Dashboards): read-only in the UI, put back on every start.

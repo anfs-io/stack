@@ -224,7 +224,7 @@ Grafana still reaches its datasources by name on the compose network: only its l
 
 With `GRAFANA_SOCKET=true` (checked on Linux, rootless podman, for anfs-cbis5 and again for
 anfs-v7yph), the mount is the gate: root and a container of telemetry's account that mounts
-`grafana-run` can open the socket; only telemetry mounts it, and a foreign definition would need
+`grafana-run` can open the socket; only telemetry mounts it, and a foreign resource would need
 it in its `x-pcm.allow_mounts`.
 
 | Request (socket on) | Result |
@@ -272,7 +272,7 @@ VL_RETENTION=30d
 pcm bind telemetry --as myapp host=localhost    # an app on this host
 ```
 
-A pcm definition depends on it (`x-pcm.depends_on: {telemetry: {}}`) and gets
+A pcm resource depends on it (`x-pcm.depends_on: {telemetry: {}}`) and gets
 `PCM_TELEMETRY_<KEY>`:
 
 | Key | Value (default: the containers' names; `host=`: that host and the published ports) |
@@ -319,7 +319,7 @@ Defaults live in [`.env.schema`](./.env.schema); this machine's values go in
 
 Two Grafana file providers (`grafana-dashboards.yaml`):
 
-- **site**: the dashboards this definition ships, in `dashboards/`, mounted file by file (one
+- **site**: the dashboards this resource ships, in `dashboards/`, mounted file by file (one
   `compose.yml` line each), read-only in the UI and put back on every start. Folder **Site**:
 
   | Dashboard | uid | Source, version | For |

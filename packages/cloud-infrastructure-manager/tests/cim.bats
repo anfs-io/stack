@@ -5164,7 +5164,7 @@ YML
   # plan: what it would do, nothing done, no secret made
   run "${PLAY[@]}" --check --diff </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "~ local.env: TELEMETRY_LISTEN=127.0.0.1|~ local.env: GRAFANA_ANONYMOUS=false|~ local.env: TEMPO_RETENTION=168h|~ local.env: VM_RETENTION=90d|~ local.env: VL_RETENTION=30d|~ local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)|~ scrape.d/cim-sg.yml: node_exporter on node2, pve1|~ pcm up telemetry on node2: tempo, victoriametrics, victorialogs, otel-collector, grafana not running; its settings changed; its definition changed (none recorded -> 0.4.1)|~ grafana: the admin password set to cim's" ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "~ local.env: TELEMETRY_LISTEN=127.0.0.1|~ local.env: GRAFANA_ANONYMOUS=false|~ local.env: TEMPO_RETENTION=168h|~ local.env: VM_RETENTION=90d|~ local.env: VL_RETENTION=30d|~ local.env: GRAFANA_ADMIN_PASSWORD (cim's, made once; never shown)|~ scrape.d/cim-sg.yml: node_exporter on node2, pve1|~ pcm up telemetry on node2: tempo, victoriametrics, victorialogs, otel-collector, grafana not running; its settings changed; its resource changed (none recorded -> 0.4.1)|~ grafana: the admin password set to cim's" ]
   cmp "$BATS_TEST_TMPDIR/person.env" "$env"
   [ ! -e "$scrape" ] && [ ! -e "$BATS_TEST_TMPDIR/secrets/grafana-admin-password" ]
   ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
@@ -5188,12 +5188,12 @@ YML
   [ "$status" -eq 0 ]
   ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
   [ "$(yq -p=json -r '.version' "$ENTRY/pcm-definition.json")" = 0.4.1 ]
-  # a new definition (anfs-fmeta: telemetry 0.5.0, a new mount): a pcm up in the plan, made by apply, recorded
+  # a new resource (anfs-fmeta: telemetry 0.5.0, a new mount): a pcm up in the plan, made by apply, recorded
   printf 'version: 0.5.0\n' > "$FAKE/def/container.yml"
   printf 'services: {grafana: {volumes: [./grafana/dashboards:/d:ro]}}\n' > "$FAKE/def/compose.yml"
   run "${PLAY[@]}" --check </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json")" = "~ pcm up telemetry on node2: its definition changed (0.4.1 -> 0.5.0)" ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json")" = "~ pcm up telemetry on node2: its resource changed (0.4.1 -> 0.5.0)" ]
   ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
   run "${PLAY[@]}" </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -5204,7 +5204,7 @@ YML
   # a file it mounts, the version the same
   mkdir -p "$FAKE/def/grafana" && echo x > "$FAKE/def/grafana/provider.yml"
   run "${PLAY[@]}" --check </dev/null
-  [ "$(yq -p=json -r '.lines[] | .[1]' "$ENTRY/plan.json")" = "pcm up telemetry on node2: its definition changed (0.5.0: its files)" ]
+  [ "$(yq -p=json -r '.lines[] | .[1]' "$ENTRY/plan.json")" = "pcm up telemetry on node2: its resource changed (0.5.0: its files)" ]
   run "${PLAY[@]}" </dev/null
   : > "$FAKE/pcm-calls"
   # verify: no data yet from anyone; then pve1's push and both hosts' node_exporter and logs
@@ -5511,7 +5511,7 @@ YML
   # plan: what it would do, nothing done
   run "${PLAY[@]}" --check --diff </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $(id -un): OpenBao starts at boot|~ local.env: OPENBAO_LISTEN=127.0.0.1|~ local.env: OPENBAO_PORT=$port|~ local.env: OPENBAO_TLS_SANS=127.0.0.1,node2|~ local.env: OPENBAO_SNAPSHOT_DIR=$SNAPS|~ pcm up openbao on node2: server, snapshots not running; its settings changed; its definition changed (none recorded -> unversioned)" ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $(id -un): OpenBao starts at boot|~ local.env: OPENBAO_LISTEN=127.0.0.1|~ local.env: OPENBAO_PORT=$port|~ local.env: OPENBAO_TLS_SANS=127.0.0.1,node2|~ local.env: OPENBAO_SNAPSHOT_DIR=$SNAPS|~ pcm up openbao on node2: server, snapshots not running; its settings changed; its resource changed (none recorded -> unversioned)" ]
   [ "$(cat "$env")" = MY_OWN=kept ] && [ ! -f "$FAKE/restart-enabled" ]
   ! grep -qx 'up openbao' "$FAKE/pcm-calls"
   # apply: the settings (the person's line kept), podman-restart enabled, pcm up, health over TLS
@@ -5777,7 +5777,7 @@ YML
   # plan: what it would do, nothing done
   run "${PLAY[@]}" --check --diff </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $me: dnsmasq starts at boot|~ $FAKE/sysctl.d/60-cim-unprivileged-ports.conf: net.ipv4.ip_unprivileged_port_start = $PORT (now 65535): rootless podman binds :$PORT|~ dnsmasq.d/cim.conf: 6 names in lab.internal, forwarding to 10.40.0.1, on 127.0.0.1:$PORT|~ local.env: DNSMASQ_DNS_PORT=$PORT|~ pcm up dnsmasq on node2: not running: cim.conf changed; its settings changed; its definition changed (none recorded -> 0.3.0)" ]
+  [ "$(yq -p=json -r '.lines[] | .[0] + " " + .[1]' "$ENTRY/plan.json" | paste -sd'|' -)" = "+ podman-restart.service enabled for $me: dnsmasq starts at boot|~ $FAKE/sysctl.d/60-cim-unprivileged-ports.conf: net.ipv4.ip_unprivileged_port_start = $PORT (now 65535): rootless podman binds :$PORT|~ dnsmasq.d/cim.conf: 6 names in lab.internal, forwarding to 10.40.0.1, on 127.0.0.1:$PORT|~ local.env: DNSMASQ_DNS_PORT=$PORT|~ pcm up dnsmasq on node2: not running: cim.conf changed; its settings changed; its resource changed (none recorded -> 0.3.0)" ]
   [ ! -e "$CONF" ] && [ "$(cat "$env")" = MY_OWN=kept ] && [ "$(cat "$FAKE/port_start")" = 65535 ]
   ! grep -qx 'up dnsmasq' "$FAKE/pcm-calls"
   # apply: the sysctl, the config, the settings (the person's line kept), pcm up, every name answered

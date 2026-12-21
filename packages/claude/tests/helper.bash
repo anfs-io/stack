@@ -100,7 +100,7 @@ mksource() {
   printf '%s\n' "$dir"
 }
 
-# Write a space definition, <source>/spaces/<path>/space.yml, from stdin. It gets a fresh id: line
+# Write a space resource, <source>/spaces/<path>/space.yml, from stdin. It gets a fresh id: line
 # first, as wsm new writes one, unless the body has one or NOID=1.
 # Usage: space_def <source> [path]  < body
 space_def() {

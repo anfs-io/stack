@@ -1,6 +1,6 @@
 # stack
 
-The anfs-io definitions (one item each of the catalog, by kind: packages (ppm), containers (pcm), images (pmm, builds them), machine sizes (pmm), skills (psm), stacks (anfs)), in one anfs source. The toolkit and
+The anfs-io resources (one item each of the catalog, by kind: packages (ppm), containers (pcm), images (pmm, builds them), machine sizes (pmm), skills (psm), stacks (anfs)), in one anfs source. The toolkit and
 its conventions are in the `core` source (anfs-io/system): read its AGENTS.md for how packages,
 layering, hooks and declared software work.
 

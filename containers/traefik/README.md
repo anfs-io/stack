@@ -18,7 +18,7 @@ x-pcm:
 ```
 
 `pcm up <service>` starts Traefik first (an implicit dependency) and joins the
-service to the shared network. pcm runs this definition's hooks:
+service to the shared network. pcm runs this resource's hooks:
 
 - `labels`: prints the Traefik labels (router rule, entry point, port, health
   check) that pcm sets on the service's container. Traefik's docker provider

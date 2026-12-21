@@ -18,7 +18,7 @@ return data. For a host with no browser (a site host). The standard library only
   --strict  exit 1 when a panel returns no data, not only when one fails
   --quiet   print only the dashboards' totals and what is wrong
 
-Every dashboard the definition ships (dashboards/sources.json's and ours: their uids are read
+Every dashboard the resource ships (dashboards/sources.json's and ours: their uids are read
 from the files here) must be in Grafana, provisioned. For each panel it sends every query to
 /api/ds/query as Grafana would, with the dashboard's variables resolved: a query variable of
 VictoriaMetrics to all its values (label_values, through the datasource), any other to its
