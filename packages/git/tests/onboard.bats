@@ -18,18 +18,25 @@ setup() {
   local stack tools="$BATS_TEST_TMPDIR/tools" t repo=""
   stack="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   for t in "${ANFS_REPO:-}" "$stack/../core" "$stack/../anfs"; do
-    [[ -n "$t" && -x "$t/packages/anfs/home/.local/bin/anfs" ]] && { repo="$(cd "$t" && pwd)"; break; }
+    [[ -n "$t" && -x "$t/distro/bin/anfs" ]] && { repo="$(cd "$t" && pwd)"; break; }
   done
   [[ -n "$repo" ]] || skip "the anfs repo is not beside this one (set ANFS_REPO)"
-  ANFS="$repo/packages/anfs/home/.local/bin/anfs"
+  ANFS="$repo/distro/bin/anfs"
 
   export HOME="$BATS_TEST_TMPDIR/home"
   STUBS="$HOME/stubs" ST="$HOME/stub-state"
   SOURCES="$HOME/.local/share/anfs/sources"
   INSTALLED="$HOME/.local/state/ppm/installed"
   mkdir -p "$HOME/.local/lib" "$HOME/.local/bin" "$HOME/.config/anfs" "$STUBS" "$ST" "$tools" "$SOURCES" "$INSTALLED/stack"
-  ln -s "$repo/packages/anfs/home/.local/lib/anfs" "$HOME/.local/lib/anfs"
-  ln -s "$repo/packages/ppm/home/.local/lib/ppm" "$HOME/.local/lib/ppm"
+  # the installed anfs: a distro tree of the test's own, its lib core's and its bin anfs the real
+  # one, bin/ppm the stub below (anfs runs its own ppm: core's lib/anfs/paths.sh, anfs_tool_bin)
+  local d="$BATS_TEST_TMPDIR/distro"
+  mkdir -p "$d/bin" "$d/lib"
+  ln -s "$repo/distro/lib/anfs" "$d/lib/anfs"
+  ln -s "$repo/distro/lib/ppm" "$d/lib/ppm"
+  ln -s "$repo/distro/bin/anfs" "$d/bin/anfs"
+  ln -s "$HOME/.local/bin/ppm" "$d/bin/ppm"
+  export ANFS_LIB="$d/lib/anfs"
   ln -s "$stack" "$SOURCES/stack"
 
   # Only bash (the floor) and yq from wherever they are; the rest from the system dirs, which hold
@@ -60,7 +67,7 @@ setup() {
   # relies on; file add moves the file into the package and links it back, as the real one does.
   cat > "$HOME/.local/bin/ppm" <<SH
 #!/bin/bash
-if [ "\$1" = __onboard ] || [ "\$1" = list ]; then exec "$repo/packages/ppm/home/.local/bin/ppm" "\$@"; fi
+if [ "\$1" = __onboard ] || [ "\$1" = list ]; then exec "$repo/distro/bin/ppm" "\$@"; fi
 echo "\$*" >> "$PPMLOG"
 case "\$1 \$2" in
   "file add")

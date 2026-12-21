@@ -112,19 +112,21 @@ case $- in
     ;;
 esac
 
-# The snippets: anfs's line, which core's install.sh prints and this package carries
+# The snippets: anfs's line, which core's anfs setup prints and this package carries
 # (anfs writes into no rc). It runs core's shell loader (lib/anfs/shell.sh, anfs_shell_load: the
 # one place the band order is written, the order stack/zsh's .zshrc loads in too): the 00-env band
 # (sh/ then bash/: mise's activation, the tools' exports) in every shell, it is the environment
 # too; the bands after it in an interactive shell only. When anfs cannot run (not on PATH yet, or
 # failing), the loader is sourced from the library itself, where every tool finds it (ANFS_LIB,
-# else ~/.local/lib/anfs), so the shell keeps its snippets. Nothing in the 00-env band prints on
+# else the installed anfs's, <prefix>/lib/anfs beside its bin/anfs), so the shell keeps its snippets. Nothing in the 00-env band prints on
 # stdout (scp and rsync read it).
 if command -v anfs >/dev/null 2>&1 && _anfs_init=$(anfs shell init bash) && [ -n "$_anfs_init" ]; then
   eval "$_anfs_init"
-elif [ -r "${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh" ]; then
-  . "${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" bash
+elif _anfs_init=${ANFS_LIB:-} && { [ -n "$_anfs_init" ] || { _anfs_init=$(command -v anfs) &&
+     _anfs_init=$(readlink -f "$_anfs_init" 2>/dev/null) && _anfs_init=${_anfs_init%/*/*}/lib/anfs; }; } &&
+     [ -r "$_anfs_init/shell.sh" ]; then
+  . "$_anfs_init/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" bash
 else
-  case $- in *i*) echo "~/.bashrc: no shell loader (core's lib/anfs/shell.sh): no snippets loaded; anfs src update" >&2 ;; esac
+  case $- in *i*) echo "~/.bashrc: no shell loader (anfs's lib/anfs/shell.sh): no snippets loaded; install anfs (brew install anfs-io/tap/anfs)" >&2 ;; esac
 fi
 unset _anfs_init

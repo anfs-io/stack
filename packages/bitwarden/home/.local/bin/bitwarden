@@ -9,18 +9,27 @@
 # timeout (BITWARDEN_SESSION_TTL), logout or a restart; the API key, for logging in again without
 # 2FA, is kept there too, never in a file.
 set -euo pipefail
+# lib/anfs: ANFS_LIB when set, else the installed anfs's: <prefix>/lib/anfs beside the anfs on PATH,
+# <prefix>/bin/anfs, its links followed until one has it (core AGENTS.md, "Where the library is")
+_anfs_lib=${ANFS_LIB:-}
+if [ -z "$_anfs_lib" ] && _anfs_lib=$(command -v anfs); then
+  while [ ! -d "${_anfs_lib%/*/*}/lib/anfs" ] && [ -L "$_anfs_lib" ]; do
+    _anfs_l=$(readlink "$_anfs_lib"); case $_anfs_l in /*) _anfs_lib=$_anfs_l ;; *) _anfs_lib=${_anfs_lib%/*}/$_anfs_l ;; esac
+  done
+  _anfs_lib=${_anfs_lib%/*/*}/lib/anfs
+fi
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
-[ -z "${ANFS_WORK:-}" ] || [ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh" ] || . "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh"
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$_anfs_lib/work.sh" ] || . "$_anfs_lib/work.sh"
 
-if [[ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/table.sh" ]]; then
-  echo "bitwarden: ${ANFS_LIB:-~/.local/lib/anfs} is missing or out of date; install core/anfs again" >&2
+if [[ ! -f "$_anfs_lib/table.sh" ]]; then
+  echo "bitwarden: ${_anfs_lib:-the anfs library} is missing or out of date: install or upgrade anfs, or set ANFS_LIB" >&2
   exit 69
 fi
 # The bash floor, first: re-execs under bash 5 when this is macOS's 3.2 (lib/anfs/bash.sh)
 # shellcheck source=/dev/null
-source "${ANFS_LIB:-$HOME/.local/lib/anfs}/bash.sh"
+source "$_anfs_lib/bash.sh"
 # shellcheck source=/dev/null
-source "${ANFS_LIB:-$HOME/.local/lib/anfs}/paths.sh"
+source "$_anfs_lib/paths.sh"
 for _lib in log.sh cli.sh table.sh config.sh; do
   # shellcheck source=/dev/null
   source "$ANFS_LIB_DIR/$_lib"

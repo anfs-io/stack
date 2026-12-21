@@ -15,6 +15,6 @@ services:
       - ../../../..:/src/stack:ro
       - ${HOME}/.local/share/anfs/sources/core:/src/core:ro
     environment:
-      ANFS_TEST_LIB: /src/core/packages/anfs/home/.local/lib/anfs
+      ANFS_TEST_LIB: /src/core/distro/lib/anfs
     working_dir: /src/stack
     command: ["packages/cloud-infrastructure-manager/tests/linux/run"]

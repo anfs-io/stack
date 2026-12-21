@@ -1,7 +1,7 @@
 # Shared setup for stack/claude's tests: the adapter (hook) and the settings writer (settings).
 #
 # Both source core's libraries and the hook runs core's wsm, so the tests need a core checkout:
-# ANFS_TEST_LIB's (stack's convention: a core checkout's lib/anfs), else the core checkout beside
+# ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the core checkout beside
 # this stack one (a job's worktrees, or anfs-dev's clones), else the installed libraries' source.
 # Every test runs the package's scripts linked into a HOME in the per-test temp directory, as ppm
 # links them, with every XDG_* directory, the anfs and wsm homes, ANFSD_STATE_HOME and
@@ -36,14 +36,14 @@ claude_guard() {
 }
 
 claude_setup() {
-  local lib="${ANFS_TEST_LIB:-}" beside="$BATS_TEST_DIRNAME/../../../../core/packages/anfs/home/.local/lib/anfs"
+  local lib="${ANFS_TEST_LIB:-}" beside="$BATS_TEST_DIRNAME/../../../../core/distro/lib/anfs"
   if [[ -z "$lib" ]]; then
-    if [[ -f "$beside/lease.sh" ]]; then lib="$beside"; else lib="$HOME/.local/lib/anfs"; fi
+    if [[ -f "$beside/lease.sh" ]]; then lib="$beside"; else lib="${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}"; fi
   fi
   [[ -f "$lib/lease.sh" ]] || skip "anfs's libraries are not at $lib"
   lib=$(cd -P "$lib" && pwd -P)
-  # <core>/packages/anfs/home/.local/lib/anfs
-  CORE=$(cd -P "$lib/../../../../../.." && pwd -P)
+  # <core>/distro/lib/anfs
+  CORE=$(cd -P "$lib/../../.." && pwd -P)
   WSM="$CORE/packages/wsm/home/.local/bin/wsm"
   [[ -x "$WSM" ]] || skip "no core checkout around $lib (its wsm)"
   PKG=$(cd -P "$BATS_TEST_DIRNAME/.." && pwd -P)
@@ -76,6 +76,7 @@ claude_setup() {
   # What ppm links: core's libraries and wsm, this package's lib/wsm.d/claude (one link each)
   mkdir -p "$HOME/.local/lib/wsm.d" "$HOME/.local/bin"
   ln -s "$lib" "$HOME/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$HOME/.local/lib/anfs" && pwd)"
   ln -s "$PKG/home/.local/lib/wsm.d/claude" "$HOME/.local/lib/wsm.d/claude"
   ln -s "$WSM" "$HOME/.local/bin/wsm"
   HOOK="$HOME/.local/lib/wsm.d/claude/hook"

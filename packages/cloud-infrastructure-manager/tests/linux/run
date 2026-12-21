@@ -33,10 +33,11 @@ run_check() {
   h="$(mktemp -d)"
   mkdir -p "$h/.local/lib" "$h/.config/anfs"
   ln -s "$ANFS_TEST_LIB" "$h/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$h/.local/lib/anfs" && pwd)"
   : > "$h/.config/anfs/system.list"
   HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
     XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENTS=off \
-    /src/core/packages/anfs/home/.local/bin/anfs tool check "$@" "$pkg" </dev/null || rc=1
+    /src/core/distro/bin/anfs tool check "$@" "$pkg" </dev/null || rc=1
   rm -rf "$h"
 }
 

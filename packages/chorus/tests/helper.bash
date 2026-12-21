@@ -4,7 +4,7 @@
 # links them (~/.local/bin/chorus, ~/.local/lib/chorus), with every XDG_* directory inside it, so
 # nothing reaches the real ~/.config/chorus, ~/.claude, ~/.config/opencode, ~/.pi or the skips
 # (PI_CODING_AGENT_DIR and OPENCODE_* unset). anfs's libraries are
-# ANFS_TEST_LIB's (stack's convention: a core checkout's lib/anfs), else the installed ones, linked
+# ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the installed ones, linked
 # in; dsm (core/dsm: the stores and their records, which chorus reads and runs) is DSM_TEST_PKG's,
 # else that core checkout's packages/dsm, else the installed one. PATH is the stubs', bash's, git's, yq's and jq's directories and the system's. Git
 # repositories are made in the test (repo, worktree); none has a remote but the one a test adds.
@@ -38,7 +38,7 @@ adapter() { "$CHORUS_NODE" --experimental-strip-types --no-warnings "$BATS_TEST_
 
 chorus_setup() {
   PKG=$(cd -P "$BATS_TEST_DIRNAME/.." && pwd -P)
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" ]] || skip "anfs's libraries are not installed at $lib"
   lib=$(cd -P "$lib" && pwd -P)
   local dsm="${DSM_TEST_PKG:-$lib/../../../../../dsm}"
@@ -70,6 +70,7 @@ chorus_setup() {
   export GIT_CONFIG_NOSYSTEM=1
   mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
   ln -s "$lib" "$HOME/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$HOME/.local/lib/anfs" && pwd)"
   ln -s "$PKG/home/.local/lib/chorus" "$HOME/.local/lib/chorus"
   ln -s "$DSM_TLIB" "$HOME/.local/lib/dsm"
   ln -s "$DSM_TBIN" "$HOME/.local/bin/dsm"

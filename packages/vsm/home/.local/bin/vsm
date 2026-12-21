@@ -13,21 +13,30 @@
 #   secrets.sh  the person's fnox values file (secrets.toml), the commands that get a name
 # The README has the contract, the files' keys and the commands.
 set -euo pipefail
+# lib/anfs: ANFS_LIB when set, else the installed anfs's: <prefix>/lib/anfs beside the anfs on PATH,
+# <prefix>/bin/anfs, its links followed until one has it (core AGENTS.md, "Where the library is")
+_anfs_lib=${ANFS_LIB:-}
+if [ -z "$_anfs_lib" ] && _anfs_lib=$(command -v anfs); then
+  while [ ! -d "${_anfs_lib%/*/*}/lib/anfs" ] && [ -L "$_anfs_lib" ]; do
+    _anfs_l=$(readlink "$_anfs_lib"); case $_anfs_l in /*) _anfs_lib=$_anfs_l ;; *) _anfs_lib=${_anfs_lib%/*}/$_anfs_l ;; esac
+  done
+  _anfs_lib=${_anfs_lib%/*/*}/lib/anfs
+fi
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
-[ -z "${ANFS_WORK:-}" ] || [ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh" ] || . "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh"
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$_anfs_lib/work.sh" ] || . "$_anfs_lib/work.sh"
 
 # Paths, messages, the log and the command line come from anfs
-if [[ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/paths.sh" ]]; then
-  echo "vsm: ${ANFS_LIB:-~/.local/lib/anfs} is missing or out of date; install core/anfs again" >&2
+if [[ ! -f "$_anfs_lib/paths.sh" ]]; then
+  echo "vsm: ${_anfs_lib:-the anfs library} is missing or out of date: install or upgrade anfs, or set ANFS_LIB" >&2
   exit 69
 fi
 # The bash floor, first: re-execs under bash 5 when this is macOS's 3.2
 # shellcheck source=/dev/null
-source "${ANFS_LIB:-$HOME/.local/lib/anfs}/bash.sh"
+source "$_anfs_lib/bash.sh"
 # shellcheck source=/dev/null
-source "${ANFS_LIB:-$HOME/.local/lib/anfs}/paths.sh"
+source "$_anfs_lib/paths.sh"
 if [[ ! -f "$ANFS_LIB_DIR/table.sh" ]]; then
-  echo "vsm: $ANFS_LIB_DIR is out of date; install core/anfs again" >&2
+  echo "vsm: $ANFS_LIB_DIR is out of date: upgrade anfs, or set ANFS_LIB" >&2
   exit 69
 fi
 # shellcheck source=/dev/null

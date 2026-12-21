@@ -10,7 +10,7 @@ setup() {
   FNOX_SH="$PKG/home/.config/sh/20-tools/fnox.sh"
   # core/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
-  [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"
+  [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
   [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
   # core/anfs's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
   SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"

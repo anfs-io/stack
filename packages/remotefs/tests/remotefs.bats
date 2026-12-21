@@ -13,12 +13,13 @@ unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib
 
 setup() {
   RFS="$BATS_TEST_DIRNAME/../home/.local/bin/remotefs"
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" ]] || skip "anfs's libraries are not installed at $lib"
   command -v yq >/dev/null || skip "yq is not installed"
   BIN="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$BATS_TEST_TMPDIR/home/.local/lib" "$BIN"
   ln -s "$(cd "$lib" && pwd -P)" "$BATS_TEST_TMPDIR/home/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$BATS_TEST_TMPDIR/home/.local/lib/anfs" && pwd)"
   HOME=$(cd "$BATS_TEST_TMPDIR/home" && pwd -P)
   XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"

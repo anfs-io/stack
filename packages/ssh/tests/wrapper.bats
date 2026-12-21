@@ -12,7 +12,7 @@ setup() {
   # the core checkout beside this one, else the installed one
   local lib="$HOME/.config/sh/10-lib"
   if [ -n "${ANFS_TEST_LIB:-}" ]; then
-    lib="$ANFS_TEST_LIB/../../../.config/sh/10-lib"
+    lib="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib"
   elif [ -f "$PKG/../../../core/packages/anfs/home/.config/sh/10-lib/anfs-shell.sh" ]; then
     lib="$PKG/../../../core/packages/anfs/home/.config/sh/10-lib"
   fi

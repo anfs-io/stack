@@ -9,7 +9,7 @@ load ../../vsm/tests/helper
 
 setup() {
   VSM_TEST_PLUGIN="$BATS_TEST_DIRNAME/vsm-plugin.bash"
-  REAL_LIB=$(cd "${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}" 2>/dev/null && pwd -P) || skip "no anfs libraries"
+  REAL_LIB=$(cd "${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}" 2>/dev/null && pwd -P) || skip "no anfs libraries"
   OUTER_PATH=$PATH
   vsm_setup
   PLUGIN="$BW_PKG/home/.local/lib/vsm.d/bitwarden/bitwarden.sh"

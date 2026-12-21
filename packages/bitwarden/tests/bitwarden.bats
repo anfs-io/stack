@@ -16,7 +16,7 @@ not() { ! "$@"; }
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
   TOOL="$PKG/home/.local/bin/bitwarden"
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}" t
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}" t
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" && -f "$lib/service.sh" ]] || skip "anfs's libraries are not at $lib"
   T=$(cd -P "$BATS_TEST_TMPDIR" && pwd -P)
   mkdir -p "$T/home/.local/lib" "$T/home/.local/bin" "$T/home/.config/bitwarden" "$T/tools" "$T/bwt"
@@ -27,6 +27,8 @@ setup() {
   for t in yq; do ln -s "$(command -v "$t")" "$T/tools/$t"; done
   # nothing of the caller's: its settings, its session, its directories, its colour
   unset "${!BITWARDEN_@}" "${!ANFS_@}" "${!FNOX_@}" BW_SESSION BW_CLIENTID BW_CLIENTSECRET BITWARDENCLI_APPDATA_DIR
+  export ANFS_LIB="$(cd -P "$T/home/.local/lib/anfs" && pwd)"
+  export ANFS_LIB_DIR="$ANFS_LIB"   # as ppm gives a package hook the library it loaded
   unset NO_COLOR CLICOLOR CLICOLOR_FORCE FORCE_COLOR
   export HOME="$T/home"
   export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"

@@ -11,12 +11,13 @@ setup() {
   TSM="$PKG/home/.local/bin/tsm"
 
   export TMP="$BATS_TEST_TMPDIR"
-  # anfs's libraries: ANFS_TEST_LIB's (stack's convention: a core checkout's lib/anfs), else the
+  # anfs's libraries: ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the
   # installed ones, linked into a temp HOME
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" ]] || skip "anfs's libraries are not installed at $lib"
   mkdir -p "$TMP/home/.local/lib"
   ln -s "$(cd "$lib" && pwd -P)" "$TMP/home/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$TMP/home/.local/lib/anfs" && pwd)"
   export HOME=$(cd "$TMP/home" && pwd -P)
   export XDG_CONFIG_HOME="$TMP/config"
   export XDG_CACHE_HOME="$TMP/cache"

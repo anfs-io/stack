@@ -10,13 +10,15 @@ unset ANFS_WORK ANFS_WORK_SAID
 
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/service.sh" && -f "$lib/paths.sh" ]] || skip "anfs's libraries are not at $lib"
   T=$(cd -P "$BATS_TEST_TMPDIR" && pwd -P)
   mkdir -p "$T/home/.local/lib" "$T/stub" "$T/tools"
   ln -s "$(cd -P "$lib" && pwd -P)" "$T/home/.local/lib/anfs"
   ln -s "$(command -v yq)" "$T/tools/yq"
   unset "${!ANFS_@}" "${!PPM_@}" "${!PCM_@}"
+  export ANFS_LIB="$(cd -P "$T/home/.local/lib/anfs" && pwd)"
+  export ANFS_LIB_DIR="$ANFS_LIB"   # as ppm gives a package hook the library it loaded
   export HOME="$T/home"
   export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"

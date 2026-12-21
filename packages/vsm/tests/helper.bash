@@ -21,7 +21,7 @@ vsm_setup() {
   VSM_PKG=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd -P)
   VSM="$VSM_PKG/home/.local/bin/vsm"
   STACK=$(cd "$VSM_PKG/../.." && pwd -P)
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}" t
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}" t
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" && -f "$lib/cli.sh" ]] || skip "anfs's libraries are not installed at $lib"
   ANFS_LIB_REAL=$(cd "$lib" && pwd -P)
   # The tools vsm and the stubs use, found before PATH changes
@@ -39,6 +39,7 @@ vsm_setup() {
   mkdir -p "$HOME/.local/lib/vsm.d" "$HOME/.config/vsm"
   HOME=$(cd "$HOME" && pwd -P)
   ln -s "$ANFS_LIB_REAL" "$HOME/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$HOME/.local/lib/anfs" && pwd)"
   ln -s "$VSM_PKG/home/.local/lib/vsm" "$HOME/.local/lib/vsm"
   export HOME XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"

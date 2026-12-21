@@ -352,7 +352,7 @@ pcm rm cim-tests/cim                          # its containers; the image stays
 packages/cloud-infrastructure-manager/tests </dev/null`, and in a kind `tofu init -backend=false
 && tofu test`.
 
-A temp HOME with a link to anfs's libraries (`ANFS_TEST_LIB`, else `~/.local/lib/anfs`), the
+A temp HOME with anfs's libraries as ANFS_LIB (`ANFS_TEST_LIB`, else the installed anfs's), the
 agents in the test's `CIM_RUNTIME_DIR` (the live one is refused under bats), stand-ins for ssh,
 ansible-playbook, OpenTofu (through a mise stand-in), pikvm and sudo. The Ansible syntax checks
 and the plays run for real (the pcm-telemetry kind against a fake pcm and `tests/fake-telemetry.py`,

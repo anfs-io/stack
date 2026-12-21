@@ -11,7 +11,7 @@ unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib
 
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" ]] || skip "anfs's libraries are not at $lib"
   T=$(cd -P "$BATS_TEST_TMPDIR" && pwd -P)
   mkdir -p "$T/home/.local/lib/pmm.d" "$T/home/.config/pmm/installers" "$T/fake" "$T/state" "$T/bin" "$T/py"
@@ -25,6 +25,7 @@ setup() {
   ln -s "$py" "$T/py/python3"
   export PATH="$T/py:$PATH"
   ln -s "$(cd -P "$lib" && pwd -P)" "$T/home/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$T/home/.local/lib/anfs" && pwd)"
   ln -s "$PKG/home/.local/lib/pmm.d/pmm-installers" "$T/home/.local/lib/pmm.d/pmm-installers"
   ln -s "$PKG/home/.config/pmm/installers/truenas" "$T/home/.config/pmm/installers/truenas"
   KIND="$T/home/.config/pmm/installers/truenas"

@@ -3,7 +3,7 @@
 # Every test runs the script straight out of the package, with HOME and the XDG dirs inside the
 # per-test temp directory, so nothing reaches the real ~/vaults or the real home. Vaults are in
 # ~/vaults (OVM_VAULTS_HOME's default) of that HOME. anfs's
-# libraries are ANFS_TEST_LIB's (stack's convention: a core checkout's lib/anfs), else the
+# libraries are ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the
 # installed ones (ovm lives in another source than they do), linked into the test HOME. wsm is a stub that answers `wsm ls --json`, which is how ovm reads it, from a file the
 # test writes with `level`.
 
@@ -13,7 +13,7 @@ not() { ! "$@"; }
 
 ovm_setup() {
   OVM="$BATS_TEST_DIRNAME/../home/.local/bin/ovm"
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" && -f "$lib/log.sh" ]] || skip "anfs's libraries are not installed at $lib"
   mkdir -p "$BATS_TEST_TMPDIR/home" "$BATS_TEST_TMPDIR/bin"
   # BATS_TEST_TMPDIR sits under /var on macOS, a symlink to /private/var; ovm stores canonical
@@ -28,6 +28,7 @@ ovm_setup() {
   export ANFS_LOG=off   # no log file from tests (lib/anfs/log.sh)
   mkdir -p "$HOME/.local/lib"
   ln -s "$(cd "$lib" && pwd -P)" "$HOME/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$HOME/.local/lib/anfs" && pwd)"
   VAULTS="$HOME/vaults"
 
   export WSM_LEVELS="$BATS_TEST_TMPDIR/levels"

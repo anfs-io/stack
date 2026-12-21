@@ -9,10 +9,11 @@ unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib
 
 setup() {
   VENTOY="$BATS_TEST_DIRNAME/../home/.local/bin/ventoy"
-  local lib="${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}"
+  local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" && -f "$lib/iso.sh" ]] || skip "anfs's libraries are not installed at $lib"
   mkdir -p "$BATS_TEST_TMPDIR/home/.local/lib" "$BATS_TEST_TMPDIR/bin"
   ln -s "$(cd "$lib" && pwd -P)" "$BATS_TEST_TMPDIR/home/.local/lib/anfs"
+  export ANFS_LIB="$(cd -P "$BATS_TEST_TMPDIR/home/.local/lib/anfs" && pwd)"
   HOME=$(cd "$BATS_TEST_TMPDIR/home" && pwd -P)
   XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
@@ -212,7 +213,7 @@ EOF
   [ "$status" -eq 64 ]
   run "$VENTOY" __complete copy ""
   [[ "$output" == *$'\n'"store:debian"$'\n'* && "$output" == *$'\n'"store:arch"* ]]
-  local iso="$HOME/.local/lib/anfs/../../bin/iso"
+  local iso="$(cd -P "$HOME/.local/lib/anfs" && pwd)/../../../packages/anfs/home/.local/bin/iso"
   [[ -x "$iso" ]] || skip "no iso beside the libraries"
   touch "$STORE/debian-13.iso" "$STORE/stray.iso"
   echo sum > "$STORE/debian-13.iso.sha256"

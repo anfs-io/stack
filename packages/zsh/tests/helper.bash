@@ -15,7 +15,7 @@ _test_source() {
 CORE="${ANFS_TEST_CORE:-$(_test_source core)}"
 # The rcs load the snippets through core's shell loader (lib/anfs/shell.sh): from core's library,
 # named the way every tool finds it (ANFS_LIB), since anfs itself is not on a test's PATH
-TEST_ANFS_LIB="$CORE/packages/anfs/home/.local/lib/anfs"
+TEST_ANFS_LIB="$CORE/distro/lib/anfs"
 CNFS="$(_test_source cnfs)"
 RJAYROACH="$(_test_source rjayroach)"
 # bash 5.2+, the floor: Homebrew's (macOS's /bin/bash is 3.2), else the one on PATH

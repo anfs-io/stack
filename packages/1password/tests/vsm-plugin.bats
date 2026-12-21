@@ -9,7 +9,7 @@ load ../../vsm/tests/helper
 setup() {
   VSM_TEST_PLUGIN="$BATS_TEST_DIRNAME/vsm-plugin.bash"
   # the anfs libraries, as the person's HOME has them, before vsm_setup moves HOME
-  REAL_LIB=$(cd "${ANFS_TEST_LIB:-$HOME/.local/lib/anfs}" 2>/dev/null && pwd -P) || skip "no anfs libraries"
+  REAL_LIB=$(cd "${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}" 2>/dev/null && pwd -P) || skip "no anfs libraries"
   # and the PATH the nested run of vsm's suites starts from (its helper builds its own from it)
   OUTER_PATH=$PATH
   vsm_setup

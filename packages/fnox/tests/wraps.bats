@@ -143,7 +143,7 @@ pi ANTHROPIC_API_KEY" ]
 # shell <bash|zsh> <code>: fnox.sh sourced in that shell (no rc), the temp HOME, stubs first on PATH
 shell() {
   local events="$HOME/.config/sh/10-lib/anfs-events.sh" sh
-  [ -z "${ANFS_TEST_LIB:-}" ] || events="$ANFS_TEST_LIB/../../../.config/sh/10-lib/anfs-events.sh"
+  [ -z "${ANFS_TEST_LIB:-}" ] || events="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
   [ -f "$events" ] || skip "core/anfs's anfs-events.sh is not at $events"
   if [ "$1" = bash ]; then
     sh=bash

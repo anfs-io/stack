@@ -79,7 +79,7 @@ fi
 
 ensure_path "$BIN_DIR"
 
-# The snippets: anfs's line, which core's install.sh prints and this package carries
+# The snippets: anfs's line, which core's anfs setup prints and this package carries
 # (anfs writes into no rc). It runs core's shell loader (lib/anfs/shell.sh, anfs_shell_load: the
 # one place the band order is written, ADR anfs-001 and its 2026-12-12 addendum): band by band,
 # each band's portable files and then its zsh-only ones, sh/00-env, zsh/00-env, sh/10-lib,
@@ -88,14 +88,15 @@ ensure_path "$BIN_DIR"
 # 00-env/, is on PATH for every 20-tools/ guard. zsrc reloads through the same loader. After PATH
 # is complete: the snippets guard on `command -v <tool>`. When anfs cannot run (not on PATH yet,
 # or failing), the loader is sourced from the library itself, where every tool finds it
-# (ANFS_LIB, else ~/.local/lib/anfs), so the shell keeps its snippets.
+# (ANFS_LIB, else the installed anfs's, <prefix>/lib/anfs beside its bin/anfs), so the shell keeps
+# its snippets. No anfs at all: no snippets, said.
 setopt extended_glob   # for the snippets' patterns (zsh's #, ~ and ^)
 if (( $+commands[anfs] )) && _anfs_init=$(anfs shell init zsh) && [[ -n $_anfs_init ]]; then
   eval "$_anfs_init"
-elif [[ -r ${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh ]]; then
-  source "${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" zsh
+elif _anfs_init=${ANFS_LIB:-${${commands[anfs]:-}:+${commands[anfs]:A:h:h}/lib/anfs}} && [[ -r $_anfs_init/shell.sh ]]; then
+  source "$_anfs_init/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" zsh
 else
-  print -u2 "~/.config/zsh/.zshrc: no shell loader (core's lib/anfs/shell.sh): no snippets loaded; anfs src update"
+  print -u2 "~/.config/zsh/.zshrc: no shell loader (anfs's lib/anfs/shell.sh): no snippets loaded; install anfs (brew install anfs-io/tap/anfs)"
 fi
 unset _anfs_init
 

@@ -196,9 +196,9 @@ boots a pmm machine: `pmm up <machine> --media "$(ventoy disk path)"`.
 ## Tests
 
 ```bash
-ANFS_TEST_LIB=<core checkout>/packages/anfs/home/.local/lib/anfs bats packages/ventoy/tests </dev/null
+ANFS_TEST_LIB=<core checkout>/distro/lib/anfs bats packages/ventoy/tests </dev/null
 ```
 
 Offline, under a temp HOME: the disk is a directory (`VENTOY_DISK`) or a stubbed `lsblk`, the
 store is the temp HOME's, `curl` and Ventoy2Disk.sh are stubs. Without `ANFS_TEST_LIB` the
-installed `~/.local/lib/anfs` is used.
+installed anfs's library is used.
