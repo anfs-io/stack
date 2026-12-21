@@ -1,0 +1,6 @@
+version: 0.1.0
+description: A self-hosted Tailscale control server (Headscale), SQLite, optional embedded DERP
+upstream: docker.io/headscale/headscale
+license: BSD-3-Clause
+url: https://headscale.net
+memory: 256m

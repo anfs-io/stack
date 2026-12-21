@@ -1,0 +1,36 @@
+# Headscale — self-hosted Tailscale control server (https://headscale.net).
+#
+# pcm service: `pcm up headscale`. Every variable, with its default, lives in .env.schema.
+#
+# config.yaml holds what never changes per host (prefixes, DERP map, SQLite, DNS). What does is
+# set here as HEADSCALE_* environment variables, which headscale reads over the file: server_url,
+# listen address, MagicDNS base domain, embedded DERP. The image has no shell, so there is no
+# render step to run.
+
+services:
+  headscale:
+    image: ${HEADSCALE_IMAGE}:${HEADSCALE_TAG}
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      HEADSCALE_SERVER_URL: ${HEADSCALE_SERVER_URL}
+      HEADSCALE_LISTEN_ADDR: 0.0.0.0:8080
+      HEADSCALE_DNS_BASE_DOMAIN: ${HEADSCALE_BASE_DOMAIN}
+      HEADSCALE_DERP_SERVER_ENABLED: ${HEADSCALE_DERP_ENABLED}
+      HEADSCALE_LOG_LEVEL: ${HEADSCALE_LOG_LEVEL}
+    ports:
+      - "${HEADSCALE_LISTEN}:${HEADSCALE_PORT}:8080"
+      - "${HEADSCALE_STUN_PORT}:3478/udp"
+    volumes:
+      - ./config.yaml:/etc/headscale/config.yaml:ro
+      # SQLite database and the noise and DERP keys
+      - ${PCM_VOLUMES_HOME}/headscale/data:/var/lib/headscale
+      # The CLI socket lives on tmpfs: chmod on a socket fails on a macOS bind mount
+    tmpfs:
+      - /var/run/headscale
+    healthcheck:
+      test: ["CMD", "headscale", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
