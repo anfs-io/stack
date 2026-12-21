@@ -8,7 +8,7 @@
 
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  CORE_SH="${ANFS_SOURCES_HOME:-$HOME/.local/share/anfs/sources}/core/packages/ppm/home/.local/lib/ppm/core.sh"
+  CORE_SH="${ANFS_SOURCES_HOME:-$HOME/.local/share/anfs/sources}/core/distro/lib/ppm/core.sh"
   [[ -f "$CORE_SH" ]] || skip "core's ppm is not at $CORE_SH"
   T="$BATS_TEST_TMPDIR/t"
   mkdir -p "$T/home" "$T/config" "$T/state" "$T/data" "$T/cache"
@@ -39,14 +39,15 @@ added" ]
   [ -d "$T/home/.ssh" ]
 }
 
-@test "a config of yours: the line goes, your lines and the file stay" {
+@test "a config of yours: the line goes first, your lines and the file stay" {
   mkdir -p "$T/home/.ssh"
   printf 'Host a\n  User me\n\n' > "$CONFIG"
   chmod 600 "$CONFIG"
   cp "$CONFIG" "$T/mine"
   hook post_install
   [ "$(cat "$RECORD")" = added ]
-  [ "$(tail -n 1 "$CONFIG")" = "$LINE" ]
+  [ "$(head -n 1 "$CONFIG")" = "$LINE" ]
+  [ "$(tail -n +2 "$CONFIG")" = "$(cat "$T/mine")" ]
   hook post_remove
   cmp "$CONFIG" "$T/mine"
   [ "$(stat -f %Lp "$CONFIG" 2>/dev/null || stat -c %a "$CONFIG")" = 600 ]

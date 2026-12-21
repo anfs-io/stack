@@ -31,7 +31,21 @@ _ssh_include_add() {
       grep -qxF "$_SSH_INCLUDE" "$config" 2>/dev/null || echo added
     } > "$record"
   fi
-  add_to_file "$config" "$_SSH_INCLUDE"
+  _ssh_include_prepend "$config"
+}
+
+# First in the file, not last: ssh reads a line after a Host or Match as that block's, so an
+# appended Include would read config.d for the last host only; and ssh keeps the first value it
+# reads, so a Host * above it would win over every fragment. Written back in place, so the file
+# keeps its mode (and a link its target); the line only when it is missing anywhere.
+_ssh_include_prepend() {
+  local config="$1" tmp
+  if grep -qxF "$_SSH_INCLUDE" "$config" 2>/dev/null; then return 0; fi
+  mkdir -p "${config%/*}"
+  tmp=$(mktemp)
+  { printf '%s\n' "$_SSH_INCLUDE"; [[ ! -f "$config" ]] || cat "$config"; } > "$tmp"
+  cat "$tmp" > "$config"
+  rm -f "$tmp"
 }
 
 # No record (installed before there was one): the line may be yours, so it stays

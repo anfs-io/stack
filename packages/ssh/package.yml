@@ -1,4 +1,4 @@
-version: 0.3.2
+version: 0.3.3
 author: rjayroach
 title: SSH keys
 description: "ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events"

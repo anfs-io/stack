@@ -4,7 +4,7 @@ Ships the `Include config.d/*.conf` line that lets packages drop
 ssh config fragments into `~/.ssh/config.d/`, and wraps `ssh` so packages extend it through
 **ssh events**.
 
-The `Include` is appended to your own `~/.ssh/config` (once; ssh dictates the file): the one
+The `Include` is put first in your own `~/.ssh/config` (once, and first so ssh reads it for every host, not only the last `Host` block's; ssh dictates the file): the one
 edit of a person's config file an install makes, accepted in core's AGENTS.md ("Where files
 go"). Removing the package takes back only what the install added: the line (when it was not there
 already), and the file when the install made it and nothing else is in it now (what it found is
