@@ -10,12 +10,9 @@ depends:
 # opencode/chorus.ts, pi/chorus.ts) and the guard (project/guard.sh)
 links: [.local/lib/chorus/]
 # The ui's Guard on a space's page (anfs-hgiui; the records pages are core/dsm's plugin): ui/ is the
-# plugin pcm mounts into core/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc,
-# which runs only these verbs of chorus. The records verbs among them exec dsm (kept for a while,
-# as the verbs are)
+# plugin pcm mounts into core/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc:
+# rpc: true lets the API run chorus (the tool this package ships), its reads being its cli_cmd
+# --read declarations (the records verbs among them exec dsm, kept for a while)
 meta:
   ui: {plugin: ui}
-  rpc:
-    tool: chorus
-    read: [list, show, next, graph, search, features, units, docs, decisions, questions, "store list", "store show", "notice list", "notice show"]
-    write: [state, promote, set, answer, "notice respond"]
+  rpc: true

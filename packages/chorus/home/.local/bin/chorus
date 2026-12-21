@@ -156,9 +156,12 @@ guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
 # declared here for chorus's help only
 if ! $_CHORUS_HOT; then
 for _v in list show features docs decisions next graph search index units new state promote verify set ask answer wait questions notice format migrate; do
-  cli_cmd "$_v" "dsm $_v, run for a while (the records are dsm's)"
+  # the reads (cli_cmd --read: the toolkit API runs them under its read grant), as dsm's are
+  _g=()
+  [[ " list show features docs decisions next graph search units questions " != *" $_v "* ]] || _g=(--read)
+  cli_cmd "$_v" "dsm $_v, run for a while (the records are dsm's)" "${_g[@]}"
 done
-unset _v
+unset _v _g
 fi
 
 cli_group store "The docs stores chorus finds: a space's repository of role docs" --default list
@@ -174,7 +177,7 @@ settings cannot be read is a warning naming it, and is left out; so is an
 id that names no repo (chorus lint). A project of chorus 0.25 (a chorus.yml
 with name:) is listed too, deprecated." \
   --opt "--repo id: Only the store that is this wsm repository (anfs-dev/docs)" \
-  --alias ls --table "STORE:store SPACE:space LEVEL:level SOURCE:source REPOS:repos[] :id :source_type :file :source_id :prefix :ids[] :deprecated[] :project? :up :above[]"
+  --alias ls --table "STORE:store SPACE:space LEVEL:level SOURCE:source REPOS:repos[] :id :source_type :file :source_id :prefix :ids[] :deprecated[] :project? :up :above[]" --read
 cli_cmd "store show" "One docs store: its space, id, level, settings and repos
 
 Above: the stores above it, nearest first (its parent spaces' docs), which a
@@ -187,7 +190,7 @@ Deprecated: the old project keys it was read from. --repo or --space in
 place of STORE: the store that is that repository." --arg "[store]" \
   --opt "--repo id: The store as a wsm repository (anfs-dev/docs: wsm repo list)" \
   --opt "--space id: The store the wsm space reads (its own, else the nearest up the tree)" \
-  --detail "store:Name id space for_space:- register:- file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source above[store,space,id,source_id,path]:Above repos[id,path,common] unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names"
+  --detail "store:Name id space for_space:- register:- file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source above[store,space,id,source_id,path]:Above repos[id,path,common] unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names" --read
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
 
 Prints one line per finding (nothing when it is not governed, or allowed); --json:
@@ -214,7 +217,7 @@ cli_cmd "skip list" "The live skips and the last 20: STORE STATUS UNTIL REASON B
 
 STATUS is live, ended (chorus skip end) or expired. --json's project is the
 store too (its old name)." \
-  --alias ls --table "STORE:store STATUS:status UNTIL:until REASON:reason BY:by :at :project"
+  --alias ls --table "STORE:store STATUS:status UNTIL:until REASON:reason BY:by :at :project" --read
 cli_cmd "skip end" "End a store's live skip now" \
   --opt "--store store: The store (default: the current directory's)" \
   --opt "--project project: The store, its old name (deprecated: --store)"
@@ -231,7 +234,7 @@ installed (no package declares the harness and nothing of ours is there). ok say
 in place for a version it was tested with; only --probe asks the harness whether it loads it.
 Installed a harness since? chorus hooks install." \
   --opt "--probe: Also ask OpenCode and Pi whether they load the adapter (OpenCode: its server's plugin list, which starts OpenCode's background service when it is not running; Pi: a start with only this extension, offline, listing models)" \
-  --table "HARNESS:harness STATUS:status PACKAGE:package VERSION:version TESTED:tested :adapter :target :loaded :error"
+  --table "HARNESS:harness STATUS:status PACKAGE:package VERSION:version TESTED:tested :adapter :target :loaded :error" --read
 cli_cmd "hooks install" "Write the adapter of each installed harness (post_install runs it)"
 cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
 

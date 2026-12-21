@@ -25,10 +25,9 @@ depends:
 # The oldest core/anfs tsm runs on: 0.45.0 has anfs_run_masked (lib/anfs/mask.sh), which keeps
 # the key out of tailscale's output (ts_relay). A reader asks `ppm list --meta anfs.min --json`;
 # tsm join says so on an older one
-# anfs-ui reads this host's tailnet address through the toolkit API (anfs rpc): a read only
+# anfs-ui reads this host's tailnet address through the toolkit API (anfs rpc, tsm.serve.list): rpc:
+# true lets the API run tsm, its reads being its cli_cmd --read declarations
 meta:
   anfs:
     min: 0.45.0
-  rpc:
-    tool: tsm
-    read: ["serve list"]
+  rpc: true

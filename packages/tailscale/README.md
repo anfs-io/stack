@@ -143,7 +143,8 @@ URL                                                  TARGET                  FUN
 https://roberts-macbook-pro.beardie-kardashev.ts.net/  http://127.0.0.1:9292   false
 ```
 
-It is a read in the toolkit API (`meta.rpc` in package.yml): anfs-ui finds its own address there,
+It is a read in the toolkit API (`tsm.serve.list`: its `cli_cmd --read`; package.yml's `meta: {rpc:
+true}` lets the API run tsm, its other commands under the write grant): anfs-ui finds its own address there,
 the row whose `port` is the one it listens on, and shows it with a QR code to open it on a phone.
 
 ### Declaring what this host serves

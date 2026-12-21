@@ -791,8 +791,10 @@ EOF2
   [[ "$output" == *"https://box.tail.ts.net/grafana"*"unix:/run/grafana/grafana.sock"* ]]
 }
 
-@test "serve list is the only tsm verb the toolkit API may run (package.yml meta.rpc)" {
-  [ "$(yq -r '.meta.rpc.tool' "$PKG/package.yml")" = tsm ]
-  [ "$(yq -r '.meta.rpc.read | join(",")' "$PKG/package.yml")" = "serve list" ]
-  [ "$(yq -r '.meta.rpc.write // [] | length' "$PKG/package.yml")" = 0 ]
+@test "the toolkit API may run tsm (package.yml meta: {rpc: true}); its reads are serve list, status, show and config list" {
+  [ "$(yq -r '.meta.rpc' "$PKG/package.yml")" = true ]
+  [ "$("$TSM" __grant serve list | tr '\0' '|')" = 'read|serve list|' ]
+  [ "$("$TSM" __grant serve apply | tr '\0' '|')" = 'write|serve apply|' ]
+  [ "$("$TSM" __grant join | tr '\0' '|')" = 'write|join|' ]
+  [ "$("$TSM" __schema | yq -p json -o json -I0 '[.methods[] | select(.["x-anfs-grant"] == "read") | .name]')" = '["tsm.status","tsm.show","tsm.serve.list","tsm.config.list"]' ]
 }
