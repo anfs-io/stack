@@ -115,7 +115,7 @@ EOF
   [[ "$output" == *"copy-id"* && "$output" == *"msd"* && "$output" == *"PIKVM_MSD_IMAGE"* ]]
   run "$PIKVM" msd
   [ "$status" -eq 0 ]
-  [[ "$output" == *"connect [--rw] [-H HOST] [image]"* ]]
+  [[ "$output" == *"connect "*"Present an image"* ]]
   run "$PIKVM" bogus
   [ "$status" -eq 64 ]
   run "$PIKVM" status --bogus
@@ -225,7 +225,7 @@ Addresses:
   [ "$status" -eq 0 ]
   [ "$(cat "$FS")" = rw ]
   run "$PIKVM" ro --json
-  [ "$output" = '{"host":"root@pikvm","root":"ro"}' ]
+  [ "$output" = '{"result":{"host":"root@pikvm","root":"ro"}}' ]
   [ "$(cat "$FS")" = ro ]
 }
 
@@ -296,7 +296,7 @@ Addresses:
   [ "${lines[0]}" = "Disconnected ventoy/ventoy.img" ]
   [ "${lines[1]}" = "Connected debian.iso (flash, read-only)" ]
   run "$PIKVM" msd disconnect --json
-  [ "$output" = '{"host":"root@pikvm","image":"debian.iso","connected":"false"}' ]
+  [ "$output" = '{"result":{"host":"root@pikvm","image":"debian.iso","connected":"false"}}' ]
   run "$PIKVM" msd disconnect
   [ "$output" = "Not connected" ]
 }
@@ -400,7 +400,7 @@ Addresses:
   echo boot-1 > "$BOOT"
   echo 3.306-1 > "$KVMD"
   UPDATE=reboot run "$PIKVM" update -y --json < /dev/null
-  [ "${lines[-1]}" = '{"host":"root@pikvm","updated":"true","kvmd":"4.238-1","from":"3.306-1"}' ]
+  [ "${lines[-1]}" = '{"result":{"host":"root@pikvm","updated":"true","kvmd":"4.238-1","from":"3.306-1"}}' ]
 }
 
 @test "update: a PiKVM that does not come back is an error that says what to do" {
@@ -434,7 +434,7 @@ Addresses:
   [ "$(cat "$FS")" = ro ]
   grep -qx "root@pikvm: api none GET msd" "$ARGV"
   run "$PIKVM" msd setup --json
-  [ "$output" = '{"host":"root@pikvm","msd_auth":"root","changed":"false"}' ]
+  [ "$output" = '{"result":{"host":"root@pikvm","msd_auth":"root","changed":"false"}}' ]
 }
 
 @test "msd setup: an old kvmd or a broken config is refused, nothing written" {
@@ -456,7 +456,7 @@ Addresses:
   [ "$output" = "Reset the drive: kvmd reads its storage again (pikvm msd ls)" ]
   grep -qx "root@pikvm: api none POST msd/reset" "$ARGV"
   run "$PIKVM" msd reset --json
-  [ "$output" = '{"host":"root@pikvm","reset":"true"}' ]
+  [ "$output" = '{"result":{"host":"root@pikvm","reset":"true"}}' ]
   : > "$ARGV"
   echo "1 ventoy/ventoy.img" > "$MSD"
   run "$PIKVM" msd reset

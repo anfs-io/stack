@@ -56,19 +56,20 @@ setup() {
   [ -z "$stderr" ]
 }
 
-@test "the same helpers in both: os, load_conf, mconf, sconf, gacp, git-status and the cc alias" {
+@test "the same helpers in both: os, load_conf, mconf, sconf, gacp, git-status, anfs_complete and the cc functions" {
   link_all_sources
   stub_tools
-  local check='for f in os load_conf mconf sconf gacp git-status anfs_complete; do
+  # cc and its kin are functions of stack/claude (an alias of the old version is unaliased)
+  local check='for f in os load_conf mconf sconf gacp git-status anfs_complete cc cc-continue cc-resume cc-yolo; do
   typeset -f "$f" >/dev/null || echo "missing $f"
 done
 alias cc'
   zrun "$check"
-  [ "$status" -eq 0 ]
-  [ "$output" = "cc='clear; _invoke_claude'" ]
+  [ "$status" -eq 1 ]               # alias cc: there is none
+  [ -z "$output" ]
   brun "$check"
-  [ "$status" -eq 0 ]
-  [ "$output" = "alias cc='clear; _invoke_claude'" ]
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
 }
 
 @test "completions are cached in both shells, and loaded from the cache on the next start" {
@@ -104,7 +105,7 @@ SH
   # bash: read -e from stdin (no terminal); _gacp_run reports a failure on stderr, with its status
   env -i HOME="$HOME" TERM=dumb PATH="$STUB:/usr/bin:/bin" HOMEBREW_PREFIX="$T/no-homebrew" GIT_LOG="$T/git.log" \
     XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" \
-    XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+    XDG_CACHE_HOME="$XDG_CACHE_HOME" ANFS_LIB="$TEST_ANFS_LIB" \
     "$BASH_BIN" --rcfile "$HOME/.bashrc" -i -c 'gacp <<<"typed message"; echo "rc=$?"' </dev/null >"$T/out" 2>"$T/err" || true
   grep -qx 'rc=7' "$T/out"
   grep -q "gacp: 'git push' failed (exit 7):" "$T/err"
@@ -114,7 +115,7 @@ SH
   : > "$T/git.log"
   env -i HOME="$HOME" TERM=dumb PATH="$STUB:/usr/bin:/bin" HOMEBREW_PREFIX="$T/no-homebrew" GIT_LOG="$T/git.log" \
     XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" \
-    XDG_CACHE_HOME="$XDG_CACHE_HOME" ZDOTDIR="$ZDOTDIR" \
+    XDG_CACHE_HOME="$XDG_CACHE_HOME" ZDOTDIR="$ZDOTDIR" ANFS_LIB="$TEST_ANFS_LIB" \
     zsh -i -c 'gacp "an argument"; echo "rc=$?"' </dev/null >"$T/out" 2>"$T/err" || true
   grep -qx 'rc=7' "$T/out"
   grep -q "gacp: 'git push' failed (exit 7):" "$T/err"
