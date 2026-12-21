@@ -223,6 +223,25 @@ What the app behind the socket sees differs from a loopback target:
 - The first serve on a tailnet needs Serve enabled once in the admin console: `tailscale serve`
   prints the link and waits.
 
+## Devices: core/dvm's tailnet adapter
+
+core/dvm (`anfs device invite|join|approve|revoke`) names no tailnet provider: it runs the
+adapter a package puts at `~/.local/lib/dvm.d/<package>/tailnet`. This package's is
+`dvm.d/tailscale/tailnet`:
+
+| Verb | What it does |
+| --- | --- |
+| `tailnet facts` | this device's node, `{"node": <stable id>, "name": ..., "os": ...}`, from `tailscale status --json` (read only); `join` records the node in the device's record |
+| `tailnet approve <node>` | authorizes the node: Tailscale's API, `POST /api/v2/device/<node>/authorized` (`approve`, on the hub) |
+| `tailnet remove <node>` | deletes the node from the tailnet: `DELETE /api/v2/device/<node>`; one already gone is done (`revoke`, when no join of the device is active) |
+
+The API needs a Tailscale API access token (`tskey-api-...`, made in the admin console's Keys
+page by someone who may manage devices): `TS_API_KEY` in the environment, else `fnox get
+TS_API_KEY` from `~/.config/tailscale` (beside tsm's `fnox.toml`). It goes to curl on stdin,
+never on its command line, and is never printed. Without it (or the CLI, or curl) the adapter
+exits 69: dvm warns and goes on, and the person approves the node in the admin console. The
+adapter never runs `tailscale up`, `set` or `serve`.
+
 ## Configuration
 
 `~/.config/tailscale/config.yml`. Every key is optional and an unset key is not passed at
@@ -269,6 +288,7 @@ a shell function so `tailscale` and its completions work interactively.
 
 ```bash
 bats packages/tailscale/tests/tsm.bats
+bats packages/tailscale/tests/tailnet.bats   # core/dvm's adapter: stub tailscale, curl, fnox
 ```
 
 47 tests, offline and sub-second: `tailscale`, `fnox` and `sudo` are stubs (`TSM_PLATFORM=linux`

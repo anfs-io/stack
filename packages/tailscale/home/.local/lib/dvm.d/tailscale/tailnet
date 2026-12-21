@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# tailnet: Tailscale's side of core/dvm's tailnet contract (dvm help tailnet), found by dvm at
+# ~/.local/lib/dvm.d/tailscale/tailnet (stack/tailscale's link).
+#
+#   tailnet facts            this device's node: {"node": <stable id>, "name": ..., "os": ...},
+#                            from `tailscale status --json` (read only)
+#   tailnet approve <node>   authorize the node (Tailscale's API: POST device/<node>/authorized)
+#   tailnet remove <node>    delete the node from the tailnet (DELETE device/<node>); gone is done
+#
+# Exit 0 done, 64 usage, 69 unavailable (no tailscale CLI, no curl, no API credential), 1 the API
+# refused (its status and message said). It never runs tailscale up, set or serve.
+#
+# The credential is a Tailscale API access token (tskey-api-...): TS_API_KEY in the environment,
+# else `fnox get TS_API_KEY` from ~/.config/tailscale (where tsm's fnox.toml is). It is given to
+# curl on stdin (a config, never argv) and never printed. TSM_API_URL (tests) overrides the API.
+
+set -uo pipefail
+
+TSM_TAILSCALE_HOME="${TSM_TAILSCALE_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tailscale}"
+API="${TSM_API_URL:-https://api.tailscale.com/api/v2}"
+
+say() { printf 'tailnet: %s\n' "$*" >&2; }
+
+ts_bin() {
+  local c
+  for c in "${TAILSCALE_BIN:-}" /Applications/Tailscale.app/Contents/MacOS/Tailscale \
+           "$(command -v tailscale 2>/dev/null)" /usr/bin/tailscale /usr/local/bin/tailscale; do
+    [[ -n "$c" && -x "$c" ]] && { printf '%s\n' "$c"; return 0; }
+  done
+  return 1
+}
+
+facts() {
+  local ts json
+  ts=$(ts_bin) || { say "no tailscale CLI here"; exit 69; }
+  json=$("$ts" status --json 2>/dev/null) || { say "tailscale status failed: is tailscaled running and this host logged in?"; exit 69; }
+  command -v yq >/dev/null 2>&1 || { say "no yq"; exit 69; }
+  yq -p json -o json -I0 '{"node": .Self.ID, "name": .Self.HostName, "os": .Self.OS} | select(.node != null and .node != "")' <<< "$json" | grep . \
+    || { say "tailscale status says no node for this host (logged out?)"; exit 69; }
+}
+
+# The API key into KEY, or exit 69
+api_key() {
+  KEY="${TS_API_KEY:-}"
+  if [[ -z "$KEY" ]] && command -v fnox >/dev/null 2>&1; then
+    KEY=$(cd "$TSM_TAILSCALE_HOME" 2>/dev/null && fnox get TS_API_KEY 2>/dev/null) || KEY=""
+  fi
+  [[ -n "$KEY" ]] || { say "no Tailscale API key: export TS_API_KEY, or keep it in fnox as TS_API_KEY (tsm prereqs)"; exit 69; }
+  [[ "$KEY" == tskey-api-* ]] || { say "TS_API_KEY is not an API access token (tskey-api-...)"; exit 69; }
+}
+
+# call <method> <path> [body]: the HTTP status into CODE, the body into BODY
+call() {
+  local method="$1" path="$2" body="${3:-}" out
+  command -v curl >/dev/null 2>&1 || { say "no curl"; exit 69; }
+  api_key
+  local -a data=()
+  [[ -z "$body" ]] || data=(-H 'Content-Type: application/json' --data "$body")
+  out=$(printf 'header = "Authorization: Bearer %s"\n' "$KEY" \
+    | curl -sS -m 30 -K - -X "$method" ${data[@]+"${data[@]}"} -w '\n%{http_code}' "$API/$path" 2>/dev/null) \
+    || { say "could not reach the Tailscale API ($API)"; exit 69; }
+  unset KEY
+  CODE="${out##*$'\n'}" BODY="${out%$'\n'*}"
+}
+
+node_ok() { [[ "$1" =~ ^[A-Za-z0-9]+$ ]] || { say "'$1' is not a node id"; exit 64; }; }
+
+refused() {
+  local msg
+  msg=$(yq -p json -r '.message // ""' <<< "$BODY" 2>/dev/null) || msg=""
+  say "the Tailscale API refused to $1 $2: HTTP $CODE${msg:+ ($msg)}"
+  exit 1
+}
+
+case "${1:-}" in
+  facts) facts ;;
+  approve)
+    [[ $# -eq 2 ]] || { say "usage: tailnet approve <node>"; exit 64; }
+    node_ok "$2"
+    call POST "device/$2/authorized" '{"authorized":true}'
+    [[ "$CODE" == 2?? ]] || refused approve "$2"
+    ;;
+  remove)
+    [[ $# -eq 2 ]] || { say "usage: tailnet remove <node>"; exit 64; }
+    node_ok "$2"
+    call DELETE "device/$2"
+    [[ "$CODE" == 2?? || "$CODE" == 404 ]] || refused remove "$2"
+    ;;
+  *) say "usage: tailnet facts | approve <node> | remove <node>"; exit 64 ;;
+esac

@@ -1,4 +1,4 @@
-version: 0.6.0
+version: 0.7.0
 author: rjayroach
 description: Tailscale, and tsm, which joins this host to a tailnet from config
 categories: [utils]
@@ -14,8 +14,9 @@ categories: [utils]
 cask:
   macos: [tailscale-app]
 
-# ~/.local/lib/tsm is one link: a library added upstream is there after a pull
-links: [.local/lib/tsm/]
+# ~/.local/lib/tsm is one link: a library added upstream is there after a pull. dvm.d/tailscale/
+# is core/dvm's tailnet adapter (tailnet: a node's facts, approval, removal), which dvm finds there
+links: [.local/lib/tsm/, .local/lib/dvm.d/tailscale/]
 
 depends:
   # tsm resolves the join credential with `fnox get`; without it the join is manual.
