@@ -190,11 +190,13 @@ repo_id() {
 # repos (paths), level, prefix, report.repos>. Written as chorus 0.34 and dsm have it: the
 # source a wsm repository of role docs (the one at that directory, else <name>/<its directory's
 # name>, in the space <name> whose directory is the one above it), the space's space.yml naming it
-# (stores: {docs: <its path>, also: the repos}) and its guard (guard.level: the level; guard.also:
-# the repos, each path the id of a repo the stubs know, made a source when none; the stub wsm still
-# says role docs, as a wsm before 0.23 does), the store's .anfs/store.yml its prefix (default the
-# name, its label), its chorus.yml an old report.repos (read by nothing now: lint warns). project_v1
-# writes the old file instead
+# (stores: {docs: <its path>}) and its guard (guard.level: the level); the repos, each path a repo
+# the stubs know (made a source when none): a source is one of the space's repositories, {source:
+# <alias>} (anfs-mtsyn), the stub wsm listing it as wsm does (the space's <alias>, source: <alias>,
+# not linked: no dir), a wsm repository is the tree's already (the stub wsm still says role docs,
+# as a wsm before 0.23 does); the store's .anfs/store.yml its prefix (default the name, its label),
+# its chorus.yml an old report.repos (read by nothing now: lint warns). project_v1 writes the old
+# file instead
 project() {
   local name="$1" y sp p tag out sid space path spdir pol
   y=$(printf '%b' "$2")
@@ -227,15 +229,23 @@ project() {
       git -C "$sp" add .anfs/id && git -C "$sp" commit -q -m "store id" -- .anfs/id
     fi
   fi
-  # its space.yml in the new shape (anfs-pvkbg): stores: names it, guard: {level, also}
+  # its space.yml in the new shape (anfs-pvkbg): stores: names it, guard: {level}; each source
+  # among the repos a repositories entry (anfs-mtsyn)
   pol="guard:"$'\n'
   tag=$(yq -r '.level | tag' <<< "$y")
   [[ "$tag" == '!!null' ]] || pol+="  level: $(yq -r '.level' <<< "$y")"$'\n'
-  p=$(_ids_yaml also "$(yq -o=json -I=0 '.repos' <<< "$y")" "  ")
-  [[ -z "$p" ]] || pol+="$p"$'\n'
   [[ "$pol" != "guard:"$'\n' ]] || pol="guard: {}"$'\n'
-  # stores.also: the same repos, whose commits count (dsm's, as dsm migrate writes it)
-  printf 'repositories: []\nstores:\n  docs: %s\n%s%s' "$path" "${p:+$p$'\n'}" "$pol" > "$spdir/space.yml"
+  local rp rid rs=""
+  while IFS= read -r rp; do
+    [[ -n "$rp" ]] || continue
+    [[ "$rp" != "~"* && "$rp" != /* ]] || { rp="${rp/#\~/$HOME}"; rp=$(repo_id "$rp"); }
+    [[ "$rp" != */* ]] || continue
+    rs+="  - {source: $rp}"$'\n'
+    jq --arg r "$space/$rp" --arg sp "$space" --arg s "$rp" '. + [{repository: $r, status: "not linked", space: $sp, path: $s, dir: null, role: "code", name: $s, source: $s}]' \
+      "$STUB/wsm.json" > "$STUB/wsm.tmp" && mv "$STUB/wsm.tmp" "$STUB/wsm.json"
+  done < <(yq -r '.repos // [] | .[] | tostring' <<< "$y")
+  if [[ -n "$rs" ]]; then rs="repositories:"$'\n'"$rs"; else rs="repositories: []"$'\n'; fi
+  printf '%sstores:\n  docs: %s\n%s' "$rs" "$path" "$pol" > "$spdir/space.yml"
   rm -f "$HOME/.cache/chorus/projects.tsv" "$HOME/.cache/dsm/stores.tsv"
 }
 

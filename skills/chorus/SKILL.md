@@ -26,8 +26,9 @@ them, and its FORMAT.md for their rules.
 ## The guard
 
 - **Governed repos** are the space's repositories (and its child spaces' with no docs of their
-  own), less the guard's `except:`, plus its `also:`; `chorus store show` lists them. Every
-  worktree of a governed clone is governed too.
+  own), a source it works on among them (`{source: <alias>}`, linked into the space), less the
+  guard's `except:`; `chorus store show` lists them. Every worktree of a governed clone is
+  governed too, and a source is governed from its link in the space and its own path alike.
 - **Work off the default branch**: on a branch, or in a job's worktrees where the project uses
   them. A governed repo's default branch is not changed in place. A warn (the space's level) does
   not stop the change, but it is against how the project works: say so to the person.

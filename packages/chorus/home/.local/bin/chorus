@@ -10,12 +10,14 @@
 # so on stderr); chorus lint is dsm's lint and the guard's findings; chorus store list and show add
 # the guard's level and the repos it covers.
 #
-# The guard (project/guard.sh) covers, for each store dsm finds, the repos of its space's tree and
-# its space's stores.also, but guard.except, and guard.also (anfs-hgiui, anfs-pvkbg):
+# The guard (project/guard.sh) covers, for each store dsm finds, the repos of its space's tree (a
+# source the space works on among them: a repositories entry {source: <alias>}, anfs-mtsyn), but
+# guard.except (anfs-hgiui, anfs-pvkbg):
 #
-#   stores: {docs: docs, also: [core]}                dsm's: the store, the repos beyond the tree
-#   guard: {level: block, except: [], also: [core]}   block | warn | off (CHORUS_LEVEL: this
-#                                                     machine's); ids beyond the tree
+#   repositories: [{url: ...app}, {source: core}]    the tree; core: the source, linked in
+#   stores: {docs: docs}                             dsm's: the store
+#   guard: {level: block, except: []}               block | warn | off (CHORUS_LEVEL: this
+#                                                    machine's); the tree's, by name
 #
 # The old shape (role: docs, policy: {guard, governs}) is read for a while (wsm migrate), and a
 # store's chorus.yml's level: (chorus lint says so); its report.repos is read by nothing now (rsm's
@@ -271,19 +273,19 @@ names in stores: is one. Its space says what the guard covers too:
     - {url: git@github.com:you/docs}     the store
     - {url: git@github.com:you/app}      in the tree: guarded
     - {url: git@github.com:you/spec}     left out: guard.except
-  stores: {docs: docs, also: [core]}     dsm's: also, beyond the tree, counts
+    - {source: core}                     an anfs source, linked in: guarded
+  stores: {docs: docs}                   dsm's: the store
   guard:
     level: block                         block | warn | off (default block)
     except: [spec]                       the tree's, by name, not guarded
-    also: [core, anfs-admin/website]     beyond the tree, by id: guarded
 
 The guard covers the repos whose commits count for the store's items (its
-space's tree, each repository by the nearest store up it, and stores.also)
-but for guard.except, and guard.also. The old shape (role: docs, role:
-reference, policy: {guard, governs}) is read for a while; chorus lint says
-to migrate it (wsm migrate). An id is a source's alias (core) or a wsm
-repository id (anfs-dev/runtime); one that names no repo is a chorus lint
-error and a warning elsewhere. Every worktree of a governed clone is
+space's tree, each repository by the nearest store up it; a source by its
+clone, from its link in the space and its own path alike) but for
+guard.except. guard.also and policy.governs are read by nothing (chorus
+lint says so; wsm migrate makes their sources source: entries). The old
+shape (role: docs, role: reference, policy.guard) is read for a while;
+chorus lint says to migrate it (wsm migrate). Every worktree of a governed clone is
 governed too. On a governed repo's default branch (origin/HEAD, else main,
 else master) check says block (exit 1) or warn, unless the person's `chorus
 skip` is live. Skips: $XDG_STATE_HOME/chorus/skips.jsonl.

@@ -43,11 +43,11 @@ repositories:
   - {url: git@github.com:anfs-io/docs}                  # its name: docs (the URL's last part)
   - {url: git@github.com:anfs-io/runtime}
   - {url: git@github.com:anfs-io/events}
+  - {source: core}                                      # an anfs source, linked in (wsm's): in the tree
 stores: {docs: docs}                                    # register: the parent's, else the top's docs
 guard:
   level: block                                          # block (the default) | warn | off
   except: [events]                                      # the tree's, by name: not guarded
-  also: [core, stack, anfs-dev]                         # beyond the tree: ids, never paths
 ```
 
 ```yaml
@@ -63,30 +63,31 @@ prefix: anfs                                            # its items' ids, and it
   A store is named by its prefix (its label in briefs, skips, `CHORUS_LEVEL` and `--store`);
   `store list` says its space beside it.
 - **Two halves** (anfs-hgiui). The store finder is dsm's (`~/.local/lib/dsm/stores.sh`, sourced
-  through `dsm.sh`): the stores, their ids, the tree, the register, `stores.also`. The guard is
-  chorus's (`project/guard.sh`): its level, what it covers (`guard.also`, `guard.except`); what
-  check, brief and lint read.
+  through `dsm.sh`): the stores, their ids, the tree, the register. The guard is chorus's
+  (`project/guard.sh`): its level, what it leaves out (`guard.except`); what check, brief and lint
+  read.
 - **What its items count, what it guards.** The tree: the repositories of every space whose docs
   resolve to it (its own space's and its child spaces' that have no docs of their own), but the
-  stores. Then what `guard.also` names: ids, never paths, a source's alias (`core`) or a wsm
-  repository id (`anfs-dev/runtime`; one with a `/`), resolved through those two lists. Its items
-  count their commits (`Dsm-Item:`; dsm counts the tree and `stores.also`). The guard covers them but what `guard.except` names (by
-  name, `<space>/<name>` for a child space's); the store itself only when `also` names it. An id
-  that names no repo (no such source or wsm repository, or a path) is a `chorus lint` error naming
-  it (rule `project`), and a warning from the other commands (not check's: the brief names them);
-  one known but not cloned on this host is a lint warning, and not governed here until it is (a
-  tree repository not cloned is left out). Settings that cannot be read (a `.anfs/store.yml` or `chorus.yml` that is not
-  YAML or not a map, a bad prefix) are a warning naming the file, and that store is skipped; a
-  `guard:` that is not a map, or a level that is not block, warn or off, skips its guard only. It
+  stores. A source the space works on is one of its repositories, `{source: <alias>}` (wsm's,
+  anfs-mtsyn: the source's clone, where anfs keeps it, linked into the space), so it is guarded as
+  the tree is, from its link in the space and its own path alike (one clone, one git common
+  directory), and counted from its own clone where the link is not made. Its items count their
+  commits (`Dsm-Item:`). The guard covers them but what `guard.except` names (by name,
+  `<space>/<name>` for a child space's). `guard.also` and `policy.governs` are read by nothing: a
+  `chorus lint` warning names `wsm migrate`, which makes their sources `source:` entries. A tree
+  repository not cloned on this host is left out. Settings that cannot be read (a
+  `.anfs/store.yml` or `chorus.yml` that is not YAML or not a map, a bad prefix) are a warning
+  naming the file, and that store is skipped; a `guard:` that is not a map, or a level that is not
+  block, warn or off, skips its guard only. It
   never blocks anything.
 - **Its id and index.** `.anfs/id` on the store's default branch (`wsm repo id --new <repo>`,
   then commit it; lib/anfs/repo.sh's `anfs_repo_id`) is the store's id; its index is
   `$XDG_CACHE_HOME/dsm/<id>.sqlite3` (the label's without one, which `dsm lint` warns of).
 - **Read for a while** (deprecated, linted): the old shape of a `space.yml` with no `stores:`
-  (`role: docs`, `role: register`, `role: reference` as except, `policy.guard`, `policy.governs`,
+  (`role: docs`, `role: register`, `role: reference` as except, `policy.guard`,
   `policy.notices`; `wsm migrate` rewrites it); an older wsm (no `file` in `wsm ls --json`): the
   roles from `wsm role list`. `chorus.yml`'s `name:`, `level:` (when the space has no guard
-  level) and `repos:` (in place of the tree, when the guard has no `also`); a repo anfs knows
+  level) and `repos:` (in place of the tree, when the space has no `stores:`); a repo anfs knows
   whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE `-`).
 - A repo is matched by its **git common directory**, so every worktree of a governed clone,
   wherever it is (`~/work/<job>/core`), is governed too.

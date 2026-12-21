@@ -25,27 +25,27 @@ repositories:
   - url: git@github.com:anfs-io/docs      # the docs store (dsm's stores.docs)
   - url: git@github.com:anfs-io/runtime   # in the tree: guarded
   - url: git@github.com:anfs-io/events    # left out of the guard: guard.except
-stores: {docs: docs, also: [core, stack]} # dsm's (its FORMAT.md 2.6)
+  - source: core                          # an anfs source, linked into the space (wsm's): guarded
+stores: {docs: docs}                      # dsm's (its FORMAT.md 2.6)
 guard:
   level: block                  # block | warn | off; default block
   except: [events]              # the tree's repositories it does not cover, by name (<space>/<name> below)
-  also: [core, stack]           # beyond the tree: ids, never paths (a source's alias, a wsm repository)
 ```
 
 - **What it covers.** The store's tree (dsm's: the repositories of every space whose docs resolve
-  to it, but the stores) and `guard.also`, but what `guard.except` names (a repository of the
-  store's space by name, a child space's as `<space>/<name>`). A repo is covered with every
-  worktree of its clone (its git common directory). The store itself only when `guard.also`
-  names it. A tree repository not cloned on this host is left out.
-- `guard.also` is the guard's own list; dsm counts progress from `stores.also`, which `dsm migrate`
-  and `wsm migrate` fill from `guard.also` once. Keep both when a repo joins or leaves.
+  to it, but the stores; a source the space works on among them, `{source: <alias>}`, anfs-mtsyn),
+  but what `guard.except` names (a repository of the store's space by name, a child space's as
+  `<space>/<name>`). A repo is covered with every worktree of its clone (its git common
+  directory), so a source is covered from its link in the space and its own path alike. A tree
+  repository not cloned on this host is left out.
 - **[lint: project]** (`chorus lint`'s guard findings, beside dsm lint's): `guard` a map, its
   `level` block, warn or off (else the guard is skipped, a warning naming it); a name
-  `guard.except` gives that is no repository of the tree is a warning; an id in `guard.also` that
-  names no repo anfs knows here is an error, one known but not cloned a warning.
+  `guard.except` gives that is no repository of the tree is a warning. `guard.also` and
+  `policy.governs` are read by nothing (anfs-mtsyn): a warning naming `wsm migrate`, which makes
+  their sources `source:` entries.
 - **The old shape, read for a while** (chorus 0.33.0, deprecated; `wsm migrate` rewrites it):
-  `role: reference` (now `guard.except`), `policy.guard` (now `guard.level`) and `policy.governs`
-  (now `guard.also`). Each is a **[lint: project]** warning.
+  `role: reference` (now `guard.except`) and `policy.guard` (now `guard.level`). Each is a
+  **[lint: project]** warning.
 
 ### 1.1 The level on this machine: `CHORUS_LEVEL`
 
@@ -76,8 +76,8 @@ keys from before, read by chorus only:
   project]** warning says to take it out. rsm's reports read `space.yml`'s `reports:` (an entry's
   `repos:`).
 - **Read for a while** (chorus 0.26.0, deprecated): `chorus.yml`'s `level:` (the guard, when the
-  space's has none), `repos:` (what it covers, in place of the tree, when the space's `guard` has
-  no `also`) and `name:` (the label; now dsm's `prefix:` in `.anfs/store.yml`). Each is a **[lint:
+  space's has none), `repos:` (what it covers, in place of the tree, when the space has no
+  `stores:`) and `name:` (the label; now dsm's `prefix:` in `.anfs/store.yml`). Each is a **[lint:
   project]** warning saying where it goes now.
 - `dsm migrate` moves dsm's keys out of `chorus.yml` and removes the file when nothing is left.
 

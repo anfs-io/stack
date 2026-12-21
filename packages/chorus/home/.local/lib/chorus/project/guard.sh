@@ -4,15 +4,16 @@
 # covers, into the guard's cache (bin/chorus's _guard_load: GUARD_HEAD, the
 # watched paths, a line per store).
 #
-#   guard: {level: block, except: [events], also: [core, anfs-admin/website]}
+#   guard: {level: block, except: [events]}
 #
 # `level` block, warn or off (default block; CHORUS_LEVEL is this machine's); `except` the repos
 # of the store's tree it does not cover (by name: <name> in the store's space, <space>/<name>
-# beyond it; was role: reference); `also` the repos beyond the tree it covers too (a source's
-# alias, or <space>/<name>). So the guard covers the store's repos (the finder's: its tree and its
-# space's stores.also) but `except`, and `also`. The old shape is read for a while, each named in
-# the line's deprecated field (chorus lint says what to move): the space's policy.guard (level) and
-# policy.governs (also), and a chorus.yml's level:.
+# beyond it; was role: reference). So the guard covers the store's repos (the finder's: its tree,
+# a source the space works on among them as a repositories entry {source: <alias>}, matched by its
+# clone from its link in the space and its own path alike) but `except`. The old shape is read for
+# a while, each named in the line's deprecated field (chorus lint says what to move): the space's
+# policy.guard (level) and a chorus.yml's level:. guard.also and policy.governs are read by nothing
+# (anfs-mtsyn): chorus lint says so, and wsm migrate makes their sources source: entries.
 #
 # The store's chorus.yml (beside its .anfs/store.yml, dsm's) is the old place of level:. Its
 # report.repos, the repos chorus's reports read until reports were core/rsm's, is read by nothing
@@ -22,23 +23,12 @@
 # Needs the store finder's P_* (dsm's _stores_load), its resolver (_pj_lists, _pj_resolve), yq and
 # jq. The bash floor.
 
-# <id> resolved into the guard's lists of store line: GR, GC, GM, GI (its clone, canonical, its git
-# common directory, the id), once by its clone; else a line in UNRES ("<sev> <id> <key>: <why>")
-_gd_add() {
-  local id="$1" key="$2" c m
-  if ! _pj_resolve "$id"; then _pj_sev "$PJ_WHY"; unres+=("$REPLY $id $key: $PJ_WHY"); return 0; fi
-  _canon "$REPLY"; c="$REPLY"
-  [[ -z "${seen[$c]:-}" ]] || return 0
-  seen[$c]=1
-  m=""; ! _common_of "$c" || m="$REPLY"
-  gr+=("$c") gc+=("$c") gm+=("$m") gi+=("$id")
-}
-
 # The guard of store <i> (an index of P_*), its line printed: sid status level grepos gcanon
 # gcommon gids dep unres
 _gd_line() {
   local i="$1" f="${P_FILE[$i]}" cf="${P_SPATH[$i]}/chorus.yml" kind rest level="" from="" status="" dep="" e n gov=false
-  local -a except=() also=() ids=() names=() rs=() cs=() ms=() gr=() gc=() gm=() gi=() unres=() us=()
+  local also=false
+  local -a except=() ids=() names=() rs=() cs=() ms=() gr=() gc=() gm=() gi=() unres=() us=()
   local -A seen=()
   local json='{}'
   if [[ "$f" == */space.yml && -f "$f" ]]; then
@@ -52,29 +42,28 @@ _gd_line() {
       L) level="$rest" from=guard ;;
       P) [[ -n "$level" ]] || { level="$rest" from=policy; } ;;
       X) except+=("$rest") ;;
-      A) also+=("$rest") ;;
-      G) also+=("$rest") gov=true ;;
+      A) also=true ;;
+      G) gov=true ;;
     esac
   done < <(jq -r '
     def t: type;
     if t != "object" then empty else
       (if .guard == null then empty
-       elif (.guard|t) == "string" then "E\tspace.yml guard: a map ({level: block, except: [...], also: [...]}), not a word"
+       elif (.guard|t) == "string" then "E\tspace.yml guard: a map ({level: block, except: [...]}), not a word"
        elif (.guard|t) != "object" then "E\tspace.yml guard: not a map"
        else
          (if .guard.level == null then empty elif (.guard.level|t) == "string" then "L\t" + .guard.level else "L\t!" end),
          (if .guard.except == null then empty elif (.guard.except|t) != "array" then "E\tspace.yml guard.except: not a list of names"
           else (.guard.except[] | if t == "string" then "X\t" + . else "E\tspace.yml guard.except: an item is not a name" end) end),
-         (if .guard.also == null then empty elif (.guard.also|t) != "array" then "E\tspace.yml guard.also: not a list of ids"
-          else (.guard.also[] | if t == "string" then "A\t" + . else "E\tspace.yml guard.also: an item is not an id" end) end)
+         (if .guard.also == null then empty else "A\t" end)
        end),
       (if (.policy|t) == "object" and .policy.guard != null then
          (if (.policy.guard|t) == "string" then "P\t" + .policy.guard else "P\t!" end) else empty end),
-      (if (.policy|t) == "object" and (.policy.governs|t) == "array" and (.guard|t) != "object" then
-         (.policy.governs[] | select(t == "string") | "G\t" + .) else empty end)
+      (if (.policy|t) == "object" and .policy.governs != null then "G\t" else empty end)
     end' <<< "$json" 2>/dev/null)
   [[ "$from" != policy ]] || dep+="${dep:+ }policy"
   ! $gov || dep+="${dep:+ }governs"
+  ! $also || dep+="${dep:+ }also"
   # a chorus.yml's level: (chorus 0.11-0.25), where the space says none
   if [[ -z "$level" && -n "$cf" && -f "$cf" ]]; then
     level=$(yq -r '.level // "" | select(tag == "!!str")' "$cf" 2>/dev/null) || level=""
@@ -122,8 +111,6 @@ _gd_line() {
   for e in "${!ex[@]}"; do
     [[ -n "${hit[$e]:-}" ]] || unres+=("warning $e guard.except: no repository of the store's tree has that name")
   done
-  # guard.also: covered too, whether or not the space's stores.also names them (dsm's)
-  for e in ${also[@]+"${also[@]}"}; do _gd_add "$e" guard.also; done
   # report.repos (the store's chorus.yml): chorus's reports' until they were rsm's; read by nothing
   if [[ -f "$cf" ]] && yq -e '.report.repos != null' "$cf" >/dev/null 2>&1; then
     unres+=("warning report.repos report.repos: read by nothing now: reports are rsm's (space.yml's reports:, an entry's repos:); take it out")
@@ -181,9 +168,12 @@ _gd_lint() {
     esac
   done
   for d in ${P_GDEP[$pi]:-}; do
-    [[ "$d" == governs ]] || continue
-    _gd_key_line governs "$f"
-    _lint "$f" "$ln" project warning "policy.governs is deprecated: it is guard: {also: [...]} at the top of space.yml (wsm migrate)"
+    case "$d" in
+      governs) _gd_key_line governs "$f"
+               _lint "$f" "$ln" project warning "policy.governs is read by nothing now: a source the space works on is a repositories entry, {source: <alias>} (wsm migrate)" ;;
+      also)    ln=$(grep -n -m1 -E '^ *also:' "$f" 2>/dev/null) && ln="${ln%%:*}" || ln=0
+               _lint "$f" "$ln" project warning "guard.also is read by nothing now: a source the space works on is a repositories entry, {source: <alias>}, guarded as its tree (wsm migrate)" ;;
+    esac
   done
   [[ "${P_GSTATUS[$pi]:-ok}" == ok ]] || _lint "$f" 0 project error "${P_GSTATUS[$pi]}: the guard is skipped"
   [[ -n "${P_GUNRES[$pi]:-}" ]] || return 0

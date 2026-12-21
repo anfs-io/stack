@@ -118,11 +118,36 @@ setup() { chorus_setup; }
   [ "$(jf "$output" .verdict)" = allowed ]
 }
 
+@test "a source: entry (anfs-mtsyn) is governed from its link in the space and from its own path; its brief from both" {
+  repo docs
+  repo srcs/lib
+  src lib "$HOME/srcs/lib"
+  project anfs "source: {path: ~/docs}\nlevel: block\n"
+  # the space's link to the source, as wsm install makes it, and wsm's row for it
+  ln -s "$HOME/srcs/lib" "$HOME/lib"
+  jq --arg d "$HOME/lib" '. + [{repository: "anfs/lib", status: "clean", space: "anfs", path: "lib", dir: $d, role: "code", name: "lib", source: "lib"}]' \
+    "$STUB/wsm.json" > "$STUB/wsm.tmp" && mv "$STUB/wsm.tmp" "$STUB/wsm.json"
+  printf 'repositories:\n  - {source: lib}\nstores:\n  docs: docs\nguard:\n  level: block\n' > "$HOME/space.yml"
+  rm -f .cache/chorus/projects.tsv .cache/dsm/stores.tsv
+  run chorus check --json lib/f
+  [ "$status" -eq 1 ] && [ "$(jf "$output" .verdict)" = block ] && [ "$(jf "$output" .project)" = anfs ]
+  run chorus check --json srcs/lib/f
+  [ "$status" -eq 1 ] && [ "$(jf "$output" .verdict)" = block ]
+  run chorus brief lib
+  [[ "${lines[0]}" == "chorus: this is anfs"* ]]
+  run chorus brief srcs/lib
+  [[ "${lines[0]}" == "chorus: this is anfs"* ]]
+  git -C srcs/lib checkout -q -b work
+  run chorus check --json lib/f
+  [ "$(jf "$output" .verdict)" = allowed ]
+}
+
 @test "no origin/HEAD: main, else master (packed refs too)" {
   repo old master
   git -C old pack-refs --all
   [ ! -f old/.git/refs/heads/master ]
-  project p "source: {path: ~/old}\nrepos: [~/old]\n"
+  repo pdocs
+  project p "source: {path: ~/pdocs}\nrepos: [~/old]\n"
   run chorus check old/f --json
   [ "$(jf "$output" .default)" = master ]
   [ "$(jf "$output" .verdict)" = block ]
