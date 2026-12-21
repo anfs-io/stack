@@ -25,12 +25,10 @@
 
 set -euo pipefail
 
-# core's libraries, beside this script's directory (<lib>/chorus/claude/settings and <lib>/anfs),
-# else the installed ones: run from the package, as install.sh does
-_lib="${BASH_SOURCE[0]%/chorus/claude/settings}/anfs"
-[[ "$_lib" != "${BASH_SOURCE[0]}/anfs" && -f "$_lib/bash.sh" ]] || _lib="$HOME/.local/lib/anfs"
+# core's libraries, the one way every tool finds them: ANFS_LIB, else ~/.local/lib/anfs
+_lib="${ANFS_LIB:-$HOME/.local/lib/anfs}"
 if [[ ! -f "$_lib/paths.sh" ]]; then
-  echo "chorus-claude: ~/.local/lib/anfs is missing; install core/anfs" >&2
+  echo "chorus-claude: ${ANFS_LIB:-~/.local/lib/anfs} is missing; install core/anfs" >&2
   exit 69
 fi
 # shellcheck source=/dev/null

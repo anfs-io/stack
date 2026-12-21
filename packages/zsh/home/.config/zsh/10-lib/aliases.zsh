@@ -6,7 +6,7 @@
 # xt is stack/cli's. $PPM_FPATH, where anfs_complete writes in zsh, is set and put on fpath in
 # 00-env/zsh.zsh.
 
-# Re-source every snippet, in .zshrc's order (_zsh_snippets), then run compinit again so completion
+# Re-source every snippet, in .zshrc's order (core's loader, anfs_shell_load), then run compinit again so completion
 # files written since are registered. core/ppm's _ppm_shell_reload calls this after an install.
 # zsrc -c <cmd> [generator args...] also regenerates <cmd>'s completion (anfs_complete's arguments).
 zsrc() {
@@ -22,13 +22,8 @@ zsrc() {
   done
   shift $((OPTIND - 1)) # Remove the parsed flag, leaving extra arguments in $@
 
-  # Re-source every snippet, in .zshrc's order (_zsh_snippets)
-  local file
-  local -a reply
-  _zsh_snippets
-  for file in $reply; do
-    source "$file"
-  done
+  # Re-source every snippet, in .zshrc's order: core's loader, which anfs's line in .zshrc defined
+  (( $+functions[anfs_shell_load] )) && anfs_shell_load "$XDG_CONFIG_HOME" zsh
 
   # If -c was passed, regenerate the completion file: zsrc -c <cmd> [generator args...]
   if (( run_compinit && $# > 0 )); then

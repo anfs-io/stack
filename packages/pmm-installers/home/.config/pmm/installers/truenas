@@ -18,7 +18,7 @@
 set -euo pipefail
 # The bash floor: an installer kind is its own process, so it sources it (lib/anfs/bash.sh)
 # shellcheck source=/dev/null
-source "$HOME/.local/lib/anfs/bash.sh"
+source "${ANFS_LIB:-$HOME/.local/lib/anfs}/bash.sh"
 
 lib="$HOME/.local/lib/pmm.d/pmm-installers"
 

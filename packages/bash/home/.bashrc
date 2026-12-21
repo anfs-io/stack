@@ -3,10 +3,11 @@
 # Two tiers:
 #   ~/.config/sh/<band>/*.sh        portable, shared with zsh (most files)
 #   ~/.config/bash/<band>/*.bash    only what won't parse in zsh
-# loaded band-major (ADR anfs-001, its 2026-12-12 addendum): for each band in order (00-env/,
-# 10-lib/, 20-tools/, 30-ui/, 80-user/, 90-local/), its sh/ files and then its bash/ files, the
-# order stack/zsh's .zshrc loads in. Nothing else in a tier is loaded. Within a band, order must not
-# matter: a file never calls, as it loads, a function another file of its band defines.
+# loaded band-major by core's shell loader (lib/anfs/shell.sh, through anfs's line at the end of
+# this file: ADR anfs-001, its 2026-12-12 addendum): for each band in order, its sh/ files and
+# then its bash/ files, the order stack/zsh's .zshrc loads in. Nothing else in a tier is loaded.
+# Within a band, order must not matter: a file never calls, as it loads, a function another file
+# of its band defines.
 
 # The environment first, for every shell that reads this file: a login shell, interactive or not
 # (.bash_profile sources this file; `su -l u -c cmd`, `bash -l -c`, pmm exec and cron's need the
@@ -83,53 +84,47 @@ if [ "${BASH_VERSINFO[0]}" -lt 5 ] ||
   return 0
 fi
 
-# The 00-env band (sh/ then bash/: mise's activation, the tools' exports) is the environment too,
-# for every shell; the bands after it are the interactive half's
-_ppm_nullglob=$(shopt -p nullglob)
-shopt -s nullglob
-for _ppm_file in "$HOME/.config/sh/00-env"/*.sh "$HOME/.config/bash/00-env"/*.bash; do
-  . "$_ppm_file"
-done
-eval "$_ppm_nullglob"
-unset _ppm_nullglob _ppm_file
+# bash-completion, interactive shells only, before the snippets: generated completion scripts
+# (cobra-style, e.g. varlock's) call its _get_comp_words_by_ref, so a snippet that registers one
+# checks for it. A distro's own ~/.bashrc loads it, and stack/bash moves that file aside. Both
+# profile.d scripts return early when already loaded (BASH_COMPLETION_VERSINFO), which keeps a
+# reload cheap. brew's copy also loads $HOMEBREW_PREFIX/etc/bash_completion.d, where formulas put
+# theirs.
+case $- in
+  *i*)
+    for _bc in "${HOMEBREW_PREFIX:-/nonexistent}/etc/profile.d/bash_completion.sh" \
+               /etc/profile.d/bash_completion.sh; do
+      [ -r "$_bc" ] && { . "$_bc"; break; }
+    done
+    unset _bc
 
-case $- in *i*) ;; *) return ;; esac   # the rest: interactive shells only
+    # The distro's bash-completion only knows /etc/bash_completion.d, so on Linux load the
+    # completions Homebrew formulas install. Once per shell: a reload must not re-source them.
+    if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
+       [ -n "${BASH_COMPLETION_VERSINFO:-}" ] &&
+       [ ! -r "$HOMEBREW_PREFIX/etc/profile.d/bash_completion.sh" ]; then
+      _PPM_BREW_COMPLETIONS=1
+      for _bc in "$HOMEBREW_PREFIX"/etc/bash_completion.d/*; do
+        [ -r "$_bc" ] && . "$_bc"
+      done
+      unset _bc
+    fi
+    ;;
+esac
 
-# bash-completion, before the snippet loop: generated completion scripts (cobra-style, e.g.
-# varlock's) call its _get_comp_words_by_ref, so a snippet that registers one checks for it.
-# A distro's own ~/.bashrc loads it, and stack/bash moves that file aside. Both profile.d
-# scripts return early when already loaded (BASH_COMPLETION_VERSINFO), which keeps a reload cheap.
-# brew's copy also loads $HOMEBREW_PREFIX/etc/bash_completion.d, where formulas put theirs.
-for _bc in "${HOMEBREW_PREFIX:-/nonexistent}/etc/profile.d/bash_completion.sh" \
-           /etc/profile.d/bash_completion.sh; do
-  [ -r "$_bc" ] && { . "$_bc"; break; }
-done
-unset _bc
-
-# The distro's bash-completion only knows /etc/bash_completion.d, so on Linux load the
-# completions Homebrew formulas install. Once per shell: a reload must not re-source them.
-if [ -z "${_PPM_BREW_COMPLETIONS:-}" ] && [ -n "${HOMEBREW_PREFIX:-}" ] &&
-   [ -n "${BASH_COMPLETION_VERSINFO:-}" ] &&
-   [ ! -r "$HOMEBREW_PREFIX/etc/profile.d/bash_completion.sh" ]; then
-  _PPM_BREW_COMPLETIONS=1
-  for _bc in "$HOMEBREW_PREFIX"/etc/bash_completion.d/*; do
-    [ -r "$_bc" ] && . "$_bc"
-  done
-  unset _bc
+# The snippets: anfs's line, which core's install.sh prints and this package carries
+# (anfs writes into no rc). It runs core's shell loader (lib/anfs/shell.sh, anfs_shell_load: the
+# one place the band order is written, the order stack/zsh's .zshrc loads in too): the 00-env band
+# (sh/ then bash/: mise's activation, the tools' exports) in every shell, it is the environment
+# too; the bands after it in an interactive shell only. When anfs cannot run (not on PATH yet, or
+# failing), the loader is sourced from the library itself, where every tool finds it (ANFS_LIB,
+# else ~/.local/lib/anfs), so the shell keeps its snippets. Nothing in the 00-env band prints on
+# stdout (scp and rsync read it).
+if command -v anfs >/dev/null 2>&1 && _anfs_init=$(anfs shell init bash) && [ -n "$_anfs_init" ]; then
+  eval "$_anfs_init"
+elif [ -r "${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh" ]; then
+  . "${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" bash
+else
+  case $- in *i*) echo "~/.bashrc: no shell loader (core's lib/anfs/shell.sh): no snippets loaded; anfs src update" >&2 ;; esac
 fi
-
-# Band by band after 00-env, sh/ then bash/ in each (see the top of this file). Listed first and sourced here at
-# top level, not inside a function, so a snippet's declare is global.
-_ppm_nullglob=$(shopt -p nullglob)
-shopt -s nullglob
-_ppm_files=()
-for _ppm_band in 10-lib 20-tools 30-ui 80-user 90-local; do
-  for _ppm_tier in sh bash; do
-    _ppm_files+=("$HOME/.config/$_ppm_tier/$_ppm_band"/*."$_ppm_tier")
-  done
-done
-for _ppm_file in "${_ppm_files[@]}"; do
-  . "$_ppm_file"
-done
-eval "$_ppm_nullglob"
-unset _ppm_nullglob _ppm_files _ppm_tier _ppm_band _ppm_file
+unset _anfs_init

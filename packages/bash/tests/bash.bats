@@ -69,7 +69,7 @@ setup() {
 lrun() {
   status=0
   output=$(env -i HOME="$HOME" USER="${USER:-test}" LOGNAME="${USER:-test}" TERM=dumb LANG=C.UTF-8 \
-    PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" \
+    PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" ANFS_LIB="$TEST_ANFS_LIB" \
     timeout 30 "$BASH_BIN" -l -c "$1" </dev/null 2>"$BATS_TEST_TMPDIR/stderr") || status=$?
   stderr=$(cat "$BATS_TEST_TMPDIR/stderr")
   mapfile -t lines <<< "$output"
@@ -77,7 +77,8 @@ lrun() {
 
 @test "a non-interactive login shell gets the environment: ~/.local/bin, brew, XDG, the 00-env band (anfs-l64j)" {
   mkdir -p "$HOME/.local/bin" "$T/brew/bin"
-  printf '#!/bin/sh\necho anfs\n' > "$HOME/.local/bin/anfs"
+  # anfs: its shell init, the line the rc evals, as core's prints it (the loader from ANFS_LIB)
+  printf '#!/bin/sh\n[ "$1 $2" = "shell init" ] || exit 1\necho ". \\"\\$ANFS_LIB/shell.sh\\" && anfs_shell_load \\"\\$XDG_CONFIG_HOME\\" $3"\n' > "$HOME/.local/bin/anfs"
   printf '#!/bin/sh\necho yq\n' > "$T/brew/bin/yq"
   # brew shellenv, as Homebrew prints it, for a prefix found at the rc's places: stubbed by name
   printf '#!/bin/sh\necho "export HOMEBREW_PREFIX=%s; export PATH=%s/bin:\\$PATH"\n' "$T/brew" "$T/brew" > "$T/brew/bin/brew"

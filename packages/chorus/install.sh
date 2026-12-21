@@ -42,7 +42,7 @@ _chorus_ui_url() {
 
 # The chorus-notify service of chorus before 0.36.0, unloaded and deleted, with its state
 _chorus_old_notify() {
-  local lib="${ANFS_LIB_DIR:-$HOME/.local/lib/anfs}" st="${XDG_STATE_HOME:-$HOME/.local/state}/chorus"
+  local lib="${ANFS_LIB_DIR:-${ANFS_LIB:-$HOME/.local/lib/anfs}}" st="${XDG_STATE_HOME:-$HOME/.local/state}/chorus"
   rm -f -- "$st/notify.seen" "$st/notify.err" "$st/notify.batch" "$st/notify.log"
   [[ -f "$lib/service.sh" ]] || return 0
   # shellcheck source=/dev/null

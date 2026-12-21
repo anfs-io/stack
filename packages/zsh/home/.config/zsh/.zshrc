@@ -3,8 +3,8 @@
 # Plain zsh, complete with no framework: completion, history, options, keys, a prompt and the
 # aliases our files call are stack/zsh's own band snippets (10-lib/, 30-ui/). A framework
 # (stack/oh-my-zsh) is a package that adds a snippet of its own; removing it leaves this shell.
-# This file holds only the base: an early hook, XDG, PATH, ensure_path, Homebrew, the band loop
-# and compinit.
+# This file holds only the base: an early hook, XDG, PATH, ensure_path, Homebrew, anfs's line
+# (the bands, through core's loader) and compinit.
 
 # The early hook: a file a package ships to run first thing in an interactive shell, before any
 # snippet can print or read (stack/oh-my-zsh's is powerlevel10k's instant prompt). The bands are
@@ -27,7 +27,8 @@ export LIB_DIR=$HOME/.local/lib
 
 # Which shell is loading the snippets: a ~/.config/sh/ file's one-word difference
 # (`mise activate $ANFS_SHELL`, core's anfs_complete). A shell variable, not exported: a child
-# shell of the other kind sets its own, and scripts never see a stale one.
+# shell of the other kind sets its own, and scripts never see a stale one. anfs's line below sets
+# it too (for a shell with no package of its own)
 ANFS_SHELL=zsh
 typeset +x ANFS_SHELL
 
@@ -78,26 +79,25 @@ fi
 
 ensure_path "$BIN_DIR"
 
-# The snippets, in load order, into $reply: band-major (ADR anfs-001, its 2026-12-12 addendum).
-# For each band of ADR anfs-001 in order, the portable tier's files and then the zsh-only tier's:
-# sh/00-env, zsh/00-env, sh/10-lib, zsh/10-lib, sh/20-tools, ... The band says when a file loads,
-# whichever tier it is in, so an alias in sh/20-tools/ still comes after a framework in
-# zsh/10-lib/, and mise, activated in 00-env/, is on PATH for every 20-tools/ guard. Each file one
-# level down; nothing else in a tier is loaded. zsrc reloads from the same list. Sourced here at
-# top level, not inside a function, so a snippet's typeset and setopt are global.
-_zsh_snippets() {
-  local band
-  reply=()
-  for band in 00-env 10-lib 20-tools 30-ui 80-user 90-local; do
-    reply+=( $SH_CONFIG/$band/*.sh(N) $ZSH_CONFIG/$band/*.zsh(N) )
-  done
-}
-setopt extended_glob
-_zsh_snippets
-for file in $reply; do
-  source "$file"
-done
-unset file
+# The snippets: anfs's line, which core's install.sh prints and this package carries
+# (anfs writes into no rc). It runs core's shell loader (lib/anfs/shell.sh, anfs_shell_load: the
+# one place the band order is written, ADR anfs-001 and its 2026-12-12 addendum): band by band,
+# each band's portable files and then its zsh-only ones, sh/00-env, zsh/00-env, sh/10-lib,
+# zsh/10-lib, sh/20-tools, ... The band says when a file loads, whichever tier it is in, so an
+# alias in sh/20-tools/ still comes after a framework in zsh/10-lib/, and mise, activated in
+# 00-env/, is on PATH for every 20-tools/ guard. zsrc reloads through the same loader. After PATH
+# is complete: the snippets guard on `command -v <tool>`. When anfs cannot run (not on PATH yet,
+# or failing), the loader is sourced from the library itself, where every tool finds it
+# (ANFS_LIB, else ~/.local/lib/anfs), so the shell keeps its snippets.
+setopt extended_glob   # for the snippets' patterns (zsh's #, ~ and ^)
+if (( $+commands[anfs] )) && _anfs_init=$(anfs shell init zsh) && [[ -n $_anfs_init ]]; then
+  eval "$_anfs_init"
+elif [[ -r ${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh ]]; then
+  source "${ANFS_LIB:-$HOME/.local/lib/anfs}/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" zsh
+else
+  print -u2 "~/.config/zsh/.zshrc: no shell loader (core's lib/anfs/shell.sh): no snippets loaded; anfs src update"
+fi
+unset _anfs_init
 
 # compinit, once, after every snippet: the 20-tools/ files' anfs_complete calls have written their
 # completions into $PPM_FPATH by now, so a tool installed since the last shell completes in this

@@ -10,17 +10,17 @@
 # 2FA, is kept there too, never in a file.
 set -euo pipefail
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
-[ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh" ] || . "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh"
 
-if [[ ! -f "$HOME/.local/lib/anfs/table.sh" ]]; then
-  echo "bitwarden: ~/.local/lib/anfs is missing or out of date; install core/anfs again" >&2
+if [[ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/table.sh" ]]; then
+  echo "bitwarden: ${ANFS_LIB:-~/.local/lib/anfs} is missing or out of date; install core/anfs again" >&2
   exit 69
 fi
 # The bash floor, first: re-execs under bash 5 when this is macOS's 3.2 (lib/anfs/bash.sh)
 # shellcheck source=/dev/null
-source "$HOME/.local/lib/anfs/bash.sh"
+source "${ANFS_LIB:-$HOME/.local/lib/anfs}/bash.sh"
 # shellcheck source=/dev/null
-source "$HOME/.local/lib/anfs/paths.sh"
+source "${ANFS_LIB:-$HOME/.local/lib/anfs}/paths.sh"
 for _lib in log.sh cli.sh table.sh config.sh; do
   # shellcheck source=/dev/null
   source "$ANFS_LIB_DIR/$_lib"

@@ -400,10 +400,14 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
 # --- outside the spaces ----------------------------------------------------------------------
 
 @test "outside WSM_SPACES_HOME the hook exits 0 before sourcing a library; unset, it asks wsm config get" {
-  # a copy of the hook whose libraries only leave a mark: <lib>/anfs, found from <lib>/wsm.d/claude
-  mkdir -p "$T/lib/wsm.d/claude" "$T/lib/anfs" "$T/elsewhere" "$R-other"
+  # a copy of the hook, and core's library named by ANFS_LIB (the one way every tool finds it,
+  # wsm too): a copy whose bash.sh, sourced by the hook, only leaves a mark
+  export ANFS_LIB="$T/lib/anfs"
+  mkdir -p "$T/lib/wsm.d/claude" "$T/elsewhere" "$R-other"
   cp "$HOOK" "$T/lib/wsm.d/claude/hook"
-  printf 'echo sourced >> "%s"; exit 0\n' "$T/mark" > "$T/lib/anfs/bash.sh"
+  cp -R "$CORE/packages/anfs/home/.local/lib/anfs" "$T/lib/anfs"
+  { printf 'case "$0" in */wsm.d/claude/hook) echo sourced >> "%s"; exit 0 ;; esac\n' "$T/mark"
+    cat "$CORE/packages/anfs/home/.local/lib/anfs/bash.sh"; } > "$T/lib/anfs/bash.sh"
   input "$T/in" a SessionStart source=startup
   local h="$T/lib/wsm.d/claude/hook"
   ( cd "$T/elsewhere" && "$h" session-start < "$T/in" )
@@ -425,7 +429,7 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   ( cd "$SP" && env -u WSM_SPACES_HOME "$h" session-start < "$T/in" )
   [ "$(cat "$T/mark")" = sourced ]
   # the real hook, in a session started without it: the claim as usual
-  unset WSM_SPACES_HOME
+  unset WSM_SPACES_HOME ANFS_LIB
   session a
   export WSM_SPACES_HOME="$R"
   hook a session-start SessionStart source=startup

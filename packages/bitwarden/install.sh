@@ -6,14 +6,14 @@
 # post_remove ends the session (bitwarden lock's steps), then unloads and deletes both. The API key
 # kept in the keychain stays: bitwarden apikey rm forgets it.
 #
-# The libraries are sourced from this checkout (core/anfs's beside it, when there), not from
-# ~/.local/lib: post_remove runs after the unstow.
+# The package's own library is sourced from this checkout, not from ~/.local/lib (post_remove runs
+# after the unstow); core's is the one this run loaded, else ANFS_LIB or ~/.local/lib/anfs.
 
 _bitwarden_pkg() {
   local here core
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  core="$here/../../../core/packages/anfs/home/.local/lib/anfs"
-  [[ -f "$core/service.sh" ]] || core="$HOME/.local/lib/anfs"
+  # core's library: the one this run loaded (ppm's), else the one way every tool finds it
+  core="${ANFS_LIB_DIR:-${ANFS_LIB:-$HOME/.local/lib/anfs}}"
   # shellcheck source=/dev/null
   source "$core/paths.sh"
   # shellcheck source=/dev/null

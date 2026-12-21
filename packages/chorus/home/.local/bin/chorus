@@ -39,7 +39,7 @@
 # skip), or check's block; 64 usage; 69 unavailable; 73 exists. A records verb: dsm's.
 set -euo pipefail
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
-[ -z "${ANFS_WORK:-}" ] || [ ! -f "$HOME/.local/lib/anfs/work.sh" ] || . "$HOME/.local/lib/anfs/work.sh"
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh" ] || . "${ANFS_LIB:-$HOME/.local/lib/anfs}/work.sh"
 
 # The records verbs are dsm's (core/dsm): chorus <verb> execs dsm <verb>, its words as they are,
 # for a while; -v says so on stderr. The global flags before the verb are passed on. chorus's own
@@ -84,15 +84,15 @@ _chorus_to_dsm() {
 _chorus_to_dsm "$@"
 
 # Paths, messages, the log and the command line come from anfs
-if [[ ! -f "$HOME/.local/lib/anfs/paths.sh" ]]; then
-  echo "chorus: ~/.local/lib/anfs is missing or out of date; install core/anfs again" >&2
+if [[ ! -f "${ANFS_LIB:-$HOME/.local/lib/anfs}/paths.sh" ]]; then
+  echo "chorus: ${ANFS_LIB:-~/.local/lib/anfs} is missing or out of date; install core/anfs again" >&2
   exit 69
 fi
 # The bash floor, first: re-execs under bash 5 when this is macOS's 3.2
 # shellcheck source=/dev/null
-source "$HOME/.local/lib/anfs/bash.sh"
+source "${ANFS_LIB:-$HOME/.local/lib/anfs}/bash.sh"
 # shellcheck source=/dev/null
-source "$HOME/.local/lib/anfs/paths.sh"
+source "${ANFS_LIB:-$HOME/.local/lib/anfs}/paths.sh"
 if [[ ! -f "$ANFS_LIB_DIR/table.sh" ]]; then
   echo "chorus: $ANFS_LIB_DIR is out of date; install core/anfs again" >&2
   exit 69

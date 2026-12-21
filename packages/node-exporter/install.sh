@@ -6,16 +6,14 @@
 # (ppm install stack/node-exporter again, or launchctl kickstart -k gui/$UID/io.anfs.node-exporter).
 # post_remove unloads and deletes the service; its log stays (STATE).
 #
-# The libraries are sourced from this checkout (core/anfs's beside it, when there), not from
-# ~/.local/lib: post_remove runs after the unstow.
+# core's library is the one this run loaded (ppm's), else ANFS_LIB or ~/.local/lib/anfs.
 
 NODE_EXPORTER_LISTEN=127.0.0.1:9100
 
 _node_exporter_pkg() {
-  local here core
-  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  core="$here/../../../core/packages/anfs/home/.local/lib/anfs"
-  [[ -f "$core/service.sh" ]] || core="$HOME/.local/lib/anfs"
+  local core
+  # core's library: the one this run loaded (ppm's), else the one way every tool finds it
+  core="${ANFS_LIB_DIR:-${ANFS_LIB:-$HOME/.local/lib/anfs}}"
   # shellcheck source=/dev/null
   source "$core/paths.sh"
   # shellcheck source=/dev/null

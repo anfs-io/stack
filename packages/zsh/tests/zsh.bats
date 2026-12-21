@@ -101,7 +101,7 @@ Z
   printf 'echo hist-marker\nexit\n' | env -i HOME="$HOME" TERM=dumb PATH=/usr/bin:/bin \
     HOMEBREW_PREFIX="$T/no-homebrew" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
     XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" ZDOTDIR="$ZDOTDIR" \
-    timeout 30 "$ZSH_BIN" -i >/dev/null 2>&1
+    ANFS_LIB="$TEST_ANFS_LIB" timeout 30 "$ZSH_BIN" -i >/dev/null 2>&1
   grep -q ';echo hist-marker$' "$XDG_STATE_HOME/zsh/history"
   grep -q 'old-entry' "$XDG_STATE_HOME/zsh/history"
   ! grep -q 'hist-marker' "$ZDOTDIR/.zsh_history"

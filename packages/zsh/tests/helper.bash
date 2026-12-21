@@ -13,6 +13,9 @@ _test_source() {
   else echo "$HOME/.local/share/anfs/sources/$1"; fi
 }
 CORE="${ANFS_TEST_CORE:-$(_test_source core)}"
+# The rcs load the snippets through core's shell loader (lib/anfs/shell.sh): from core's library,
+# named the way every tool finds it (ANFS_LIB), since anfs itself is not on a test's PATH
+TEST_ANFS_LIB="$CORE/packages/anfs/home/.local/lib/anfs"
 CNFS="$(_test_source cnfs)"
 RJAYROACH="$(_test_source rjayroach)"
 # bash 5.2+, the floor: Homebrew's (macOS's /bin/bash is 3.2), else the one on PATH
@@ -98,7 +101,7 @@ zrun() {
     PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" HOMEBREW_PREFIX="$T/no-homebrew" \
     XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
     XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" ZDOTDIR="$ZDOTDIR" \
-    COMPINIT_LOG="$COMPINIT_LOG" \
+    COMPINIT_LOG="$COMPINIT_LOG" ANFS_LIB="$TEST_ANFS_LIB" \
     timeout 30 "$ZSH_BIN" -i -c "$1" </dev/null >"$outf" 2>"$errf" || status=$?
   output="$(cat "$outf")"
   stderr="$(cat "$errf")"
@@ -115,7 +118,7 @@ brun() {
   env -i HOME="$HOME" USER="${USER:-test}" LOGNAME="${USER:-test}" TERM=dumb LANG=C.UTF-8 \
     PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" HOMEBREW_PREFIX="$T/no-homebrew" \
     XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
-    XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+    XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" ANFS_LIB="$TEST_ANFS_LIB" \
     timeout 30 "$BASH_BIN" --rcfile "$HOME/.bashrc" -i -c "$1" </dev/null >"$outf" 2>"$errf" || status=$?
   output="$(cat "$outf")"
   stderr="$(grep -v -e 'cannot set terminal process group' -e 'no job control in this shell' "$errf" || true)"
