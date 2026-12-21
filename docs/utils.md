@@ -8,7 +8,7 @@ The `utils` category of [stack](../README.md), an anfs default source: the packa
 declare `categories: [utils]`.
 
 ```bash
-ppm install tailscale     # one package
+ppm install ventoy        # one package
 ppm install @utils        # the lot
 ```
 
@@ -19,7 +19,6 @@ tailnet-specific config over anything here without forking it.
 
 | Package | Platforms | What it does |
 |---|---|---|
-| [tailscale](../packages/tailscale/README.md) | macOS, Linux | Tailscale client plus `tsm`, which joins a host to a tailnet from a declarative config instead of a remembered `tailscale up` incantation. Credentials come from 1Password via fnox. |
 | [rpi-imager](../packages/rpi-imager) | macOS | Writes a Raspberry Pi card from a declarative cloud-init profile — raw `user-data` and `network-config` plus a small `image.yml`, with secrets resolved from the environment. |
 | [ventoy](../packages/ventoy/README.md) | Linux (writer), macOS (copy) | Ventoy multiboot USB manager, with a wrapper that puts ISOs from the shared store on a stick or a disk image, and keeps its Ventoy at the release it pins. |
 | [pikvm](../packages/pikvm) | macOS, Linux | `pikvm`, maintenance of a PiKVM over ssh: commands inside its read-only root (`run -w`), `copy-id`, and the mass storage drive (`msd connect`, `msd with -- ventoy cp store:alpine disk:`). |
@@ -54,5 +53,5 @@ Packages with non-trivial scripts carry offline [bats](https://github.com/bats-c
 suites that stub every external command:
 
 ```bash
-bats packages/tailscale/tests/tsm.bats
+bats packages/ventoy/tests/ventoy.bats
 ```

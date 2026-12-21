@@ -47,7 +47,7 @@ which cim configures locally, the account cim runs as), with that account's pcm 
 (telemetry's `GRAFANA_SOCKET`, its README "On a unix socket"; the spike anfs-cbis5): no published
 port, signed in by the tailnet identity (`Tailscale-User-Login`, auth.proxy), so no password login
 and nothing on loopback to forge a header to (anfs-sakp8). It needs telemetry 0.8.0 and pcm 0.18
-(`x-pcm.overrides`), tsm 0.6.0 (stack/tailscale: `unix:` targets) and tailscale 1.104.4 on the
+(`x-pcm.overrides`), tsm 0.6.0 (core/tsm: `unix:` targets) and tailscale 1.104.4 on the
 host, and sudo there without a password (a `unix:` serve target needs root). Not on a Mac (tsm
 refuses: serve cannot reach a socket inside podman machine). What changes, on the host:
 

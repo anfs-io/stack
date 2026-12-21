@@ -65,7 +65,7 @@ the log and the exit codes (64 usage, 69 missing) all come from there. A tool wi
 every one (`#NAME=default`, prefixed with the tool's name); a machine's values go in
 `<tool>.local.env` beside it (core's AGENTS.md, "Configuration"), and has the `config` group:
 it sources `config.sh` when core has it and calls `anfs_config_declare` before `cli_standard`
-(`! declare -F anfs_config_declare >/dev/null || anfs_config_declare`). remotefs, ventoy, pikvm, tsm,
+(`! declare -F anfs_config_declare >/dev/null || anfs_config_declare`). remotefs, ventoy, pikvm,
 opm, ovm, vsm and bitwarden do. Core's AGENTS.md has the
 rules ("The Command Line", "Lists and --json", "Messages, Debugging and the Log");
 core's `packages/ppm/home/.local/bin/ppm` is the model (its help, topics, lists and per-item
@@ -82,7 +82,7 @@ and what a pmm machine names in `media:`. The entries and the store have one com
 `prune`, `catalog ls|show|add|rm|update`, `src ls|path|cd`); `ventoy` calls `lib/anfs/iso.sh`'s
 functions, not its commands. Its keys are in core's table.
 
-On it: `ventoy`, `cim`, `gem-local` (ruby), `tsm` (tailscale), `opm` (1password), `remotefs`, `pikvm`, `ssh-key`
+On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikvm`, `ssh-key`
 (ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus), `vsm` (vsm) and `bitwarden` (bitwarden). Not yet:
 `rpi-imager`, `firstmate`.
 

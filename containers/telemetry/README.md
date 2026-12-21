@@ -152,8 +152,8 @@ GRAFANA_AUTH_PROXY=true
 ANFS_UI_OPERATORS=you@example.com       # tailnet logins, comma-separated: Grafana Admins
 ```
 
-and declares the serve entry in `~/.config/tailscale/serve.yml` (stack/tailscale's README,
-"Declaring what this host serves"), then `pcm up telemetry` and `tsm serve apply`:
+and declares the serve entry in `~/.config/tailscale/serve.yml` (core/tsm's README,
+"What this host serves"), then `pcm up telemetry` and `tsm serve apply`:
 
 ```yaml
 443:
