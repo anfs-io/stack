@@ -146,7 +146,8 @@ cli_help_epilogue() {
 
 cli_topic vaults "What a vault, a vault space and a SPEC are"
 cli_topic plugins "The pinned Obsidian plugins: sync, update, init"
-cli_topic tasks "What ovm tasks finds, and its --json"
+# (not "tasks": a command of that name wins, and `ovm help tasks` is the command's help)
+cli_topic task-lines "What ovm tasks finds, and its --json"
 
 topic_vaults() {
   cat <<TOPIC
@@ -188,7 +189,7 @@ in a vault you did not write. After ovm update, quit Obsidian or reload it
 TOPIC
 }
 
-topic_tasks() {
+topic_task_lines() {
   cat <<TOPIC
 ovm tasks lists the open tasks (a list item whose box is [ ], in a callout
 too) of every .md file the walk meets, index.md and log.md included; --json

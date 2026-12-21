@@ -306,11 +306,11 @@ curl_calls() { grep -c . "$CURL_LOG" || true; }
 @test "--json: placed, kept, copied, steps_left; update's per vault" {
   run ovm new j --json
   [ "$status" -eq 0 ]
-  [ "$(yq -p json -r .placed <<< "$output")" = "templater-obsidian obsidian-shellcommands obsidian-meta-bind-plugin" ]
-  [ "$(yq -p json -r .kept <<< "$output")" = "" ]
-  [[ "$(yq -p json -r .copied <<< "$output")" == *"_templates/note.md"* ]]
-  [ "$(yq -p json -r .steps_left <<< "$output")" = "turn-on-community-plugins templater-trigger-on-new-file" ]
-  [ "$(yq -p json -r .status <<< "$output")" = initialized ]
+  [ "$(yq -p json -r .result.placed <<< "$output")" = "templater-obsidian obsidian-shellcommands obsidian-meta-bind-plugin" ]
+  [ "$(yq -p json -r .result.kept <<< "$output")" = null ]       # empty is null in an action's result
+  [[ "$(yq -p json -r .result.copied <<< "$output")" == *"_templates/note.md"* ]]
+  [ "$(yq -p json -r .result.steps_left <<< "$output")" = "turn-on-community-plugins templater-trigger-on-new-file" ]
+  [ "$(yq -p json -r .result.status <<< "$output")" = initialized ]
   plugin_at j templater-obsidian 0.1.0
   run ovm update j --json
   [ "$(yq -p json -r '.[0].updated | join(" ")' <<< "$output")" = templater-obsidian ]
