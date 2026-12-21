@@ -156,9 +156,11 @@ guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
 # declared here for chorus's help only
 if ! $_CHORUS_HOT; then
 for _v in list show features docs decisions next graph search index units new state promote verify set ask answer wait questions notice format migrate; do
-  # the reads (cli_cmd --read: the toolkit API runs them under its read grant), as dsm's are
+  # the reads (cli_cmd --read: the toolkit API runs them under its read grant), as dsm's are;
+  # their result is dsm's --json as written (--result records: an object or an array of them),
+  # so the toolkit API's schema says so without copying dsm's columns here
   _g=()
-  [[ " list show features docs decisions next graph search units questions " != *" $_v "* ]] || _g=(--read)
+  [[ " list show features docs decisions next graph search units questions " != *" $_v "* ]] || _g=(--read --result records)
   cli_cmd "$_v" "dsm $_v, run for a while (the records are dsm's)" "${_g[@]}"
 done
 unset _v _g

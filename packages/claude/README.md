@@ -1,6 +1,6 @@
 # claude
 
-Claude Code, installed by mise (`.config/mise/conf.d/claude.toml`), the `cc` shortcuts (`.config/sh/20-tools/claude.sh`, in zsh and bash), and anfs's coordinator adapter for Claude Code.
+Claude Code, installed by mise (`.config/mise/conf.d/claude.toml`), the `cc` shortcuts (`.config/sh/20-tools/claude.sh`, in zsh and bash), anfs's coordinator adapter for Claude Code, and `ANFS_TEST_UNSET`'s `CLAUDE` (`.config/sh/00-env/claude.sh`: anfs's tests clear every variable under the prefixes it names, so core's tests name no harness; core AGENTS.md, "Testing").
 
 ## The cc shortcuts
 

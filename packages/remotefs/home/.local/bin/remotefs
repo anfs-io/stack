@@ -62,7 +62,7 @@ cli_cmd list "The mounts, and whether each is mounted" --alias ls \
 cli_cmd add "Define a mount
 The remote defaults to <label>: (the ssh host of that name, your home directory there); the
 mountpoint to \$REMOTEFS_MOUNT_HOME/<label>." \
-  --opt "-o --option OPT: An sshfs or ssh option, as sshfs -o takes it; may be repeated" \
+  --opt "-o --option OPT...: An sshfs or ssh option, as sshfs -o takes it; may be repeated" \
   --opt "--no-defaults: Without the reconnect options every mount otherwise gets" \
   --arg "label" --arg "[remote]" --arg "[mountpoint]"
 cli_cmd remove "Forget mounts; one that is mounted is refused" --alias rm \

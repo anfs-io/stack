@@ -82,7 +82,7 @@ those too. Every time, it writes fnox's providers,
 \$XDG_STATE_HOME/fnox/imports.d/vsm.toml.
 Without a terminal: vsm init -y --add roteoh,personal=<id|url|email> --default roteoh" \
   --opt "--source SOURCE: The source to create packages/vsm in, the first time" \
-  --opt "--add NAMES: The accounts to add, by short name (NAME=<id|url|email> names one)" \
+  --opt "--add NAMES...: The accounts to add, by short name (NAME=<id|url|email> names one; comma-separated, or repeated)" \
   --opt "--default ACCOUNT: The default account" \
   --opt "--all: Offer the accounts declined before too" \
   "${_vsm_act[@]}"
@@ -409,7 +409,7 @@ cmd_init() {
   local chosen=" ${VSM_A_NAME[*]} "
   if [[ -n "${CLI_OPT[add]:-}" ]]; then
     local -a items=()
-    IFS=, read -ra items <<< "${CLI_OPT[add]}"
+    IFS=, read -ra items <<< "${CLI_OPT[add]//$'\n'/,}"
     for item in "${items[@]}"; do
       item=${item// /}
       [[ -n "$item" ]] || continue
