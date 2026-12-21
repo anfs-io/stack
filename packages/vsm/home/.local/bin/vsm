@@ -635,7 +635,7 @@ _vsm_vault_usable() {
   vsm_vault_status "$v"
   case "$REPLY" in
     "unknown account") _vsm_vault_account "$v"; anfs_fail_next 1 "vsm account ls" "vault $name: account ${REPLY:-?} is not in accounts.yml" ;;
-    "no plugin") anfs_fail 69 "vault $name: no plugin for type ${VSM_A_TYPE[VSM_V_ACC[v]]} (its backend's package ships one)" ;;
+    "no plugin") vsm_no_plugin "${VSM_A_TYPE[VSM_V_ACC[v]]}"; anfs_fail 69 "vault $name: $REPLY" ;;
     unreachable) anfs_fail_next 1 "vsm account ls" "vault $name: the ${VSM_A_TYPE[VSM_V_ACC[v]]} plugin could not list the vaults of ${VSM_A_NAME[VSM_V_ACC[v]]}: signed in?" ;;
   esac
   return 0
@@ -687,8 +687,10 @@ cmd_vault_add() {
   if _vsm_vault_find "$name" "${VSM_A_NAME[a]}"; then
     anfs_fail_next 73 "vsm vault ls" "vault $name of ${VSM_A_NAME[a]} is in vaults.yml already"
   fi
-  vsm_has_type "${VSM_A_TYPE[a]}" ||
-    anfs_fail 69 "account ${VSM_A_NAME[a]}: no plugin for type ${VSM_A_TYPE[a]} (its backend's package ships one)"
+  if ! vsm_has_type "${VSM_A_TYPE[a]}"; then
+    vsm_no_plugin "${VSM_A_TYPE[a]}"
+    anfs_fail 69 "account ${VSM_A_NAME[a]}: $REPLY"
+  fi
   # The rule (decision 7): a user vault is read by your remote identity
   if [[ "${VSM_A_REMOTE[a]}" != true ]] && ! ${CLI_OPT[force]:-false}; then
     anfs_fail 1 "account ${VSM_A_NAME[a]} cannot have remote identities (remote: false in accounts.yml): nothing remote could read a $kind vault there, and working secrets belong where your remote identity reads them. Use an account with remote: true, or -f to add it anyway"
@@ -1394,7 +1396,7 @@ cmd_status() {
     vsm_account_status "$j"
     case "$REPLY" in
       "signed in") _row "account ${VSM_A_NAME[j]}" ok "signed in (${VSM_A_URL[j]:-${VSM_A_ID[j]}})" ;;
-      "no plugin") _row "account ${VSM_A_NAME[j]}" fail "no plugin for type ${VSM_A_TYPE[j]}" ;;
+      "no plugin") vsm_no_plugin "${VSM_A_TYPE[j]}"; _row "account ${VSM_A_NAME[j]}" fail "$REPLY" ;;
       *) _row "account ${VSM_A_NAME[j]}" fail "$REPLY (${VSM_A_URL[j]:-${VSM_A_ID[j]}})" ;;
     esac
   done

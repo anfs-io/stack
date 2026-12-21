@@ -96,6 +96,22 @@ vsm_has_type() {
   [[ -n "${VSM_PLUGIN_FN[${1:-}]:-}" ]]
 }
 
+# What to say when no plugin is loaded for a type, into REPLY: "no plugin for type <type>", then
+# the package to install when a source has one declaring that backend (meta.vsm.backend), as ppm
+# lists it: "ppm install stack/1password". Without ppm or a package, the plain words.
+# Usage: vsm_no_plugin <type>
+vsm_no_plugin() {
+  local pkg=""
+  if command -v ppm >/dev/null 2>&1; then
+    pkg=$(ppm list --all --meta vsm.backend "--value=$1" --columns=package 2>/dev/null </dev/null | head -n 1) || pkg=""
+  fi
+  if [[ -n "$pkg" ]]; then
+    REPLY="no plugin for type $1: ppm install $pkg"
+  else
+    REPLY="no plugin for type $1 (its backend's package ships one)"
+  fi
+}
+
 # True when the type says it can do <capability> natively
 # Usage: vsm_can <type> <capability>
 vsm_can() {
@@ -108,7 +124,7 @@ vsm_can() {
 vsm_call() {
   local type="$1" op="$2" _vsm_rc=0 _vsm_xt=false
   shift 2
-  vsm_has_type "$type" || anfs_fail 69 "no plugin for type $type (its backend's package ships one)"
+  if ! vsm_has_type "$type"; then vsm_no_plugin "$type"; anfs_fail 69 "$REPLY"; fi
   if [[ "$op" == item_* && $- == *x* ]]; then _vsm_xt=true; { set +x; } 2>/dev/null; fi
   "${VSM_PLUGIN_FN[$type]}$op" "$@" || _vsm_rc=$?
   ! $_vsm_xt || set -x

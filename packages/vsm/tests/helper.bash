@@ -65,6 +65,9 @@ EOF
   cat > "$STUB/ppm" <<'EOF'
 #!/usr/bin/env bash
 echo "ppm $*" >> "$STUBLOG"
+# ppm list --all --meta vsm.backend --value=<type> --columns=package: the package, when a test says
+[[ "$1" == list && -n "${STUB_PPM_BACKEND_PKG:-}" ]] && echo "$STUB_PPM_BACKEND_PKG"
+exit 0
 EOF
   cat > "$STUB/op" <<'EOF'
 #!/usr/bin/env bash

@@ -115,6 +115,29 @@ EOF
   [ "$status" -eq 69 ]
 }
 
+@test "no plugin names the package to install when a source ships one for the type (anfs-1whd)" {
+  vsm_file accounts.yml <<'EOF'
+- name: bw
+  type: keepass
+  id: B1
+  remote: true
+EOF
+  vsm_file vaults.yml <<'EOF'
+- name: coll
+  account: bw
+  kind: user
+  purpose: ops
+EOF
+  run "$VSM" vault create coll -y
+  [ "$status" -eq 69 ]
+  [[ "$output" == *"no plugin for type keepass (its backend's package ships one)"* ]]
+  export STUB_PPM_BACKEND_PKG=stack/keepass
+  run "$VSM" vault create coll -y
+  [ "$status" -eq 69 ]
+  [[ "$output" == *"no plugin for type keepass: ppm install stack/keepass"* ]]
+  grep -q 'ppm list --all --meta vsm.backend --value=keepass' "$STUBLOG"
+}
+
 @test "item_move is required only of a type that says it; without it, item mv says so and stops (69)" {
   { echo 'vsm_plugin nomove'; all_ops vsm_nomove_; echo 'vsm_nomove_capabilities() { echo item_move; }'; } | plugin nm nm.sh
   run "$VSM" account ls
