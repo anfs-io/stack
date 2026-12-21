@@ -32,19 +32,19 @@ has no shell to render a template with.
 ## Use it
 
 ```sh
-pcm exec headscale headscale users create alice
-pcm exec headscale headscale users list
-pcm exec headscale headscale preauthkeys create --user 1 --expiration 24h
+pcm exec headscale -- headscale users create alice
+pcm exec headscale -- headscale users list
+pcm exec headscale -- headscale preauthkeys create --user 1 --expiration 24h
 ```
 
-(`--user` takes the id `users list` shows. Add `--reusable` for a key several machines share.)
+(The `--` keeps pcm from taking `--user` as its own. `--user` takes the id `users list` shows. Add `--reusable` for a key several machines share.)
 Join a client, on that machine:
 
 ```sh
 tailscale up --login-server http://127.0.0.1:8085 --authkey <the key>
 ```
 
-then `pcm exec headscale headscale nodes list`. Treat the key as a secret.
+then `pcm exec headscale -- headscale nodes list`. Treat the key as a secret.
 
 ## On a cloud host
 
