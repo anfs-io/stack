@@ -152,17 +152,15 @@ one there. Every list and \`cim status\` name it first, on stderr."
 cli_cmd "site new" "A new site's files and its key
 
 The whole site in \$CIM_SITES_DIR (default ~/.config/cim/sites, made here), from cim's
-skeleton: site.yml, the inventory (hosts.yml, zz-groups.yml, group_vars with the IP plan's
-blocks), cluster.yml, network.yml, services.yml, ssh/authorized_keys; then its key (unless CIM_SSH_PRIVATE_KEY has one), its public half added
-to ssh/authorized_keys. What is not given comes from this machine's network (the LAN and
-gateway of its default route; DNS the gateway; the DHCP pool .200-.254 on a /24) and the other
-sites (the next free index, their shared domain). The IP plan's blocks (ip_blocks in
-group_vars/all.yml: a role's hosts get their address from its block) are the defaults
-(backplane .10-.19, kvm .20-.29, nas .30-.39, routing .40-.49, interconnect .50-.59, node
-.100-.119, services .120-.149, exposed .150-.199), --ip-blocks changing or adding the ones it
-names, so an existing addressing scheme fits; they may not overlap, nor the DHCP pool. Or edit
-ip_blocks after, before the devices are defined. -i asks for each, offering that default; -n
-shows them and makes nothing." \
+skeleton: site.yml, the inventory (hosts.yml, zz-groups.yml, group_vars), cluster.yml,
+network.yml, services.yml, ssh/authorized_keys; then its key (unless CIM_SSH_PRIVATE_KEY
+has one), its public half added to ssh/authorized_keys. What is not given comes from this
+machine's network (the LAN and gateway of its default route; DNS the gateway; the DHCP pool
+.200-.254 on a /24) and the other sites (the next free index, their shared domain).
+The IP plan's blocks (ip_blocks in group_vars/all.yml: a role's hosts get their address
+from its block) default to backplane .10-.19, kvm .20-.29, nas .30-.39, routing .40-.49,
+interconnect .50-.59, node .100-.119, services .120-.149, exposed .150-.199; --ip-blocks
+changes or adds some (no overlaps, nor the DHCP pool). -i asks for each; -n shows them." \
   --opt "--name NAME: The site's display name (default: its name)" \
   --opt "--index INDEX: The site's index, 0-255: its tenant supernet is 10.<index>.0.0/16" \
   --opt "--lan LAN: The compute LAN, a CIDR" \
@@ -177,7 +175,7 @@ shows them and makes nothing." \
   --arg "name: The site's name, a DNS label: its directory in CIM_SITES_DIR" \
   --example "cim site new roc --name 'US - ROC' --lan 172.31.9.0/24 --gateway 172.31.9.1" \
   --example "cim site new lab -i -n  # asked for each setting, nothing made" \
-  --example "cim site new lab --lan 10.40.0.0/24 --gateway 10.40.0.1 --ip-blocks node=10-19,backplane=1-9"
+  --example "cim site new lab --lan 10.40.0.0/24 --ip-blocks node=10-19,backplane=1-9"
 cli_cmd "site list" "The sites, the one cim uses marked
 
 STATUS ok, or what is missing (no inventory, no name in site.yml). CURRENT is true for the
@@ -267,15 +265,13 @@ MAC a network or service entry put on the LAN is that entry's, not unknown." \
 cli_cmd "device define" "A device into hosts.yml, its address from the IP plan
 
 The device is a discovered address or MAC (a MAC alone for one that is off). --role is its
-kind: node (os debian, or --os proxmox), backplane (raspios, or --os debian: a machine set up
-by hand, which keeps its address and network), pikvm, jetkvm, truenas, unmanaged. The machine
-cim runs on is offered as the backplane (device list's NEXT). The
-name defaults to the kind's next free one, the target to its role's block in ip_blocks
-(group_vars/all.yml) + the name's index; refused outside the LAN, in the DHCP pool, or
-another device's. A defined device, by its name: its MAC and install disk are filled in.
---install-disk is the disk a node's install takes, all of it, by /dev/disk/by-id/ (-i lists
-them when cim can log in; else ls -l /dev/disk/by-id in its installer's shell). Only the
-lines that change are written; the device's log says what (cim host log <device>)." \
+kind: node (os debian, or --os proxmox), backplane (raspios, or --os debian: set up by
+hand, keeps its address and network), pikvm, jetkvm, truenas, unmanaged. The name defaults
+to the kind's next free one, the target to its role's block in ip_blocks + the name's
+index; refused outside the LAN, in the DHCP pool, or another device's. A defined device,
+by its name: its MAC and install disk are filled in. --install-disk is the disk a node's
+install takes, all of it, by /dev/disk/by-id/ (-i lists them when cim can log in). Only
+the lines that change are written (cim host log <device> says what)." \
   --opt "--role KIND: The kind of device (a new one needs it)" \
   --opt "--os OS: A node's os (debian, proxmox) or a backplane's (raspios, debian)" \
   --opt "--target-ip IP: Its address, instead of the IP plan's" \

@@ -18,7 +18,7 @@
 - name: Against what cim's kinds need
   ansible.builtin.set_fact:
     cluster_s_have: "{{ cluster_s_content | split(',') | map('trim') | select | list }}"
-    cluster_s_missing: "{{ cluster_local_content | difference(cluster_s_content | split(',') | map('trim') | list) }}"
+    cluster_s_missing: "{{ cluster_local_content | reject('in', cluster_s_content | split(',') | map('trim') | list) | list }}"
   vars:
     cluster_s_content: "{{ (cluster_s_get.stdout | from_json).content | default('') if cluster_s_get.rc == 0 else '' }}"
 

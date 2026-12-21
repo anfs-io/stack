@@ -31,7 +31,9 @@ run_tofu() {
 run_check() {
   local h
   h="$(mktemp -d)"
-  mkdir -p "$h/.local/lib" "$h/.config/anfs"
+  mkdir -p "$h/.local/lib" "$h/.config/anfs" "$h/.local/share/anfs/sources"
+  # the sources check reads core's vocabulary (columns.yml) from the HOME's sources
+  ln -s /src/core "$h/.local/share/anfs/sources/core"
   ln -s "$ANFS_TEST_LIB" "$h/.local/lib/anfs"
   export ANFS_LIB="$(cd -P "$h/.local/lib/anfs" && pwd)"
   : > "$h/.config/anfs/system.list"
