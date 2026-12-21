@@ -5187,7 +5187,7 @@ YML
   run "${PLAY[@]}" </dev/null
   [ "$status" -eq 0 ]
   ! grep -qx 'up telemetry' "$FAKE/pcm-calls"
-  [ "$(yq -p=json -r '.version' "$ENTRY/pcm-definition.json")" = 0.4.1 ]
+  [ "$(yq -p=json -r '.version' "$ENTRY/pcm-resource.json")" = 0.4.1 ]
   # a new resource (anfs-fmeta: telemetry 0.5.0, a new mount): a pcm up in the plan, made by apply, recorded
   printf 'version: 0.5.0\n' > "$FAKE/def/container.yml"
   printf 'services: {grafana: {volumes: [./grafana/dashboards:/d:ro]}}\n' > "$FAKE/def/compose.yml"
@@ -5198,7 +5198,7 @@ YML
   run "${PLAY[@]}" </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -qx 'up telemetry' "$FAKE/pcm-calls"
-  [ "$(yq -p=json -r '.version' "$ENTRY/pcm-definition.json")" = 0.5.0 ]
+  [ "$(yq -p=json -r '.version' "$ENTRY/pcm-resource.json")" = 0.5.0 ]
   run "${PLAY[@]}" --check </dev/null
   [ "$(yq -p=json -o=json -I0 '.lines' "$ENTRY/plan.json")" = '[]' ]
   # a file it mounts, the version the same
