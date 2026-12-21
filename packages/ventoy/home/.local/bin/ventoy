@@ -734,8 +734,18 @@ file_size() {
   wc -c < "$1" | tr -d ' '
 }
 
+# A file's size as GNU ls -h writes it (1, 5, 1.2K, 340M, 4.4G), the same on macOS, whose ls -h
+# says 1B and 1.2K otherwise
 human_size() {
-  ls -lhL "$1" | awk '{ print $5 }'
+  wc -c < "$1" | awk '{
+    n = $1; split("K M G T P", u, " "); k = 0
+    while (n >= 1024 && k < 5) { n = n / 1024; k++ }
+    if (k == 0) { print $1; exit }
+    c = (n < 10) ? int(n * 10) / 10 : int(n)
+    if (c < n) c = (n < 10) ? c + 0.1 : c + 1
+    if (c >= 1024 && k < 5) { c = 1; k++ }
+    printf (c == int(c) || c >= 10) ? "%d%s\n" : "%.1f%s\n", c, u[k]
+  }'
 }
 
 # ISOs on the disk, NUL-separated (Ventoy also boots ISOs in subdirectories); skips macOS ._ files
