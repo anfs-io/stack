@@ -46,15 +46,34 @@ tailscale up --login-server http://127.0.0.1:8085 --authkey <the key>
 
 then `pcm exec headscale -- headscale nodes list`. Treat the key as a secret.
 
-## On a cloud host
+## On a cloud host (EC2 or another)
 
-The same definition: set `HEADSCALE_SERVER_URL` to the public https URL, put TLS in front (the
-proxy, or a cert from your domain), set `HEADSCALE_LISTEN=0.0.0.0`, and optionally turn
-`HEADSCALE_DERP_ENABLED` on. Users, keys and nodes stay as they are; clients re-run
-`tailscale up --login-server <new url>`.
+The same container: set `HEADSCALE_SERVER_URL` to the public https URL, `HEADSCALE_LISTEN=0.0.0.0`,
+and TLS in front. Users, keys and nodes stay; clients re-run `tailscale up --login-server <new url>`.
+What the host's network must give it:
+
+- **A stable DNS name**, more than a static IP: clients keep the login server's URL, and TLS needs a
+  name. Still give the host a fixed public address (an Elastic IP on EC2): the embedded DERP
+  announces its public IP, and the DNS record should never move.
+- **TLS on 443.** Headscale's own Let's Encrypt (then port 80 open for the HTTP-01 check), or a
+  reverse proxy. A proxy must pass HTTP upgrades (WebSocket): the clients' control protocol
+  (ts2021) runs over an upgraded connection.
+- **DERP**, if `HEADSCALE_DERP_ENABLED`: over https on 443, plus **3478/udp** for STUN, so the host
+  needs a public IP the UDP reaches (an ALB carries no UDP: put the address on the host, or use an
+  NLB). Off, clients use the DERP map in `config.yaml` (Tailscale's public relays).
+- **Firewall / security group:** in 443/tcp, 80/tcp (only for Let's Encrypt), 3478/udp (only with
+  DERP). Keep metrics (9090) and gRPC (50443) closed.
+- **Small is enough:** traffic between nodes is direct; the server coordinates and relays only
+  when a direct path fails.
+- **A way in that is not the tailnet:** SSH or SSM. Managing the host only over the tailnet it
+  serves locks you out when it is down.
+- **MagicDNS:** `HEADSCALE_BASE_DOMAIN` must not contain the server's own domain
+  (`hs.anfs.io` with `ts.anfs.io` works; `anfs.io` with `hs.anfs.io` does not).
+- **When it is down,** existing connections keep working; new logins, new nodes and policy changes
+  wait for it.
 
 ## Things to know
 
-- Data is `~/.local/share/pcm/volumes/headscale/data` (database, noise key, DERP key): keep it,
-  the noise key is the server's identity.
+- Data is `~/.local/share/pcm/volumes/headscale/data` (database, noise key, DERP key): back up all
+  three. The noise key is the server's identity: losing it makes every client log in again.
 - Plain http is fine on loopback; a client on another machine needs a URL it can reach.
