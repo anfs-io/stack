@@ -1,4 +1,4 @@
-version: 0.4.0
+version: 0.4.1
 author: rjayroach
 title: Bitwarden
 description: "Bitwarden plumbing: the bw CLI, vsm's plugin, unlock and its session agent"

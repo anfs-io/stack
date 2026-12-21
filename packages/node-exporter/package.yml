@@ -1,4 +1,4 @@
-version: 0.1.0
+version: 0.1.1
 author: rjayroach
 description: Prometheus node_exporter for this Mac, on 127.0.0.1:9100 as a user service
 categories: [utils]

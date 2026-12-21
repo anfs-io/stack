@@ -1,4 +1,4 @@
-version: 0.4.0
+version: 0.4.1
 author: rjayroach
 description: Ruby with its build deps, and gem, pry, RuboCop and LSP config
 categories: [pde]
