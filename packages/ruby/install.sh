@@ -13,5 +13,5 @@ post_install() {
 # not sure if want to implement this
 x_post_install() {
   source <(mise activate bash)
-  install_gem amazing_print git guard pry pry-doc rspec rubocop rubocop-rspec ruby-lsp-rspec
+  install_gem amazing_print git guard pry pry-doc rubocop
 }

@@ -49,7 +49,7 @@ bucd() {
 alias buf="bundle fund"
 
 bug() {
-  bundle gem --git --mit --test=rspec --no-ci --linter=rubocop --coc --no-changelog "$1"
+  bundle gem --git --mit --test=minitest --no-ci --linter=rubocop --coc --no-changelog "$1"
   rm -rf "$1/.git"
 }
 

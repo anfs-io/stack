@@ -6,8 +6,7 @@ post_install() {
     foreman pg rails \
     factory_bot_rails \
     pry-rails \
-    rspec-rails \
-    rubocop-rails rubocop-rspec_rails \
+    rubocop-rails \
     ruby-lsp-rails \
     tailwindcss-rails
 }

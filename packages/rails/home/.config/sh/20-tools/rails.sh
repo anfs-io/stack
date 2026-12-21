@@ -7,14 +7,11 @@ unalias rp rs 2>/dev/null
 
 # Echo the nearest Rails app dir relative to $PWD:
 #   .           -> current dir is itself a Rails app (config/application.rb)
-#   spec/dummy  -> we're at a plugin root with an RSpec dummy
 #   test/dummy  -> we're at a plugin root with a Minitest dummy
 # Returns non-zero (echoes nothing) if none found.
 rails_app_dir() {
   if [[ -f config/application.rb ]]; then
     printf '%s\n' .
-  elif [[ -f spec/dummy/config/application.rb ]]; then
-    printf '%s\n' spec/dummy
   elif [[ -f test/dummy/config/application.rb ]]; then
     printf '%s\n' test/dummy
   else
@@ -58,7 +55,7 @@ ras() {
   )
 }
 
-# ral [t|p|ls] - tail the development (or test/production) log in the app or spec/dummy
+# ral [t|p|ls] - tail the development (or test/production) log in the app or test/dummy
 ral() {
   if [[ "${1:-}" == "ls" ]]; then
     shift

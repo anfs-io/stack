@@ -46,11 +46,11 @@ setup() {
   run env PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin" "$BASH" -c '
     add_to_file() { local f="$1"; shift; mkdir -p "${f%/*}"; touch "$f"
       for s in "$@"; do grep -qxF "$s" "$f" || echo "$s" >> "$f"; done; }
-    source "$1"; install_gem rspec pry; install_gem pry amazing_print' _ "$PKG/home/.local/lib/ppm.d/ruby/ruby.sh"
+    source "$1"; install_gem rake pry; install_gem pry amazing_print' _ "$PKG/home/.local/lib/ppm.d/ruby/ruby.sh"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$(cat "$HOME/.local/share/ruby/default-gems")" = "amazing_print
 pry
-rspec" ]
+rake" ]
   [ ! -e "$HOME/.config" ]
 }
 

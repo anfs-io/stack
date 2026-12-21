@@ -4,7 +4,7 @@
 -- `bundle exec rails runner server.rb` from the language server's *current
 -- working directory* (it checks `File.exist?("bin/rails")` relative to cwd and
 -- reads the Rails root back from the booted app). In a Rails *engine*, the
--- runnable app lives in spec/dummy (or test/dummy), and the engine root's
+-- runnable app lives in test/dummy, and the engine root's
 -- bin/rails uses `rails/engine/commands`, which does not boot a full app the
 -- way the addon needs. The result: the addon can't introspect the app, so
 -- `app/**` (models, controllers, incl. namespaced ones) never gets indexed,
@@ -17,17 +17,15 @@
 local uv = vim.uv or vim.loop
 
 -- Given a project root, return the directory the language server should run in.
--- Engine  -> <root>/spec/dummy or <root>/test/dummy (whichever has config/application.rb)
+-- Engine  -> <root>/test/dummy (when it has config/application.rb)
 -- Normal  -> <root> unchanged (returns nil to signal "no override")
 local function dummy_app_dir(root)
   if not root then
     return nil
   end
-  for _, sub in ipairs({ '/spec/dummy', '/test/dummy' }) do
-    local candidate = root .. sub
-    if uv.fs_stat(candidate .. '/config/application.rb') then
-      return candidate
-    end
+  local candidate = root .. '/test/dummy'
+  if uv.fs_stat(candidate .. '/config/application.rb') then
+    return candidate
   end
   return nil
 end

@@ -1,7 +1,7 @@
 # rails-dev
 
 `debian-13` with what a Rails app's machine needs: **stack/ruby** (Ruby by mise, its build
-dependencies, bundler and ruby-lsp), **stack/rails** (rails, pg, rspec-rails, rubocop-rails and
+dependencies, bundler and ruby-lsp), **stack/rails** (rails, pg, rubocop-rails and
 the rest of its gems; libpq-dev and postgresql-client, which pg builds against and `rails
 dbconsole` runs) and **core/node** (Node by mise, for jsbundling and the like). No database
 server: a machine's PostgreSQL is a container (pcm) or another machine.
