@@ -1,7 +1,7 @@
 # debian-13 with Ruby, Rails, Node and the PostgreSQL client: what a Rails app's machine needs,
 # built once, for the machines an organization's source ships (lgat/machines/rails,
 # cnfs/machines/rails: image: rails-dev). anfs-j9p7.
-version: 0.1.0
+version: 0.1.1
 description: debian-13 with stack/ruby, stack/rails (libpq and psql), core/node
 from: debian-13
 build: {cpus: 4, memory: 8192, disk: 40G}
