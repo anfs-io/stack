@@ -678,7 +678,7 @@ core/dsm's plugin (anfs-hgiui; core/dsm's README, "The records in the ui"), at t
 adds the **Guard** section of a space's page (core/ui 0.33's `space_section`): the level in effect on
 the docs store the space reads (`chorus store show --space <space>`: the space's `guard.level`, the
 guard of the space above it inherits it from, or this machine's `CHORUS_LEVEL`) and the repos it
-covers; none for a space with no docs store. Its spec: `core/containers/ui/bin/plugin-spec
+covers; none for a space with no docs store. Its tests (Minitest): `core/containers/ui/bin/plugin-test
 packages/chorus/ui`.
 
 ## Tests

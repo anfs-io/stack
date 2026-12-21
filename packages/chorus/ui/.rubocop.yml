@@ -1,5 +1,5 @@
 # The chorus plugin is linted with the ui's bundle and rules (core/containers/ui/.rubocop.yml):
-# core/containers/ui/bin/plugin-spec runs its specs, then RuboCop with this file.
+# core/containers/ui/bin/plugin-test runs its tests, then RuboCop with this file.
 AllCops:
   TargetRubyVersion: 3.4
   NewCops: enable
@@ -16,19 +16,19 @@ Style/Documentation:
 
 Metrics/BlockLength:
   Exclude:
-    - "spec/**/*"
+    - "test/**/*"
     - "plugin.rb"
 
 # Views are HTML; their length reads better whole.
 Metrics/MethodLength:
   Exclude:
     - "views/**/*"
-    - "spec/**/*"
+    - "test/**/*"
 
 Metrics/AbcSize:
   Exclude:
     - "views/**/*"
-    - "spec/**/*"
+    - "test/**/*"
 
 Metrics/ClassLength:
   Exclude:
@@ -51,3 +51,8 @@ Metrics/ParameterLists:
 Lint/MissingSuper:
   Exclude:
     - "views/**/*"
+
+# A test file is its shared base and a class per group of tests
+Style/OneClassPerFile:
+  Exclude:
+    - "test/**/*"
