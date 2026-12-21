@@ -4,7 +4,7 @@ A wrapper around the upstream [Ventoy](https://www.ventoy.net) release: it prepa
 (or a disk image) once, and after that an ISO is a file copied onto it.
 
 ```bash
-ventoy disk list                      # USB disks: DEVICE SIZE VENTOY USB-ID BUS-ADDR MOUNTED NAME
+ventoy disk list                      # USB disks: DEVICE SIZE PREPARED USB_ID BUS_ADDR MOUNTED NAME
 ventoy disk prepare /dev/sdb          # install Ventoy (Linux; ERASES the disk, asks for its path)
 ventoy disk prepare                   # later: update the Ventoy disk to the release pinned here
 ventoy disk status                    # the disk, and its Ventoy against the pin

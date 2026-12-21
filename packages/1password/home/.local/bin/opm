@@ -82,7 +82,7 @@ _opm_act=(--opt "-y --yes: Do not ask" --opt "-n --dry-run: Show the plan and ch
 cli_cmd create "Vault + service account + token" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
 cli_cmd list "Every scope opm has provisioned" --alias ls \
-  --table "SCOPE:scope SHARED:shared SERVICE-ACCOUNT:service_account TOKEN-ITEM:token_item TOKEN-VAULT:token_vault PROVISIONED:provisioned"
+  --table "SCOPE:scope SHARED:shared SERVICE_ACCOUNT:service_account TOKEN_ITEM:token_item TOKEN_VAULT:token_vault PROVISIONED:provisioned"
 cli_cmd status "What exists today: CHECK STATUS DETAIL, a row per piece of the scope" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" --arg "[name]" \
   --table "CHECK:check STATUS:status DETAIL:detail"

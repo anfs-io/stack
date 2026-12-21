@@ -36,7 +36,7 @@ ovm init [dir] [--no-plugins]         # make an entry of ~/vaults a vault: vault
                                       # fresh vault our plugin settings and templates; then sync
 ovm sync [vault...]                   # place the pinned plugins that are missing, enable them
 ovm update [vault...]                 # bring the plugins there to the pinned versions
-ovm list                              # NAME ID STATUS (ok, unreachable, not a vault) PATH
+ovm list                              # VAULT ID STATUS (ok, unreachable, not a vault) PATH
 ovm path [--dir] [vault-or-doc]       # a vault's path, or a document's by id (--dir: its directory)
 ovm cd [vault-or-doc]                 # go there: a vault, or a document's directory
 ovm docs [vault | vault/space | DIR]  # documents by their frontmatter id

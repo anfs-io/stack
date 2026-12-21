@@ -58,7 +58,7 @@ LABEL_RE='^[a-z0-9][a-z0-9._-]*$'
 CLI_TOOL=remotefs
 
 cli_cmd list "The mounts, and whether each is mounted" --alias ls \
-  --table "LABEL:label REMOTE:remote MOUNTPOINT:mountpoint STATE:state"
+  --table "MOUNT:label REMOTE:remote MOUNTPOINT:mountpoint STATE:state"
 cli_cmd add "Define a mount
 The remote defaults to <label>: (the ssh host of that name, your home directory there); the
 mountpoint to \$REMOTEFS_MOUNT_HOME/<label>." \

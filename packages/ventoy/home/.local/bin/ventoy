@@ -59,9 +59,9 @@ CLI_COMMON="list copy remove disk"
 cli_group disk "The disk: find it, install or upgrade Ventoy on it"
 cli_cmd "disk list" "The USB disks, and which have Ventoy
 
-VENTOY is yes when Ventoy is on it (a VTOYEFI partition). macOS: the ids are
+PREPARED is yes when Ventoy is on it (a VTOYEFI partition). macOS: the ids are
 what QEMU passthrough takes." --alias ls \
-  --table "DEVICE:device SIZE:size VENTOY:ventoy USB-ID:usb_id BUS-ADDR:bus_addr MOUNTED:mounted NAME:name"
+  --table "DEVICE:device SIZE:size PREPARED:ventoy USB_ID:usb_id BUS_ADDR:bus_addr MOUNTED:mounted NAME:name"
 cli_cmd "disk prepare" "Install or update Ventoy on a disk, to the release pinned here
 
 A disk with Ventoy on it is updated, its ISOs kept: nothing to do when it has the

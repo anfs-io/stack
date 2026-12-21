@@ -100,14 +100,14 @@ cli_cmd sync "Place the pinned plugins a vault is missing and enable them; nothi
 cli_cmd update "Bring the plugins in a vault to the pinned versions; nothing else (every vault if none given)" \
   --arg "[vault...]"
 cli_cmd list "The entries of ~/vaults: the vaults" --alias ls \
-  --table "NAME:name ID:id STATUS:status PATH:path"
+  --table "VAULT:name ID:id STATUS:status PATH:path"
 cli_cmd cd "Change to a vault (default: the one you are in) or a document's directory (requires the ovm shell function)" \
   --arg "[vault-or-doc]"
 cli_cmd path "Print the path of a vault (default: the one you are in) or of a document" \
   --opt "--dir: A document's directory, not the file (what ovm cd goes to)" --arg "[vault-or-doc]"
 cli_cmd docs "List documents: id, type, title, space, path (of a vault, a vault space or a DIR)" \
   --opt "--to SPEC: The documents of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]" \
-  --table "ID:id TYPE:type TITLE:title SPACE:space PATH:path VAULT:vault"
+  --table "DOCUMENT:id TYPE:type TITLE:title SPACE:space PATH:path VAULT:vault"
 cli_cmd tasks "List open tasks (- [ ] lines): space, file, line, text (of a vault, a vault space or a DIR)" \
   --opt "--to SPEC: The tasks of the vault spaces links.yml links into that wsm space" --arg "[vault-or-space]" \
   --table "SPACE:space FILE:file LINE:line TEXT:text :vault_id :vault :doc :section :parent :tags[]"
@@ -2302,7 +2302,7 @@ cmd_validate() {
   done
 
   if anfs_json_on; then
-    if [[ ${#rows[@]} -gt 0 ]]; then printf '%s\n' "${rows[@]}"; fi | anfs_table "PATH FINDING" "path finding"
+    if [[ ${#rows[@]} -gt 0 ]]; then printf '%s\n' "${rows[@]}"; fi | anfs_table "FILE FINDING" "path finding"
   else
     for f in "${rows[@]}"; do printf '%s: %s\n' "${f%%"$US"*}" "${f#*"$US"}"; done
     say "${#docs[@]} document(s), ${#rows[@]} finding(s)$( [[ $minted -eq 0 ]] || printf ', %d id(s) minted' "$minted")"

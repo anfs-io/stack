@@ -40,7 +40,7 @@ cli_cmd path "Print the gems dir, or a gem's repo dir" --arg "[gem]"
 cli_cmd cd "Change to the gems dir, or a gem's repo dir (requires ~/.config/sh/20-tools/ruby.sh)" --arg "[gem]"
 cli_group src "The repos gems are looked for in"
 cli_cmd "src list" "The configured repos, and whether each is there" --alias ls \
-  --table "PATH:path STATUS:status"
+  --table "REPO:path STATUS:status"
 cli_cmd "src add" "Add a repo to the config ('.' adds the current dir)" --arg "dir"
 cli_cmd "src remove" "Remove a repo from the config" --alias rm --arg "dir"
 cli_standard

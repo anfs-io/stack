@@ -297,11 +297,11 @@ crm#deal-outcome`). Tags with a meaning (2.8): `area/<x>` (a unit's product area
 [CONVERTING.md](CONVERTING.md).
 
 ```bash
-dsm ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a] [--unblocked]   # ID KIND STATE PROGRESS UNIT TITLE
+dsm ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a] [--unblocked]   # ITEM KIND STATE PROGRESS UNIT TITLE
 dsm next [dir]                                    # what can start: ready, nothing open in its after:; by priority, then unblocks
-dsm graph [<id>] [--unit u] [--format mermaid]    # the after: graph as layers: DEPTH ID STATE UNBLOCKS TITLE, or Mermaid
+dsm graph [<id>] [--unit u] [--format mermaid]    # the after: graph as layers: ITEM DEPTH STATE UNBLOCKS TITLE, or Mermaid
 dsm show <id|old name|path|unit|unit#slug>       # an item's fields, its progress, its files
-dsm features [unit]                               # a unit's feature catalog: # UNIT P STATE PROGRESS ITEM FEATURE AREA
+dsm features [unit]                               # a unit's feature catalog: ITEM UNIT RANK PRIORITY STATE PROGRESS FEATURE AREA
 dsm units [ls|sync [-n]]                          # the units; rewrite their generated lists
 dsm new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
 dsm state <id> <draft|ready|done|dropped> [--note TEXT]   # state, closed:, a log line; one commit
@@ -311,8 +311,8 @@ dsm verify <id> [--by actor]                      # the person's review: verifie
 dsm lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
 dsm format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
 dsm migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
-dsm docs [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # PATH TYPE DATE STATUS UNIT TITLE (2.1)
-dsm decisions [dir]                               # every ADR and unit decision, newest first: DATE DECISION STATUS UNIT TITLE
+dsm docs [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # DOCUMENT TYPE DATE STATUS UNIT TITLE (2.1)
+dsm decisions [dir]                               # every ADR and unit decision, newest first: DECISION DATE STATUS UNIT TITLE
 dsm show <path>                                   # a document: its fields, both directions of every relation
 dsm new doc --type adr|standard|guide|note [--unit u] [--items ids] [--description text] Title words   # at its type's home
 dsm new item --attach research|review|findings <id> [description]   # a typed attachment of an item
@@ -321,9 +321,9 @@ dsm show <id|path|unit> --url                     # only its page in the anfs ui
 dsm ask <id> --question TEXT [--type bool|select|multi|text] [--options a,b] | --from FILE   # questions beside it (2.10); its link
 dsm answer <id> <Q> [value] [--note TEXT] [--discuss|--withdraw]   # the ui's write path too; one commit, question.answered
 dsm wait <id> [--answered all|any] [--timeout S]  # in the background: 0 once answered, 1 at the timeout
-dsm questions [id] [--state open,...]             # ITEM Q STATE TYPE ANSWER PROMPT, every item's
+dsm questions [id] [--state open,...]             # QUESTION ITEM STATE TYPE ANSWER PROMPT, every item's
 dsm notice publish TITLE --summary TEXT [--document REF] [--audience S] [--responsible S] [--consulted S] [--informed S] [--comment-by D|--proposed] [--supersedes ID] [--expires D]   # to the register (2.12)
-dsm notice list [--in-force] [--space S]          # the register, oldest first: ID STATE DATE PUBLISHER ROLE STATUS TITLE
+dsm notice list [--in-force] [--space S]          # the register, oldest first: NOTICE STATE DATE PUBLISHER ROLE STATUS TITLE
 dsm notice show <id>                              # one notice: RACI and each space's status, its responses, what names it
 dsm notice respond <id> [--question Q] [--ack yes|no] [--comment TEXT] [--discuss]   # the asking space's response
 dsm notice final <id> | withdraw <id> [--reason TEXT]   # the publisher's, or a space's above it
@@ -453,7 +453,7 @@ and what links to a document. `lint` adds the 2.1 rules (`doc-type`, `doc-requir
 `superseded`, `untyped`; `enum`, `ref`, `field` over documents); a source that declares 2 is
 linted as before.
 
-**`docs`** is a toolkit list, `PATH TYPE DATE STATUS UNIT TITLE`, every key a filter (`--type
+**`docs`** is a toolkit list, `DOCUMENT TYPE DATE STATUS UNIT TITLE`, every key a filter (`--type
 review,research`, `--unit chorus`, `--status accepted`, `--tags proposal`); logs and transcripts
 (records, by the hundred) only when `--type` names them, or with `--all`. Its `--json` keys:
 `path` (relative to the source: a document's id), `type`, `date`, `status`, `unit` (written, else
@@ -465,7 +465,7 @@ name it), `linked_from`, `updated` (its last commit's date), `generated` (the ac
 ADR), `file` (absolute).
 
 **`decisions`** is every ADR and every unit's decision (`### D<n>.`, and a list numbered under `##
-Decisions` before format 2, dated by its heading) as one list, newest first: `DATE DECISION STATUS
+Decisions` before format 2, dated by its heading) as one list, newest first: `DECISION DATE STATUS
 UNIT TITLE`. A unit's decision is `accepted`, or `superseded` when a later one's `supersedes D<m>`
 names it. `--json` adds `ref` (an ADR's path; `units/<unit>.md#d<n>`), `kind` (`adr`, `unit`),
 `path`, `line`, `by`, `supersedes`, `superseded_by`, `justifies`.
@@ -548,7 +548,7 @@ unchanged: each code repo is still governed by the nearest store only.
   words is one phrase: when it finds nothing, a note on stderr says so and gives the words unquoted
   (anfs-rbv2c). The work first (items, units, documents, questions), then the history (commits,
   events), each by bm25, the nearest store first on a tie; a result in two stores is the nearer's.
-  `REF TYPE STORE SNIPPET` (what matched in « »), `--json` adds title, kind, state, unit, date,
+  `MATCH TYPE STORE SNIPPET` (what matched in « »), `--json` adds title, kind, state, unit, date,
   path, url, store_id. `--here` (its store only), `--since` (a date or an age: what has one),
   `--limit` (20; 0 all), and every key as the list's filter (`--type item,doc --kind bug --store
   anfs`), applied before the limit. The ui's search reads it through anfs rpc (`chorus.search`, a

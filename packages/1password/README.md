@@ -150,7 +150,7 @@ confirmation, `--dry-run` prints the plan and exits.
 
 ```
 $ opm list
-SCOPE   SHARED  SERVICE-ACCOUNT         TOKEN-ITEM       TOKEN-VAULT  PROVISIONED
+SCOPE   SHARED  SERVICE_ACCOUNT         TOKEN_ITEM       TOKEN_VAULT  PROVISIONED
 lgat    shared  lgat-sa-20260922120000  lgat-sa-token    Private      2026-09-22
 rws     shared  rws-sa                  rws-sa-token     Private      2026-09-20
 ```
