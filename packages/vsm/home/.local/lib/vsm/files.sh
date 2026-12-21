@@ -38,20 +38,6 @@ vsm_duration_ok() {
 vsm_accounts_file() { REPLY="$VSM_CONFIG_HOME/accounts.yml"; }
 vsm_vaults_file() { REPLY="$VSM_CONFIG_HOME/vaults.yml"; }
 
-# yq's line numbers leave out the comments and blank lines before a file's first node: the
-# number of those lines, into REPLY, to add back
-_vsm_line_offset() {
-  local line n=0
-  REPLY=0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    case "$line" in
-      ''|'#'*|'---'|'--- '*) n=$((n + 1)) ;;
-      *) [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && { n=$((n + 1)); continue; }; break ;;
-    esac
-  done < "$1"
-  REPLY=$n
-}
-
 # The YAML type of a file's top node, into REPLY (!!null: no file, or empty). Stops on a file that
 # is not YAML.
 _vsm_yaml_top() {
@@ -68,7 +54,7 @@ _vsm_yaml_top() {
 # where the entries are not a list.
 # Usage: _vsm_yaml_rows <file> [path]
 _vsm_yaml_rows() {
-  local file="$1" base="${2:-.}" shown top out off
+  local file="$1" base="${2:-.}" shown top out
   shown=$(anfs_display "$file")
   _VSM_ROWS=()
   [[ -f "$file" ]] || return 0
@@ -87,11 +73,10 @@ _vsm_yaml_rows() {
     (${base}[] | (path|.[-1]) as \$i | . as \$e | select(type == \"!!map\") | keys | .[] |
       [\$i, line, ., (\$e[.] | type), (\$e[.] | select(type != \"!!seq\" and type != \"!!map\") | tostring) // \"\"] | @tsv)" "$file") ||
     anfs_die "$shown: could not be read"
-  _vsm_line_offset "$file"; off=$REPLY
   local i l k t v
   while vsm_tsv i l k t v; do
     [[ -n "$i" ]] || continue
-    _VSM_ROWS+=("$i"$'\t'"$((l + off))"$'\t'"$k"$'\t'"$t"$'\t'"$v")
+    _VSM_ROWS+=("$i"$'\t'"$l"$'\t'"$k"$'\t'"$t"$'\t'"$v")
   done <<< "$out"
 }
 
@@ -122,7 +107,7 @@ vsm_accounts_read() {
     '!!null'|'!!seq') ;;
     '!!map')
       base=.accounts
-      _vsm_line_offset "$file"; local off=$REPLY out
+      local out
       # yq: an empty select still lets a literal after it through, so no select before one here
       out=$(yq -r '(keys | .[] | ["key", line, .] | @tsv), (["ignore", (.ignore | line), (.ignore | type)] | @tsv)' "$file") ||
         anfs_die "$shown: could not be read"
@@ -131,9 +116,9 @@ vsm_accounts_read() {
         case "$what" in
           key)
             [[ "$v" == accounts || "$v" == ignore ]] ||
-              _vsm_err "$shown" "$((l + off))" "unknown key '$v' (accounts.yml has: accounts, ignore)" ;;
+              _vsm_err "$shown" "$l" "unknown key '$v' (accounts.yml has: accounts, ignore)" ;;
           ignore) itype=$v; [[ "$itype" == '!!null' ]] || [[ "$itype" == '!!seq' ]] ||
-              _vsm_err "$shown" "$((l + off))" "ignore is a list of account ids" ;;
+              _vsm_err "$shown" "$l" "ignore is a list of account ids" ;;
         esac
       done <<< "$out"
       if [[ "$itype" == '!!seq' ]]; then
@@ -141,7 +126,7 @@ vsm_accounts_read() {
         while vsm_tsv l t v; do
           [[ -n "$l" ]] || continue
           if [[ "$t" == '!!seq' || "$t" == '!!map' || "$t" == '!!null' || -z "$v" ]]; then
-            _vsm_err "$shown" "$((l + off))" "ignore: an account id (what the backend calls it)"
+            _vsm_err "$shown" "$l" "ignore: an account id (what the backend calls it)"
           else
             VSM_A_IGNORE+=("$v")
           fi
