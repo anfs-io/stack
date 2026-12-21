@@ -14,7 +14,7 @@ module ChorusUi
 
     def facts(plugin, space)
       id = space["space"].to_s
-      result = plugin.read("chorus", "store", "show", "--space", id)
+      result = plugin.read("chorus.store.show", space: id)
       of(result.rows.to_h, id) if result.ok?
     end
 

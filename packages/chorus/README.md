@@ -676,9 +676,9 @@ its next `pcm up ui`). The records pages (Items, Board, Waiting on you, Question
 Documents, the Register, a unit's, an item's and a document's pages, the space page's Records) are
 core/dsm's plugin (anfs-hgiui; core/dsm's README, "The records in the ui"), at the same URLs. Chorus
 adds the **Guard** section of a space's page (core/ui 0.33's `space_section`): the level in effect on
-the docs store the space reads (`chorus store show --space <space>`: the space's `guard.level`, the
-guard of the space above it inherits it from, or this machine's `CHORUS_LEVEL`) and the repos it
-covers; none for a space with no docs store. Its tests (Minitest): `core/containers/ui/bin/plugin-test
+the docs store the space reads (`chorus.store.show`, a stack tool's method the ui's SDK calls by
+name: `chorus store show --space <space>`; the space's `guard.level`, the guard of the space above
+it inherits it from, or this machine's `CHORUS_LEVEL`) and the repos it covers; none for a space with no docs store. Its tests (Minitest): `core/containers/ui/bin/plugin-test
 packages/chorus/ui`.
 
 ## Tests

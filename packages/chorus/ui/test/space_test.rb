@@ -14,24 +14,24 @@ class ChorusGuardBase < PluginTest
 
   # A space named name whose page is wsm show anfs-dev's, and chorus store show's answer for it
   def space(name, store)
-    fixtures[["wsm", "show", name]] = fixture("wsm-show-anfs-dev.json").merge("space" => name)
-    fixtures[["chorus", "store", "show", "--space", name]] = store
+    fixtures[["wsm.show", { "space" => name }]] = fixture("wsm-show-anfs-dev.json").merge("space" => name)
+    fixtures[["chorus.store.show", { "space" => name }]] = store
   end
 
   def fixtures
     @fixtures ||= {
-      %w[wsm show anfs-dev] => fixture("wsm-show-anfs-dev.json"),
-      %w[wsm show anfs-dev/orig] => fixture("wsm-show-anfs-dev-orig.json"),
-      %w[wsm show lone] => fixture("wsm-show-anfs-dev.json").merge("space" => "lone"),
-      %w[chorus store show --space anfs-dev] => fixture("store-show.json"),
-      %w[chorus store show --space anfs-dev/orig] => fixture("store-show-orig.json")
+      ["wsm.show", { "space" => "anfs-dev" }] => fixture("wsm-show-anfs-dev.json"),
+      ["wsm.show", { "space" => "anfs-dev/orig" }] => fixture("wsm-show-anfs-dev-orig.json"),
+      ["wsm.show", { "space" => "lone" }] => fixture("wsm-show-anfs-dev.json").merge("space" => "lone"),
+      ["chorus.store.show", { "space" => "anfs-dev" }] => fixture("store-show.json"),
+      ["chorus.store.show", { "space" => "anfs-dev/orig" }] => fixture("store-show-orig.json")
     }
   end
 
   def setup
     super
-    plugin_app(dir) do |argv|
-      fixtures.fetch(argv) { { "exit" => 1, "error" => "no fixture for #{argv.join(" ")}" } }
+    plugin_app(dir) do |method, params|
+      fixtures.fetch([method, params]) { { "exit" => 1, "error" => "no fixture for #{method} #{params}" } }
     end
   end
 
