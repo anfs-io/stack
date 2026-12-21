@@ -791,10 +791,14 @@ EOF2
   [[ "$output" == *"https://box.tail.ts.net/grafana"*"unix:/run/grafana/grafana.sock"* ]]
 }
 
-@test "the toolkit API may run tsm (package.yml meta: {rpc: true}); its reads are serve list, status, show and config list" {
+@test "the toolkit API may run tsm (package.yml meta: {rpc: true}); its reads are serve list, status, show and config list; join, set and serve apply need a terminal" {
   [ "$(yq -r '.meta.rpc' "$PKG/package.yml")" = true ]
   [ "$("$TSM" __grant serve list | tr '\0' '|')" = 'read|serve list|' ]
-  [ "$("$TSM" __grant serve apply | tr '\0' '|')" = 'write|serve apply|' ]
-  [ "$("$TSM" __grant join | tr '\0' '|')" = 'write|join|' ]
+  [ "$("$TSM" __grant serve apply | tr '\0' '|')" = 'terminal|serve apply|' ]
+  [ "$("$TSM" __grant join | tr '\0' '|')" = 'terminal|join|' ]
+  [ "$("$TSM" __grant set | tr '\0' '|')" = 'terminal|set|' ]
+  [ "$("$TSM" __grant prereqs | tr '\0' '|')" = 'write|prereqs|' ]
+  [ "$("$TSM" __schema | yq -p json -o json -I0 '[.methods[] | select(.["x-anfs-grant"] == "terminal") | .name]')" = '["tsm.join","tsm.set","tsm.serve.apply"]' ]
+
   [ "$("$TSM" __schema | yq -p json -o json -I0 '[.methods[] | select(.["x-anfs-grant"] == "read") | .name]')" = '["tsm.status","tsm.show","tsm.serve.list","tsm.config.list"]' ]
 }

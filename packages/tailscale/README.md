@@ -144,7 +144,9 @@ https://roberts-macbook-pro.beardie-kardashev.ts.net/  http://127.0.0.1:9292   f
 ```
 
 It is a read in the toolkit API (`tsm.serve.list`: its `cli_cmd --read`; package.yml's `meta: {rpc:
-true}` lets the API run tsm, its other commands under the write grant): anfs-ui finds its own address there,
+true}` lets the API run tsm, its other commands under the write grant, but for `join`, `set` and
+`serve apply`: they change how this host is reached on the tailnet, so they are `cli_cmd
+--terminal`, never run through the API, which answers 77, "run it in a terminal"): anfs-ui finds its own address there,
 the row whose `port` is the one it listens on, and shows it with a QR code to open it on a phone.
 
 ### Declaring what this host serves

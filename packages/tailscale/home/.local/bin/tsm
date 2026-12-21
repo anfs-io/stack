@@ -60,10 +60,12 @@ CLI_TOOL=tsm
 CLI_DESCRIPTION="tailscale: this host joined to a tailnet, from config"
 CLI_COMMON="join status show set"
 
-cli_cmd join "Join this host to the tailnet using ~/.config/tailscale/config.yml" \
+# join, set and serve apply need a person at a terminal (--terminal): they change this host's
+# tailnet, the very way the toolkit API's callers reach it, so the API never runs them (77)
+cli_cmd join "Join this host to the tailnet using ~/.config/tailscale/config.yml" --terminal \
   --opt "-n --dry-run: Print what would run; touch nothing" \
   --opt "-y --yes: Do not ask, the prerequisite acknowledgement included"
-cli_cmd set "Reconcile an already-joined node with the config (no re-auth)" \
+cli_cmd set "Reconcile an already-joined node with the config (no re-auth)" --terminal \
   --opt "-n --dry-run: Print what would run; touch nothing" \
   --opt "-y --yes: Do not ask"
 cli_cmd status "Tailnet status for this node; what follows goes on to tailscale status" \
@@ -74,7 +76,7 @@ cli_group serve "What this host serves on the tailnet (tailscale serve)"
 cli_cmd "serve list" "Each URL this host serves on the tailnet and the local target it reaches" \
   --alias ls \
   --table "URL:url TARGET:target FUNNEL:funnel? :port# :host :path :kind :online?" --read
-cli_cmd "serve apply" "Serve what ~/.config/tailscale/serve.yml declares (tailnet only; adds and changes, never removes)" \
+cli_cmd "serve apply" "Serve what ~/.config/tailscale/serve.yml declares (tailnet only; adds and changes, never removes)" --terminal \
   --opt "-n --dry-run: Print what would run; touch nothing"
 cli_cmd prereqs "The manual tailnet setup, plus what can be checked from here"
 cli_cmd info "Paths, binary, daemon state, credential and key-handoff mode" \
