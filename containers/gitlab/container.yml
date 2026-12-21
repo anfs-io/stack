@@ -1,4 +1,4 @@
-version: 0.1.0
+version: 0.1.1
 description: GitLab CE, self-hosted git, merge requests and CI (on the shared postgres and valkey)
 upstream: docker.io/gitlab/gitlab-ce
 license: MIT

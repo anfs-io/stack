@@ -9,7 +9,8 @@
 # Gives each dependent its own logical database, allocated once and recorded in
 # the pcm:databases hash in db 0, so the number is stable across restarts. Prints
 # connection details as KEY=VALUE. pcm exports each to the dependent service's
-# compose as PCM_VALKEY_<KEY>: URL, HOST, PORT, DATABASE.
+# compose as PCM_VALKEY_<KEY>: URL, HOST, PORT, DATABASE. HOST is `valkey`, the
+# service name on the shared network, never the container name (it has underscores).
 #
 # Logical databases separate keyspaces; they are not a security boundary.
 set -euo pipefail
@@ -53,10 +54,13 @@ if [[ ! "$db" =~ ^[0-9]+$ ]]; then
 fi
 echo "bind: $dependent uses db $db" >&2
 
-# Container name resolves via DNS on the shared network
+# The host is the compose service's name, an alias on the shared network (the one valkey on it):
+# the container's own name has underscores (valkey_valkey_1), which are not legal in a host name
+# and which strict URL parsers (the JVM's java.net.URI: Penpot's Lettuce) cut out of the URL
+host=valkey
 cat <<OUT
-URL=redis://${container}:6379/${db}
-HOST=${container}
+URL=redis://${host}:6379/${db}
+HOST=${host}
 PORT=6379
 DATABASE=${db}
 OUT

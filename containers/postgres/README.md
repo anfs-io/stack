@@ -28,7 +28,9 @@ x-pcm:
   role (an untrusted one, e.g. `amcheck`; trusted ones such as `pg_trgm` the owner creates
   itself);
 - prints the role's connection, which pcm injects as `PCM_POSTGRES_URL`, `_HOST`, `_PORT`,
-  `_USER`, `_PASSWORD`, `_DATABASE`. A dependent uses only these, never the superuser's.
+  `_USER`, `_PASSWORD`, `_DATABASE`; the host is `postgres`, its name on the shared network (not the
+  container name, whose underscores strict URL parsers, the JVM's among them, reject). A dependent
+  uses only these, never the superuser's.
 
 With no `database`, the dependent gets the admin database (`POSTGRES_DB`), shared: a role named
 for the dependent, and a schema of its own named for it (first on postgres's default

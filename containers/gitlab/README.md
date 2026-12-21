@@ -177,10 +177,9 @@ on its own now; pair it with `podman exec postgres_postgres_1 pg_dump -U postgre
 - No `:U` on the volumes: omnibus runs as root in the container and chowns its trees to its own
   users (git, gitlab-www...) on each reconfigure; `:U` would chown everything back to the
   container's root on each start, and reconfigure would chown it again.
-- Valkey's and postgres's hosts are their container names (`valkey_valkey_1`,
-  `postgres_postgres_1`). An underscore is legal for Ruby's URI (RFC 3986), libpq and Go's
-  net/url, so GitLab takes them as they are (penpot's JVM did not; anfs-0hny). If a component
-  rejects one, use the `valkey`/`postgres` compose alias as penpot does.
+- Valkey's and postgres's hosts are their names on the shared network (`valkey`, `postgres`),
+  which bind prints, not the containers' own names (`valkey_valkey_1`, with underscores that a
+  JVM's URI parser rejects; anfs-0hny).
 - Reconfigure reads the `PCM_*` values from the container's environment, so a `pcm exec gitlab --
   gitlab-ctl reconfigure` has them; after the shared postgres's password changes, `pcm up gitlab`
   (a new container), not a reconfigure.

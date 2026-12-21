@@ -1,4 +1,4 @@
-version: 0.2.0
+version: 0.2.1
 description: Penpot, the open-source design canvas (self-hosted, with its MCP server)
 upstream: docker.io/penpotapp/frontend, docker.io/penpotapp/backend, docker.io/penpotapp/exporter, docker.io/penpotapp/mcp
 license: MPL-2.0

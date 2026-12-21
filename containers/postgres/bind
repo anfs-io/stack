@@ -29,7 +29,8 @@
 #
 # Prints connection details as KEY=VALUE; pcm exports each to the dependent service's compose
 # as PCM_POSTGRES_<KEY>: URL, HOST, PORT, USER, PASSWORD, DATABASE (USER and PASSWORD the
-# role's).
+# role's). HOST is `postgres`, the service name on the shared network, never the container
+# name (it has underscores, which are not legal in a host name).
 #
 # pcm runs it under varlock, which sets the POSTGRES_* vars from .env.schema
 # (overridden by local.env and the environment).
@@ -230,10 +231,13 @@ urlencode() {
   printf '%s' "$out"
 }
 
-# Container name resolves via DNS on the shared network
+# The host is the compose service's name, an alias on the shared network (the one postgres on it):
+# the container's own name has underscores (postgres_postgres_1), which are not legal in a host
+# name and which strict URL parsers (the JVM's java.net.URI) cut out of a URL
+host=postgres
 cat <<EOF
-URL=postgres://$(urlencode "$role"):$(urlencode "$password")@${container}:5432/${database}
-HOST=${container}
+URL=postgres://$(urlencode "$role"):$(urlencode "$password")@${host}:5432/${database}
+HOST=${host}
 PORT=5432
 USER=${role}
 PASSWORD=${password}

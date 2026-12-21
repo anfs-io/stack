@@ -115,9 +115,9 @@ penpot`. A file can also be exported from Penpot (`.penpot`, a ZIP of JSON).
 
 ## Things to know
 
-- **Valkey's host**: the backend and exporter reach Valkey as `valkey` (its compose alias on the
-  shared network), not by `PCM_VALKEY_URL`, whose host `valkey_valkey_1` the JVM rejects
-  (an underscore; anfs-0hny). This holds while no other service on the shared network is named
-  `valkey`.
+- **Valkey's host**: the backend and exporter use `PCM_VALKEY_URL`, whose host is `valkey`, the
+  service's name on the shared network (the container name has underscores, which the JVM's URI
+  parser rejects; anfs-0hny). `pcm up penpot` binds again, so a Penpot started before that
+  change takes the new host on its next `up`.
 - **Upgrading**: set `PENPOT_TAG` (all four images move together; read the release notes for
   migrations first) and `pcm up penpot`. Never `latest`.

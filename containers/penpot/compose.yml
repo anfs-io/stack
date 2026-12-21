@@ -45,10 +45,7 @@ services:
       PENPOT_DATABASE_URI: postgresql://${PCM_POSTGRES_HOST}:${PCM_POSTGRES_PORT}/${PCM_POSTGRES_DATABASE}
       PENPOT_DATABASE_USERNAME: ${PCM_POSTGRES_USER}
       PENPOT_DATABASE_PASSWORD: ${PCM_POSTGRES_PASSWORD}
-      # Not PCM_VALKEY_URL: its host is the container name (valkey_valkey_1), and an underscore is
-      # not a valid host name, so the JVM's URI parser drops it and Lettuce cannot resolve it.
-      # `valkey` is the same container's compose alias on the shared network.
-      PENPOT_REDIS_URI: redis://valkey:${PCM_VALKEY_PORT}/${PCM_VALKEY_DATABASE}
+      PENPOT_REDIS_URI: ${PCM_VALKEY_URL}
       PENPOT_OBJECTS_STORAGE_BACKEND: fs
       PENPOT_OBJECTS_STORAGE_FS_DIRECTORY: /opt/data/assets
       PENPOT_TELEMETRY_ENABLED: "false"
@@ -64,7 +61,7 @@ services:
       PENPOT_PUBLIC_URI: ${PENPOT_PUBLIC_URI}
       PENPOT_SECRET_KEY: ${PENPOT_SECRET_KEY}
       PENPOT_INTERNAL_URI: http://penpot-frontend:8080
-      PENPOT_REDIS_URI: redis://valkey:${PCM_VALKEY_PORT}/${PCM_VALKEY_DATABASE}
+      PENPOT_REDIS_URI: ${PCM_VALKEY_URL}
 
   penpot-mcp:
     image: ${PENPOT_MCP_IMAGE}:${PENPOT_TAG}
