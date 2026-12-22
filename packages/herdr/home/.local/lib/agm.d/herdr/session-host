@@ -118,7 +118,7 @@ cmd_start() {
   fi
   envj=$(K="$keys " yq -o json -I0 '.AGM_ENV_KEYS = strenv(K)' <<< "$envj")
   # the wrapper: every variable the file did not name goes (the terminal's identity stays)
-  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|HC_*|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
+  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in AGM_ENV_KEYS|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|HC_*|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
   local params
   params=$(N="$(name_of "$id")" C="${cwd:-$PWD}" E="$envj" W="$wrap" ID="$id" SP="${id%/*}" RO="${id##*/}" \
     yq -n -o json -I0 '.name = strenv(N) | .cwd = strenv(C) | .env = (strenv(E) | from_json) |

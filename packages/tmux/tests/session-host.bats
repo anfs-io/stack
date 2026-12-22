@@ -17,7 +17,7 @@ setup_file() {
   export STUB="$BATS_FILE_TMPDIR/stub-agent"
   cat > "$STUB" <<'STUBEOF'
 #!/bin/bash
-echo "stub up FOO=${FOO:-none} LEAKME=${LEAKME:-none} TERM=${TERM:-none} PWD=$PWD"
+echo "stub up FOO=${FOO:-none} AGM=${AGM_AGENT_DIR:-none} LEAKME=${LEAKME:-none} TERM=${TERM:-none} PWD=$PWD"
 while IFS= read -r line; do echo "got: $line"; printf '%s\n' "$line" >> "$STUB_LOG"; [[ $line != quit* ]] || exit 3; done
 STUBEOF
   chmod +x "$STUB"
@@ -36,7 +36,7 @@ setup() {
   export STUB_LOG="$BATS_TEST_TMPDIR/got"
   : > "$STUB_LOG"
   ENVF="$BATS_TEST_TMPDIR/session.env"
-  printf 'PATH=/usr/bin:/bin\nHOME=%s\nFOO=from-file\nSTUB_LOG=%s\nTERM=dumb\n' "$HOME" "$STUB_LOG" > "$ENVF"
+  printf 'PATH=/usr/bin:/bin\nHOME=%s\nFOO=from-file\nAGM_AGENT_DIR=/agent/dir\nSTUB_LOG=%s\nTERM=dumb\n' "$HOME" "$STUB_LOG" > "$ENVF"
 }
 
 teardown() { command -v tmux >/dev/null 2>&1 && "$SH_ADAPTER" stop "$ID" >/dev/null 2>&1 || true; }
@@ -65,7 +65,7 @@ status_is() { [[ "$(sh status "$ID")" == "$1" ]]; }
   sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
   wait_for screen_has "stub up"
   run sh logs "$ID"
-  [[ "$output" == *"FOO=from-file LEAKME=none"* ]]
+  [[ "$output" == *"FOO=from-file AGM=/agent/dir LEAKME=none"* ]]
   [[ "$output" != *"TERM=dumb"* ]]
   # the control: the server's own session has it
   timeout 10 tmux -L "$AGM_TMUX_SOCKET" show-environment -g LEAKME | grep -q server-only

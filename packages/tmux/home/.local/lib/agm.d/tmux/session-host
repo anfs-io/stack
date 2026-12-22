@@ -81,7 +81,7 @@ cmd_start() {
     done < "$envf"
   fi
   envs+=(-e "AGM_ENV_KEYS=$keys ")
-  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|TMUX|TMUX_PANE|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
+  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in AGM_ENV_KEYS|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|TMUX|TMUX_PANE|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
   name=$(name_of "$id")
   # the options first (remain-on-exit before the program can end), then the program; the
   # commands after new-session act on the session it made

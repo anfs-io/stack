@@ -26,7 +26,7 @@ setup_file() {
   cat > "$STUB" <<'EOF'
 #!/bin/bash
 st() { printf '\033]7501;app=stub:state=%s%s\007' "$1" "${2:+:kind=$2}"; }
-echo "stub up FOO=${FOO:-none} LEAKME=${LEAKME:-none} TERM=${TERM:-none} PWD=$PWD"
+echo "stub up FOO=${FOO:-none} AGM=${AGM_AGENT_DIR:-none} LEAKME=${LEAKME:-none} TERM=${TERM:-none} PWD=$PWD"
 st idle
 while IFS= read -r line; do
   st working; echo "got: $line"; printf '%s\n' "$line" >> "$STUB_LOG"
@@ -48,7 +48,7 @@ setup() {
   export STUB_LOG="$BATS_TEST_TMPDIR/got"
   : > "$STUB_LOG"
   ENVF="$BATS_TEST_TMPDIR/session.env"
-  printf 'PATH=/usr/bin:/bin\nHOME=%s\nFOO=from-file\nSTUB_LOG=%s\nTERM=dumb\n' "$HOME" "$STUB_LOG" > "$ENVF"
+  printf 'PATH=/usr/bin:/bin\nHOME=%s\nFOO=from-file\nAGM_AGENT_DIR=/agent/dir\nSTUB_LOG=%s\nTERM=dumb\n' "$HOME" "$STUB_LOG" > "$ENVF"
 }
 
 teardown() { [[ -z "${HC_REAL:-}" ]] || "$SH_ADAPTER" stop "$ID" >/dev/null 2>&1 || true; }
@@ -80,7 +80,7 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
   wait_for screen_has "stub up"
   run sh logs "$ID"
-  [[ "$output" == *"FOO=from-file LEAKME=none"* ]]
+  [[ "$output" == *"FOO=from-file AGM=/agent/dir LEAKME=none"* ]]
   [[ "$output" != *"TERM=dumb"* ]]
   [[ "$output" != *"TERM=none"* ]]
   # the control: a terminal started without the adapter has the core's
