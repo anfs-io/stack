@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# agm's harness adapter for opencode (anfs/opencode; agm help harnesses), for the guard only: agm runs no
+# agent on opencode yet (interactive, turn, attach and mcp exit 69: it has none of them).
+#
+#   hooks check|sync   agm's guard plugin (agm-guard.ts beside this script) linked as
+#                      ~/.config/opencode/plugins/agm-guard.ts (OpenCode loads every .ts in its global plugins/)
+#   guard check        the same: whether the guard is in place (0, one line) or not (1)
+#
+# A file of the person's at that path is left as it is (refused, said).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WANT="$HERE/agm-guard.ts"
+TARGET="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins/agm-guard.ts"
+
+die() { printf 'opencode adapter: %s\n' "$*" >&2; exit "${RC:-1}"; }
+show() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+
+# The link's state into STATE: ok, missing, outdated (a link elsewhere), refused (not a link)
+state() {
+  if [[ -L "$TARGET" ]]; then
+    if [[ "$(readlink "$TARGET")" == "$WANT" ]]; then STATE=ok; else STATE=outdated; fi
+  elif [[ -e "$TARGET" ]]; then STATE=refused
+  else STATE=missing
+  fi
+}
+
+check() {
+  state
+  case "$STATE" in
+    ok) echo "agm's guard plugin is linked: $(show "$TARGET")" ;;
+    refused) echo "$(show "$TARGET") is a file of its own, not agm's guard plugin: left as it is"; return 1 ;;
+    *) echo "agm's guard plugin is not linked ($STATE): $(show "$TARGET") (agm sync)"; return 1 ;;
+  esac
+}
+
+sync() {
+  state
+  case "$STATE" in
+    ok) echo "agm's guard plugin: up to date ($(show "$TARGET"))" ;;
+    refused) die "$(show "$TARGET") is a file of its own: not replaced" ;;
+    *) mkdir -p -- "$(dirname "$TARGET")"; ln -sfn -- "$WANT" "$TARGET"; echo "agm's guard plugin: linked ($(show "$TARGET"))" ;;
+  esac
+}
+
+CMD="${1:-}"
+[[ -n "$CMD" ]] || RC=64 die "usage: adapter hooks check|sync | guard check"
+shift
+case "$CMD ${1:-}" in
+  "hooks check" | "guard check") check ;;
+  "hooks sync") sync ;;
+  "hooks remove") state; [[ "$STATE" == refused || "$STATE" == missing ]] || rm -f -- "$TARGET" ;;
+  *) RC=69 die "no command $CMD" ;;
+esac

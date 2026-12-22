@@ -1,4 +1,4 @@
-version: 0.2.0
+version: 0.3.0
 author: rjayroach
 description: pi, the coding agent, installed by mise
 categories: [ai]
@@ -9,9 +9,9 @@ meta:
   skills:
     user: ~/.agents/skills
     project: .agents/skills
-  # agm's harness (agm help harnesses): where pi reads what agm syncs (pi has no MCP). No adapter
-  # yet: agm links its instructions and skills, and runs no agent on it (agm harness ls:
-  # no-adapter)
+  # agm's harness (agm help harnesses): where pi reads what agm syncs (pi has no MCP). Its adapter
+  # (~/.local/lib/agm.d/pi/adapter) is the guard's only (anfs-1cmao): hooks sync links
+  # agm-guard.ts into pi's extensions; agm runs no agent on it yet
   harness:
     name: pi
     title: pi
@@ -32,3 +32,5 @@ meta:
           XIAOMI_TOKEN_PLAN_AMS_API_KEY, XIAOMI_TOKEN_PLAN_SGP_API_KEY]
 # pi is declared in .config/mise and installed by ppm.
 # Optional extras, if wanted later: pi install npm:pi-vim; mise install npm:openclaw npm:prpm npm:ralph-tui
+# agm's adapter and guard plugin: one link, ~/.local/lib/agm.d/pi (core AGENTS.md, "Linking")
+links: [.local/lib/agm.d/pi/]

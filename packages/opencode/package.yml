@@ -1,4 +1,4 @@
-version: 0.3.0
+version: 0.4.0
 author: rjayroach
 description: opencode, the coding agent, installed by mise
 categories: [ai]
@@ -9,8 +9,9 @@ meta:
   skills:
     user: ~/.agents/skills
     project: .agents/skills
-  # agm's harness (agm help harnesses): where opencode reads what agm syncs. No adapter yet: agm
-  # links its instructions and skills, and runs no agent on it (agm harness ls: no-adapter)
+  # agm's harness (agm help harnesses): where opencode reads what agm syncs. Its adapter
+  # (~/.local/lib/agm.d/opencode/adapter) is the guard's only (anfs-1cmao): hooks sync links
+  # agm-guard.ts into opencode's plugins; agm runs no agent on it yet
   harness:
     name: opencode
     title: opencode
@@ -33,3 +34,5 @@ meta:
           MISTRAL_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY, XAI_API_KEY, OPENROUTER_API_KEY,
           AI_GATEWAY_API_KEY, OPENCODE_API_KEY, HF_TOKEN, FIREWORKS_API_KEY, TOGETHER_API_KEY,
           BASETEN_API_KEY, KIMI_API_KEY, MINIMAX_API_KEY, MOONSHOT_API_KEY, XIAOMI_API_KEY]
+# agm's adapter and guard plugin: one link, ~/.local/lib/agm.d/opencode (core AGENTS.md, "Linking")
+links: [.local/lib/agm.d/opencode/]
