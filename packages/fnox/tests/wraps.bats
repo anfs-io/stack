@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # The declared wraps (secrets/02): install.sh builds $XDG_STATE_HOME/fnox/wraps from every installed
-# package's meta.fnox.wrap (fake ppm trackers, fake organisations in the machine's organizations.yml found by
+# package's meta.fnox.wrap (fake ppm trackers, fake organisations in machine.yml found by
 # anfs's resolver as ppm has it loaded: ANFS_TEST_LIB's, else the installed one; no ppm run), ppm's callback
 # rebuilds it, and fnox.sh wraps each line at shell start, in bash 5.2+ and zsh. The last cases
 # check stack's packages: their declarations, and no *-secrets.sh left.
@@ -20,12 +20,12 @@ setup() {
   STUB="$T/bin"
   mkdir -p "$T/home" "$T/config/fnox" "$T/config/anfs" "$T/state" "$T/data" "$T/cache" "$TRACK" "$SRC" "$STUB"
   echo '[daemon]' > "$T/config/fnox/config.toml"
-  # The machine's organizations.yml: the fixture organisations, each with its default source at
+  # The machine's machine.yml: the fixture organisations, each with its default source at
   # sources/<org>/anfs (never cloned: nothing here updates a source)
-  printf 'organizations:\n' > "$T/config/anfs/organizations.yml"
+  printf 'organizations:\n' > "$T/config/anfs/machine.yml"
   local o
   for o in anfs me rjayroach other; do
-    printf '  %s: {}\n' "$o" >> "$T/config/anfs/organizations.yml"
+    printf '  %s: {}\n' "$o" >> "$T/config/anfs/machine.yml"
   done
 }
 

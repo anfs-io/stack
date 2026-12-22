@@ -91,11 +91,11 @@ claude_setup() {
 wsm() { "$WSM" "$@"; }
 
 # An organisation <org> whose default source is a local directory: listed in the test HOME's
-# organizations.yml (the machine's list; resolve: auto, so a bare name reaches it) and linked at
+# machine.yml (the machine's list; resolve: auto, so a bare name reaches it) and linked at
 # sources/<org>/anfs, where anfs source update links a local path. Prints its path.
 # Usage: mksource <org>
 mksource() {
-  local dir="$BATS_TEST_TMPDIR/srcs/$1" list="$HOME/.config/anfs/organizations.yml"
+  local dir="$BATS_TEST_TMPDIR/srcs/$1" list="$HOME/.config/anfs/machine.yml"
   mkdir -p "$dir/spaces" "$HOME/.config/anfs" "$HOME/.local/share/anfs/sources/$1"
   ln -sfn "$dir" "$HOME/.local/share/anfs/sources/$1/anfs"
   [[ -f "$list" ]] || printf 'organizations: {}\n' > "$list"

@@ -68,8 +68,8 @@ chorus_setup() {
   # The tool's own list: the organisation anfs and its source extensions (no machine list: the
   # test writes one when it needs it)
   printf 'organizations:\n  anfs:\n    resolve: auto\n    sources:\n      anfs: {origin: "https://example.invalid/anfs/.anfs"}\n      extensions: {origin: "https://example.invalid/anfs/extensions"}\n' \
-    > "$BATS_TEST_TMPDIR/organizations.yml"
-  export ANFS_ORGS_DEFAULT="$BATS_TEST_TMPDIR/organizations.yml"
+    > "$BATS_TEST_TMPDIR/machine.yml"
+  export ANFS_ORGS_DEFAULT="$BATS_TEST_TMPDIR/machine.yml"
   export USER=tester
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   export GIT_CONFIG_NOSYSTEM=1

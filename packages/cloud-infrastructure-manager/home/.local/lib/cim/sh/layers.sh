@@ -124,8 +124,8 @@ cim_site_lock() {
 cim_event() {
   local verb="$1" layer="$2" entry="$3"
   shift 3
-  declare -F anfs_publish >/dev/null || return 0
-  anfs_publish --at "$SITE_DIR" "site.$verb" "$SITE_NAME/$layer${entry:+/$entry}" \
+  declare -F anfs_event_log >/dev/null || return 0
+  anfs_event_log --at "$SITE_DIR" "site.$verb" "$SITE_NAME/$layer${entry:+/$entry}" \
     site="$SITE_NAME" layer="$layer" ${entry:+entry="$entry"} version="${CIM_VERSION:-}" "$@" >/dev/null || true
 }
 

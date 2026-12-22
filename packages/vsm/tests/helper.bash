@@ -55,7 +55,7 @@ vsm_setup() {
   # anfs: `source list --json` from $ANFS_SRC_JSON; ppm: logs its argv; op: must never run unless a
   # plugin's setup replaces it with its own stub
   export ANFS_SRC_JSON="$BATS_TEST_TMPDIR/sources.json"
-  # the person's organisation me (the machine's organizations.yml) and anfs/extensions (the tool's own list)
+  # the person's organisation me (machine.yml) and anfs/extensions (the tool's own list)
   printf '[{"source":"me/anfs","status":"clean","layer":"machine","path":"%s"},{"source":"anfs/extensions","status":"clean","layer":"default","path":"%s"}]\n' \
     "$XDG_DATA_HOME/anfs/sources/me/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/extensions" > "$ANFS_SRC_JSON"
   cat > "$STUB/anfs" <<'EOF'

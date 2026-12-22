@@ -418,7 +418,7 @@ HOOK_SESSION="$REPLY"
 _hook_str hook_event_name; HOOK_EVENT="$REPLY"
 _hook_str cwd || REPLY="$PWD"
 HOOK_CWD="$REPLY"
-anfs_events_space_at "$HOOK_CWD" || exit 0
+anfs_event_space_at "$HOOK_CWD" || exit 0
 HOOK_SID="$ANFS_EV_SID" HOOK_SPATH="$ANFS_EV_SPATH" HOOK_SDIR="${ANFS_EV_SFILE%/*}"
 [[ -n "$HOOK_SPATH" ]] || HOOK_SPATH="${HOOK_SID:-$(anfs_display "$HOOK_SDIR")}"
 # anfs: none in this space (or WSM_ANFS=none and the space says nothing): nothing at all

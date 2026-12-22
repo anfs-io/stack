@@ -129,7 +129,7 @@ EOF
   [ "$(yq -r '.accounts[].id' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
 }
 
-@test "the source: the one of the machine's organizations.yml; several need --source or VSM_SOURCE (64, naming them)" {
+@test "the source: the one of machine.yml; several need --source or VSM_SOURCE (64, naming them)" {
   printf '[{"source":"me/anfs","layer":"machine","path":"%s"},{"source":"work/anfs","layer":"machine","path":"%s"},{"source":"anfs/extensions","layer":"default","path":"%s"}]\n' \
     "$SRC" "$XDG_DATA_HOME/anfs/sources/work/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/extensions" > "$ANFS_SRC_JSON"
   run "$VSM" init -y --add roteoh

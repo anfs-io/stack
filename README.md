@@ -1,7 +1,7 @@
 # stack
 
 The packages, containers and skills of [anfs](https://github.com/anfs-io/system), in one source.
-It is in anfs's own list of organisations (`organizations.yml`, in the kernel): the source
+It is in anfs's own list of organisations (`machine.yml`, in the kernel): the source
 `anfs/extensions` (repository anfs-io/stack) of the organisation anfs, beside the kernel itself
 (`anfs/kernel`); its resources are `anfs/<name>`.
 
