@@ -137,8 +137,8 @@ cmd_blueprint_list() {
   done < <(pim_rows blueprints) | anfs_table
 }
 
-complete_blueprint() { pim_rows blueprints 2>/dev/null | cut -f1; }
-complete_target() { pim_rows targets 2>/dev/null | cut -f1; }
+complete_blueprint() { anfs_kind_marker blueprints && anfs_complete_kind blueprints "$REPLY"; }
+complete_target() { anfs_kind_marker targets && anfs_complete_kind targets "$REPLY"; }
 complete_deployment() { pim_deployments 2>/dev/null | cut -f1; }
 
 cmd_blueprint_show() {

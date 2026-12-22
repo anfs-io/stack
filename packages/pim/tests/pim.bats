@@ -488,3 +488,17 @@ EOF
   done
   [ "$n" -eq 4 ]
 }
+
+@test "completion: <org>/<name> from sources/<org>/<source>/blueprints and targets, and the name; never the source's label" {
+  printf '  c: {resolve: auto, sources: {extra: {origin: "/nowhere"}}}\n' >> "$XDG_CONFIG_HOME/anfs/machine.yml"
+  local s="$XDG_DATA_HOME/anfs/sources/c/extra"
+  mkdir -p "$s/blueprints/cdbp" "$s/targets/cdtg"
+  printf 'description: test\n' > "$s/blueprints/cdbp/blueprint.yml"
+  printf 'description: test\n' > "$s/targets/cdtg/target.yml"
+  run "$TOOL" __complete blueprint show ''
+  [ "$status" -eq 0 ]
+  [[ $'\n'"$output"$'\n' == *$'\n'cdbp$'\n'c/cdbp$'\n'* ]]
+  [[ "$output" != *extra* ]]
+  run "$TOOL" __complete target show ''
+  [[ $'\n'"$output"$'\n' == *$'\n'cdtg$'\n'c/cdtg$'\n'* ]]
+}
