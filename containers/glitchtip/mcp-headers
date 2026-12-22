@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# mcp-headers — the HTTP headers an agent harness sends to GlitchTip's MCP server
+# (http://localhost:${GLITCHTIP_PORT}/mcp, GLITCHTIP_ENABLE_MCP): {"Authorization": "Bearer <token>"},
+# one JSON object on stdout, for a harness's header helper (Claude Code's headersHelper).
+#
+#   mcp-headers [--as <dependent>] project=<slug> [org=<slug>]
+#
+# The token is the read-only API token bind gives with token=read (project, team, event, org,
+# member read scopes: the MCP server's update_issue is refused), the dependent's (default
+# anfs/agents), through `pcm bind`, so it is made once and the same one is given again. Never
+# written to a file or a log: stdout is the harness's.
+set -euo pipefail
+dependent=anfs/agents
+if [[ "${1:-}" == --as ]]; then dependent="${2:?--as needs a name}"; shift 2; fi
+out=$(pcm bind glitchtip --as "$dependent" token=read "$@" </dev/null 2>/dev/null) || {
+  echo "mcp-headers: pcm bind glitchtip failed (pcm bind glitchtip --as $dependent token=read $* says why)" >&2
+  exit 1
+}
+token=$(sed -n 's/^API_TOKEN=//p' <<< "$out")
+[[ "$token" =~ ^[A-Za-z0-9]+$ ]] || { echo "mcp-headers: no API_TOKEN from bind" >&2; exit 1; }
+printf '{"Authorization": "Bearer %s"}\n' "$token"

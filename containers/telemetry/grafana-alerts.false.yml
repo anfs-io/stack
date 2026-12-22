@@ -1,0 +1,4 @@
+# TELEMETRY_ALERTS=false: no alert rules, no contact point (compose.yml's x-pcm.overrides merges
+# this file or grafana-alerts.true.yml). Nothing to add.
+services:
+  grafana: {}

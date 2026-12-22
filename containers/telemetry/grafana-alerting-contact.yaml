@@ -1,0 +1,25 @@
+# Where every alert goes: one webhook contact point, anfs, at TELEMETRY_ALERT_WEBHOOK (anfsd's
+# receiver: each alert becomes a telemetry.alert event on the bus, deduped by its fingerprint),
+# and the notification policy that sends everything there. Provisioned (grafana-alerts.true.yml):
+# read-only in the UI, put back on every start.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: anfs
+    receivers:
+      - uid: anfs-webhook
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: $ANFS_ALERT_WEBHOOK
+          httpMethod: POST
+
+policies:
+  - orgId: 1
+    receiver: anfs
+    # One notification per rule and series (a route, a status code)
+    group_by: [alertname, service_name, url_path, http_response_status_code]
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 4h

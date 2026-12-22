@@ -19,6 +19,14 @@
 #                 30 s; unbind removes it. Without scrape=, an existing file is left alone
 #   metrics_path  the targets' path (default /metrics); only with scrape=
 #   interval      the job's scrape interval (default 30s; <n>s or <n>m); only with scrape=
+#   token         read: also a Grafana service account of the dependent's, a Viewer (read only:
+#                 queries, dashboards, alert rules; no edits), "pcm-<dependent>-read", and a
+#                 token of it, printed as GRAFANA_TOKEN, with GRAFANA_URL (Grafana on this host's
+#                 published port, its sub path). For Grafana's MCP server (mcp-grafana). Grafana's
+#                 database is not kept across a recreate, so the token is kept in
+#                 $PCM_STATE_HOME/containers/telemetry/grafana-<dependent>.token (0600) and given
+#                 again while Grafana still takes it, else a new one is made. Not with
+#                 GRAFANA_SOCKET=true (no port to give)
 #
 # Prints KEY=VALUE; pcm exports each to the dependent as PCM_TELEMETRY_<KEY>:
 #   OTLP_HTTP                 http://<host>:<port>   the OTLP/HTTP base (OTEL_EXPORTER_OTLP_ENDPOINT)
@@ -29,6 +37,9 @@
 #   PROMETHEUS_REMOTE_WRITE   http://<host>:<port>/api/v1/write   VictoriaMetrics
 #   SYSLOG                    <host>:<port>          syslog, TCP and UDP (VictoriaLogs)
 #   JOURNALD                  http://<host>:<port>/insert/journald   systemd-journal-upload's URL=
+#   GRAFANA_URL               with token=read: http://<host, else localhost>:<GRAFANA_PORT><sub path>
+#   GRAFANA_TOKEN             with token=read: the Viewer service account's token (a credential:
+#                             never logged)
 #
 # pcm runs it under varlock, which sets the ports and PCM_VOLUMES_HOME from .env.schema.
 set -euo pipefail
@@ -41,9 +52,10 @@ set -euo pipefail
 volumes="${PCM_VOLUMES_HOME:?not set; run via pcm}"
 dependent="${PCM_DEPENDENT:-external}"
 
-host="" scrape="" metrics_path="" interval=""
+host="" scrape="" metrics_path="" interval="" token=""
 for arg in "$@"; do
   case "$arg" in
+    token=*) token="${arg#*=}" ;;
     host=*) host="${arg#*=}" ;;
     scrape=*) scrape="${arg#*=}" ;;
     metrics_path=*) metrics_path="${arg#*=}" ;;
@@ -77,6 +89,10 @@ if [[ -n "$metrics_path" && ! "$metrics_path" =~ ^/[A-Za-z0-9/._-]*$ ]]; then
 fi
 if [[ -n "$interval" && ! "$interval" =~ ^[1-9][0-9]*[sm]$ ]]; then
   echo "bind: invalid interval '$interval' (<n>s or <n>m: 30s)" >&2
+  exit 1
+fi
+if [[ -n "$token" && "$token" != read ]]; then
+  echo "bind: token= is read (a Viewer's token); nothing else is given" >&2
   exit 1
 fi
 if [[ ! "$dependent" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
@@ -138,6 +154,30 @@ if (( ${#targets[@]} > 0 )); then
   fi
 fi
 
+# A Viewer service account and its token, through Grafana's API inside its container
+# (./grafana-token). The kept token is offered first: Grafana answers 200 to it while its
+# database lasts.
+grafana_token() {
+  local g file kept="" out
+  [[ "${GRAFANA_SOCKET:-false}" != true ]] || { echo "bind: token=read: Grafana is on a socket (GRAFANA_SOCKET=true), no port to give" >&2; return 1; }
+  g=$(container_of grafana) || return 1
+  file="${PCM_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/pcm}/containers/telemetry/grafana-${dependent}.token"
+  [[ -f "$file" ]] && kept=$(<"$file")
+  out=$(KEPT="$kept" SA="pcm-${dependent}-read" podman exec -i -e KEPT -e SA "$g" sh -s < ./grafana-token) || return 1
+  GT_SUB=$(sed -n 's/^SUB=//p' <<< "$out")
+  GT_TOKEN=$(sed -n 's/^TOKEN=//p' <<< "$out")
+  [[ -n "$GT_TOKEN" ]] || return 1
+  if [[ "$GT_TOKEN" != "$kept" ]]; then
+    mkdir -p -m 0700 "${file%/*}"
+    (umask 077; printf '%s' "$GT_TOKEN" > "$file.tmp") && mv -f "$file.tmp" "$file"
+  fi
+}
+if [[ -n "$token" ]]; then
+  : "${GRAFANA_PORT:?not set; run via pcm}"
+  grafana_token || { echo "bind: token=read: no Grafana token" >&2; exit 1; }
+fi
+
+[[ -z "$token" ]] || printf 'GRAFANA_URL=http://%s:%s%s\nGRAFANA_TOKEN=%s\n' "${host:-localhost}" "$GRAFANA_PORT" "$GT_SUB" "$GT_TOKEN"
 cat <<EOF
 OTLP_HTTP=http://${collector}
 OTLP_GRPC=${grpc}

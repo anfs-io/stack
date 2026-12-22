@@ -20,6 +20,9 @@ x-pcm:
   # the port lives in grafana-socket.false.yml, not here (pcm 0.18: x-pcm.overrides)
   overrides:
     - grafana-socket.${GRAFANA_SOCKET}.yml
+    # The alert rules and their webhook (README.md, "Alerts"): grafana-alerts.true.yml, or
+    # nothing (.false.yml). On by itself once anfsd's webhook receiver is (TELEMETRY_ALERTS)
+    - grafana-alerts.${TELEMETRY_ALERTS}.yml
 
 services:
   # Trace storage. Receives OTLP from the collector on :4317 (in-network only),

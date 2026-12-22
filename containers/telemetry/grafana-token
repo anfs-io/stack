@@ -1,0 +1,40 @@
+#!/bin/sh
+# grafana-token — run inside the grafana container by bind's token=read (podman exec -i ... sh -s
+# < grafana-token), with KEPT (the token kept from before, or empty) and SA (the service
+# account's name) in its environment. Prints SUB=<Grafana's sub path> and TOKEN=<a Viewer's token>;
+# what it did to stderr.
+#
+# On 127.0.0.1 inside the container: the admin through the auth proxy's header when it is on
+# (127.0.0.1 is whitelisted), else basic auth with the admin password; neither leaves the
+# container. KEPT is given back while Grafana answers 200 to it (its database lasts); else the
+# Viewer service account SA is found or made and a new token of it made.
+set -eu
+sub=""
+if [ "${GF_SERVER_SERVE_FROM_SUB_PATH:-false}" = true ]; then
+  sub=$(echo "${GF_SERVER_ROOT_URL:-}" | sed -n 's|^[a-z]*://[^/]*\(/[^?#]*[^/]\)/*$|\1|p')
+fi
+base="http://127.0.0.1:3000$sub"
+if [ "${GF_AUTH_PROXY_ENABLED:-false}" = true ]; then
+  api() { curl -fsS -H "${GF_AUTH_PROXY_HEADER_NAME:-X-WEBAUTH-USER}: ${GF_SECURITY_ADMIN_USER:-admin}" -H 'Content-Type: application/json' "$@"; }
+else
+  api() { curl -fsS -u "${GF_SECURITY_ADMIN_USER:-admin}:${GF_SECURITY_ADMIN_PASSWORD}" -H 'Content-Type: application/json' "$@"; }
+fi
+echo "SUB=$sub"
+if [ -n "${KEPT:-}" ] && curl -fsS -o /dev/null -H "Authorization: Bearer $KEPT" "$base/api/user" 2>/dev/null; then
+  echo "TOKEN=$KEPT"
+  exit 0
+fi
+# The account's id: its object in the search, split one per line
+id=$(api "$base/api/serviceaccounts/search?query=$SA" | tr '{' '\n' | grep "\"name\":\"$SA\"" |
+  sed -n 's/^"id":\([0-9]*\),.*/\1/p' | head -n 1)
+if [ -z "$id" ]; then
+  id=$(api -X POST "$base/api/serviceaccounts" -d "{\"name\":\"$SA\",\"role\":\"Viewer\"}" |
+    sed -n 's/^{"id":\([0-9]*\),.*/\1/p')
+  [ -z "$id" ] || echo "bind: created the Viewer service account $SA" >&2
+fi
+[ -n "$id" ] || { echo "bind: no service account $SA" >&2; exit 1; }
+key=$(api -X POST "$base/api/serviceaccounts/$id/tokens" -d "{\"name\":\"$SA-$(date +%s)\"}" |
+  sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
+[ -n "$key" ] || { echo "bind: no token for $SA" >&2; exit 1; }
+echo "bind: made a token for $SA" >&2
+echo "TOKEN=$key"

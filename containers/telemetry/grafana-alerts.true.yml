@@ -1,0 +1,10 @@
+# TELEMETRY_ALERTS=true: the alert rules (grafana-alerting-rules.yaml) and the contact point and
+# notification policy (grafana-alerting-contact.yaml), provisioned on every start: Grafana's
+# database is not kept, so the files are the configuration (README.md, "Alerts").
+services:
+  grafana:
+    environment:
+      ANFS_ALERT_WEBHOOK: ${TELEMETRY_ALERT_WEBHOOK}
+    volumes:
+      - ./grafana-alerting-rules.yaml:/etc/grafana/provisioning/alerting/rules.yaml:ro
+      - ./grafana-alerting-contact.yaml:/etc/grafana/provisioning/alerting/contact.yaml:ro

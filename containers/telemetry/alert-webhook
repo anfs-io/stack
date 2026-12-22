@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# alert-webhook: the defaults of TELEMETRY_ALERT_WEBHOOK and TELEMETRY_ALERTS (.env.schema, exec).
+#
+#   alert-webhook url       the address Grafana posts its alerts to: anfsd's webhook receiver's
+#                           (`anfsd hooks url grafana`, a token in it), as the grafana container
+#                           reaches the host; empty when anfsd is not installed or its receiver is
+#                           off (ANFSD_HOOKS_PORT)
+#   alert-webhook enabled   true when there is one (or TELEMETRY_ALERT_WEBHOOK is set), else false
+#
+# Never fails: no anfsd is no alerts, not a refused `pcm up`. The address is a secret (its token):
+# printed to stdout for varlock only.
+set -u
+url() {
+  if [ -n "${TELEMETRY_ALERT_WEBHOOK:-}" ]; then printf '%s' "$TELEMETRY_ALERT_WEBHOOK"; return; fi
+  command -v anfsd >/dev/null 2>&1 || return 0
+  anfsd hooks url grafana --host "${TELEMETRY_ALERT_HOST:-host.containers.internal}" 2>/dev/null </dev/null || true
+}
+case "${1:-}" in
+  url) url ;;
+  enabled) if [ -n "$(url)" ]; then printf true; else printf false; fi ;;
+  *) echo "usage: alert-webhook url|enabled" >&2; exit 64 ;;
+esac

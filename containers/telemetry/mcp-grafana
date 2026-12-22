@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# mcp-grafana — Grafana's MCP server (grafana/mcp-grafana) on stdio, read only, for an agent
+# harness: traces (Tempo), logs (VictoriaLogs), metrics (VictoriaMetrics), dashboards and alert
+# rules, through this machine's Grafana.
+#
+#   mcp-grafana [--as <dependent>]
+#
+# Read only twice: --disable-write (no tool that writes is registered) and a Viewer's token, the
+# one bind gives with token=read (default dependent anfs-agents; Grafana refuses a Viewer's
+# writes). The token reaches the container by name (podman run -e), never on a command line or in
+# a file of the harness's. MCP_GRAFANA_IMAGE overrides the pinned image.
+set -euo pipefail
+dependent=anfs-agents
+if [[ "${1:-}" == --as ]]; then dependent="${2:?--as needs a name}"; shift 2; fi
+image="${MCP_GRAFANA_IMAGE:-docker.io/grafana/mcp-grafana:2.10.0}"
+out=$(pcm bind telemetry --as "$dependent" token=read host=host.containers.internal </dev/null 2>/dev/null) || {
+  echo "mcp-grafana: pcm bind telemetry failed (pcm bind telemetry --as $dependent token=read says why)" >&2
+  exit 1
+}
+GRAFANA_URL=$(sed -n 's/^GRAFANA_URL=//p' <<< "$out")
+GRAFANA_SERVICE_ACCOUNT_TOKEN=$(sed -n 's/^GRAFANA_TOKEN=//p' <<< "$out")
+[[ -n "$GRAFANA_URL" && -n "$GRAFANA_SERVICE_ACCOUNT_TOKEN" ]] || { echo "mcp-grafana: no Grafana token from bind" >&2; exit 1; }
+export GRAFANA_URL GRAFANA_SERVICE_ACCOUNT_TOKEN
+exec podman run -i --rm --pull=missing -e GRAFANA_URL -e GRAFANA_SERVICE_ACCOUNT_TOKEN "$image" -t stdio --disable-write

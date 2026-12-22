@@ -12,9 +12,12 @@
 #   token     read: also an API token of the admin's, read scopes only (project, team, event,
 #             org, member: GlitchTip's API and a Sentry-API client, never a write), labelled
 #             "pcm <dependent> read", printed as API_TOKEN.
-#   webhook   an http(s) URL: also the project's alert "pcm <dependent>: new issue" (an issue's
-#             first event within a minute) posting to it (GlitchTip's general webhook, the
-#             Slack-compatible JSON). The alert is the dependent's: its recipients become this one.
+#   webhook   an http(s) URL, or anfsd: also the project's alert "pcm <dependent>: new issue" (an
+#             issue's first event within a minute) posting to it (GlitchTip's general webhook, the
+#             Slack-compatible JSON, with the issue's trace_id tag). anfsd is this machine's
+#             webhook receiver, `anfsd hooks url glitchtip` (each new issue an error.created
+#             event on the bus): its address holds a token, so it is looked up here, never put
+#             on a command line. The alert is the dependent's: its recipients become this one.
 #   Slugs match ^[a-z0-9][a-z0-9-]*$; platform matches ^[a-z0-9][a-z0-9-]*$ too.
 #
 # Get-or-creates, through the Django ORM in the web container (no HTTP API, no
@@ -74,6 +77,12 @@ done
 if [[ -n "$token" && "$token" != read ]]; then
   echo "bind: token=read is the only token it makes" >&2
   exit 1
+fi
+if [[ "$webhook" == anfsd ]]; then
+  webhook=$(anfsd hooks url glitchtip </dev/null) || {
+    echo "bind: webhook=anfsd: anfsd's webhook receiver is off or anfsd is too old (ANFSD_HOOKS_PORT)" >&2
+    exit 1
+  }
 fi
 if [[ -n "$webhook" && ! "$webhook" =~ ^https?://[^[:space:]]+$ ]]; then
   echo "bind: webhook= wants an http(s) URL" >&2
@@ -212,7 +221,8 @@ with transaction.atomic():
     if env.get("GT_WEBHOOK"):
         name = f"pcm {dependent}: new issue"
         alert, created = ProjectAlert.objects.get_or_create(
-            project=project, name=name, defaults={"timespan_minutes": 1, "quantity": 1})
+            project=project, name=name,
+            defaults={"timespan_minutes": 1, "quantity": 1})
         if created:
             log(f"created the alert '{name}' on '{org_slug}/{project_slug}'")
         elif (alert.timespan_minutes, alert.quantity) != (1, 1):
@@ -223,8 +233,12 @@ with transaction.atomic():
         if stale.exists():
             stale.delete()
             log(f"replaced the recipients of '{name}'")
-        AlertRecipient.objects.get_or_create(
-            alert=alert, recipient_type=RecipientType.GENERAL_WEBHOOK, url=env["GT_WEBHOOK"])
+        recipient, _ = AlertRecipient.objects.get_or_create(
+            alert=alert, recipient_type=RecipientType.GENERAL_WEBHOOK, url=env["GT_WEBHOOK"],
+            defaults={"tags_to_add": ["trace_id"]})
+        if recipient.tags_to_add != ["trace_id"]:
+            recipient.tags_to_add = ["trace_id"]
+            recipient.save(update_fields=["tags_to_add"])
 
 dsn = f"http://{key.public_key_hex}@localhost:{port}/{project.id}"
 if key.get_dsn() != dsn:
