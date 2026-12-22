@@ -133,7 +133,7 @@ cli_cmd "space link" "Link a vault space into a wsm space, and declare it in lin
 cli_cmd "space unlink" "Remove a vault space's links (into SPEC, or every one) and their links.yml entries" \
   --arg "space" --arg "[spec]"
 cli_cmd "space apply" "Make the links links.yml declares that are missing on this machine" \
-  --opt "--event EVENT: From wsm: space.installed or space.removed, for the spaces that follow" --arg "[spec...]"
+  --opt "--callback NAME: From wsm: space.installed or space.removed, for the spaces that follow" --arg "[spec...]"
 cli_cmd validate "Check documents against the vault's vocabulary (vault.yml)" \
   --opt "--fix: Mint the ids that are missing" --opt "--strict: Exit 1 on any finding" --arg "[path]"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
@@ -1418,7 +1418,7 @@ cmd_tasks() {
 K_VAULT=() K_SPACE=() K_TO=() K_AS=() K_FILE=()
 declare -A K_RO=() K_SEEN=()
 K_LOADED=false
-# With K_SOFT=true (wsm's events), a file that does not read is warned about, and _pairs_load
+# With K_SOFT=true (wsm's callbacks), a file that does not read is warned about, and _pairs_load
 # returns 1 instead of exiting
 K_SOFT=false
 
@@ -1933,11 +1933,11 @@ cmd_space_remove() {
 }
 
 cmd_space_apply() {
-  local event="${CLI_OPT[event]:-}" arg i v rc=0 made=0
+  local callback="${CLI_OPT[callback]:-}" arg i v rc=0 made=0
   local -A want=()
   for arg in "$@"; do [[ -z "${arg%/}" ]] || want[${arg%/}]=1; done
   _require_yq
-  if [[ -z "$event" ]]; then
+  if [[ -z "$callback" ]]; then
     _pairs_load
     _wsm_load
     _live_vaults
@@ -1957,10 +1957,10 @@ cmd_space_apply() {
     return "$rc"
   fi
 
-  # From wsm, for the spaces it just installed or removed. Never fails the tool that emitted:
+  # From wsm, for the spaces it just installed or removed. Never fails the tool that invoked it:
   # what could not be done is said, and `ovm space list --status=^ok,pending,unlinked` shows it later.
   [[ ${#want[@]} -gt 0 ]] || return 0
-  case "$event" in
+  case "$callback" in
     space.installed)
       K_SOFT=true
       _pairs_load || return 0
@@ -1985,7 +1985,7 @@ cmd_space_apply() {
         _link_drop "${paths[$i]}" "${dests[$i]}"
       done
       ;;
-    *) cli_usage_err "unknown event '$event': space.installed or space.removed" ;;
+    *) cli_usage_err "unknown callback '$callback': space.installed or space.removed" ;;
   esac
   return 0
 }

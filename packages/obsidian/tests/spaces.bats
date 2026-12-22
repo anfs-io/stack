@@ -195,7 +195,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   [[ "$output" == *"pending notes/product -> acme/main/later"* ]]
   unlevel acme/main/later
   level acme/main/later
-  run ovm space apply --event space.installed acme/main/later
+  run ovm space apply --callback space.installed acme/main/later
   [ "$status" -eq 0 ]
   points "$HOME/spaces/acme/main/later/product" "$PRODUCT"
 }
@@ -277,7 +277,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   [[ "$output" == *"links.yml: entry 1: unknown key 'source'"* ]]
   [ ! -e "$HOME/spaces/acme/main/infra" ]
   # wsm's event never fails: it says why and does nothing
-  run ovm space apply --event space.installed acme
+  run ovm space apply --callback space.installed acme
   [ "$status" -eq 0 ]
   [[ "$output" == *"no links read"* ]]
   [ ! -e "$HOME/spaces/acme/product" ]
@@ -393,7 +393,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   run yq -p json -r '.[] | select(.space == "product") | .status' <<< "$output"
   [ "$output" = conflict ]
   rmdir "$LINK"
-  ovm space apply --event space.installed acme/main/tech >/dev/null
+  ovm space apply --callback space.installed acme/main/tech >/dev/null
   # The folder was renamed: ovm's link leads nowhere
   mv vaults/notes/spaces/product vaults/notes/spaces/renamed
   run ovm space list notes
@@ -431,7 +431,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   mkdir -p vaults/other/spaces/x
   links "- vault: notes\n  space: product\n  to: [acme/main/tech]\n- vault: notes\n  space: infra\n  to: acme/main\n- vault: other\n  space: x\n  to: acme/main/tech\n"
   cd /
-  run ovm space apply --event space.installed acme acme/main/tech
+  run ovm space apply --callback space.installed acme acme/main/tech
   [ "$status" -eq 0 ]
   [ -L "$LINK" ]
   [ -L "$HOME/spaces/acme/main/tech/x" ]
@@ -444,7 +444,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   # wsm removed the space: it is no longer installed, its directory still holds ovm's link
   unlevel acme/main/tech
   level acme/main/tech -
-  run ovm space apply --event space.removed acme/main/tech
+  run ovm space apply --callback space.removed acme/main/tech
   [ "$status" -eq 0 ]
   [ ! -e "$LINK" ]
   [ -L "$HOME/spaces/acme/main/infra" ]
@@ -452,7 +452,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   [ "$(declared)" = "notes/product>acme/main/tech"$'\n'"notes/infra>acme/main" ]
   unlevel acme/main/tech
   level acme/main/tech
-  ovm space apply --event space.installed acme/main/tech
+  ovm space apply --callback space.installed acme/main/tech
   [ -L "$LINK" ]
 }
 
@@ -460,17 +460,17 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   ovm space link notes/product acme/main/tech >/dev/null
   rm "$LINK"
   echo mine > "$LINK"
-  run ovm space apply --event space.removed acme/main/tech
+  run ovm space apply --callback space.removed acme/main/tech
   [ "$status" -eq 0 ]
   [ "$(cat "$LINK")" = mine ]
-  run ovm space apply --event space.installed acme/main/tech
+  run ovm space apply --callback space.installed acme/main/tech
   [ "$status" -eq 0 ]
   [[ "$output" == *"exists and is not this link"* ]]
-  run ovm space apply --event space.installed
+  run ovm space apply --callback space.installed
   [ "$status" -eq 0 ]
-  run ovm space apply --event nope acme
+  run ovm space apply --callback nope acme
   [ "$status" -eq 64 ]
-  run ovm space apply --event install acme
+  run ovm space apply --callback install acme
   [ "$status" -eq 64 ]
 }
 
