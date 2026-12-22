@@ -181,7 +181,7 @@ tree() {
   run chorus search
   [ "$status" -eq 64 ]
   # the event log's lines (no FTS: each word in its type, subject or data)
-  file .local/state/anfs/events/host/2026-12.jsonl '{"id":"ev-1","time":"2026-12-19T01:00:00Z","type":"io.anfs.notice.published","subject":"brand-kit","data":{"what":"The new Brand kit"}}\n'
+  file .local/state/anfs/events/machine/2026-12.jsonl '{"id":"ev-1","time":"2026-12-19T01:00:00Z","type":"io.anfs.notice.published","subject":"brand-kit","data":{"what":"The new Brand kit"}}\n'
   run chorus search --json --type event brand kit
   [ "$(jf "$output" '[.[] | .ref + "|" + .title + "|" + .date] | join(",")')" = "ev-1|io.anfs.notice.published brand-kit|2026-12-19" ]
   [[ "$(jf "$output" '.[0].snippet')" == *"The new Brand kit"* ]]

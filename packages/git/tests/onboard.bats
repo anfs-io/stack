@@ -58,7 +58,7 @@ setup() {
   # as its source extensions (sources/anfs/extensions)
   printf 'organizations: {}\n' > "$HOME/.config/anfs/machine.yml"
   printf 'organizations:\n  anfs:\n    resolve: auto\n    sources:\n      anfs: {origin: "https://example.invalid/anfs-io/.anfs"}\n      extensions: {origin: "%s"}\n' "$SOURCES/anfs/extensions" > "$BATS_TEST_TMPDIR/machine.yml"
-  export ANFS_ORGS_DEFAULT="$BATS_TEST_TMPDIR/machine.yml"
+  export ANFS_MACHINE_DEFAULT="$BATS_TEST_TMPDIR/machine.yml"
   for t in bash zsh fish sh dash; do touch "$INSTALLED/anfs/$t.yml"; done
 
   # a repo onboard starts is named for this machine's user: never user (anfs-xyil); it is that

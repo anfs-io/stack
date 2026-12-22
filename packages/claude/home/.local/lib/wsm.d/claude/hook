@@ -234,7 +234,7 @@ _hook_brief() {
   if [[ "$HOOK_ARM" == task ]]; then
     printf -- '- Listen for the space'\''s events yourself: run `wsm listen --claim %s %s` with Bash run_in_background in %s, and run it again after you handle each batch.\n' "$HOOK_CLAIM" "$HOOK_ROLE" "$HOOK_SDIR"
   else
-    printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default reports filed, runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused) arrive as one batch, even while you are idle.\n'
+    printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default reports created, runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused) arrive as one batch, even while you are idle.\n'
   fi
   printf -- '- Act on what is yours; tell the person what is theirs (approvals and unhandled work: anfs inbox).\n'
   printf -- '- More: wsm events ls (in %s). Who holds the role: wsm lease holder %s.\n' "$HOOK_SDIR" "$HOOK_ROLE"

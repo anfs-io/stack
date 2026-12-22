@@ -22,7 +22,7 @@ setup() {
   export HOME="$T/home"
   export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
-  export ANFS_LOG=off ANFS_EVENTS=off ANFS_SERVICE_OS=macos
+  export ANFS_LOG=off ANFS_EVENT_LOG=off ANFS_SERVICE_OS=macos
   printf '#!/bin/sh\necho "launchctl $*" >> "%s/calls"\n' "$T" > "$T/stub/launchctl"
   printf '#!/bin/sh\nexit 0\n' > "$T/stub/node_exporter"
   chmod +x "$T/stub/launchctl" "$T/stub/node_exporter"

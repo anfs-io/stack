@@ -24,8 +24,8 @@ setup() {
   unset CIM_SITE CIM_SITES_DIR CIM_SSH_PRIVATE_KEY CIM_AGENT_LIFETIME CIM_PROXMOX_API_TOKEN CIM_PYTHON CIM_UV_VERSION
   unset CIM_CONFIG_HOME CIM_DATA_HOME CIM_STATE_HOME CIM_CACHE_HOME CIM_STATE CIM_LIB_DIR ANFS_DEBUG ANFS_JSON SSH_AUTH_SOCK SSH_AGENT_PID
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
-  export ANFS_LOG=off ANFS_TABLE=tsv CIM_WAIT=0 ANFS_EVENTS=off
-  unset ANFS_EVENTS_SPOOL ANFS_SPACE ANFS_AS ANFS_RECORD_HELD
+  export ANFS_LOG=off ANFS_TABLE=tsv CIM_WAIT=0 ANFS_EVENT_LOG=off
+  unset ANFS_EVENT_SPOOL ANFS_SPACE ANFS_AS ANFS_RECORD_HELD
   # the sites' agents: the test's own runtime dir, never the operator's
   export CIM_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
   STUBS="$BATS_TEST_TMPDIR/stubs"
@@ -6004,8 +6004,8 @@ while True:
 @test "events: an apply that passes is site.applied, one that fails site.failed, the gate's refusal site.blocked" {
   layered_site
   export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
-  unset ANFS_EVENTS
-  log() { cat "$XDG_STATE_HOME"/anfs/events/host/*.jsonl 2>/dev/null; }
+  unset ANFS_EVENT_LOG
+  log() { cat "$XDG_STATE_HOME"/anfs/events/machine/*.jsonl 2>/dev/null; }
   # the gate: the cluster is not there
   run "$CIM" network apply router -y
   [ "$status" -eq 75 ]
@@ -6025,7 +6025,7 @@ while True:
   [ "$(log | yq -p json -r 'select(.type == "io.anfs.site.failed") | .subject')" = sg/network/router ]
   # and off, nothing
   n="$(log | wc -l)"
-  ANFS_EVENTS=off run "$CIM" service apply telemetry -y
+  ANFS_EVENT_LOG=off run "$CIM" service apply telemetry -y
   [ "$(log | wc -l)" -eq "$n" ]
 }
 

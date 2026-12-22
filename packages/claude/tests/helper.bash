@@ -65,15 +65,15 @@ claude_setup() {
   unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
   # Nothing of the session running the tests: no run's spool, no run, no claimed actor or role,
   # no Claude Code (CLAUDE*), no machine default for agent sessions (WSM_ANFS)
-  unset ANFS_EVENTS_SPOOL ANFS_RUN ANFS_ACTOR ANFS_AS ANFS_SPACE AI_AGENT ANFS_TEST ANFS_LEASE_NOW "${!CLAUDE@}"
+  unset ANFS_EVENT_SPOOL ANFS_RUN ANFS_ACTOR ANFS_AS ANFS_SPACE AI_AGENT ANFS_TEST ANFS_LEASE_NOW "${!CLAUDE@}"
   unset ANFS_COORDINATOR ANFS_INBOX_HINT WSM_ANFS ANFS_DEBUG ANFS_JSON
   WSM_SPACES_HOME="$HOME/spaces"
   export HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR WSM_SPACES_HOME
   export ANFS_CONFIG_HOME ANFS_DATA_HOME ANFS_CACHE_HOME ANFS_STATE_HOME
   export WSM_CONFIG_HOME WSM_DATA_HOME WSM_CACHE_HOME WSM_STATE_HOME ANFSD_STATE_HOME ANFSD_CONFIG_HOME
   export ANFS_LOG=off   # no log file from tests (lib/anfs/log.sh)
-  export ANFS_EVENTS=off   # no event log either (lib/anfs/events.sh); a test about events turns it on
-  export ANFS_ORGS_DEFAULT=   # no tool's default list: only the sources a test lists (mksource)
+  export ANFS_EVENT_LOG=off   # no event log either (lib/anfs/events.sh); a test about events turns it on
+  export ANFS_MACHINE_DEFAULT=   # no tool's default list: only the sources a test lists (mksource)
   # What ppm links: core's libraries and wsm, this package's lib/wsm.d/claude (one link each)
   mkdir -p "$HOME/.local/lib/wsm.d" "$HOME/.local/bin"
   ln -s "$lib" "$HOME/.local/lib/anfs"

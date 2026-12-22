@@ -39,7 +39,7 @@ run_check() {
   export ANFS_LIB="$(cd -P "$h/.local/lib/anfs" && pwd)"
   printf 'organizations: {}\n' > "$h/.config/anfs/machine.yml"
   HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
-    XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENTS=off ANFS_ORGS_DEFAULT= \
+    XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENT_LOG=off ANFS_MACHINE_DEFAULT= \
     /src/anfs/kernel/distro/bin/anfs tool check "$@" "$pkg" </dev/null || rc=1
   rm -rf "$h"
 }
