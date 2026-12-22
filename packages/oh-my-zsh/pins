@@ -1,6 +1,6 @@
 # The checkouts install.sh keeps, each at a pinned commit: <dir> <url> <commit>.
 # <dir> is under $XDG_DATA_HOME/omz ('.': oh-my-zsh itself, cloned first). Moving a pin and
-# running `ppm install stack/oh-my-zsh` checks the new commit out; nothing else updates them
+# running `ppm install anfs/oh-my-zsh` checks the new commit out; nothing else updates them
 # (oh-my-zsh's own updater is off, 10-lib/oh-my-zsh.zsh).
 .                                            https://github.com/ohmyzsh/ohmyzsh.git                         ee24ce51c7b898718ec5a250ce48f5a88ed01568
 custom/themes/powerlevel10k                  https://github.com/romkatv/powerlevel10k.git                   efc9ddd9b615a0042b5bcc36f97f070ca6fdf09e

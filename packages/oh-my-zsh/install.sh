@@ -40,7 +40,7 @@ post_install() {
     [[ "$dir" == . ]] && dir="$root" || dir="$root/$dir"
     _omz_checkout "$dir" "$url" "$commit" || return 1
   done < "$pins"
-  # stack/zsh before 0.2.0 kept zcomp's generated completions in custom/completions. oh-my-zsh
+  # anfs/zsh before 0.2.0 kept zcomp's generated completions in custom/completions. oh-my-zsh
   # puts that directory on fpath ahead of $PPM_FPATH ($XDG_DATA_HOME/zsh/completions), so its
   # stale copies would win over the fresh ones anfs_complete writes: it goes. Nothing in it is migrated (it
   # writes each again); oh-my-zsh's git ignores custom/, so this is none of its files.
