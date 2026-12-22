@@ -85,7 +85,7 @@ are installed, unless `AGM_SESSION_HOST` says otherwise. Its adapter,
 | agm | herdr-core |
 |---|---|
 | start `<id>` --cwd --env-file -- argv | `terminal.run` with the labels `agm.id`, `agm.space`, `agm.role` and the name `agm-<id>` (1-32 of a-z 0-9 - _; a long id is cut and ends in a hash). The file's variables go in `env`, and a fixed `sh` wrapper unsets every other one (the core's are the login shell's) but the terminal's identity (`TERM`, `TERM_PROGRAM*`, `COLORTERM`, `HC_*`). No `keep` |
-| list, status | `terminal.list` by the label. working is running, idle and done are idle, blocked and error are blocked, never reported is unknown; finished is exited |
+| list, status | `terminal.list` by the label. working is running, idle and done are idle, blocked and error are blocked (a second line says why: the program's kind, permission, question or auth, or error; anfsd's `agent.waiting`), never reported is unknown; finished is exited |
 | deliver | `terminal.send` with `if: idle`: the core holds it while you are typing a draft, and refuses a blocked program. 75 (agm tries again) when working or blocked. A program that never reports its status is sent to as it is |
 | attach, logs | `hc attach`; `terminal.read` (`--follow`: `hc attach --observe` at a terminal, else read again every 2 s) |
 | stop | `terminal.kill`, then `terminal.rm` |

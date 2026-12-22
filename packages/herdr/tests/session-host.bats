@@ -56,7 +56,7 @@ teardown() { [[ -z "${HC_REAL:-}" ]] || "$SH_ADAPTER" stop "$ID" >/dev/null 2>&1
 sh() { timeout 30 "$SH_ADAPTER" "$@"; }
 # wait_for <command...>: until it succeeds, at most 10 s
 wait_for() { local i; for i in $(seq 50); do "$@" && return 0; sleep 0.2; done; "$@"; }
-status_is() { [[ "$(sh status "$ID")" == "$1" ]]; }
+status_is() { [[ "$(sh status "$ID" | head -n 1)" == "$1" ]]; }
 got() { grep -qx "$1" "$STUB_LOG"; }
 screen_has() { sh logs "$ID" | grep -q "$1"; }
 
@@ -104,6 +104,9 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   wait_for status_is idle
   sh deliver "$ID" <<< "block me"
   wait_for status_is blocked
+  # why, on a second line: the program's kind (anfsd's agent.waiting)
+  run sh status "$ID"
+  [ "$output" = $'blocked\npermission' ] || { echo "$output"; false; }
   run sh deliver "$ID" <<< "into the dialog"
   [ "$status" -eq 75 ]
   sleep 1

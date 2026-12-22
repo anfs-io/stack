@@ -10,7 +10,8 @@
 # agm.role); every lookup goes by that label. The terminal's name is this adapter's: agm-<id> in
 # hc's 1-32 of a-z 0-9 - _ (a longer one is cut and ends in a hash of the id).
 # Status is the program's own (OSC 7501): working is running, idle and done are idle, blocked
-# and error are blocked; a program that never reports is unknown.
+# and error are blocked; a program that never reports is unknown. Blocked has a second line, why:
+# the program's kind (permission, question, auth), or error.
 # Deliver is terminal.send with if: idle (the core holds it while the person has a draft, refuses
 # a blocked program): 0 it went in, 75 not taken (working, blocked), 1 failed. A program that does
 # not report its status cannot be asked, so it is sent to as it is.
@@ -86,6 +87,16 @@ word_of() {
   esac
 }
 
+# Why a blocked terminal is blocked: its kind (permission, question, auth), or error; nothing when
+# the program does not say
+why_of() {
+  local st kind
+  st=$(yq -p json -oy -r '.status.state // ""' <<< "$1") kind=$(yq -p json -oy -r '.status.kind // ""' <<< "$1")
+  if [[ "$st" == error ]]; then echo error
+  elif [[ "$kind" =~ ^[a-z0-9-]{1,32}$ ]]; then echo "$kind"
+  fi
+}
+
 field() { yq -p json -oy -r "$1" <<< "$2"; }
 
 cmd_start() {
@@ -142,6 +153,7 @@ cmd_status() {
   local t w
   terminal_of "$1" && t="$T" || { echo exited; return 1; }
   w=$(word_of "$t"); echo "$w"
+  [[ "$w" != blocked ]] || why_of "$t"
   [[ "$w" != exited ]]
 }
 
@@ -224,13 +236,13 @@ cmd_events() {
       snapshot)
         word=$(yq -p json -o json -I0 ".result | $NEWEST // {\"state\": \"finished\"}" <<< "$line")
         word=$(word_of "$word") ;;
-      missed) echo resync; last=""; word=$(cmd_status "$id" || true) ;;
+      missed) echo resync; last=""; word=$(cmd_status "$id" || true); word="${word%%$'\n'*}" ;;
       status)
         case "$(yq -p json -oy -r '.params.data.status.state // ""' <<< "$line")" in
           working) word=running ;; idle | done) word=idle ;; blocked | error) word=blocked ;; *) word=unknown ;;
         esac ;;
       finished | removed | lost) word=exited ;;
-      restarted) echo resync; last=""; word=$(cmd_status "$id" || true) ;;
+      restarted) echo resync; last=""; word=$(cmd_status "$id" || true); word="${word%%$'\n'*}" ;;
       *) continue ;;
     esac
     [[ "$word" == "$last" ]] || { echo "$word"; last="$word"; }
