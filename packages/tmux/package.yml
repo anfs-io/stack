@@ -1,5 +1,12 @@
-version: 0.1.3
+version: 0.2.0
 author: rjayroach
 description: tmux, with its config and nvim pane navigation
 categories: [pde]
 brew: [tmux, entr]
+# agm's session host (agm help hosts), the fallback to herdr-core: its adapter,
+# ~/.local/lib/agm.d/tmux/session-host, on a tmux server of agm's own (tmux -L agm). priority:
+# agm's default among the hosts installed (the highest wins; AGM_SESSION_HOST overrides): below
+# herdr-core's 20
+meta:
+  session_host: {name: tmux, title: tmux, priority: 10}
+links: [.local/lib/agm.d/tmux/]

@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# agm's session host on tmux (anfs/tmux), the fallback to herdr-core: agm's contract (agm help
+# hosts) on a tmux server of agm's own, `tmux -L $AGM_TMUX_SOCKET` (default agm), apart from yours.
+#
+#   start <id> --cwd DIR --env-file FILE -- <argv...>
+#   list | status <id> | deliver <id> | attach <id> | logs <id> [--follow] [--lines N] | stop <id>
+#   events: none (69); agm polls status
+#
+# Identity: <id> is agm's (<space>/<role>), kept in the session option @agm_id; every lookup goes
+# by it. The session's name is this adapter's: agm-<id>, a-z 0-9 - _ (tmux takes no . or :).
+# Status: tmux cannot tell what the program is doing, so a live session is unknown; its program
+# ended (remain-on-exit keeps the pane) or no session is exited.
+# Deliver is blind: the text pasted (bracketed, when the program asked for it) and Enter. It cannot
+# say the program was busy or waiting on you: 0, or 1 when the session is gone.
+# Environment: FILE's KEY=value lines are the program's whole environment: given with -e, and a
+# fixed sh wrapper unsets every other variable (the server's) but the terminal's own (TERM,
+# TERM_PROGRAM*, COLORTERM, TMUX, TMUX_PANE) before exec.
+# Restart: a tmux server that ends takes its sessions with it; agm starts them again, and the
+# harness's adapter resumes the conversation.
+set -euo pipefail
+
+TMUX_BIN="${TMUX_BIN:-tmux}"
+SOCK="${AGM_TMUX_SOCKET:-agm}"
+
+die() { printf 'tmux session-host: %s\n' "$*" >&2; exit "${RC:-1}"; }
+
+command -v "$TMUX_BIN" >/dev/null 2>&1 || RC=69 die "tmux is not on PATH: ppm install anfs/tmux"
+
+t() { "$TMUX_BIN" -L "$SOCK" "$@"; }
+
+# The session's name for <id>: agm-<id>, lower case, other characters as -; a long one ends in a
+# hash of the id
+name_of() {
+  local n h
+  n=$(printf 'agm-%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_\n-' '-')
+  if (( ${#n} > 64 )); then
+    h=$(printf '%s' "$1" | cksum | awk '{printf "%08x", $1}')
+    n="${n:0:55}-$h"
+  fi
+  printf '%s\n' "$n"
+}
+
+# The session holding <id>, into S (its name); 1: none
+S=""
+session_of() {
+  local name id
+  S=""
+  while IFS=$'\t' read -r name id; do
+    [[ "$id" == "$1" ]] && { S="$name"; return 0; }
+  done < <(t list-sessions -F '#{session_name}	#{@agm_id}' 2>/dev/null || true)
+  return 1
+}
+
+# Whether the session's program has ended (its pane kept, dead)
+dead() { [[ "$(t display-message -p -t "=$1:" '#{pane_dead}' 2>/dev/null)" == 1 ]]; }
+
+cmd_start() {
+  local id="$1" cwd="" envf="" k v keys="" line name
+  local -a envs=()
+  shift
+  while (( $# )); do
+    case "$1" in
+      --cwd) cwd="$2"; shift 2 ;;
+      --env-file) envf="$2"; shift 2 ;;
+      --) shift; break ;;
+      *) RC=64 die "start: unknown option $1" ;;
+    esac
+  done
+  (( $# )) || RC=64 die "start: no command"
+  if session_of "$id"; then
+    dead "$S" || die "start: $id is running already ($S)"
+    t kill-session -t "=$S" 2>/dev/null || true
+  fi
+  if [[ -n "$envf" ]]; then
+    [[ -r "$envf" ]] || die "start: $envf is not readable"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+      k="${BASH_REMATCH[1]}" v="${BASH_REMATCH[2]}"
+      case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | TMUX | TMUX_PANE) continue ;; esac
+      envs+=(-e "$k=$v"); keys+=" $k"
+    done < "$envf"
+  fi
+  envs+=(-e "AGM_ENV_KEYS=$keys ")
+  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|TMUX|TMUX_PANE|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
+  name=$(name_of "$id")
+  # the options first (remain-on-exit before the program can end), then the program; the
+  # commands after new-session act on the session it made
+  t new-session -d -s "$name" -c "${cwd:-$PWD}" "${envs[@]}" -x 200 -y 50 -- /bin/sh -c 'exec sleep 86400' \; \
+    set-option @agm_id "$id" \; set-option remain-on-exit on \; \
+    respawn-pane -k -c "${cwd:-$PWD}" -- /bin/sh -c "$wrap" agm-session "$@" </dev/null ||
+    die "start: tmux could not start $id"
+  printf '%s\n' "$name"
+}
+
+cmd_list() {
+  t list-sessions -F '#{@agm_id}' 2>/dev/null | sed '/^$/d' || true
+}
+
+cmd_status() {
+  session_of "$1" || { echo exited; return 1; }
+  if dead "$S"; then echo exited; return 1; fi
+  echo unknown
+}
+
+cmd_deliver() {
+  local text
+  text=$(cat)
+  session_of "$1" || return 1
+  ! dead "$S" || return 1
+  printf '%s' "$text" | t load-buffer -b "agm-deliver-$$" - || return 1
+  t paste-buffer -p -d -b "agm-deliver-$$" -t "=$S:" || return 1
+  t send-keys -t "=$S:" Enter || return 1
+}
+
+cmd_attach() {
+  session_of "$1" || die "attach: no session $1"
+  exec "$TMUX_BIN" -L "$SOCK" attach-session -t "=$S"
+}
+
+cmd_logs() {
+  local id="$1" follow=false lines=200 text seen=""
+  shift
+  while (( $# )); do
+    case "$1" in
+      -f | --follow) follow=true; shift ;;
+      --lines) lines="$2"; shift 2 ;;
+      *) RC=64 die "logs: unknown option $1" ;;
+    esac
+  done
+  session_of "$id" || die "logs: no session $id"
+  # followed at a terminal: watch it read-only; else its screen and history, read again every 2 s
+  if $follow && [[ -t 1 ]] && ! dead "$S"; then exec "$TMUX_BIN" -L "$SOCK" attach-session -r -t "=$S"; fi
+  while :; do
+    text=$(t capture-pane -p -J -S "-$lines" -t "=$S:" 2>/dev/null) || return 0
+    text=$(sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' <<< "$text")
+    if [[ -n "$seen" && "$text" == "$seen"* ]]; then printf '%s' "${text#"$seen"}"
+    elif [[ "$text" != "$seen" ]]; then printf '%s\n' "$text"
+    fi
+    seen="$text"
+    $follow || return 0
+    session_of "$id" && ! dead "$S" || return 0
+    sleep 2
+  done
+}
+
+cmd_stop() {
+  session_of "$1" || return 0
+  t kill-session -t "=$S" 2>/dev/null || true
+}
+
+cmd="${1:-}"
+[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop <id>"
+shift
+case "$cmd" in
+  list) cmd_list ;;
+  start | status | deliver | attach | logs | stop)
+    [[ -n "${1:-}" ]] || RC=64 die "$cmd: no session id"
+    "cmd_$cmd" "$@" ;;
+  *) RC=69 die "no command $cmd" ;;
+esac
