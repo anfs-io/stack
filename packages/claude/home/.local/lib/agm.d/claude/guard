@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# anfs/claude: agm's guard in Claude Code (anfs-1cmao; agm help guard). It only translates Claude
+# Code's hook events into `agm guard check`; the rules are agm's. Run by Claude Code from the
+# hooks anfs/claude's settings writer (~/.local/lib/wsm.d/claude/settings, which agm sync runs
+# through this package's adapter: hooks sync) merges into ~/.claude/settings.json (exec form: this
+# absolute path and an entry, no shell), so in every session on the machine.
+#
+#   guard session-start   SessionStart, sync: writes `export AGM_AGENT=claude-code` and
+#                         `export DSM_AGENT=claude-code` into CLAUDE_ENV_FILE, so a skip an agent
+#                         runs from the session's Bash is refused (agm skip, 77), and so is dsm
+#                         verify; and `export DSM_SESSION=<the session's id>` (dsm records it with
+#                         a question the agent asks). Prints nothing: the brief is chorus's until
+#                         cxm's CONTEXT.md (anfs-rcld0)
+#   guard pre-edit        PreToolUse (Edit|Write|MultiEdit|NotebookEdit), sync: tool_input's
+#                         file_path (or notebook_path) to `agm guard check --json`. block: the
+#                         decision deny, its reason agm's; warn, or a change a skip lets through:
+#                         no decision (the person's permission rules still apply), the message as
+#                         additionalContext; not governed or allowed: nothing
+#
+# Output, as Claude Code's hooks documentation has it (https://code.claude.com/docs/en/hooks):
+# PreToolUse's decision is {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+# "permissionDecision": "deny", "permissionDecisionReason": "..."}} on exit 0 (a deny's reason is
+# shown to Claude); additionalContext goes beside it. "allow" would skip the permission prompt,
+# so it is never sent.
+#
+# Cheap where it does nothing: no library is sourced; pre-edit exits 0 before running agm unless
+# agm's guard cache lists a repository (or there is none yet) and the path is in a git work tree
+# (a walk up its directories for .git, no fork). No agm on PATH: nothing (agm not installed: the
+# guard is not this machine's). The input is read with bash patterns (no jq). It runs under the
+# bash `env bash` finds, macOS's 3.2 too: nothing here needs bash 5. Bash commands are not
+# inspected: a shell `git commit` on main is not checked.
+#
+# Every entry exits 0 whatever happens (a hook must not break the session).
+
+GUARD_ENTRY="${1:-}"
+case "$GUARD_ENTRY" in session-start|pre-edit) ;; *) exit 0 ;; esac
+[ ! -t 0 ] || exit 0
+
+GUARD_AGM=$(command -v agm 2>/dev/null) || GUARD_AGM="$HOME/.local/bin/agm"
+GUARD_CACHE="${AGM_CACHE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/agm}/guard.tsv"
+
+# Whether agm's guard may cover something here: its cache lists a repository, or there is no
+# cache yet (agm finds them, and writes it). Read, no fork
+_guard_any() {
+  local line
+  [ -f "$GUARD_CACHE" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in "#"*|"") ;; *) return 0 ;; esac
+  done < "$GUARD_CACHE"
+  return 1
+}
+
+GUARD_IN=""
+IFS= read -r -d '' GUARD_IN || true
+[ -n "$GUARD_IN" ] || exit 0
+
+_guard_unq() {
+  local v="$1"
+  v="${v//\\\\/$'\001'}"
+  v="${v//\\\"/\"}"
+  v="${v//\\\//\/}"
+  v="${v//\\n/$'\n'}"
+  v="${v//\\t/$'\t'}"
+  REPLY="${v//$'\001'/\\}"
+}
+# A string field of the input into REPLY (its JSON escapes undone); 1 when none
+_guard_str() {
+  local re='"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+  REPLY=""
+  [[ "$GUARD_IN" =~ $re ]] || return 1
+  _guard_unq "${BASH_REMATCH[1]}"
+}
+# The same for agm guard check --json's output
+_guard_field() {
+  local re='"'"$1"'":"(([^"\\]|\\.)*)"'
+  REPLY=""
+  [[ "$2" =~ $re ]] || return 1
+  _guard_unq "${BASH_REMATCH[1]}"
+}
+# <text> as a JSON string, into REPLY
+_guard_json() {
+  local t="$1"
+  t="${t//\\/\\\\}" t="${t//\"/\\\"}" t="${t//$'\t'/\\t}" t="${t//$'\r'/\\r}" t="${t//$'\n'/\\n}"
+  REPLY="\"$t\""
+}
+# True when <path>, or the nearest directory above it that exists, is in a git work tree
+_guard_in_git() {
+  local d="$1"
+  while [ ! -d "$d" ]; do d="${d%/*}"; [ -n "$d" ] || d=/; done
+  while :; do
+    [ ! -e "$d/.git" ] || return 0
+    [ "$d" != / ] && [ -n "$d" ] || return 1
+    d="${d%/*}"; [ -n "$d" ] || d=/
+  done
+}
+
+_guard_env() {
+  local f="${CLAUDE_ENV_FILE:-}"
+  [ -n "$f" ] || return 0
+  grep -qx 'export AGM_AGENT=claude-code' "$f" 2>/dev/null || printf '%s\n' 'export AGM_AGENT=claude-code' >> "$f" 2>/dev/null || true
+  grep -qx 'export DSM_AGENT=claude-code' "$f" 2>/dev/null || printf '%s\n' 'export DSM_AGENT=claude-code' >> "$f" 2>/dev/null || true
+  if _guard_str session_id && [ -n "$REPLY" ] && [ -z "${REPLY//[A-Za-z0-9._-]/}" ]; then
+    grep -q '^export DSM_SESSION=' "$f" 2>/dev/null || printf 'export DSM_SESSION=%s\n' "$REPLY" >> "$f" 2>/dev/null || true
+  fi
+}
+
+_guard_pre_edit() {
+  local path out verdict reason text
+  [ -x "$GUARD_AGM" ] || return 0
+  _guard_str file_path || _guard_str notebook_path || return 0
+  path="$REPLY"
+  [ -n "$path" ] || return 0
+  case "$path" in
+    /*) ;;
+    *) _guard_str cwd || REPLY="$PWD"; path="${REPLY%/}/$path" ;;
+  esac
+  _guard_any || return 0
+  _guard_in_git "$path" || return 0
+  out=$(AGM_AGENT=claude-code "$GUARD_AGM" guard check --json -- "$path" < /dev/null 2>/dev/null) || true
+  _guard_field verdict "$out" || return 0
+  verdict="$REPLY"
+  _guard_field reason "$out" || true
+  reason="$REPLY"
+  case "$verdict" in
+    block)
+      text="agm guard: this change is blocked: $path is $reason (or a job's worktree). Do not ask for a skip: tell the person, who decides."
+      _guard_json "$text"
+      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$REPLY" ;;
+    warn)
+      _guard_json "agm guard: warning: $path is $reason. The space's level is warn: the change is not stopped, but it is against how the space works; say so to the person."
+      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$REPLY" ;;
+    allowed)
+      case "$out" in *'"skip":{'*) ;; *) return 0 ;; esac
+      _guard_json "agm guard: $path is $reason. This is the person's exception, not the space's way of working."
+      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$REPLY" ;;
+  esac
+}
+
+case "$GUARD_ENTRY" in
+  session-start) _guard_env ;;
+  pre-edit)      _guard_pre_edit ;;
+esac
+exit 0

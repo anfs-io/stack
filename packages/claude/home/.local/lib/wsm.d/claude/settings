@@ -67,10 +67,16 @@ CLI_TOOL=claude-anfs
 
 HOOK_TIMEOUT=86400
 HOOK="$ANFS_LIB_ROOT/wsm.d/claude/hook"
+# agm's guard (anfs-1cmao): its own script, for every session wherever it is (the coordinator's
+# hook exits at once outside the spaces), its handlers ours too
+GUARD="$ANFS_LIB_ROOT/agm.d/claude/guard"
+GUARD_TIMEOUT=5
+EDIT_TOOLS="Edit|Write|MultiEdit|NotebookEdit"
 
 cli_cmd install "Merge the coordinator's hooks and the status line into ~/.claude/settings.json"
 cli_cmd remove "Take them out of ~/.claude/settings.json" --alias rm
 cli_cmd status "Whether they are in ~/.claude/settings.json as install writes them" --detail text
+cli_cmd guard "Whether agm's guard (its pre-edit hook) is in ~/.claude/settings.json" --detail text
 cli_standard
 
 cli_help_epilogue() {
@@ -98,7 +104,21 @@ _want() {
   local listen='{"type":"command","command":'"$h"',"args":["listen","--max","'"$(( t - 60 ))"'"],"asyncRewake":true,"timeout":'"$t"'}'
   local prompt='{"type":"command","command":'"$h"',"args":["prompt"],"timeout":5}'
   local end='{"type":"command","command":'"$h"',"args":["session-end"],"timeout":3}'
-  REPLY='{"SessionStart":[{"hooks":['"$start"','"$listen"']}],"Stop":[{"hooks":['"$listen"']}],"UserPromptSubmit":[{"hooks":['"$prompt"']}],"SessionEnd":[{"hooks":['"$end"']}]}'
+  _json "$GUARD"; local g="$REPLY"
+  local gstart='{"type":"command","command":'"$g"',"args":["session-start"],"timeout":'"$GUARD_TIMEOUT"'}'
+  local gedit='{"type":"command","command":'"$g"',"args":["pre-edit"],"timeout":'"$GUARD_TIMEOUT"'}'
+  REPLY='{"SessionStart":[{"hooks":['"$start"','"$listen"','"$gstart"']}],"Stop":[{"hooks":['"$listen"']}],"UserPromptSubmit":[{"hooks":['"$prompt"']}],"SessionEnd":[{"hooks":['"$end"']}],"PreToolUse":[{"matcher":"'"$EDIT_TOOLS"'","hooks":['"$gedit"']}]}'
+}
+
+# 0 when ~/.claude/settings.json has the guard's pre-edit handler as install writes it (the
+# adapter's guard check), its line printed; 1 when not
+cmd_guard() {
+  local f="$HOME/.claude/settings.json" n
+  n=$(G="$GUARD" M="$EDIT_TOOLS" yq -p json -r '[.hooks.PreToolUse // [] | .[] | select(.matcher == strenv(M)) | .hooks[] |
+      select(.command == strenv(G) and ((.args // []) | join(" ")) == "pre-edit")] | length' "$f" 2>/dev/null) || n=0
+  if [[ "${n:-0}" -gt 0 ]]; then echo "the guard's pre-edit hook is in $(anfs_display "$f")"; return 0; fi
+  echo "the guard's pre-edit hook is not in $(anfs_display "$f") (agm sync)"
+  return 1
 }
 
 # The statusLine we want, as JSON into REPLY
@@ -113,7 +133,7 @@ _statusline() {
 # statusLine set to <statusline> (JSON) where it is ours or there is none, or taken out (""),
 # printed as the file is written; 1 when it is not a JSON object
 SL_OURS='((.statusLine.command // "") | test("/wsm[.]d/claude/hook\x27?[[:space:]]+statusline$"))'
-MERGE='.hooks = ((.hooks // {}) | with_entries(.value |= (map(.hooks |= map(select((.command // "") | test("/wsm[.]d/claude/hook$") | not))) | map(select((.hooks | length) > 0))))) | .hooks = (.hooks | with_entries(select(.value | length > 0))) | .hooks = (.hooks *+ (strenv(CLAUDE_WANT) | from_json)) | del(select(.hooks | length == 0) | .hooks) | with(select(strenv(CLAUDE_SL) != "" and (.statusLine == null or '"$SL_OURS"')); .statusLine = (strenv(CLAUDE_SL) | from_json)) | with(select(strenv(CLAUDE_SL) == "" and '"$SL_OURS"'); del(.statusLine))'
+MERGE='.hooks = ((.hooks // {}) | with_entries(.value |= (map(.hooks |= map(select((.command // "") | test("/(wsm[.]d/claude/hook|agm[.]d/claude/guard)$") | not))) | map(select((.hooks | length) > 0))))) | .hooks = (.hooks | with_entries(select(.value | length > 0))) | .hooks = (.hooks *+ (strenv(CLAUDE_WANT) | from_json)) | del(select(.hooks | length == 0) | .hooks) | with(select(strenv(CLAUDE_SL) != "" and (.statusLine == null or '"$SL_OURS"')); .statusLine = (strenv(CLAUDE_SL) | from_json)) | with(select(strenv(CLAUDE_SL) == "" and '"$SL_OURS"'); del(.statusLine))'
 _merged() {
   local f="$1" want="$2" sl="${3:-}" body
   if [[ -e "$f" ]]; then
@@ -160,7 +180,7 @@ _why() {
 
 # Write our hooks into ~/.claude/settings.json; 1 when refused or not written
 _install() {
-  local what="the coordinator's hooks"
+  local what="the coordinator's hooks, agm's guard"
   _state
   case "$REPLY" in
     invalid|refused) _why "$REPLY"; warn "$REPLY"; return 1 ;;

@@ -1,6 +1,6 @@
-version: 0.4.0
+version: 0.5.0
 author: rjayroach
-description: Claude Code (mise), anfs's coordinator hooks and a space's MCP servers
+description: Claude Code (mise), anfs's coordinator hooks, agm's guard and a space's MCP servers
 categories: [ai]
 meta:
   agent: claude-code
@@ -19,5 +19,5 @@ meta:
     mcp: {project: .mcp.json}
     hooks: {user: ~/.claude/settings.json}
 # the coordinator adapter (hook, settings) is wsm's extension: one link, ~/.local/lib/wsm.d/claude
-# (core AGENTS.md, "Linking"); agm's adapter is agm's, ~/.local/lib/agm.d/claude
+# (core AGENTS.md, "Linking"); agm's adapter and its guard hook are agm's, ~/.local/lib/agm.d/claude
 links: [.local/lib/wsm.d/claude/, .local/lib/agm.d/claude/]

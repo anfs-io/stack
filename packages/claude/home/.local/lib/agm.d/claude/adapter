@@ -9,6 +9,7 @@
 #   attach <agent.json>        the command that joins a headless agent's conversation
 #   mcp list <dir>             the servers claude has for a space's directory (its .mcp.json)
 #   hooks check|sync           anfs's hooks in ~/.claude/settings.json (wsm.d/claude/settings)
+#   guard check                whether agm's guard is among them (its pre-edit hook: agm.d/claude/guard)
 #   statusline                 (claude runs it) the session's spend into spend.jsonl
 #
 # What claude is given: --model, the instructions (--append-system-prompt-file), tools and
@@ -186,10 +187,18 @@ cmd_hooks() {
   esac
 }
 
+# agm's guard: its pre-edit hook in ~/.claude/settings.json (the settings writer says)
+cmd_guard() {
+  local s="$HERE/../../wsm.d/claude/settings"
+  [[ "${1:-}" == check ]] || RC=64 die "usage: guard check"
+  [[ -x "$s" ]] || RC=69 die "no settings writer ($s)"
+  "$s" guard
+}
+
 CMD="${1:-}"
-[[ -n "$CMD" ]] || RC=64 die "usage: adapter interactive|turn|attach|mcp|hooks|statusline ..."
+[[ -n "$CMD" ]] || RC=64 die "usage: adapter interactive|turn|attach|mcp|hooks|guard|statusline ..."
 shift
 case "$CMD" in
-  interactive | turn | attach | mcp | hooks | statusline) "cmd_$CMD" "$@" ;;
+  interactive | turn | attach | mcp | hooks | guard | statusline) "cmd_$CMD" "$@" ;;
   *) RC=69 die "no command $CMD" ;;
 esac
