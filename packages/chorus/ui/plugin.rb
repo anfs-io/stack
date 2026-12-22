@@ -4,7 +4,7 @@
 # Documents, the Register, a unit's and an item's pages, the space's docs store) are dsm's, core's
 # ui plugin (core/packages/dsm/ui); chorus adds what is its own: the guard in effect on the space's
 # docs store and the repos it covers, read with `chorus store show --space <space> --json` through
-# anfs rpc (chorus's package.yml opens it, meta: {rpc: true}; store show is a cli_cmd --read). It
+# anfs rpc (chorus's package.yml opens it, meta: {rpc: true}; store show is a cli_cmd --grant read). It
 # has no pages of its own and no rail entry.
 require_relative "lib/chorus_ui"
 

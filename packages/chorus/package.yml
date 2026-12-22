@@ -12,7 +12,7 @@ links: [.local/lib/chorus/]
 # The ui's Guard on a space's page (anfs-hgiui; the records pages are anfs/dsm's plugin): ui/ is the
 # plugin pcm mounts into anfs/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc:
 # rpc: true lets the API run chorus (the tool this package ships), its reads being its cli_cmd
-# --read declarations (the records verbs among them exec dsm, kept for a while)
+# --grant read declarations (the records verbs among them exec dsm, kept for a while)
 meta:
   ui: {plugin: ui}
   rpc: true

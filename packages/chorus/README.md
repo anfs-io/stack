@@ -553,7 +553,7 @@ unchanged: each code repo is still governed by the nearest store only.
   path, url, store_id. `--here` (its store only), `--since` (a date or an age: what has one),
   `--limit` (20; 0 all), and every key as the list's filter (`--type item,doc --kind bug --store
   anfs`), applied before the limit. The ui's search reads it through anfs rpc (`chorus.search`, a
-  `cli_cmd --read`).
+  `cli_cmd --grant read`).
   - **What it costs** (chorus 0.32.0, anfs-k5trr; `bin/bench-search`): the matches are ranked
     first and only the rows kept get a snippet (`dsm -d search` says how many of each); the
     filters on ref, type, store, title, kind, state, unit, date and store_id are SQL, before the
