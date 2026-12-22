@@ -43,7 +43,7 @@ case "$1" in
 esac
 S
   chmod +x "$B"/*
-  # nothing real but the system's and yq and a modern bash: no agave-install, cargo or avm of the host's
+  # nothing real but the system's and yq and a modern bash: no agave-install, cargo or avm of this machine's
   ln -s "$(command -v yq)" "$B/yq"
   ln -s "$(command -v bash)" "$B/bash"
   export PATH="$B:/usr/bin:/bin:/usr/sbin:/sbin"

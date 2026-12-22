@@ -149,7 +149,7 @@ by username, else by its one user with that email, else created; a password set 
 `check_password` says it differs (on 2026.11 a password is a `PasswordDevice`; before, a field
 of the user: the hook does either); a group `get_or_create`d and the missing members added.
 Re-running changes nothing. The blueprint holds a confidential client's secret: it is in
-`${PCM_VOLUMES_HOME}/authentik/blueprints/`, this host's pcm data. The hooks reach that directory
+`${PCM_VOLUMES_HOME}/authentik/blueprints/`, this machine's pcm data. The hooks reach that directory
 through [`volume.sh`](./volume.sh): with rootless podman on Linux, `:U` gives it to the container's
 user, a subuid on the host (uid 1000 inside is 100999 outside), so the host user cannot create a
 file there; they read and write it through `podman unshare` (as postgres's `upgrade` and pcm's

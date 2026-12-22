@@ -1,4 +1,4 @@
-# fnox — the owner of this host's secrets
+# fnox — the owner of this machine's secrets
 
 fnox resolves secrets (1Password through `op`, and other stores) and hands them to the one
 command that needs them. Nothing here exports a secret into an interactive shell. ADR anfs-001

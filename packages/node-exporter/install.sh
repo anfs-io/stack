@@ -21,7 +21,7 @@ _node_exporter_pkg() {
   declare -gA NODE_EXPORTER_SVC=(
     [label]=io.anfs.node-exporter
     [unit]=anfs-node-exporter.service
-    [desc]="node_exporter, this host's metrics on $NODE_EXPORTER_LISTEN"
+    [desc]="node_exporter, this machine's metrics on $NODE_EXPORTER_LISTEN"
     [by]=anfs/node-exporter
     [log]="${XDG_STATE_HOME:-$HOME/.local/state}/node-exporter/node-exporter.log"
   )

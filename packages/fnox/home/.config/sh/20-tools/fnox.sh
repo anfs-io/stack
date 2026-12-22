@@ -1,4 +1,4 @@
-# fnox.sh — fnox owns this host's tool secrets; tools get them on demand, never from the shell's
+# fnox.sh — fnox owns this machine's tool secrets; tools get them on demand, never from the shell's
 # environment (anfs/fnox, ADR anfs-001). Portable: bash 5.2 and zsh. See this package's AGENTS.md.
 #
 # 1. The global config fnox reads is generated: $XDG_STATE_HOME/fnox/config.toml imports the
