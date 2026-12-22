@@ -9,5 +9,5 @@ categories: [pdt]
 links: [.local/lib/pim/]
 meta:
   anfs:
-    # 0.51.0: blueprints/ and targets/ are catalog kinds (ANFS_CATALOG_KINDS, anfs_kind_marker)
-    min: 0.51.0
+    # 0.51.0-dev.7: blueprints/ and targets/ are catalog kinds (ANFS_CATALOG_KINDS, anfs_kind_marker)
+    min: 0.51.0-dev.7
