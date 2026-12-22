@@ -8,11 +8,11 @@ depends:
   - anfs
   - fnox
 # ~/.local/lib/vsm is one link: vsm's libraries. Backends' plugins are their packages',
-# ~/.local/lib/vsm.d/<package>/ (stack/1password's 1password)
+# ~/.local/lib/vsm.d/<package>/ (anfs/1password's 1password)
 links: [.local/lib/vsm/]
 # anfs onboard's step (install.sh): backends, picked from the packages the sources offer that
-# declare meta.vsm.backend (stack/1password: 1password, stack/bitwarden), and installed; their own
-# steps then join the walk (stack/bitwarden's); vsm init then reads the accounts
+# declare meta.vsm.backend (anfs/1password: 1password, anfs/bitwarden), and installed; their own
+# steps then join the walk (anfs/bitwarden's); vsm init then reads the accounts
 # What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text"): a
 # backend is shown by its package's title (1Password, Bitwarden), never its id
 onboard:

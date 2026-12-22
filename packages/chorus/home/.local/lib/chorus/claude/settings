@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# stack/chorus: chorus's Claude Code hooks in the person's ~/.claude/settings.json (units/chorus.md,
-# plan 01; built on stack/claude's wsm.d/claude/settings, the same merge). Run by `chorus hooks
+# anfs/chorus: chorus's Claude Code hooks in the person's ~/.claude/settings.json (units/chorus.md,
+# plan 01; built on anfs/claude's wsm.d/claude/settings, the same merge). Run by `chorus hooks
 # install|remove|status`, which the package's install.sh runs (post_install, post_remove: from the
 # package's own copy, since post_remove runs after the unstow).
 #
@@ -14,7 +14,7 @@
 # each owner merges in and takes out only its own handlers. Ours are those whose command ends in
 # /chorus/claude/hook, the adapter beside this script, ~/.local/lib/chorus/claude/hook (absolute:
 # JSON does not expand ~; exec form, args, no shell). Each write takes every one of them out and
-# puts these back at the end of each event's list; everyone else's (the person's, stack/claude's)
+# puts these back at the end of each event's list; everyone else's (the person's, anfs/claude's)
 # is kept, in place:
 #
 #   SessionStart                                   hook session-start (sync, 5 s): the brief
@@ -61,7 +61,7 @@ cli_standard
 
 cli_help_epilogue() {
   cat <<'EOF'
-chorus-claude is ~/.local/lib/chorus/claude/settings (stack/chorus), run by chorus hooks. The hooks
+chorus-claude is ~/.local/lib/chorus/claude/settings (anfs/chorus), run by chorus hooks. The hooks
 it writes run ~/.local/lib/chorus/claude/hook: the brief at a session's start (chorus brief), and
 chorus check before an edit.
 EOF
@@ -86,7 +86,7 @@ _want() {
 }
 
 # <file> (or {} when missing) with our hooks taken out and <want> (JSON hooks) put in, printed as
-# the file is written; 1 when it is not a JSON object. stack/claude's MERGE, owning
+# the file is written; 1 when it is not a JSON object. anfs/claude's MERGE, owning
 # /chorus/claude/hook instead, and no statusLine
 MERGE='.hooks = ((.hooks // {}) | with_entries(.value |= (map(.hooks |= map(select((.command // "") | test("/chorus/claude/hook$") | not))) | map(select((.hooks | length) > 0))))) | .hooks = (.hooks | with_entries(select(.value | length > 0))) | .hooks = (.hooks *+ (strenv(CHORUS_WANT) | from_json)) | del(select(.hooks | length == 0) | .hooks)'
 _merged() {

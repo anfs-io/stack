@@ -7,7 +7,7 @@ categories: [pde]
 onboard:
   offer: "SSH keys: how GitHub and other computers know it is you"
   steps:
-    # after your name (stack/git's identity, when it is in play): "About you" comes first
+    # after your name (anfs/git's identity, when it is in play): "About you" comes first
     - name: key
       summary: Your SSH key
       topic: Your keys and GitHub

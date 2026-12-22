@@ -79,7 +79,7 @@ Ventoy:   1.1.17 (prepared 2026-11-19); 1.1.18 is pinned here: ventoy disk prepa
 
 ISOs are named in one catalog and kept in one store, shared with pmm: `isos/isos.yml` in each
 anfs source (stack ships one), `~/.config/anfs/isos.yml` for your own entries, and the files in
-`~/.cache/anfs/isos` (`ANFS_ISO_HOME`). Their command is `iso`, core/anfs's (`lib/anfs/iso.sh`,
+`~/.cache/anfs/isos` (`ANFS_ISO_HOME`). Their command is `iso`, anfs/anfs's (`lib/anfs/iso.sh`,
 whose functions ventoy and pmm call):
 
 ```bash

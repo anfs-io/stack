@@ -62,11 +62,11 @@ _txtx_download() {
 _txtx_build() {
   local version="$1" tmp
   command -v cargo >/dev/null 2>&1 || source <(mise activate bash)
-  command -v cargo >/dev/null 2>&1 || { ppm_fail "txtx: building it on $(os)-$(arch) needs cargo (ppm install stack/rust)"; return 1; }
+  command -v cargo >/dev/null 2>&1 || { ppm_fail "txtx: building it on $(os)-$(arch) needs cargo (ppm install anfs/rust)"; return 1; }
   tmp=$(mktemp -d)
   if ! command -v forge >/dev/null 2>&1; then
     mkdir -p "$tmp/bin"
-    printf '#!/bin/sh\necho "forge: not installed (stack/txtx): the EVM add-on'"'"'s contracts are not built" >&2\n' > "$tmp/bin/forge"
+    printf '#!/bin/sh\necho "forge: not installed (anfs/txtx): the EVM add-on'"'"'s contracts are not built" >&2\n' > "$tmp/bin/forge"
     chmod +x "$tmp/bin/forge"
   fi
   if git clone -q -c advice.detachedHead=false --depth 1 --branch "v$version" https://github.com/solana-foundation/txtx.git "$tmp/txtx" &&

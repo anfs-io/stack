@@ -13,10 +13,10 @@ depends: [network-tools, ssh, ventoy, pikvm]
 # ~/.local/lib/cim is one link: the library and the commands (sh/), the Ansible, the kinds, the
 # site skeleton
 links: [.local/lib/cim/]
-# The secrets cim reads, set by fnox for the cim command wherever it runs (stack/fnox's
+# The secrets cim reads, set by fnox for the cim command wherever it runs (anfs/fnox's
 # "Declared wraps"): never in a file of cim's. Without CIM_PROXMOX_API_TOKEN, cim uses the token
 # its cluster layer makes and keeps in the site's state (a credential cim makes is its own)
-# The oldest core/anfs cim runs on: 0.45.0 has anfs_run_masked (lib/anfs/mask.sh), which keeps
+# The oldest anfs/anfs cim runs on: 0.45.0 has anfs_run_masked (lib/anfs/mask.sh), which keeps
 # the API token out of tofu's output (cim_tofu_run). A reader asks `ppm list --meta anfs.min`
 meta:
   anfs:

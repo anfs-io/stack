@@ -1,9 +1,9 @@
-# op-ssh.sh — forward the 1Password service account token to the remote host (stack/1password).
+# op-ssh.sh — forward the 1Password service account token to the remote host (anfs/1password).
 # Portable: bash 5.2 and zsh.
 #
-# A handler for stack/ssh's ssh.connecting event, so plain `ssh` carries the token: there is no
+# A handler for anfs/ssh's ssh.connecting event, so plain `ssh` carries the token: there is no
 # separate command to remember, and anything run through that wrapper gets it too. Without
-# stack/ssh the event never fires and this does nothing.
+# anfs/ssh the event never fires and this does nothing.
 #
 # It fires only when a fnox config applying to the current directory declares
 # OP_SERVICE_ACCOUNT_TOKEN. That is deliberately a per-directory declaration and not a global

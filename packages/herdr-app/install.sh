@@ -1,4 +1,4 @@
-# stack/herdr-app — the Herdr desktop app, on stack/herdr's herdr-core
+# anfs/herdr-app — the Herdr desktop app, on anfs/herdr's herdr-core
 #
 # post_install runs the app's vendor installer (https://releases.herdr.dev/app/install.sh; no cask)
 # when ~/Applications/Herdr.app is missing: no sudo, into the person's own Applications folder. An
@@ -8,7 +8,7 @@
 # key at all, so the key is set when it is missing or "auto". A choice of "off" or "notify" is
 # kept. post_remove takes the key out again, but only if it still says "notify".
 #
-# The app finds the core stack/herdr installed (~/.local/bin/herdr-core) and installs none of its
+# The app finds the core anfs/herdr installed (~/.local/bin/herdr-core) and installs none of its
 # own (remote-agents/01, fact 2).
 
 # The app's settings.json: $HERDR_APP_HOME, else $XDG_CONFIG_HOME/herdr-app, as the app reads it
@@ -66,16 +66,16 @@ HERDR_APP_BUNDLE="${HERDR_APP_BUNDLE:-$HOME/Applications/Herdr.app}"
 # Downloads the vendor installer and runs it. A download that fails is said, not run.
 _herdr_app_run_installer() {
   local tmp rc=0
-  tmp=$(mktemp -d) || { ppm_fail "stack/herdr-app: no temp directory for the app's installer"; return 1; }
+  tmp=$(mktemp -d) || { ppm_fail "anfs/herdr-app: no temp directory for the app's installer"; return 1; }
   if ! curl -fsSL "$HERDR_APP_INSTALLER" -o "$tmp/install.sh"; then
     rm -rf "$tmp"
-    ppm_fail "stack/herdr-app: could not download the app's installer ($HERDR_APP_INSTALLER); get it from https://herdr.dev/download/"
+    ppm_fail "anfs/herdr-app: could not download the app's installer ($HERDR_APP_INSTALLER); get it from https://herdr.dev/download/"
     return 1
   fi
   sh "$tmp/install.sh" || rc=$?
   rm -rf "$tmp"
   if (( rc != 0 )); then
-    ppm_fail "stack/herdr-app: the app's installer failed (above); get it from https://herdr.dev/download/"
+    ppm_fail "anfs/herdr-app: the app's installer failed (above); get it from https://herdr.dev/download/"
     return 1
   fi
 }
@@ -101,18 +101,18 @@ post_install() {
       kept*) did="kept your \"updates\": \"${did#kept }\" in $file" ;;
     esac
   else
-    ppm_fail "stack/herdr-app: $file is not a JSON object; left as it is. Set \"updates\": \"notify\" in it, or choose Notify in the app's Settings → Updates"
+    ppm_fail "anfs/herdr-app: $file is not a JSON object; left as it is. Set \"updates\": \"notify\" in it, or choose Notify in the app's Settings → Updates"
     did="could not set \"updates\" in $file"
   fi
   user_message "$app
-It uses stack/herdr's herdr-core (~/.local/bin/herdr-core).
+It uses anfs/herdr's herdr-core (~/.local/bin/herdr-core).
 Settings: $did."
 }
 
 pre_remove() {
   ${keep_tracker:-false} && return 0
   [[ -d "$HERDR_APP_BUNDLE" ]] && _herdr_app_running || return 0
-  echo "stack/herdr-app: the Herdr app is running; quit it (its terminals keep running in herdr-core), then remove again." >&2
+  echo "anfs/herdr-app: the Herdr app is running; quit it (its terminals keep running in herdr-core), then remove again." >&2
   return 1
 }
 
@@ -127,5 +127,5 @@ post_remove() {
   if [[ -L "$bin" ]]; then
     case "$(readlink "$bin")" in *Herdr.app/*) rm -f "$bin" ;; esac
   fi
-  user_message "The Herdr app is removed (${HERDR_APP_BUNDLE/#"$HOME"/\~}). herdr-core and its terminals stay (stack/herdr). Settings: $did."
+  user_message "The Herdr app is removed (${HERDR_APP_BUNDLE/#"$HOME"/\~}). herdr-core and its terminals stay (anfs/herdr). Settings: $did."
 }

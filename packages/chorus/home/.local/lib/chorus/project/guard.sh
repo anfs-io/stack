@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The guard's settings (chorus's), beside dsm's store finder (core/dsm: ~/.local/lib/dsm/stores.sh).
+# The guard's settings (chorus's), beside dsm's store finder (anfs/dsm: ~/.local/lib/dsm/stores.sh).
 # For each store the finder found: the level its space's space.yml sets and the repos the guard
 # covers, into the guard's cache (bin/chorus's _guard_load: GUARD_HEAD, the
 # watched paths, a line per store).
@@ -16,7 +16,7 @@
 # (anfs-mtsyn): chorus lint says so, and wsm migrate makes their sources source: entries.
 #
 # The store's chorus.yml (beside its .anfs/store.yml, dsm's) is the old place of level:. Its
-# report.repos, the repos chorus's reports read until reports were core/rsm's, is read by nothing
+# report.repos, the repos chorus's reports read until reports were anfs/rsm's, is read by nothing
 # now: a warning (rsm's reports read space.yml's reports:, an entry's repos:).
 #
 # Sourced by bin/chorus only when the guard's cache is stale, and by chorus lint (_gd_lint).

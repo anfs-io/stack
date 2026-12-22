@@ -1,7 +1,7 @@
 #! bash oh-my-bash.module
-# lib/bourne-shell.sh — stack/oh-my-bash's in place of oh-my-bash's own (OSH_CUSTOM's lib/ wins a
+# lib/bourne-shell.sh — anfs/oh-my-bash's in place of oh-my-bash's own (OSH_CUSTOM's lib/ wins a
 # name in $OSH/lib/). Upstream's is a copy of Debian's ~/.bashrc: it loads bash-completion a second
-# time (stack/bash's .bashrc has loaded it, and the main script has no guard), sources
+# time (anfs/bash's .bashrc has loaded it, and the main script has no guard), sources
 # ~/.bash_aliases and ~/.bashrc.local, and sets a PS1 the theme replaces. Kept: lesspipe,
 # dircolors and the coloured ls.
 

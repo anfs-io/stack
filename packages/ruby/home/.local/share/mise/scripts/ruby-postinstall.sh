@@ -2,7 +2,7 @@
 # ruby's postinstall (ruby.toml): what every ruby mise installs gets, in place of mise's deprecated
 # default gems file (ruby.default_packages_file, gone in mise 2027.11.0). mise runs it with
 # MISE_TOOL_INSTALL_PATH, the new ruby's directory.
-#   1. the default gems: ~/.local/share/ruby/default-gems, which packages add to (stack/ruby's
+#   1. the default gems: ~/.local/share/ruby/default-gems, which packages add to (anfs/ruby's
 #      install_gem), installed with the new ruby's own gem
 #   2. ruby-lsp for nvim's Mason (ruby-lsp.sh)
 set -uo pipefail

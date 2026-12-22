@@ -38,7 +38,7 @@ for the repo (`projects.<root>.hasTrustDialogAccepted` in `~/.claude.json`, `tru
 state; nothing else of it is touched.
 
 Operator state (backlog, briefs, reports, task state) lives in `FM_HOME`, which defaults to
-`~/.local/share/firstmate/home`. `ppm remove stack/firstmate` deletes it along with the repo.
+`~/.local/share/firstmate/home`. `ppm remove anfs/firstmate` deletes it along with the repo.
 
 Every agent pane inherits the herdr server's environment, so the server starts with an
 allowlisted one. The panes get the `PATH` of the shell that ran `firstmate up`, plus `HOME`,
@@ -48,7 +48,7 @@ harness's variables (e.g. `CLAUDE_CODE_*` when started from inside Claude Code) 
 
 ## Upgrading Firstmate
 
-Change `meta.firstmate.ref` in `package.yml` to a newer commit and run `ppm install stack/firstmate`.
+Change `meta.firstmate.ref` in `package.yml` to a newer commit and run `ppm install anfs/firstmate`.
 The checkout moves to the new ref. Firstmate moves fast, so pinning keeps upgrades deliberate.
 herdr comes from brew and is not pinned. The `factory-e2e` unit (`stack/chorus/units/`) catches
 drift between the two.

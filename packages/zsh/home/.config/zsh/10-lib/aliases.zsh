@@ -1,13 +1,13 @@
-# 10-lib/aliases.zsh — zsrc, zsh's reload (stack/zsh)
+# 10-lib/aliases.zsh — zsrc, zsh's reload (anfs/zsh)
 #
 # The XDG/BIN_DIR exports, Homebrew on PATH, ensure_path and ANFS_SHELL are .zshrc's, which sets
 # them before it sources any snippet. The helpers every snippet may call as it loads
-# (anfs_complete, os, load_conf) are core/anfs's ~/.config/sh/10-lib/anfs-shell.sh, in both shells;
-# xt is stack/cli's. $PPM_FPATH, where anfs_complete writes in zsh, is set and put on fpath in
+# (anfs_complete, os, load_conf) are anfs/anfs's ~/.config/sh/10-lib/anfs-shell.sh, in both shells;
+# xt is anfs/cli's. $PPM_FPATH, where anfs_complete writes in zsh, is set and put on fpath in
 # 00-env/zsh.zsh.
 
 # Re-source every snippet, in .zshrc's order (core's loader, anfs_shell_load), then run compinit again so completion
-# files written since are registered. core/ppm's _ppm_shell_reload calls this after an install.
+# files written since are registered. anfs/ppm's _ppm_shell_reload calls this after an install.
 # zsrc -c <cmd> [generator args...] also regenerates <cmd>'s completion (anfs_complete's arguments).
 zsrc() {
   # Handle the optional -c flag

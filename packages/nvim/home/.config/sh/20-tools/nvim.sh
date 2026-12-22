@@ -1,4 +1,4 @@
-# nvim.sh — neovim (stack/nvim), in either shell. viall is zsh/20-tools/nvim.zsh (glob qualifiers).
+# nvim.sh — neovim (anfs/nvim), in either shell. viall is zsh/20-tools/nvim.zsh (glob qualifiers).
 
 export EDITOR=nvim
 

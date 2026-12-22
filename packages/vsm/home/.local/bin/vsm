@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# vsm — your vaults and secrets, for fnox, on any backend (stack/vsm).
+# vsm — your vaults and secrets, for fnox, on any backend (anfs/vsm).
 #
 # vsm knows your backend accounts (~/.config/vsm/accounts.yml), the vaults working secrets live in
 # (vaults.yml) and the rules that hold over them, so nobody hand-writes a fnox provider block or
 # a vault policy. A backend is a plugin, shipped by its package in ~/.local/lib/vsm.d/<package>/
-# (stack/1password's 1password); vsm's own libraries are ~/.local/lib/vsm/:
+# (anfs/1password's 1password); vsm's own libraries are ~/.local/lib/vsm/:
 #   plugin.sh   finding, registering and calling plugins
 #   files.sh    accounts.yml and vaults.yml: read, checked, written
 #   source.sh   the source vsm writes them in (it follows their links)
@@ -55,7 +55,7 @@ anfs_tool_paths vsm
 VSM_LIB_DIR=$(anfs_lib_dir vsm)
 for _vsm_lib in plugin files source backend refs secrets; do
   if [[ ! -f "$VSM_LIB_DIR/$_vsm_lib.sh" ]]; then
-    echo "vsm: $VSM_LIB_DIR/$_vsm_lib.sh is missing; install stack/vsm again" >&2
+    echo "vsm: $VSM_LIB_DIR/$_vsm_lib.sh is missing; install anfs/vsm again" >&2
     exit 69
   fi
   # shellcheck source=/dev/null
@@ -179,7 +179,7 @@ cli_cmd "secret add" "Declare a secret in your fnox values file, from an item (o
 
 Writes NAME = { provider = \"<account>\", value = \"<reference>\", env = \"exec\" }
 (the provider is the vault's, <account>-<vault>, where the reference names no vault: Bitwarden)
-into ~/.config/fnox/secrets.toml, in your source's checkout (its layer of stack/fnox:
+into ~/.config/fnox/secrets.toml, in your source's checkout (its layer of anfs/fnox:
 packages/fnox/home/.config/fnox/secrets.toml), adding the line and changing nothing
 else in the file, and says what to commit. --for CMD declares <CMD>__NAME, which
 CMD alone gets, as NAME (CMD upper-cased, other characters _).
@@ -188,7 +188,7 @@ declared vault; its field is --field, else the backend's default, and must be on
 the item has. Without --item, a new item titled as the secret is made in --vault
 first, its value from a hidden prompt at a terminal (asked twice) or from stdin, as
 vsm item add takes it: never an argument, never echoed, never logged.
-Warns when no installed package declares NAME for a command (stack/fnox's
+Warns when no installed package declares NAME for a command (anfs/fnox's
 \$XDG_STATE_HOME/fnox/wraps): nothing would get it. A name your fnox files declare
 already is refused (73), and so is a vault working secrets must not be in (Private)." \
   --opt "--for CMD: Only this command gets it (writes <CMD>__NAME)" \
@@ -201,7 +201,7 @@ cli_cmd "secret list" "Your fnox secrets: the item each points at, the commands 
 
 One row per secret your fnox files declare whose value is a reference: SECRET,
 STATUS, FILE, ITEM (vault/item, as the reference names it), FOR (the commands that
-get it: those whose installed package declares the name, from stack/fnox's
+get it: those whose installed package declares the name, from anfs/fnox's
 \$XDG_STATE_HOME/fnox/wraps; a <CMD>__NAME's command; a command that gets its own
 <CMD>__NAME is not FOR the shared one). STATUS is ok; missing (the vault has no such
 item); unwrapped (no command gets it); unchecked (the item could not be looked for:
@@ -254,7 +254,7 @@ cli_help_epilogue() {
 Your files: ~/.config/vsm/accounts.yml and vaults.yml, linked from your source's
 packages/vsm/ (vsm init makes them). vsm writes them there and never commits.
 Plugins: ~/.local/lib/vsm.d/<package>/<type>.sh, one per backend
-(stack/1password: 1password).
+(anfs/1password: 1password).
 EOF
 }
 
@@ -357,8 +357,8 @@ _vsm_new_file() {
   [[ -f "$file" ]] && return 1
   mkdir -p "${file%/*}"
   {
-    printf '# %s: %s (vsm, stack/vsm).\n' "${file##*/}" "$what"
-    printf "# vsm writes this file in your source and never commits it; stack/vsm's README has the keys.\n"
+    printf '# %s: %s (vsm, anfs/vsm).\n' "${file##*/}" "$what"
+    printf "# vsm writes this file in your source and never commits it; anfs/vsm's README has the keys.\n"
     if [[ "${file##*/}" == accounts.yml ]]; then printf 'accounts: []\n'; else printf '[]\n'; fi
   } > "$file"
 }
@@ -1111,7 +1111,7 @@ cmd_item_move() {
 
 # The header of a values file vsm creates
 _vsm_values_header() {
-  printf '# secrets.toml: your secrets for fnox (vsm secret add writes it; stack/fnox'"'"'s README, "Your\n'
+  printf '# secrets.toml: your secrets for fnox (vsm secret add writes it; anfs/fnox'"'"'s README, "Your\n'
   printf '# secrets"). References only, never values: each secret names its account (provider = "<account>",\n'
   printf "# vsm's providers) and has env = \"exec\". vsm writes this file in your source and never commits it.\n"
 }
@@ -1257,7 +1257,7 @@ cmd_secret_add() {
 
   local -a lines=()
   ! $new || lines+=("CREATE  item $title in vault ${VSM_V_NAME[v]} (${VSM_A_NAME[a]}, $type): $ref")
-  ! $pkgnew || lines+=("CREATE  $(anfs_display "$VSM_SRC_DIR/packages/fnox")/package.yml (your source's layer of stack/fnox)")
+  ! $pkgnew || lines+=("CREATE  $(anfs_display "$VSM_SRC_DIR/packages/fnox")/package.yml (your source's layer of anfs/fnox)")
   lines+=("ADD     $(anfs_display "$vf"): $line")
   _vsm_plan "${lines[@]}" || return 0
   if $new; then

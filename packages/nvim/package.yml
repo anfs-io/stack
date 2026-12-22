@@ -8,7 +8,7 @@ depends: [rust]
 system:
   debian: [build-essential]
   fedora: [gcc, make]
-# avante's key (its scoped name, read before ANTHROPIC_API_KEY); stack/fnox wraps nvim with it
+# avante's key (its scoped name, read before ANTHROPIC_API_KEY); anfs/fnox wraps nvim with it
 meta:
   fnox:
     wrap:

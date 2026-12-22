@@ -1,5 +1,5 @@
 # TrueNAS Community Edition installed through its installer's own API (anfs-j00a; anfs-wvhe chose
-# the route, anfs-ug4q's node2 run proved it by hand): stack/pmm-installers' truenas kind adopts the
+# the route, anfs-ug4q's node2 run proved it by hand): anfs/pmm-installers' truenas kind adopts the
 # installer, installs on the one disk with truenas_admin and a generated password, DHCP on every
 # interface, and reboots, which ends the build's VM. No answer file and no pmm login: no provision
 # steps, nothing built on it, and test.sh runs on the host (README). amd64 only, built on an amd64

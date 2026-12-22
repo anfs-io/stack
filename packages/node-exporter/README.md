@@ -5,7 +5,7 @@ Prometheus node_exporter for this Mac: brew's `node_exporter`, run as a launchd 
 telemetry scrapes it when you turn that on (stack/containers/telemetry, README "This machine").
 
 ```bash
-ppm install stack/node-exporter
+ppm install anfs/node-exporter
 curl -s http://127.0.0.1:9100/metrics | head
 # then, for telemetry: TELEMETRY_SCRAPE_HOST=true in ~/.config/pcm/containers/telemetry/local.env
 pcm up telemetry
@@ -14,10 +14,10 @@ pcm up telemetry
 ## What it puts where
 
 - brew's `node_exporter` (package.yml), run from its link on PATH, so `ppm upgrade` brings a new
-  one; `ppm install -r stack/node-exporter` (or `launchctl kickstart -k
+  one; `ppm install -r anfs/node-exporter` (or `launchctl kickstart -k
   gui/$UID/io.anfs.node-exporter`) restarts it on it.
 - `~/Library/LaunchAgents/io.anfs.node-exporter.plist`, written and loaded by the install,
-  unloaded and removed by `ppm remove stack/node-exporter`.
+  unloaded and removed by `ppm remove anfs/node-exporter`.
 - `~/.local/state/node-exporter/node-exporter.log`: its output (kept by a remove).
 
 macOS only: a Linux host's node_exporter is cim's hosts layer (Debian's

@@ -71,7 +71,7 @@ its container name on the shared network (telemetry attached, below), a host by 
 ## This machine
 
 A dev machine can show itself in its own Grafana: node_exporter on the host (macOS:
-`ppm install stack/node-exporter`, brew's node_exporter as a launchd agent on `127.0.0.1:9100`
+`ppm install anfs/node-exporter`, brew's node_exporter as a launchd agent on `127.0.0.1:9100`
 alone), scraped as the job `host-node` with the label `host`. Off by default, and a site leaves
 it off (cim scrapes its hosts). Turn it on in `~/.config/pcm/containers/telemetry/local.env`,
 then `pcm up telemetry`:
@@ -152,7 +152,7 @@ GRAFANA_AUTH_PROXY=true
 ANFS_UI_OPERATORS=you@example.com       # tailnet logins, comma-separated: Grafana Admins
 ```
 
-and declares the serve entry in `~/.config/tailscale/serve.yml` (core/tsm's README,
+and declares the serve entry in `~/.config/tailscale/serve.yml` (anfs/tsm's README,
 "What this host serves"), then `pcm up telemetry` and `tsm serve apply`:
 
 ```yaml

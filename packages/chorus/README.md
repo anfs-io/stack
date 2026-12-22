@@ -7,10 +7,10 @@ governed repo's default branch at the agent's first edit, from whatever director
 started in. Code repos do not know chorus: there is no chorus file in a code repo; a docs store is
 the repository a space's `space.yml` names in `stores: {docs:}`, and chorus finds it through dsm.
 
-The records themselves (units, items, documents, questions, the register) are core/dsm's, which
-chorus depends on: `dsm list`, `dsm show`, `dsm new item`, ... (core/dsm's README). chorus is the
+The records themselves (units, items, documents, questions, the register) are anfs/dsm's, which
+chorus depends on: `dsm list`, `dsm show`, `dsm new item`, ... (anfs/dsm's README). chorus is the
 workflow on top: the guard, the brief, skips and the harness adapters. Reports of what was done
-are core/rsm's (`rsm run <entry>`, its README; chorus wrote them before rsm: `chorus report` and
+are anfs/rsm's (`rsm run <entry>`, its README; chorus wrote them before rsm: `chorus report` and
 `chorus timer` now say so and exit 64). Its
 old records verbs (`chorus list`, ...) still work for a while, as aliases of dsm's ("The records",
 below).
@@ -186,7 +186,7 @@ harness itself, for OpenCode and Pi:
   model; a load failure is a `Failed to load extension` line on its stderr.
 
 Neither proves the adapter's handlers behave in that version: that is what `TESTED` records (real
-sessions, `02-harnesses/log.md`). A harness upgraded past `TESTED` shows `untested` until stack/chorus
+sessions, `02-harnesses/log.md`). A harness upgraded past `TESTED` shows `untested` until anfs/chorus
 ships an adapter tested with it.
 
 Every adapter does the same three things, and no rule of its own: the brief at the start (`chorus
@@ -203,10 +203,10 @@ could not check. Bash commands that change files are not checked in any harness 
 ### Claude Code
 
 `~/.local/lib/chorus/claude/hook <entry>` and its writer `~/.local/lib/chorus/claude/settings
-install|remove|status [--json]`, built on stack/claude's: the same merge into the shared
+install|remove|status [--json]`, built on anfs/claude's: the same merge into the shared
 `~/.claude/settings.json`. Ours are the handlers whose command ends `/chorus/claude/hook`; each
 write takes every one of them out and puts them back at the end of each event's list, and keeps
-everyone else's (the person's, stack/claude's `/wsm.d/claude/hook`). A file that is not a JSON
+everyone else's (the person's, anfs/claude's `/wsm.d/claude/hook`). A file that is not a JSON
 object, or a link, is refused. Remove deletes the file when nothing else is left in it.
 
 | Event | Handler | What |
@@ -261,11 +261,11 @@ stack's `skills/chorus/SKILL.md` (psm), with the default format's method in its
 
 ## The records: dsm's (format 2.5)
 
-**The records moved to core/dsm** (chorus 0.34.0, anfs-hgiui): units, items, documents, questions,
-the register, the index and search are dsm's, and so is their format (core/dsm's FORMAT.md; this
-package's [FORMAT.md](FORMAT.md) keeps only chorus's own keys). chorus depends on core/dsm and
+**The records moved to anfs/dsm** (chorus 0.34.0, anfs-hgiui): units, items, documents, questions,
+the register, the index and search are dsm's, and so is their format (anfs/dsm's FORMAT.md; this
+package's [FORMAT.md](FORMAT.md) keeps only chorus's own keys). chorus depends on anfs/dsm and
 reads the stores through its library (`~/.local/lib/dsm/dsm.sh`). What follows describes the
-records as dsm has them; core/dsm's README is the reference.
+records as dsm has them; anfs/dsm's README is the reference.
 
 - **Aliases, for a compatibility window.** `chorus list`, `show`, `new`, `state`, `set`, `units`,
   `search`, `ask`, `notice`, `migrate` and the other records verbs exec `dsm` with the same
@@ -283,7 +283,7 @@ records as dsm has them; core/dsm's README is the reference.
 - **The store's settings** are `.anfs/store.yml` (`prefix`, `format`, `planned`, `priorities`,
   `docs`); `chorus.yml` keeps only an old `report:`, read by nothing now (`dsm migrate` moves the rest).
 
-A store's source is in format 2 (2.1 adds documents, below; core/dsm's FORMAT.md is the one source
+A store's source is in format 2 (2.1 adds documents, below; anfs/dsm's FORMAT.md is the one source
 of its rules, versioned; `dsm lint` checks them). In short: `units/<unit>.md` (an objective, decisions as
 `### D<n>.`, a generated list of its items), and `items/<id>-<slug>.md`, one file per piece of
 work, `kind` plan, bug, idea or task, `state` draft, ready, done or dropped. Ids are beads-style,
@@ -514,7 +514,7 @@ their command lines the config group is not declared (check.bats's timing test: 
 ## Notifications
 
 chorus has no notifier of its own: core's `anfs notify` tells you. Which of the bus's events reach you is each space's `rules:` (`- {on:
-report.filed, notify: person}`; anfsd, core/anfsd's README), none until a space says so; `anfs bus
+report.filed, notify: person}`; anfsd, anfs/anfsd's README), none until a space says so; `anfs bus
 notify-test` tries it. chorus before 0.36.0 ran its own (`chorus-notify`): installing this one
 again (`ppm upgrade`) stops and deletes that service, and moves `CHORUS_NOTIFY_CMD` to anfs's
 `ANFS_NOTIFY_CMD`.
@@ -672,11 +672,11 @@ files (`dsm show`, an item's page).
 
 ## The guard in the ui
 
-`ui/` is a core/ui plugin (package.yml's `meta: {ui: {plugin: ui}}`; pcm mounts it into the ui at
+`ui/` is a anfs/ui plugin (package.yml's `meta: {ui: {plugin: ui}}`; pcm mounts it into the ui at
 its next `pcm up ui`). The records pages (Items, Board, Waiting on you, Questions, Search,
 Documents, the Register, a unit's, an item's and a document's pages, the space page's Records) are
-core/dsm's plugin (anfs-hgiui; core/dsm's README, "The records in the ui"), at the same URLs. Chorus
-adds the **Guard** section of a space's page (core/ui 0.33's `space_section`): the level in effect on
+anfs/dsm's plugin (anfs-hgiui; anfs/dsm's README, "The records in the ui"), at the same URLs. Chorus
+adds the **Guard** section of a space's page (anfs/ui 0.33's `space_section`): the level in effect on
 the docs store the space reads (`chorus.store.show`, a stack tool's method the ui's SDK calls by
 name: `chorus store show --space <space>`; the space's `guard.level`, the guard of the space above
 it inherits it from, or this machine's `CHORUS_LEVEL`) and the repos it covers; none for a space with no docs store. Its tests (Minitest): `core/containers/ui/bin/plugin-test
@@ -685,9 +685,9 @@ packages/chorus/ui`.
 ## Tests
 
 The records' tests (list, show, docs, features, graph, index, search, write, qa, notices, refs,
-migrate) moved with the code to core/dsm's `tests/` (chorus 0.34.0); the files named below that
+migrate) moved with the code to anfs/dsm's `tests/` (chorus 0.34.0); the files named below that
 test the records are there now. What stays here tests the guard, the brief, skips, the hooks and
-the aliases. The reports are core/rsm's, with their tests.
+the aliases. The reports are anfs/rsm's, with their tests.
 
 `bats packages/chorus/tests/<file>.bats </dev/null`, against the installed core libraries (or
 `ANFS_TEST_LIB`'s). Each test runs the package's scripts linked into a temp `HOME`, as ppm links

@@ -1,4 +1,4 @@
-# router: the site's router on Debian 13 (stack/router, anfs-p6yf): one VM or a VRRP pair on the
+# router: the site's router on Debian 13 (anfs/router, anfs-p6yf): one VM or a VRRP pair on the
 # LAN's routing block
 #
 # The routing block of the IP plan: router1 .41, router2 .42, the shared address .40 (a router

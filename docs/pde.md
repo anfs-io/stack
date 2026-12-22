@@ -58,7 +58,7 @@ Installs a systemwide .gitignore and a few aliases and helpers (`gacp`, `git-sta
 ### Mise
 
 mise is part of anfs's base install (install.sh brews it); packages declare the tools they want
-in `home/.config/mise/conf.d/<tool>.toml`. Node is `core/node`.
+in `home/.config/mise/conf.d/<tool>.toml`. Node is `anfs/node`.
 
 ### Nvim
 
@@ -66,12 +66,12 @@ Installs the latest neovim and adds many common plugins along with a sensible co
 
 ### Oh My Bash
 
-oh-my-bash, its `font` theme, a few plugins and aliases on top of stack/bash, at a pinned commit.
+oh-my-bash, its `font` theme, a few plugins and aliases on top of anfs/bash, at a pinned commit.
 Removing it leaves the plain shell.
 
 ### Oh My Zsh
 
-oh-my-zsh, its plugins and the powerlevel10k prompt on top of stack/zsh, each at a pinned commit.
+oh-my-zsh, its plugins and the powerlevel10k prompt on top of anfs/zsh, each at a pinned commit.
 Removing it leaves the plain shell.
 
 ### SSH
@@ -97,7 +97,7 @@ Terminal Multiplexer and the ruby gem tmuxinator to set common window configurat
 
 ### Vsm
 
-Your vaults and secrets for fnox, on any backend through a plugin per backend (stack/1password ships
+Your vaults and secrets for fnox, on any backend through a plugin per backend (anfs/1password ships
 1Password's). `vsm init` records your accounts in your source and gives fnox a provider per
 account; `vsm vault add` declares and makes the vaults working secrets live in; `vsm item`
 lists, adds and moves the items in them, each beside the fnox secrets that use it; `vsm status`

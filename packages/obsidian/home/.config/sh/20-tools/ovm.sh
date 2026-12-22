@@ -1,4 +1,4 @@
-# ovm.sh — ovm's shell integration (stack/obsidian), in either shell: its completion and `ovm cd`.
+# ovm.sh — ovm's shell integration (anfs/obsidian), in either shell: its completion and `ovm cd`.
 
 command -v ovm >/dev/null 2>&1 || return 0
 

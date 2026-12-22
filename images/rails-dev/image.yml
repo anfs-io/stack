@@ -2,7 +2,7 @@
 # built once, for the machines an organization's source ships (lgat/machines/rails,
 # cnfs/machines/rails: image: rails-dev). anfs-j9p7.
 version: 0.1.1
-description: debian-13 with stack/ruby, stack/rails (libpq and psql), core/node
+description: debian-13 with anfs/ruby, anfs/rails (libpq and psql), anfs/node
 from: debian-13
 build: {cpus: 4, memory: 8192, disk: 40G}
 machine: {size: large}

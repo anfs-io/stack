@@ -6,7 +6,7 @@ amd64 only; built and run on an amd64 Linux host with KVM (nested virtualization
 
 ## How it is built
 
-`distro: proxmox` is pmm's Proxmox route (core/pmm 0.16, `pmm help images`): pmm renders
+`distro: proxmox` is pmm's Proxmox route (anfs/pmm 0.16, `pmm help images`): pmm renders
 `answer.toml` (Proxmox's [automated installation](https://pve.proxmox.com/wiki/Automated_Installation),
 its `${VAR}`s from `vars:`) and pmm's own first-boot script, and
 `proxmox-auto-install-assistant prepare-iso --fetch-from iso` embeds both in a derived ISO
@@ -40,7 +40,7 @@ project networks, `mgmt` (API, ssh, vmbr0 and the guests' bridge, NAT out) and `
 link0, Ceph's cluster network), each with nested virtualization and an empty disk for a Ceph OSD.
 About 21 GB of RAM with Ceph; one 32 GB SSD host.
 
-The host needs `core/pmm-network` (the lab's networks) and its user in the `libvirt` and `kvm`
+The host needs `anfs/pmm-network` (the lab's networks) and its user in the `libvirt` and `kvm`
 groups **in the session that runs pmm**: log in again after the package adds them (`id -nG`).
 `sg`/`newgrp` are no substitute: with libvirt as the primary group rootless podman's uid
 mapping refuses it.
@@ -50,7 +50,7 @@ mapping refuses it.
 name: pve
 machines:
   pve1:
-    image: stack/proxmox
+    image: anfs/proxmox
     cpus: 4
     memory: 7G
     nested: true
@@ -58,7 +58,7 @@ machines:
     networks: {mgmt: {ipv4_address: 10.40.0.11}, ring: {ipv4_address: 10.41.0.11}}
     provision: [{sh: node.sh}]
   pve2:
-    image: stack/proxmox
+    image: anfs/proxmox
     cpus: 4
     memory: 7G
     nested: true
@@ -67,7 +67,7 @@ machines:
     provision: [{sh: node.sh}]
     depends_on: [pve1]
   pve3:
-    image: stack/proxmox
+    image: anfs/proxmox
     cpus: 4
     memory: 7G
     nested: true

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bitwarden — your Bitwarden login and its session, for vsm and fnox (stack/bitwarden)
+# bitwarden — your Bitwarden login and its session, for vsm and fnox (anfs/bitwarden)
 #
 # An anfs tool (core's libraries: help, the check of the line, completion, --json, -d, --version,
 # the log, the exit codes). What it keeps and where, the session's life and the agent: its
@@ -82,7 +82,7 @@ asked hidden at a terminal, else read from stdin; never an argument or a file." 
 cli_cmd "apikey rm" "Forget the API key: its keychain entries ended"
 cli_cmd agent "The session agent, run by its service
 
-Run by the service stack/bitwarden installs (launchd io.anfs.bitwarden, systemd
+Run by the service anfs/bitwarden installs (launchd io.anfs.bitwarden, systemd
 anfs-bitwarden.service), not by hand. Starting (login), it ends a session left
 from before; it checks the timeout each 30 seconds; stopped (logout), it locks."
 anfs_config_declare

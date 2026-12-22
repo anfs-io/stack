@@ -1,4 +1,4 @@
-# claude.sh — the cc shortcuts (stack/claude), in either shell (zsh, bash)
+# claude.sh — the cc shortcuts (anfs/claude), in either shell (zsh, bash)
 #
 #   cc [args]                 claude on a cleared screen; this shell remembers the session it ran
 #   cc-continue [args]        cc --continue

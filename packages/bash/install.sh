@@ -27,7 +27,7 @@ pre_install() {
 # Apple will never move off it (GPLv3). On Linux the distro bash is already 5.2+ and is the one to
 # use: brew's Linux prefix is under /home, which may not be mounted when login runs (autofs, NFS);
 # SELinux labels binaries there user_home_t rather than shell_exec_t; and brew may link its own
-# glibc. stack/zsh's package.yml makes the same call for the same reason, taking zsh from the
+# glibc. anfs/zsh's package.yml makes the same call for the same reason, taking zsh from the
 # distro so the login shell is a path in /etc/shells.
 #
 # ppm_login_shell makes it the login shell only when PPM_LOGIN_SHELL is bash (ppm.env).
@@ -44,7 +44,7 @@ post_install() {
   ppm_login_shell bash "$prefix/bin/bash"
 }
 
-# Put back the most recent backup if this package's link is gone, so removing stack/bash leaves a
+# Put back the most recent backup if this package's link is gone, so removing anfs/bash leaves a
 # working shell on a machine whose distro rc we moved aside.
 #
 # The login shell is deliberately left as it is. ppm remove does not uninstall brew's bash

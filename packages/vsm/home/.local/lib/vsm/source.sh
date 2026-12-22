@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The source vsm writes to: the person's, whose layer of stack/vsm ships accounts.yml and
+# The source vsm writes to: the person's, whose layer of anfs/vsm ships accounts.yml and
 # vaults.yml (<source>/packages/vsm/home/.config/vsm/). vsm never writes ~/.config/vsm: the files
 # there are links, and what they point into is what the person commits.
 #
@@ -63,7 +63,7 @@ vsm_source_from_links() {
 # The user sources `anfs src list --json` names (list: user), one alias per line
 _vsm_user_sources() {
   local out
-  out=$(anfs src list --json 2>/dev/null) || anfs_fail 69 "anfs src list failed: is core/anfs installed?"
+  out=$(anfs src list --json 2>/dev/null) || anfs_fail 69 "anfs src list failed: is anfs/anfs installed?"
   printf '%s' "$out" | yq -p json -r '.[] | select(.list == "user") | .source'
 }
 

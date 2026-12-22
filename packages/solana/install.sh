@@ -5,8 +5,8 @@
 # install (SOLANA_AGAVE_VERSION, SOLANA_SBF_VERSION, SOLANA_ANCHOR_VERSION), `latest` the newest
 # release. A project pins its own Anchor (Anchor.toml anchor_version, which avm follows) and its
 # own Solana ([toolchain] solana_version): that version must be the one installed here on
-# linux-arm64, which has no release to switch to. txtx is its own package (stack/txtx), surfpool
-# too (stack/surfpool).
+# linux-arm64, which has no release to switch to. txtx is its own package (anfs/txtx), surfpool
+# too (anfs/surfpool).
 #
 # linux-arm64 has no Agave or Anchor release binaries, so there both are built from source: allow
 # two hours or more, and several GB of memory and ~30 GB of disk, the first time. The build is laid
@@ -71,7 +71,7 @@ _solana_latest() {
 
 # A crate's newest version on crates.io
 _solana_latest_crate() {
-  curl -fsSL -A "anfs-ppm (stack/solana)" "https://crates.io/api/v1/crates/$1" | yq -p json -r '.crate.max_stable_version // ""' | grep .
+  curl -fsSL -A "anfs-ppm (anfs/solana)" "https://crates.io/api/v1/crates/$1" | yq -p json -r '.crate.max_stable_version // ""' | grep .
 }
 
 # The source build's release in agave-install's layout: the binaries in solana-release/bin and the
@@ -123,7 +123,7 @@ _solana_agave() {
     fi
     return
   fi
-  # stack/solana 0.1 put a build's bin/ straight in the release directory: moved into the layout
+  # anfs/solana 0.1 put a build's bin/ straight in the release directory: moved into the layout
   if [[ -x "$release/bin/solana" && ! -e "$release/solana-release" ]]; then
     mkdir -p "$release/solana-release"
     mv "$release/bin" "$release/solana-release/bin"

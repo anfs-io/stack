@@ -1,5 +1,5 @@
 /**
- * stack/chorus: the OpenCode adapter (units/chorus.md, plans 02 and 02b). It only translates
+ * anfs/chorus: the OpenCode adapter (units/chorus.md, plans 02 and 02b). It only translates
  * OpenCode's plugin hooks into `chorus brief` and `chorus check`; the rules are chorus's. `chorus
  * hooks install` links it as ~/.config/opencode/plugins/chorus.ts (OpenCode loads every .ts and .js
  * file directly in its global config directory's plugins/, through Bun), so it is in every

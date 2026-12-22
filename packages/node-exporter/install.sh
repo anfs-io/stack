@@ -1,9 +1,9 @@
 # node-exporter
 #
-# stack/node-exporter's hooks. post_install writes and loads node_exporter's service
+# anfs/node-exporter's hooks. post_install writes and loads node_exporter's service
 # (lib/anfs/service.sh: io.anfs.node-exporter), listening on 127.0.0.1:9100 alone; the binary is
 # brew's (package.yml), run from its stable link so a brew upgrade needs only a restart
-# (ppm install stack/node-exporter again, or launchctl kickstart -k gui/$UID/io.anfs.node-exporter).
+# (ppm install anfs/node-exporter again, or launchctl kickstart -k gui/$UID/io.anfs.node-exporter).
 # post_remove unloads and deletes the service; its log stays (STATE).
 #
 # core's library is the one this run loaded (ppm's ANFS_LIB_DIR).
@@ -22,7 +22,7 @@ _node_exporter_pkg() {
     [label]=io.anfs.node-exporter
     [unit]=anfs-node-exporter.service
     [desc]="node_exporter, this host's metrics on $NODE_EXPORTER_LISTEN"
-    [by]=stack/node-exporter
+    [by]=anfs/node-exporter
     [log]="${XDG_STATE_HOME:-$HOME/.local/state}/node-exporter/node-exporter.log"
   )
 }

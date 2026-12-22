@@ -1,4 +1,4 @@
-# mosh.sh (stack/mosh)
+# mosh.sh (anfs/mosh)
 
 mosh() {
   # command mosh --server=/opt/homebrew/bin/mosh-server $1

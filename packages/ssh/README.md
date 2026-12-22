@@ -9,15 +9,15 @@ edit of a person's config file an install makes, accepted in core's AGENTS.md ("
 go"). Removing the package takes back only what the install added: the line (when it was not there
 already), and the file when the install made it and nothing else is in it now (what it found is
 recorded in `~/.local/state/ssh/include`; an install from before that record leaves the line).
-No other file in `~/.ssh` is touched. Fragments are linked files (stack/1password's `99-op.conf`,
-core/pmm's `05-pmm.conf`, which only includes pmm's state file of running machines); nothing writes into `config.d/` as it runs.
+No other file in `~/.ssh` is touched. Fragments are linked files (anfs/1password's `99-op.conf`,
+anfs/pmm's `05-pmm.conf`, which only includes pmm's state file of running machines); nothing writes into `config.d/` as it runs.
 
 ## ssh events
 
 Several packages extend `ssh`. Competing `ssh` functions silently clobber each other depending
 on load order, and a differently named command (the old `sshg`) works only when you remember to
 type it. So `ssh` is wrapped exactly once, in `~/.config/sh/20-tools/ssh.sh` (bash 5.2 and zsh),
-and it fires two of core/anfs's in-shell events (`anfs_on`, ADR anfs-001). A package registers
+and it fires two of anfs/anfs's in-shell events (`anfs_on`, ADR anfs-001). A package registers
 from its own `20-tools/` snippet; load order does not matter, and without this package the
 events never fire, so the registration needs no guard:
 
@@ -66,7 +66,7 @@ unmodified for one invocation.
 
 The wrapper runs ssh through `_ssh_next`: a copy of the `ssh` function there was before it,
 else `command ssh`. This matters: Ghostty's shell integration defines its own `ssh()` when
-`shell-integration-features` includes `ssh-*` (stack/ghostty's config does), and it installs
+`shell-integration-features` includes `ssh-*` (anfs/ghostty's config does), and it installs
 `xterm-ghostty` terminfo on the remote. Bypassing it with `command ssh` reintroduces broken
 displays on every remote host.
 
@@ -79,8 +79,8 @@ the chain: the wrapper is never its own `_ssh_next`.
 
 | Package | `ssh.connecting` | `ssh.disconnected` |
 |---|---|---|
-| stack/1password | forwards `OP_SERVICE_ACCOUNT_TOKEN` to the remote | |
-| stack/ghostty | per-host background colour and tab title | puts them back |
+| anfs/1password | forwards `OP_SERVICE_ACCOUNT_TOKEN` to the remote | |
+| anfs/ghostty | per-host background colour and tab title | puts them back |
 
 `anfs_on --list ssh.connecting` shows what is registered in this shell.
 

@@ -1,22 +1,22 @@
-# stack/chorus
+# anfs/chorus
 #
 # Installs chorus (~/.local/bin/chorus), the workflow over dsm's docs stores (units/chorus.md):
 # whether a path in a store's repos may be changed now (chorus check), what an agent should know on
 # starting there (chorus brief), and the person's way past the guard (chorus skip). The stores and
-# their records are dsm's (core/dsm, a dependency); chorus's records verbs exec dsm, for a while.
+# their records are dsm's (anfs/dsm, a dependency); chorus's records verbs exec dsm, for a while.
 #
 # The harness adapters are in ~/.local/lib/chorus/<harness>/ (one link). post_install writes the
 # adapter of each installed harness (chorus hooks install: Claude Code's hooks merged into
 # ~/.claude/settings.json, only ours, everyone else's kept; OpenCode's plugin linked as
 # ~/.config/opencode/plugins/chorus.ts; Pi's extension as ~/.pi/agent/extensions/chorus.ts);
 # post_remove takes them out (chorus hooks remove). Both run this package's own copy: post_remove
-# runs after the unstow. Install a harness later (ppm install stack/claude, stack/opencode,
-# stack/pi) and run `chorus hooks install` again.
+# runs after the unstow. Install a harness later (ppm install anfs/claude, anfs/opencode,
+# anfs/pi) and run `chorus hooks install` again.
 #
 # ~/.config/chorus/chorus.env (the settings) is linked; nothing else is written into
 # ~/.config/chorus: a docs store is declared in its space's space.yml.
 #
-# Reports are core/rsm's (rsm run <entry>): chorus before rsm wrote them (chorus report) and ran
+# Reports are anfs/rsm's (rsm run <entry>): chorus before rsm wrote them (chorus report) and ran
 # them daily (chorus timer). post_install and post_remove unload and delete that timer when it is
 # there, and take chorus.local.env's CHORUS_REPORT_* lines out, said (rsm's narrative command is
 # RSM_NARRATIVE: rsm help narrative). The reports written stay where they are, in the stores.
@@ -48,7 +48,7 @@ _chorus_old_notify() {
   # shellcheck source=/dev/null
   source "$lib/service.sh"
   # shellcheck disable=SC2034
-  declare -gA CHORUS_OLD_NOTIFY_SVC=([label]=io.anfs.chorus-notify [unit]=chorus-notify.service [by]=stack/chorus)
+  declare -gA CHORUS_OLD_NOTIFY_SVC=([label]=io.anfs.chorus-notify [unit]=chorus-notify.service [by]=anfs/chorus)
   anfs_service_file CHORUS_OLD_NOTIFY_SVC
   [[ -f "$REPLY" ]] || return 0
   anfs_service_remove CHORUS_OLD_NOTIFY_SVC
@@ -70,7 +70,7 @@ _chorus_old_timer() {
   fi
   rm -f -- "${files[@]}" "${XDG_STATE_HOME:-$HOME/.local/state}/chorus/timer.log"
   [[ ! -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 || true
-  user_message "Removed chorus's daily reports' timer: reports are rsm's now (core/rsm: rsm run <entry>; a space's reports: in its space.yml)"
+  user_message "Removed chorus's daily reports' timer: reports are rsm's now (anfs/rsm: rsm run <entry>; a space's reports: in its space.yml)"
 }
 
 # chorus.local.env's CHORUS_REPORT_* lines (chorus before rsm), taken out, said
@@ -100,7 +100,7 @@ _chorus_old_notify_settings() {
 }
 
 post_install() {
-  _chorus hooks install || ppm_fail "stack/chorus could not write its harness hooks (above): fix that, then chorus hooks install" || true
+  _chorus hooks install || ppm_fail "anfs/chorus could not write its harness hooks (above): fix that, then chorus hooks install" || true
   _chorus_old_notify
   _chorus_old_notify_settings
   _chorus_old_timer

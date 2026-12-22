@@ -1,4 +1,4 @@
-# ruby.sh (stack/ruby), the env band: every shell, `bash -lc` and agents' included (stack/bash's
+# ruby.sh (anfs/ruby), the env band: every shell, `bash -lc` and agents' included (anfs/bash's
 # ~/.bashrc stops after 00-env for a non-interactive shell). Helpers are 20-tools/ruby.sh's.
 
 export RUBY_LOCAL_GEMS_HOME="$XDG_DATA_HOME/gems"

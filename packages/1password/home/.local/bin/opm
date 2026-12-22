@@ -482,7 +482,7 @@ cmd_list() {
 
 # The directory's provider is opm's own, `opm`, never an account's name: a project's
 # [providers.<name>] replaces the global provider of that name for every secret in its tree, the
-# person's included (stack/fnox's AGENTS.md, Precedence 3). It names the account: vsm's default
+# person's included (anfs/fnox's AGENTS.md, Precedence 3). It names the account: vsm's default
 # (`vsm account ls --json`: the only account, else the one marked default), into OPM_ACCOUNT_ID;
 # empty when vsm is not installed or has none (op then uses the account signed in last).
 OPM_ACCOUNT_ID=""
@@ -547,7 +547,7 @@ token to remote hosts.")
     printf '# Written by %s on %s.\n#\n' "$CLI_TOOL" "$(date +%Y-%m-%d)"
     printf '# env = false on the token keeps it out of the environment, so nothing\n'
     printf '# started here (editor, language server, agent) can read it. The ssh hook\n'
-    printf '# in stack/1password materialises it for the ssh process alone.\n'
+    printf '# in anfs/1password materialises it for the ssh process alone.\n'
     if (( ${#HOSTS[@]} )); then printf '#\n# Hosts this scope is used with: %s\n' "${HOSTS[*]}"; fi
     printf '\n'
     opm_fnox_body

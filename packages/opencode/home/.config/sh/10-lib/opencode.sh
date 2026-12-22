@@ -1,14 +1,14 @@
-# opencode.sh — opencode's background service gets your keys (stack/opencode). bash and zsh.
+# opencode.sh — opencode's background service gets your keys (anfs/opencode). bash and zsh.
 #
 # opencode 2's CLI talks to a background service (`opencode serve --service`; `opencode service
 # start|stop|restart|status`), and the service, not the CLI, calls the providers: it reads the
 # keys from its own environment, the one it was started with (a config's "{env:VAR}" too, tested;
-# anfs-dev units/secrets/03-values/log.md). stack/fnox wraps `opencode` (this package's
+# anfs-dev units/secrets/03-values/log.md). anfs/fnox wraps `opencode` (this package's
 # meta.fnox.wrap) and exports the keys to the CLI only, so a service started any other way (the
 # desktop app, a login item, `command opencode`, an older shell) has none of them.
 #
 # So this function, which fnox's wrapper chains to (it is defined here, in 10-lib/, before
-# 20-tools/fnox.sh wraps the command: stack/fnox's AGENTS.md, "Declared wraps"), makes sure the
+# 20-tools/fnox.sh wraps the command: anfs/fnox's AGENTS.md, "Declared wraps"), makes sure the
 # service the CLI is about to use was started under the wrapper:
 #   - not running: it starts it, with the keys in its environment;
 #   - running, and its pid is the one in $XDG_STATE_HOME/opencode/fnox-service.pid (written when
@@ -17,7 +17,7 @@
 #     elsewhere is interrupted; `opencode service status` cannot tell whether one is).
 # `opencode service restart` (and `service start` of one not running) through the wrapper records
 # the new service; `service stop` drops the record. Keys changed since the service started reach it after `opencode service
-# restart`. Only under the wrapper with a key exported ($_fnox_wrapping, stack/fnox's fnox.sh):
+# restart`. Only under the wrapper with a key exported ($_fnox_wrapping, anfs/fnox's fnox.sh):
 # without fnox, or with no key resolved (none declared, 1Password locked), it is `command
 # opencode`, and starts, restarts and records nothing: a service with no key is never recorded.
 

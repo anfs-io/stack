@@ -1,4 +1,4 @@
-# surfpool.sh (stack/surfpool), in either shell
+# surfpool.sh (anfs/surfpool), in either shell
 
 # surfpool writes _surfpool into the current directory instead of printing it: zsh only
 if [ "${ANFS_SHELL:-}" = zsh ] && command -v surfpool >/dev/null 2>&1 &&

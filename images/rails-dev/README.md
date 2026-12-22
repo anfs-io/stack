@@ -1,15 +1,15 @@
 # rails-dev
 
-`debian-13` with what a Rails app's machine needs: **stack/ruby** (Ruby by mise, its build
-dependencies, bundler and ruby-lsp), **stack/rails** (rails, pg, rubocop-rails and
+`debian-13` with what a Rails app's machine needs: **anfs/ruby** (Ruby by mise, its build
+dependencies, bundler and ruby-lsp), **anfs/rails** (rails, pg, rubocop-rails and
 the rest of its gems; libpq-dev and postgresql-client, which pg builds against and `rails
-dbconsole` runs) and **core/node** (Node by mise, for jsbundling and the like). No database
+dbconsole` runs) and **anfs/node** (Node by mise, for jsbundling and the like). No database
 server: a machine's PostgreSQL is a container (pcm) or another machine.
 
 | File | What it is |
 | --- | --- |
 | `image.yml` | `from: debian-13` (its user `pmm`, ssh key and guest agent); `build: {cpus: 4, memory: 8192, disk: 40G}`: Ruby is compiled; `machine: {size: large}` |
-| `provision/50-rails.anfs` | `sources: pushed`, `packages: [stack/ruby, stack/rails, core/node]`: the toolkit from core and stack, then the packages |
+| `provision/50-rails.anfs` | `sources: pushed`, `packages: [anfs/ruby, anfs/rails, anfs/node]`: the toolkit from core and stack, then the packages |
 | `test.sh` | debian-13's checks, then ruby, rails, the pg gem (it loads, against libpq), psql and node, as the user in a login shell; the image's sources are core and stack only |
 
 The image carries **core and stack**, no user source: the organization whose machine runs on it

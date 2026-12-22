@@ -3,7 +3,7 @@
 Installs the Bitwarden CLI (`bw`, Homebrew's `bitwarden-cli`, on macOS and Linux), vsm's
 `bitwarden` plugin, and the `bitwarden` tool, which logs in, unlocks and locks and keeps the
 session where fnox and vsm read it. It declares itself a vsm backend
-(`meta: {vsm: {backend: bitwarden}}`), so vsm's onboarding offers it beside stack/1password's
+(`meta: {vsm: {backend: bitwarden}}`), so vsm's onboarding offers it beside anfs/1password's
 1Password (`ppm list --all --meta vsm.backend`). Having both installed is normal; neither
 bootstraps the other, and nothing of Bitwarden's is kept in 1Password. The decisions are
 anfs-dev's units/vsm/05-bitwarden ("Decided" 1 to 7).

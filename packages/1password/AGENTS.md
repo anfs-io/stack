@@ -4,7 +4,7 @@ A plumbing package, not person-facing. It installs and configures the 1Password 
 app, and provides what other tools use: vsm's `1password` plugin, the 1Password ssh agent's config,
 and the ssh hook that forwards a service account token to remote hosts. opm stays only as
 deprecated, for the scopes it already manages, until vsm's spaces. Anything person-facing about
-secrets is vsm's (stack/vsm): point there, never add it here.
+secrets is vsm's (anfs/vsm): point there, never add it here.
 
 
 ## Division of responsibility
@@ -27,11 +27,11 @@ home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in p
 install.sh                         sshd AcceptEnv drop-in (no onboarding steps: invariant 8)
 ```
 
-`op-ssh.sh` registers `_op_ssh_hook` with `anfs_on ssh.connecting` (core/anfs's in-shell
-events, ADR anfs-001). stack/ssh's `ssh` wrapper fires the event with ssh's arguments; the
+`op-ssh.sh` registers `_op_ssh_hook` with `anfs_on ssh.connecting` (anfs/anfs's in-shell
+events, ADR anfs-001). anfs/ssh's `ssh` wrapper fires the event with ssh's arguments; the
 handler appends to the wrapper's locals `ssh_env` (the token, for the ssh process only) and
 `ssh_opts` (`-o SendEnv=OP_SERVICE_ACCOUNT_TOKEN`). Load order does not matter and the
-registration needs no guard: without stack/ssh the event never fires.
+registration needs no guard: without anfs/ssh the event never fires.
 
 ## Invariants — do not break these
 
@@ -51,10 +51,10 @@ registration needs no guard: without stack/ssh the event never fires.
    `{ value = "op://..." }` resolves through 1Password only while it is the one
    provider configured; a second one anywhere that applies (a directory's
    `fnox.toml`, vsm's providers) and it resolves through neither: fnox warns
-   "not found" and exits 0 (stack/fnox's AGENTS.md, "Precedence", tested).
+   "not found" and exits 0 (anfs/fnox's AGENTS.md, "Precedence", tested).
    `opm link` names it on every secret it writes. Its provider is `opm`, never an account's name:
    a directory's `[providers.<name>]` replaces the global provider of that name for every secret
-   in the tree (stack/fnox's AGENTS.md, Precedence 3). It names vsm's default account
+   in the tree (anfs/fnox's AGENTS.md, Precedence 3). It names vsm's default account
    (`account = "<id>"`, from `vsm account ls --json`).
 8. **No onboarding steps.** This package declares no `onboard:` (removed in secrets/03, the
    person's decision): your accounts, vaults and items are vsm's (`vsm init`, `vsm vault add`,
@@ -74,7 +74,7 @@ registration needs no guard: without stack/ssh the event never fires.
 
 ## vsm's plugin
 
-`home/.local/lib/vsm.d/1password/1password.sh` is the `1password` type of stack/vsm (whose README has
+`home/.local/lib/vsm.d/1password/1password.sh` is the `1password` type of anfs/vsm (whose README has
 the contract): what opm knows about 1Password, for vsm's user scope. vsm sources it; its
 functions are `vsm_1password_*`, its helpers `_vsm_1password_*`. It declares `vault_stamp` (the
 vault's description holds `anfs: <kind>, <purpose>`) and `item_move`, not `remote_identity`
@@ -120,7 +120,7 @@ call, and vsm's test helper puts a `jq` that fails first on PATH.
 ```bash
 bats packages/1password/tests/ssh-hook.bats   # under bash 5.2+ and zsh
 bats packages/1password/tests/opm.bats
-bats packages/1password/tests/vsm-plugin.bats # the plugin; stack/vsm's suites with it (~50 s)
+bats packages/1password/tests/vsm-plugin.bats # the plugin; anfs/vsm's suites with it (~50 s)
 ```
 
 Offline, stubbed; the first two under a second. Keep them that way — no test should require a

@@ -1,4 +1,4 @@
-# router: the site's router, Debian 13 (stack/router): one VM or a VRRP pair on the LAN's routing block
+# router: the site's router, Debian 13 (anfs/router): one VM or a VRRP pair on the LAN's routing block
 #
 # What every entry of a kind gets: the site (from its inventory, rendered by cim) and the
 # entry's own definition (its key in the site's network.yml). vyos's entry shape (anfs-p6yf §4):
@@ -39,7 +39,7 @@ variable "entry" {
     kind        = string
     description = optional(string, "The site's router: the guests' gateway, their SNAT, DNAT for the exposed block, the firewall")
 
-    # The stack/router image (pmm image export -c router), one of:
+    # The anfs/router image (pmm image export -c router), one of:
     #   path     a qcow2 on the machine cim runs on (the site host), uploaded to each member's
     #            node through the API (content type import): the lab's export on node2
     #   url      downloaded by each member's node

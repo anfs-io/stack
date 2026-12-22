@@ -98,7 +98,7 @@ cim_key_generate() {
   local file pub auth
   file="$(cim_key_file)" auth="$(cim_key_authorized_file)"
   [[ ! -e "$file" ]] || anfs_fail 73 "$(anfs_display "$file") exists; cim never replaces a key"
-  anfs_require ssh-keygen "OpenSSH, which stack/ssh installs"
+  anfs_require ssh-keygen "OpenSSH, which anfs/ssh installs"
   mkdir -p "${file%/*}" && chmod 700 "${file%/*}" "${file%/*/*}"
   ssh-keygen -q -t ed25519 -N "" -C "cim@$SITE_NAME" -f "$file" || anfs_die "ssh-keygen could not make $(anfs_display "$file")"
   pub="$(cat "$file.pub")"

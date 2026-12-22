@@ -1,4 +1,4 @@
-# omlx.sh (stack/omlx)
+# omlx.sh (anfs/omlx)
 
 # Run as a background service (automatically restarts if it crashes)
 # omlx start

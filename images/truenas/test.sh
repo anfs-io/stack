@@ -1,5 +1,5 @@
 #!/bin/bash
-# truenas: runs on the host, not in the guest: pmm has no login in an installer image (core/pmm's
+# truenas: runs on the host, not in the guest: pmm has no login in an installer image (anfs/pmm's
 # install.sh). A throwaway boot of the build is running; its port 80 is forwarded to this host
 # ($ANFS_TEST_FORWARD), and the first boot (the middleware's setup, DHCP) is waited for up to
 # $ANFS_TEST_TIMEOUT. The web API and the web UI answer.

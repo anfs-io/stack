@@ -6,7 +6,7 @@
 #
 # The files:
 #   the person's   every ~/.config/fnox/*.toml, $XDG_STATE_HOME/fnox/imports.d/*.toml, and what
-#                  the generated config ($FNOX_CONFIG_DIR/config.toml, stack/fnox's) imports:
+#                  the generated config ($FNOX_CONFIG_DIR/config.toml, anfs/fnox's) imports:
 #                  every definition, also one another file's of the same name shadows
 #   a directory's  (--dir) the project files fnox applies there: `fnox list --sources` run in it
 #                  with an empty global config, so it names only the directory's fnox.toml (and
@@ -53,7 +53,7 @@ _vsm_fnox_project_files() {
       anfs_warn "fnox could not list the secrets in $(anfs_display "$dir"): $(head -1 <<< "$out")"
     return 0
   fi
-  # The Source File column, as stack/fnox's fnox.sh reads it (tests/scope.bats pins the format)
+  # The Source File column, as anfs/fnox's fnox.sh reads it (tests/scope.bats pins the format)
   awk 'NR == 1 { col = index($0, "Source File"); next }
     col {
       src = substr($0, col)

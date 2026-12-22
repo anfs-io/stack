@@ -88,7 +88,7 @@ _vsm_errs_report() {
   (( ${#_VSM_ERRS[@]} )) || return 0
   local e
   for e in "${_VSM_ERRS[@]}"; do anfs_warn "$e"; done
-  anfs_die "fix the file (stack/vsm's README has its keys)"
+  anfs_die "fix the file (anfs/vsm's README has its keys)"
 }
 
 # True for a word in a space-separated list

@@ -1,4 +1,4 @@
-# rails.sh — generic Rails helpers for any app or engine (stack/rails), in either shell.
+# rails.sh — generic Rails helpers for any app or engine (anfs/rails), in either shell.
 # cnfs-specific tooling is cnfs/rails's cnfs.sh.
 
 # oh-my-zsh's rails plugin aliases rp (plugin new) and rs (server); free the names. It loads in

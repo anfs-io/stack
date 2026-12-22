@@ -34,10 +34,10 @@ each one to the command that needs it, when it runs. Your shell's environment ne
 3. **Open a new shell.** The first use asks 1Password (Touch ID); the fnox daemon then keeps the
    value in memory (below, "The cache"), so the next run doesn't ask.
 
-A package's declaration takes effect when ppm installs it: stack/fnox rebuilds
+A package's declaration takes effect when ppm installs it: anfs/fnox rebuilds
 `~/.local/state/fnox/wraps` after every `ppm install` and `ppm remove`, and each new shell wraps the
 commands listed there (`cat` it to see them). A tool lists every variable it can read; one you have
-no value for costs nothing. Two packages that wrap the same command add up. Removing stack/fnox
+no value for costs nothing. Two packages that wrap the same command add up. Removing anfs/fnox
 deletes what it wrote in `~/.local/state/fnox` (wraps, the generated `config.toml`, the daemon's
 sockets) and keeps what tools wrote in `imports.d/`. To wrap a command no package declares, in your
 own `~/.config/sh/90-local/` snippet:
@@ -98,7 +98,7 @@ project whose `fnox.toml` declares `ANTHROPIC_API_KEY`, the project's wins, for 
 
 ## Providers from vsm
 
-With stack/vsm, each of your accounts is a fnox provider of its own name (`personal`, `roteoh`),
+With anfs/vsm, each of your accounts is a fnox provider of its own name (`personal`, `roteoh`),
 written by `vsm init` to `~/.local/state/fnox/imports.d/vsm.toml`, which the generated config
 imports after your values files. These are the only providers: a secret names its account,
 `provider = "personal"`.
@@ -108,7 +108,7 @@ imports after your values files. These are the only providers: a secret names it
 fnox's daemon keeps each value it fetched in memory, never on disk. A value stays until the
 daemon exits, which it does after eight hours with no request (`idle_timeout` in
 `~/.config/fnox/config.toml`), or until a lifetime on its provider runs out. vsm sets those
-(stack/vsm's README, "fnox's cache"): `VSM_CACHE_TTL`, default `8h`, drops a value nothing has
+(anfs/vsm's README, "fnox's cache"): `VSM_CACHE_TTL`, default `8h`, drops a value nothing has
 read for that long. The two are a pair: with both at 8h, the value's lifetime decides when it is
 fetched again, not the daemon exiting first (a shorter `idle_timeout` would end every value at
 the first idle stretch, overnight or a long break, whatever vsm set); `VSM_MAX_CACHE_TTL` (default none) bounds how long any value is kept, so a
@@ -138,7 +138,7 @@ where you are, and `fnox list --sources` which file each secret comes from.
 
 ## Remote hosts
 
-Install the same packages there. With stack/1password, ssh from a directory linked with `opm link`
+Install the same packages there. With anfs/1password, ssh from a directory linked with `opm link`
 forwards a 1Password service account token, and fnox on the far side resolves the same files
 with it. A service account cannot read your Private vault, so keep what remote hosts need in a
 shared vault.

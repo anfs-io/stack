@@ -317,7 +317,7 @@ a failed host names the failed task and its run.
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |
 | The sites | `$CIM_SITES_DIR`, default `~/.config/cim/sites/<site>/` (each a repo of its own) |
-| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment, which stack/fnox puts there (`meta.fnox.wrap`): `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` (else cim's own token, the cluster layer's) |
+| Settings | `~/.config/cim/cim.env`: `CIM_SITES_DIR`, `CIM_SITE` (`cim site use`), `CIM_AGENT_LIFETIME`, `CIM_PYTHON`, `CIM_UV_VERSION`; secrets from the environment, which anfs/fnox puts there (`meta.fnox.wrap`): `CIM_SSH_PRIVATE_KEY`, `CIM_PROXMOX_API_TOKEN` (else cim's own token, the cluster layer's) |
 
 A record is one line per fact, `<fact> <epoch> <detail>`: `enrolled <fp>` (a host), `applied
 <fp>`, `failed <run>…` (apply, verify, update: the runs whose last one failed), `verified -`,
@@ -327,7 +327,7 @@ A record is one line per fact, `<fact> <epoch> <detail>`: `enrolled <fp>` (a hos
 
 ```bash
 CIM_LIB_DIR="${CIM_LIB_DIR:-$HOME/.local/lib/cim}"
-[[ -f "$CIM_LIB_DIR/sh/cim.sh" ]] || { echo "ctm: stack/cloud-infrastructure-manager is not installed" >&2; exit 69; }
+[[ -f "$CIM_LIB_DIR/sh/cim.sh" ]] || { echo "ctm: anfs/cloud-infrastructure-manager is not installed" >&2; exit 69; }
 source "$CIM_LIB_DIR/sh/cim.sh"
 ```
 

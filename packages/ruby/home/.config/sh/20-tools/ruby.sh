@@ -1,4 +1,4 @@
-# ruby.sh — gem-local's completion and helpers (stack/ruby), in either shell.
+# ruby.sh — gem-local's completion and helpers (anfs/ruby), in either shell.
 
 # The environment (RUBY_LOCAL_GEMS_HOME, its bin on PATH, RUBYLIB) is 00-env/ruby.sh's.
 

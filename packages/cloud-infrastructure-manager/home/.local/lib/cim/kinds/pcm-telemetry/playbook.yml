@@ -275,7 +275,7 @@
             that: tel_tsm_stat.stat.exists
             fail_msg: >-
               {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no tsm ({{ tel_tsm }}): install
-              core/tsm 0.6.0 or later (anfs package install core/tsm; tsm serve: unix: targets), then plan again
+              anfs/tsm 0.6.0 or later (anfs package install anfs/tsm; tsm serve: unix: targets), then plan again
             quiet: true
 
         - name: The host's tailnet name (tailscale status)

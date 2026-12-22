@@ -1,6 +1,6 @@
 # vsm
 
-# --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
+# --- anfs onboard (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   backend   backends' packages, for vsm's plugins: the question's answers (package.yml,
 #             installs: true; a multi) are installed by the walk before this runs; this only looks
 

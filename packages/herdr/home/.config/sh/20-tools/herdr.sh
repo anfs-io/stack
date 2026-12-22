@@ -1,4 +1,4 @@
-# herdr.sh (stack/herdr), in either shell: hc's completion, and hca, which starts an agent in
+# herdr.sh (anfs/herdr), in either shell: hc's completion, and hca, which starts an agent in
 # herdr-core through your interactive login shell.
 #
 # Why hca: `hc run pi` execs pi directly and a template's `command:` runs under plain `sh -c`, so

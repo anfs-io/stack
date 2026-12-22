@@ -1,4 +1,4 @@
-# ventoy.sh — ventoy's completion (stack/ventoy), in either shell.
+# ventoy.sh — ventoy's completion (anfs/ventoy), in either shell.
 
 anfs_complete ventoy
 

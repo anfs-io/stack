@@ -73,7 +73,7 @@ post_remove() {
   _ssh_include_remove
 }
 
-# --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
+# --- anfs onboard (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   key      an ssh key to be you with: one in ~/.ssh, one your forwarded agent holds, or a new one
 #            here
 #   access   in an ssh session: offer the agent's keys for this host's authorized_keys

@@ -7,10 +7,10 @@ format: 2.5
 # chorus: the guard's keys
 
 The records' format (units, items, documents, questions, the register's notices, progress from
-git) is dsm's: core/dsm's FORMAT.md, installed at
+git) is dsm's: anfs/dsm's FORMAT.md, installed at
 `~/.local/share/anfs/sources/core/packages/dsm/FORMAT.md`. Format 2.5 of the
 records is dsm's; this document is chorus's own keys, the workflow chorus puts on top of a store:
-the guard on a governed repo's default branch and the person's skips. Reports are core/rsm's
+the guard on a governed repo's default branch and the person's skips. Reports are anfs/rsm's
 (its README), never chorus's. chorus reads
 the records only through dsm (its library, `~/.local/lib/dsm/dsm.sh`, and its CLI with `--json`).
 
@@ -92,8 +92,8 @@ one-line deprecation note on stderr with `-v`). Use `dsm ...`. Two stay chorus's
 
 ## 4. Changes
 
-- 2026-12-21 (core/rsm, anfs-esvxe): reports are rsm's; `chorus report`, `chorus timer` and
+- 2026-12-21 (anfs/rsm, anfs-esvxe): reports are rsm's; `chorus report`, `chorus timer` and
   `report.repos` went (section 2 says what is left of `chorus.yml`).
-- **2.5**, 2026-12-20 (chorus 0.34.0, dsm 0.1.0, anfs-hgiui): the records moved to dsm (core/dsm),
+- **2.5**, 2026-12-20 (chorus 0.34.0, dsm 0.1.0, anfs-hgiui): the records moved to dsm (anfs/dsm),
   their format with them; this document keeps chorus's own keys. Commits carry `Dsm-Item:`.
 - Earlier versions: dsm's FORMAT.md section 11.

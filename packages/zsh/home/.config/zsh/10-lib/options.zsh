@@ -1,4 +1,4 @@
-# 10-lib/options.zsh — shell options and widgets every snippet can count on (stack/zsh)
+# 10-lib/options.zsh — shell options and widgets every snippet can count on (anfs/zsh)
 
 setopt auto_cd                # a directory name alone cds into it
 setopt auto_pushd             # cd pushes onto the directory stack

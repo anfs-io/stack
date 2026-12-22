@@ -3,7 +3,7 @@
 #
 # Rootless podman on Linux: :U chowns the directory to the container's user, which is a subuid
 # on the host (uid 1000 in the container is 100999 here), so the host user can't create files in
-# it. Every access goes through the user namespace (podman unshare), as stack/postgres's upgrade
+# it. Every access goes through the user namespace (podman unshare), as anfs/postgres's upgrade
 # and pcm's own remove do; the file is given the directory's owner and mode 0600 (it can hold a
 # client secret). macOS's podman machine maps the volume to the user: plain commands, 0644.
 

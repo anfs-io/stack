@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stack/chorus: the Claude Code adapter (units/chorus.md, plan 01). It only translates Claude
+# anfs/chorus: the Claude Code adapter (units/chorus.md, plan 01). It only translates Claude
 # Code's hook events into `chorus brief` and `chorus check`; the rules are chorus's. Run by Claude
 # Code from the hooks ~/.local/lib/chorus/claude/settings writes into ~/.claude/settings.json
 # (exec form: this absolute path and an entry, no shell), so in every session on the machine.

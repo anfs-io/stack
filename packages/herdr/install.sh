@@ -1,11 +1,11 @@
-# stack/herdr — herdr-core (`hc`)
+# anfs/herdr — herdr-core (`hc`)
 #
 # herdr-core comes from its vendor installer (https://releases.herdr.dev/core/install.sh): no brew
 # formula, no mise registry entry and no GitHub release assets exist (remote-agents/01, fact 1). It
 # writes ~/.local/bin/herdr-core and ~/.local/bin/hc, and on macOS the signed `Herdr Core.app`
 # under ~/.local/share/herdr-core. No service: the core starts when hc or the app needs it.
 #
-# HERDR_CORE_MIN is a minimum, not an exact pin: the Herdr app (stack/herdr-app), `hc update` and
+# HERDR_CORE_MIN is a minimum, not an exact pin: the Herdr app (anfs/herdr-app), `hc update` and
 # `ppm upgrade` (upgrade_check, upgrade: the newest release) move the core forward, and that is
 # fine. post_install runs the installer only when no core is installed or the installed one is
 # older, so it never downgrades.
@@ -48,16 +48,16 @@ _herdr_version_ge() {
 # ~/.local/bin. A download that fails is said, not run.
 _herdr_run_installer() {
   local version="${1:-$HERDR_CORE_MIN}" tmp rc=0
-  tmp=$(mktemp -d) || { ppm_fail "stack/herdr: no temp directory for the herdr-core installer"; return 1; }
+  tmp=$(mktemp -d) || { ppm_fail "anfs/herdr: no temp directory for the herdr-core installer"; return 1; }
   if ! curl -fsSL "$HERDR_CORE_INSTALLER" -o "$tmp/install.sh"; then
     rm -rf "$tmp"
-    ppm_fail "stack/herdr: could not download the herdr-core installer ($HERDR_CORE_INSTALLER)"
+    ppm_fail "anfs/herdr: could not download the herdr-core installer ($HERDR_CORE_INSTALLER)"
     return 1
   fi
   HC_VERSION="$version" HC_INSTALL_DIR="$HOME/.local/bin" sh "$tmp/install.sh" || rc=$?
   rm -rf "$tmp"
   if (( rc != 0 )); then
-    ppm_fail "stack/herdr: the herdr-core installer failed (above); see https://github.com/herdrdev/herdr-core"
+    ppm_fail "anfs/herdr: the herdr-core installer failed (above); see https://github.com/herdrdev/herdr-core"
     return 1
   fi
 }
@@ -90,7 +90,7 @@ upgrade_check() {
   local have latest
   have=$(_herdr_installed_version)
   [[ -n "$have" ]] || return 0
-  latest=$(_herdr_latest_version) || { echo "stack/herdr: could not read $HERDR_CORE_LATEST" >&2; return 1; }
+  latest=$(_herdr_latest_version) || { echo "anfs/herdr: could not read $HERDR_CORE_LATEST" >&2; return 1; }
   _herdr_version_ge "$have" "$latest" || echo "herdr-core $have $latest"
 }
 
@@ -101,7 +101,7 @@ upgrade() {
   local have latest
   have=$(_herdr_installed_version)
   [[ -n "$have" ]] || return 0
-  latest=$(_herdr_latest_version) || { ppm_fail "stack/herdr: could not read $HERDR_CORE_LATEST"; return 1; }
+  latest=$(_herdr_latest_version) || { ppm_fail "anfs/herdr: could not read $HERDR_CORE_LATEST"; return 1; }
   if _herdr_version_ge "$have" "$latest"; then
     debug "herdr-core $have is the newest ($latest)"
     return 0
@@ -127,11 +127,11 @@ pre_remove() {
   elif [[ -t 0 ]]; then
     read -r -p "herdr-core is running: stopping it ends every terminal and agent in it (kept ones come back at its next start). Stop it? [y/N] " answer
   else
-    echo "stack/herdr: herdr-core is running; removing it stops the core, which ends every terminal in it. Pass -y to stop it, or stop it yourself (hc server stop)." >&2
+    echo "anfs/herdr: herdr-core is running; removing it stops the core, which ends every terminal in it. Pass -y to stop it, or stop it yourself (hc server stop)." >&2
     return 1
   fi
   if [[ "$answer" != [yY]* ]]; then
-    echo "stack/herdr: herdr-core left running, nothing removed" >&2
+    echo "anfs/herdr: herdr-core left running, nothing removed" >&2
     return 1
   fi
   "$HOME/.local/bin/herdr-core" server stop >/dev/null 2>&1 || hc server stop >/dev/null 2>&1 || true

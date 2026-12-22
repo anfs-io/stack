@@ -19,8 +19,8 @@ home/.config/nvim/
   lua/plugins/treesitter/*.lua   { ensure_installed = {...} }, merged by plugins/treesitter.lua
 ```
 
-avante's key reaches nvim through stack/fnox (ADR anfs-001): `package.yml` declares
-`meta.fnox.wrap: {nvim: [AVANTE_ANTHROPIC_API_KEY]}`, and the `nvim` function stack/fnox makes from
+avante's key reaches nvim through anfs/fnox (ADR anfs-001): `package.yml` declares
+`meta.fnox.wrap: {nvim: [AVANTE_ANTHROPIC_API_KEY]}`, and the `nvim` function anfs/fnox makes from
 it resolves the key from the user's fnox files for that process only. Never read a key from a file
 or put one in `nvim.env`; a new variable the config reads goes into that list (and the version is
 bumped).

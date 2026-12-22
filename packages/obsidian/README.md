@@ -2,7 +2,7 @@
 
 Obsidian for the terminal and the editor: the nvim plugin config (`oconf`), the `ob` and `cdi`
 aliases on macOS, and `ovm`, the Obsidian Vault Manager. `chorus`, which was here, is its own
-package now (`stack/chorus`).
+package now (`anfs/chorus`).
 
 ## ovm
 
@@ -87,7 +87,7 @@ is not there; it touches nothing else. Obsidian loads plugin code at start: quit
 and the settings and templates and downloads nothing (a plain-markdown vault, a machine offline).
 
 Exit codes: 0 when everything is done or was; 69 when a download failed or ovm's files are missing
-(`ppm install -f stack/obsidian`): what could be done was, and `ovm sync` finishes it; 1 when
+(`ppm install -f anfs/obsidian`): what could be done was, and `ovm sync` finishes it; 1 when
 something is in the way (a directory where a template goes: nothing of the skeleton is copied).
 
 **Bumping a pin**: change `version` in `plugins.yml`, run `packages/obsidian/tests/pins --print`
@@ -188,7 +188,7 @@ naming a vault not in `~/vaults`) or `orphan` (a link ovm made that no entry dec
 
 wsm tells ovm when a space is installed or removed: this package's `install.sh` registers
 `ovm space apply --event` as a wsm listener (`anfs callbacks wsm` lists it under
-`stack/obsidian`), which wsm runs as `ovm space apply --event space.installed <id>...` or
+`anfs/obsidian`), which wsm runs as `ovm space apply --event space.installed <id>...` or
 `--event space.removed <id>...`. wsm knows nothing about ovm or vaults.
 
 ### Tasks

@@ -153,7 +153,7 @@ cli_cmd remove "Delete ISOs from the disk or the store
   ventoy rm store:arch
   ventoy rm 'disk:*'      every ISO on the disk" \
   --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..."
-# The catalog and the store are anfs's, and so is their command: iso (core/anfs, lib/anfs/iso.sh)
+# The catalog and the store are anfs's, and so is their command: iso (anfs/anfs, lib/anfs/iso.sh)
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -196,7 +196,7 @@ TOPIC
 
 topic_store() {
   cat <<'TOPIC'
-The catalog and the store are the iso command's (core/anfs): iso pull <id>
+The catalog and the store are the iso command's (anfs/anfs): iso pull <id>
 fills the store (~/.cache/anfs/isos), iso catalog ls lists what it could hold.
 VENTOY_ARCH is what ventoy means by an id (default amd64: store:alpine is its
 x86_64 release, whatever this machine is); iso has its own ISO_ARCH (amd64
@@ -426,9 +426,9 @@ ventoy_release() {
     [[ -f "$VENTOY_HOME/Ventoy2Disk.sh" ]] || anfs_fail "$EX_UNAVAIL" "VENTOY_HOME is $(anfs_display "$VENTOY_HOME"), which has no Ventoy2Disk.sh (unset it for the pinned release)"
     VENTOY_REL="$VENTOY_HOME"
   else
-    [[ -f "$VENTOY_PINS" ]] || anfs_fail "$EX_UNAVAIL" "$(anfs_display "$VENTOY_PINS") is missing; install stack/ventoy again (ppm install ventoy)"
+    [[ -f "$VENTOY_PINS" ]] || anfs_fail "$EX_UNAVAIL" "$(anfs_display "$VENTOY_PINS") is missing; install anfs/ventoy again (ppm install ventoy)"
     anfs_pin_read "$VENTOY_PINS" ventoy || anfs_fail "$EX_UNAVAIL" "$PIN_ERR"
-    [[ -d "$VENTOY_DATA_HOME/$PIN_VERSION/${PIN_DIR##*/}" ]] || anfs_info "Fetching Ventoy ${PIN_VERSION#v} (the release stack/ventoy pins)"
+    [[ -d "$VENTOY_DATA_HOME/$PIN_VERSION/${PIN_DIR##*/}" ]] || anfs_info "Fetching Ventoy ${PIN_VERSION#v} (the release anfs/ventoy pins)"
     anfs_pin_fetch "$VENTOY_PINS" ventoy ventoy || anfs_fail "$EX_UNAVAIL" "Ventoy: $PIN_ERR"
     VENTOY_REL="$REPLY"
   fi
@@ -468,7 +468,7 @@ write_record() {
     MOUNTED_PART="$part" mnt="$STICK_DIR"
   fi
   mkdir -p "$mnt/${VENTOY_RECORD%/*}" &&
-    printf '{"ventoy": "%s", "prepared": "%s", "by": "stack/ventoy"}\n' "$version" "$(date +%Y-%m-%d)" > "$mnt/$VENTOY_RECORD" ||
+    printf '{"ventoy": "%s", "prepared": "%s", "by": "anfs/ventoy"}\n' "$version" "$(date +%Y-%m-%d)" > "$mnt/$VENTOY_RECORD" ||
     warn "could not write $VENTOY_RECORD on $part"
   sync
 }

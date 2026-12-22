@@ -1,4 +1,4 @@
-# python.sh (stack/python), in either shell
+# python.sh (anfs/python), in either shell
 
 # TODO: requires a refactor of load_conf to not assume the '.' before an extension
 #       due to ext="-requirements.txt"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# stack/claude: the coordinator's hooks and status line in the person's ~/.claude/settings.json
-# (agents/06b2 and the status line, moved out of core/wsm by agents/06's to-stack). Run by this
+# anfs/claude: the coordinator's hooks and status line in the person's ~/.claude/settings.json
+# (agents/06b2 and the status line, moved out of anfs/wsm by agents/06's to-stack). Run by this
 # package's install.sh (post_install: settings install; post_remove: settings remove), from the
 # package's own copy: post_remove runs after the unstow.
 #
@@ -75,7 +75,7 @@ cli_standard
 
 cli_help_epilogue() {
   cat <<'EOF'
-claude-anfs is ~/.local/lib/wsm.d/claude/settings (stack/claude), run by the package's install.sh.
+claude-anfs is ~/.local/lib/wsm.d/claude/settings (anfs/claude), run by the package's install.sh.
 The hooks it writes run ~/.local/lib/wsm.d/claude/hook; whether they act in a space is the space's
 anfs: (else WSM_ANFS: wsm config).
 EOF
@@ -151,9 +151,9 @@ _why() {
   local f
   f=$(anfs_display "$FILE")
   case "$1" in
-    outdated) REPLY="$f: stack/claude's Claude Code hooks are outdated: ppm install stack/claude writes them" ;;
-    invalid)  REPLY="$f is not a JSON object: stack/claude's Claude Code hooks are not in it (fix it, then ppm install stack/claude)" ;;
-    refused)  REPLY="$f is a link: stack/claude writes its Claude Code hooks only into a file (one owner): make it a file, then ppm install stack/claude" ;;
+    outdated) REPLY="$f: anfs/claude's Claude Code hooks are outdated: ppm install anfs/claude writes them" ;;
+    invalid)  REPLY="$f is not a JSON object: anfs/claude's Claude Code hooks are not in it (fix it, then ppm install anfs/claude)" ;;
+    refused)  REPLY="$f is a link: anfs/claude writes its Claude Code hooks only into a file (one owner): make it a file, then ppm install anfs/claude" ;;
     *)        REPLY="" ;;
   esac
 }
@@ -189,7 +189,7 @@ cmd_remove() {
   if [[ "$BARE" == "{}" ]]; then rm -f -- "$FILE"
   elif ! anfs_write_atomic "$FILE" "$BARE"$'\n' 600; then warn "cannot write $(anfs_display "$FILE")"; return 1
   fi
-  echo "claude settings: stack/claude's hooks (and status line) taken out of $(anfs_display "$FILE")"
+  echo "claude settings: anfs/claude's hooks (and status line) taken out of $(anfs_display "$FILE")"
 }
 
 cmd_status() {

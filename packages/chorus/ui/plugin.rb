@@ -9,7 +9,7 @@
 require_relative "lib/chorus_ui"
 
 Anfs::Plugin.define("chorus", label: "Chorus") do
-  # The guard on a space's page (core/ui 0.33's space_section, anfs-qen3r; an older ui has none):
+  # The guard on a space's page (anfs/ui 0.33's space_section, anfs-qen3r; an older ui has none):
   # its level, where it is set (the space's guard: in space.yml, or this machine's CHORUS_LEVEL),
   # and the repos it covers. None for a space with no docs store, here or above.
   if respond_to?(:space_section)

@@ -1,4 +1,4 @@
-# remotefs.sh — remotefs's completion and `remotefs cd` (stack/remotefs), in either shell.
+# remotefs.sh — remotefs's completion and `remotefs cd` (anfs/remotefs), in either shell.
 
 anfs_complete remotefs
 

@@ -1,4 +1,4 @@
-# cli.sh — portable config for stack/cli's tools, sourced by both the bash and the zsh rc.
+# cli.sh — portable config for anfs/cli's tools, sourced by both the bash and the zsh rc.
 # fzf's key bindings and xt are 30-ui/cli.sh.
 
 # Debian's apt package installs the binary as batcat; Homebrew's is bat

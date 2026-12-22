@@ -1,7 +1,7 @@
 version: 0.1.2
 author: rjayroach
-description: "oh-my-bash, a theme, plugins and aliases, on stack/bash"
+description: "oh-my-bash, a theme, plugins and aliases, on anfs/bash"
 categories: [pde]
-# Plain bash is the base: this package adds to it, and removing it leaves stack/bash's shell.
-# It is for the person's interactive bash only: the login shell stays stack/zsh's choice.
+# Plain bash is the base: this package adds to it, and removing it leaves anfs/bash's shell.
+# It is for the person's interactive bash only: the login shell stays anfs/zsh's choice.
 depends: [bash]

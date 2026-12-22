@@ -1,6 +1,6 @@
 # git
 
-# --- anfs onboard (the contract: core/ppm's lib/ppm/onboard.sh) ---------------------------------
+# --- anfs onboard (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   identity   your git name and email
 #   github     sign in with gh, and put your ssh key (the key step's, when there is one) on your account
 #              (--github yes|no). The sign-in needs a browser: with no terminal it is skipped and
@@ -8,8 +8,8 @@
 #   publish    your git config into your own repo, and that repo onto GitHub when asked (--repo new)
 #              (--publish yes|no)
 
-# gh's token as the shell's gh gets it (stack/fnox's fnox_wrap): GH_TOKEN through fnox's generated
-# global config, which stack/fnox's fnox.sh writes first when no shell has run it yet (onboarding)
+# gh's token as the shell's gh gets it (anfs/fnox's fnox_wrap): GH_TOKEN through fnox's generated
+# global config, which anfs/fnox's fnox.sh writes first when no shell has run it yet (onboarding)
 _git_gh_env() {
   local fnox_sh="$XDG_CONFIG_HOME/sh/20-tools/fnox.sh" token
   [[ -z "${GH_TOKEN:-}" && -f "$fnox_sh" ]] && command -v fnox >/dev/null 2>&1 || return 0
@@ -207,9 +207,9 @@ onboard_publish() {
     declare -F anfs_gitsrc_env >/dev/null && anfs_gitsrc_env
     gitsrc_list_writable "$GITSRC_LIST" ||
       anfs_die "your source list cannot be written, so your repo cannot be listed by its GitHub URL; your repo stays local"
-    # its URL is set by anfs src set-url's writer (core/anfs 0.38.0)
+    # its URL is set by anfs src set-url's writer (anfs/anfs 0.38.0)
     declare -F gitsrc_set_url >/dev/null ||
-      anfs_die "this anfs has no anfs src set-url to list your repo by its GitHub URL (ppm install core/anfs); your repo stays local"
+      anfs_die "this anfs has no anfs src set-url to list your repo by its GitHub URL (ppm install anfs/anfs); your repo stays local"
     onboard_commit "$dir" "anfs onboard: $alias, your own source"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
       anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"

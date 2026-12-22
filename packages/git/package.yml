@@ -7,7 +7,7 @@ brew: [gh, git-filter-repo]
 depends:
   # git account uses ssh-key
   - ssh
-# gh reads GH_TOKEN; stack/fnox wraps it (its README, "Giving a tool its secret")
+# gh reads GH_TOKEN; anfs/fnox wraps it (its README, "Giving a tool its secret")
 meta:
   fnox:
     wrap:

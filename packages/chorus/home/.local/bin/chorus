@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # chorus — an agent-first workflow over dsm's docs stores: whether a path may be changed now (the
 # guard), what an agent should know on starting there (the brief), the person's skips, the
-# harnesses' adapters (units/chorus.md, plan 01). Reports are core/rsm's (rsm run <entry>)
+# harnesses' adapters (units/chorus.md, plan 01). Reports are anfs/rsm's (rsm run <entry>)
 #
-# The stores, their items, units, documents, questions and the register are dsm's (core/dsm: the
+# The stores, their items, units, documents, questions and the register are dsm's (anfs/dsm: the
 # document store manager; its FORMAT.md). chorus reads them through dsm's library
 # (~/.local/lib/dsm/dsm.sh, sourced in process: the store finder, the format), and runs dsm for the
 # rest. Its own records verbs (chorus list, show, new, state, ...) exec dsm, for a while (-v says
@@ -52,7 +52,7 @@ fi
 # A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
 [ -z "${ANFS_WORK:-}" ] || [ ! -f "$_anfs_lib/work.sh" ] || . "$_anfs_lib/work.sh"
 
-# The records verbs are dsm's (core/dsm): chorus <verb> execs dsm <verb>, its words as they are,
+# The records verbs are dsm's (anfs/dsm): chorus <verb> execs dsm <verb>, its words as they are,
 # for a while; -v says so on stderr. The global flags before the verb are passed on. chorus's own
 # settings for them become dsm's when dsm has none (CHORUS_UI_URL, CHORUS_AGENT, CHORUS_SESSION)
 _chorus_to_dsm() {
@@ -82,10 +82,10 @@ _chorus_to_dsm() {
   esac
   dsm=$(command -v dsm 2>/dev/null) || dsm="$HOME/.local/bin/dsm"
   if [[ ! -x "$dsm" ]]; then
-    echo "chorus: $verb is dsm's now, and dsm is not installed: ppm install core/dsm" >&2
+    echo "chorus: $verb is dsm's now, and dsm is not installed: ppm install anfs/dsm" >&2
     exit 69
   fi
-  ! $v || echo "chorus: chorus $verb is dsm $verb now (core/dsm); chorus runs it for a while" >&2
+  ! $v || echo "chorus: chorus $verb is dsm $verb now (anfs/dsm); chorus runs it for a while" >&2
   [[ -n "${DSM_UI_URL:-}" || -z "${CHORUS_UI_URL:-}" ]] || export DSM_UI_URL="$CHORUS_UI_URL"
   [[ -n "${DSM_AGENT:-}" || -z "${CHORUS_AGENT:-}" ]] || export DSM_AGENT="$CHORUS_AGENT"
   [[ -n "${DSM_SESSION:-}" || -z "${CHORUS_SESSION:-}" ]] || export DSM_SESSION="$CHORUS_SESSION"
@@ -131,11 +131,11 @@ if ! $_CHORUS_HOT && [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_
 # CHORUS_{CONFIG,DATA,STATE,CACHE}_HOME, and the settings (~/.config/chorus/chorus.env)
 anfs_tool_paths chorus
 
-# dsm's library (core/dsm): the store finder, the format, the stores' records, read in process
+# dsm's library (anfs/dsm): the store finder, the format, the stores' records, read in process
 _DSM_HOT=$_CHORUS_HOT
 _dsm_lib=$(anfs_lib_dir dsm)
 if [[ ! -f "$_dsm_lib/dsm.sh" ]]; then
-  echo "chorus: ~/.local/lib/dsm is missing; install core/dsm (ppm install core/dsm)" >&2
+  echo "chorus: ~/.local/lib/dsm is missing; install anfs/dsm (ppm install anfs/dsm)" >&2
   exit 69
 fi
 # shellcheck source=/dev/null
@@ -163,7 +163,7 @@ guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
   --opt "--space id: The source: the docs store of this wsm space" \
   --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
 
-# The records verbs: dsm's (core/dsm). chorus <verb> execs dsm <verb> (_chorus_to_dsm, above);
+# The records verbs: dsm's (anfs/dsm). chorus <verb> execs dsm <verb> (_chorus_to_dsm, above);
 # declared here for chorus's help only
 if ! $_CHORUS_HOT; then
 for _v in list show features docs decisions next graph search index units new state promote verify set ask answer wait questions notice format migrate; do
@@ -241,7 +241,7 @@ cli_cmd "hooks status" "Each harness's adapter: HARNESS STATUS PACKAGE VERSION T
 The harnesses chorus has an adapter for: claude-code, opencode, pi. PACKAGE is the installed package that declares the harness (meta.agent; - none); VERSION the
 harness's own (its --version; - unknown); TESTED the versions its adapter was tested with (-
 none declared). STATUS is the adapter's state: ok, untested (in place, but the harness's version
-is outside TESTED: it may not load it; check, or see if stack/chorus has a newer adapter),
+is outside TESTED: it may not load it; check, or see if anfs/chorus has a newer adapter),
 failed (--probe: the harness will not load it), missing, outdated, invalid, refused, or not
 installed (no package declares the harness and nothing of ours is there). ok says the adapter is
 in place for a version it was tested with; only --probe asks the harness whether it loads it.
@@ -258,7 +258,7 @@ cli_standard
 
 # The manual is in help topics (help topics); --help only points there (units/cli/06, H4)
 cli_help_epilogue() {
-  echo "The guard: chorus help stores. Reports of what was done: rsm (core/rsm)."
+  echo "The guard: chorus help stores. Reports of what was done: rsm (anfs/rsm)."
   echo "The stores' records (items, documents, the register): dsm help, dsm help documents."
 }
 
@@ -1216,9 +1216,9 @@ _skip_shorthand() {
       *) a=("${a[@]:0:$(( n + 1 ))}" new "${a[@]:$(( n + 1 ))}") ;;
     esac
   fi
-  # chorus report and chorus timer are gone: reports are core/rsm's (anfs-esvxe)
+  # chorus report and chorus timer are gone: reports are anfs/rsm's (anfs-esvxe)
   case "${a[$n]:-}" in
-    report|timer) anfs_fail_next 64 "rsm -h" "chorus ${a[$n]} is gone: reports are rsm's (core/rsm: rsm run <entry>)" ;;
+    report|timer) anfs_fail_next 64 "rsm -h" "chorus ${a[$n]} is gone: reports are rsm's (anfs/rsm: rsm run <entry>)" ;;
   esac
   ARGS=("${a[@]}")
 }

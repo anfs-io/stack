@@ -1,4 +1,4 @@
-# fnox from mise (stack/fnox). Not named fnox.toml: fnox reads any fnox.toml in the directory it
+# fnox from mise (anfs/fnox). Not named fnox.toml: fnox reads any fnox.toml in the directory it
 # runs in as its own, and fails on [tools]. mise reads every *.toml in conf.d/.
 [tools]
 fnox = "latest"

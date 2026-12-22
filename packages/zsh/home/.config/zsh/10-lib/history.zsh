@@ -1,4 +1,4 @@
-# 10-lib/history.zsh — history in XDG state, shared between shells (stack/zsh)
+# 10-lib/history.zsh — history in XDG state, shared between shells (anfs/zsh)
 
 # Assigned, not defaulted: macOS's /etc/zshrc sets HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history
 # before this runs. zsh reads the file after the rc files, so this is the one it reads.

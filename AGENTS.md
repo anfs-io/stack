@@ -25,7 +25,7 @@ machines/sizes.yml   pmm: the standard machine sizes (small, medium, large, xlar
 images/<name>/       pmm: VM images (app-host, rails-dev, router, solana-dev), a kind of its own
 skills/<name>/       psm
 isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
-stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and stack/chorus)
+stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and anfs/chorus)
 docs/<category>.md   what each category holds
 ```
 
@@ -33,23 +33,23 @@ Packages are flat. A package's groups are `categories: [...]` in its package.yml
 utils); a new category needs no directory, only packages that declare it. `depends:` uses bare
 names.
 
-A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<package>/`, linked as one directory (`links: [.local/lib/<tool>.d/<package>/]`; core AGENTS.md, "Linking"); never in the tool's own `~/.local/lib/<tool>/`. Here: `stack/ruby`'s ppm extension, `~/.local/lib/ppm.d/ruby/ruby.sh` (`install_gem`, for other packages' hooks), `stack/claude`'s wsm extension, `~/.local/lib/wsm.d/claude/` (the adapter and its settings writer, below: it implements wsm's contract, the spaces, `wsm lease`, `wsm listen --hook` and the policy `wsm install` records), and a backend's vsm plugin, `~/.local/lib/vsm.d/<package>/<type>.sh` (stack/vsm's README has the contract). A tool a stack package ships (ovm) has its own `~/.local/lib/<tool>/`, one link.
+A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<package>/`, linked as one directory (`links: [.local/lib/<tool>.d/<package>/]`; core AGENTS.md, "Linking"); never in the tool's own `~/.local/lib/<tool>/`. Here: `anfs/ruby`'s ppm extension, `~/.local/lib/ppm.d/ruby/ruby.sh` (`install_gem`, for other packages' hooks), `anfs/claude`'s wsm extension, `~/.local/lib/wsm.d/claude/` (the adapter and its settings writer, below: it implements wsm's contract, the spaces, `wsm lease`, `wsm listen --hook` and the policy `wsm install` records), and a backend's vsm plugin, `~/.local/lib/vsm.d/<package>/<type>.sh` (anfs/vsm's README has the contract). A tool a stack package ships (ovm) has its own `~/.local/lib/<tool>/`, one link.
 
 Every package says what it is for in one line, `description:` in its package.yml (under ~80 characters; core AGENTS.md, package.yml): `ppm show` prints it and the ui shows it on hovering the package's name. A new package gets one.
 
-A package whose command reads secrets (API keys, tokens) declares the variables in its package.yml, `meta.fnox.wrap: {<command>: [<VAR>...]}`, every one the command can read; stack/fnox wraps the command from that (its AGENTS.md, "Declared wraps"). No package ships a `*-secrets.sh` or calls `fnox_wrap` itself.
+A package whose command reads secrets (API keys, tokens) declares the variables in its package.yml, `meta.fnox.wrap: {<command>: [<VAR>...]}`, every one the command can read; anfs/fnox wraps the command from that (its AGENTS.md, "Declared wraps"). No package ships a `*-secrets.sh` or calls `fnox_wrap` itself.
 
 ## Stacks
 
 `stacks/chorus` is **scaling up** (anfs-io/docs `units/chorus.md` decision 20): `stacks:
-[core/system]`, `core/nats` and `core/anfsd` (the bus, user services), `core/ui` (`status:
-running`) and `stack/chorus`. It lives here because core's base stack (`core/system`, no background
+[anfs/system]`, `anfs/nats` and `anfs/anfsd` (the bus, user services), `anfs/ui` (`status:
+running`) and `anfs/chorus`. It lives here because core's base stack (`anfs/system`, no background
 process) can name nothing of this source (the layering rule); its `description:` is written for a
 person deciding to scale up. core's `packages/anfs/tests/system.bats` checks it from the checkout
-beside core. The chorus *package* (`stack/chorus`, the tool, its guard and adapters) installs on
+beside core. The chorus *package* (`anfs/chorus`, the tool, its guard and adapters) installs on
 its own and needs no bus; the chorus *stack* is the bus.
 
-`stacks/cim-lab` is a lab host's software (anfs-j0v8 G9): `stacks: [core/system]`, core/pmm, core/qemu, core/pmm-network, stack/pmm-installers, stack/cloud-infrastructure-manager, stack/fnox and the core/pmm-images skill.
+`stacks/cim-lab` is a lab host's software (anfs-j0v8 G9): `stacks: [anfs/system]`, anfs/pmm, anfs/qemu, anfs/pmm-network, anfs/pmm-installers, anfs/cloud-infrastructure-manager, anfs/fnox and the anfs/pmm-images skill.
 
 ## Tools shipped by packages
 
@@ -78,7 +78,7 @@ is the one here.
 `isos/isos.yml` holds this source's ISO entries (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`
 downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
 and what a pmm machine names in `media:`. The entries and the store have one command, core's
-`iso` (core/anfs's `bin/iso`, the only caller of `anfs_iso_cli`: `ls`, `pull`, `rm`, `path`,
+`iso` (anfs/anfs's `bin/iso`, the only caller of `anfs_iso_cli`: `ls`, `pull`, `rm`, `path`,
 `prune`, `catalog ls|show|add|rm|update`, `src ls|path|cd`); `ventoy` calls `lib/anfs/iso.sh`'s
 functions, not its commands. Its keys are in core's table.
 
@@ -124,15 +124,15 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikv
 | `vsm account list` | `account` (the short name: `--account`'s, the fnox provider's), `status` (`signed in`: the backend sees it; `not signed in`; `no plugin`: no package ships one for its type; `unreachable`: the plugin could not list its accounts), `type`, `url`, `remote` (`true`: it can have remote identities), `default`, `id` (what the backend calls it; `--json` only) |
 | `vsm vault list` | `vault`, `status` (`ok`, `missing`: not in the backend, `unstamped`: the stamp absent or another, where the type stamps, `unknown account`, `no plugin`, `unreachable`), `account`, `type`, `kind` (`user`, `space`), `purpose` (`dev`, `ops`), `description` (the backend's; `--json` only) |
 | `vsm item list` | `item` (the title; a `missing` row: the title or id a reference names), `status` (`ok`: a fnox secret refers to it; `unused`; `missing`: a reference to an item the vault does not have), `vault`, `account`, `fields` (a list: the names of the fields that hold something, never a value), `updated`, `used_by` (a list: `<file>:<NAME>`), `id`, `category` (the last two `--json` only) |
-| `vsm secret list` | `secret` (the name as declared: `PI__ANTHROPIC_API_KEY`), `status` (`ok`; `missing`: a declared vault lacks the item; `unwrapped`: no command gets it; `unchecked`: its vault is not declared or not reachable; `shadowed`: another definition wins, a nearer scope's or the first of the person's files), `file` (the person's by name, `secrets.toml`; a project's by path), `item` (`vault/item`, as the reference names it), `for` (a list: the commands that get it, from stack/fnox's wraps file and its prefix rule), `reference`, `account` (the secret's provider, as written), `scope` (`person`, `project`) (the last three `--json` only) |
+| `vsm secret list` | `secret` (the name as declared: `PI__ANTHROPIC_API_KEY`), `status` (`ok`; `missing`: a declared vault lacks the item; `unwrapped`: no command gets it; `unchecked`: its vault is not declared or not reachable; `shadowed`: another definition wins, a nearer scope's or the first of the person's files), `file` (the person's by name, `secrets.toml`; a project's by path), `item` (`vault/item`, as the reference names it), `for` (a list: the commands that get it, from anfs/fnox's wraps file and its prefix rule), `reference`, `account` (the secret's provider, as written), `scope` (`person`, `project`) (the last three `--json` only) |
 | `vsm status` | `check` (`accounts`, `account <name>`, `vault <name>`, `providers`, `private vault`, `references`, `uncommitted`), `status` (`ok`, `warn`, `fail`; exit 1 on a `fail`), `detail` |
 
 ## Harness adapters
 
 Core does not depend on any one coding agent (agents/06's to-stack): it owns what every harness uses (leases, events, `wsm listen --hook`, each space's `coordinator:` policy and its recorded `coordinator.policy`, anfsd's inbox summary), and the glue for one harness is that harness's package, `stack/<harness>`, sourcing core's `~/.local/lib/anfs/*.sh` (the layering rule). A second harness (Codex, OpenCode, Gemini) is a new `stack/<harness>`, with no change in core.
 
-A harness's package also says where the harness reads skills, beside its `meta.agent`: `meta.skills: {user: <folder>, project: <folder>}` (stack/claude: `~/.claude/skills`, `.claude/skills`; opencode and pi read the shared `~/.agents/skills` and `.agents/skills` themselves and declare those). psm links a source's skill into the user folder, wsm into a space's project folder (core AGENTS.md "psm: skills"), so a new harness changes no psm or wsm code.
+A harness's package also says where the harness reads skills, beside its `meta.agent`: `meta.skills: {user: <folder>, project: <folder>}` (anfs/claude: `~/.claude/skills`, `.claude/skills`; opencode and pi read the shared `~/.agents/skills` and `.agents/skills` themselves and declare those). psm links a source's skill into the user folder, wsm into a space's project folder (core AGENTS.md "psm: skills"), so a new harness changes no psm or wsm code.
 
-`stack/chorus` has adapters of its own, for chorus rather than core: `~/.local/lib/chorus/<harness>/` (chorus's own lib directory, one link): `claude/{hook,settings}`, Claude Code's; `opencode/chorus.ts` and `pi/chorus.ts`, OpenCode's plugin and Pi's extension, each one link into the harness's global place (`~/.config/opencode/plugins/chorus.ts`, `~/.pi/agent/extensions/chorus.ts`), never its config file. They merge into the same `~/.claude/settings.json` the same way (the handlers whose command ends `/chorus/claude/hook` are chorus's; stack/claude's and the person's are kept), and are written only where the harness is installed (a package that declares its `meta.agent`): `chorus hooks install|remove|status`, run by stack/chorus's install.sh. The package's README has the detail.
+`anfs/chorus` has adapters of its own, for chorus rather than core: `~/.local/lib/chorus/<harness>/` (chorus's own lib directory, one link): `claude/{hook,settings}`, Claude Code's; `opencode/chorus.ts` and `pi/chorus.ts`, OpenCode's plugin and Pi's extension, each one link into the harness's global place (`~/.config/opencode/plugins/chorus.ts`, `~/.pi/agent/extensions/chorus.ts`), never its config file. They merge into the same `~/.claude/settings.json` the same way (the handlers whose command ends `/chorus/claude/hook` are chorus's; anfs/claude's and the person's are kept), and are written only where the harness is installed (a package that declares its `meta.agent`): `chorus hooks install|remove|status`, run by anfs/chorus's install.sh. The package's README has the detail.
 
-`stack/claude` is Claude Code's: the adapter `~/.local/lib/wsm.d/claude/hook <entry>` (session-start, listen, prompt, session-end, statusline) and the writer of its hooks and status line into `~/.claude/settings.json`, `~/.local/lib/wsm.d/claude/settings install|remove|status` (`post_install` and `post_remove` run the package's own copy; on cli.sh as the tool `claude-anfs`, with no settings). An adapter has no on/off setting of its own: whether anfs acts in a space is the space's `anfs: enabled|none`, else the machine's `WSM_ANFS` (wsm's setting: `wsm config set WSM_ANFS=none`), and every adapter asks core's `anfs_space_enabled <space id>` (lib/anfs/lease.sh) before anything else in every entry, so a second harness gets the same answer without copying the logic. The package's README has the hooks, the merge's ownership rule (the handlers whose command ends `/wsm.d/claude/hook`), the status line and the tests (`bats packages/claude/tests </dev/null`, against the core checkout beside this one or `ANFS_TEST_LIB`'s).
+`anfs/claude` is Claude Code's: the adapter `~/.local/lib/wsm.d/claude/hook <entry>` (session-start, listen, prompt, session-end, statusline) and the writer of its hooks and status line into `~/.claude/settings.json`, `~/.local/lib/wsm.d/claude/settings install|remove|status` (`post_install` and `post_remove` run the package's own copy; on cli.sh as the tool `claude-anfs`, with no settings). An adapter has no on/off setting of its own: whether anfs acts in a space is the space's `anfs: enabled|none`, else the machine's `WSM_ANFS` (wsm's setting: `wsm config set WSM_ANFS=none`), and every adapter asks core's `anfs_space_enabled <space id>` (lib/anfs/lease.sh) before anything else in every entry, so a second harness gets the same answer without copying the logic. The package's README has the hooks, the merge's ownership rule (the handlers whose command ends `/wsm.d/claude/hook`), the status line and the tests (`bats packages/claude/tests </dev/null`, against the core checkout beside this one or `ANFS_TEST_LIB`'s).

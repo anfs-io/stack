@@ -1,5 +1,5 @@
 # surfpool: the latest release from solana-foundation/surfpool into ~/.local/bin. There is no
-# linux-arm64 release, so there it is built from the release's tag with cargo (needs stack/rust).
+# linux-arm64 release, so there it is built from the release's tag with cargo (needs anfs/rust).
 
 SURFPOOL_REPO=solana-foundation/surfpool
 
@@ -51,7 +51,7 @@ _surfpool_download() {
 _surfpool_build() {
   local tag="$1" tmp
   command -v cargo >/dev/null 2>&1 || source <(mise activate bash)
-  command -v cargo >/dev/null 2>&1 || { ppm_fail "surfpool: building it on $(os)-$(arch) needs cargo (ppm install stack/rust)"; return; }
+  command -v cargo >/dev/null 2>&1 || { ppm_fail "surfpool: building it on $(os)-$(arch) needs cargo (ppm install anfs/rust)"; return; }
   tmp=$(mktemp -d)
   if git clone -q --depth 1 --branch "$tag" "https://github.com/$SURFPOOL_REPO.git" "$tmp/surfpool"; then
     (cd "$tmp/surfpool" && cargo install --path crates/cli --locked --force --root "$HOME/.local" \

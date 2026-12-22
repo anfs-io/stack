@@ -60,10 +60,10 @@ goes up a folder, `<CR>` opens what's under the cursor, `<C-c>` closes it and `g
 ## AI help (avante)
 
 Avante talks to Claude. It reads your key from `AVANTE_ANTHROPIC_API_KEY` (else
-`ANTHROPIC_API_KEY`). With stack/fnox, `nvim` gets it from 1Password when it starts and your
+`ANTHROPIC_API_KEY`). With anfs/fnox, `nvim` gets it from 1Password when it starts and your
 shell never holds it (secrets: declared in `package.yml`, `meta.fnox.wrap`). Put the value in
 your values file, `~/.config/fnox/secrets.toml` (`vsm secret add AVANTE_ANTHROPIC_API_KEY --item
-<item>`; stack/fnox's README). nvim started
+<item>`; anfs/fnox's README). nvim started
 by another program (`$EDITOR` from git) gets no key.
 
 Avante's native libraries are compiled with cargo when the plugin is installed or updated (a

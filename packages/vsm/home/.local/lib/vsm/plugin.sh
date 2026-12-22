@@ -98,7 +98,7 @@ vsm_has_type() {
 
 # What to say when no plugin is loaded for a type, into REPLY: "no plugin for type <type>", then
 # the package to install when a source has one declaring that backend (meta.vsm.backend), as ppm
-# lists it: "ppm install stack/1password". Without ppm or a package, the plain words.
+# lists it: "ppm install anfs/1password". Without ppm or a package, the plain words.
 # Usage: vsm_no_plugin <type>
 vsm_no_plugin() {
   local pkg=""

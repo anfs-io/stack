@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# vsm's Bitwarden plugin (stack/bitwarden): the bitwarden type, through the `bw` CLI.
+# vsm's Bitwarden plugin (anfs/bitwarden): the bitwarden type, through the `bw` CLI.
 #
-# Sourced by vsm (~/.local/lib/vsm.d/bitwarden/, one link); stack/vsm's README has the contract,
+# Sourced by vsm (~/.local/lib/vsm.d/bitwarden/, one link); anfs/vsm's README has the contract,
 # anfs-dev's units/vsm/05-bitwarden the decisions:
 #   - an account is one of bw's logins on this machine, by its profile (default: bw's own data
 #     directory; any other: "<bw's directory> <profile>", fnox's `profile`): bw keeps one login
@@ -24,7 +24,7 @@ source "${BASH_SOURCE[0]%/*}/../../bitwarden/session.sh"
 
 _vsm_bitwarden_need() {
   bitwarden_need_bw || return
-  command -v yq >/dev/null 2>&1 || { echo "bitwarden: yq is needed to read bw's JSON (core/anfs installs it)" >&2; return 69; }
+  command -v yq >/dev/null 2>&1 || { echo "bitwarden: yq is needed to read bw's JSON (anfs/anfs installs it)" >&2; return 69; }
 }
 
 # bw for an account, unlocked: its session in bw's environment. Usage: _vsm_bitwarden_bw <id> <args>
@@ -171,7 +171,7 @@ vsm_bitwarden_ref() { printf '%s/%s\n' "$2" "${3:-password}"; }
 
 # fnox 1.52's bitwarden provider: type, profile (not for default: bw's own directory), and for a
 # vault its collection; the cache lifetimes vsm resolved. Its session: the config secret
-# BW_SESSION (stack/bitwarden's imports.d/bitwarden.toml). An account alone (no vault) has no
+# BW_SESSION (anfs/bitwarden's imports.d/bitwarden.toml). An account alone (no vault) has no
 # provider here: vsm asks for one per vault (vault_provider).
 # Usage: provider <id> <cache_ttl> <max_cache_ttl> <vault> collection=<id>
 vsm_bitwarden_provider() {

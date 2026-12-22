@@ -1,4 +1,4 @@
-# solana.sh (stack/solana), in either shell
+# solana.sh (anfs/solana), in either shell
 
 # PATH is the env band's (00-env/solana.sh): every shell, not only interactive ones
 

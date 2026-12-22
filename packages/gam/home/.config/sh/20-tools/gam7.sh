@@ -1,4 +1,4 @@
-# gam7.sh - GAM7 Google Workspace CLI (stack/gam), in either shell
+# gam7.sh - GAM7 Google Workspace CLI (anfs/gam), in either shell
 
 # Config directory (gam.cfg, cache, and local fallback credentials)
 export GAMCFGDIR="$HOME/.config/gam7"

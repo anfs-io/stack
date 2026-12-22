@@ -2,15 +2,15 @@ version: 0.37.3
 author: rjayroach
 description: "chorus, the workflow over dsm's docs stores: guard, brief, skips, hooks"
 categories: [ai]
-# dsm (core/dsm): the stores and their records, which chorus reads in process (its library) and
+# dsm (anfs/dsm): the stores and their records, which chorus reads in process (its library) and
 # runs (its records verbs exec dsm, for a while); its sqlite3 is dsm's
 depends:
-  - core/dsm
+  - anfs/dsm
 # ~/.local/lib/chorus is one link: the harness adapters (claude/hook, claude/settings,
 # opencode/chorus.ts, pi/chorus.ts) and the guard (project/guard.sh)
 links: [.local/lib/chorus/]
-# The ui's Guard on a space's page (anfs-hgiui; the records pages are core/dsm's plugin): ui/ is the
-# plugin pcm mounts into core/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc:
+# The ui's Guard on a space's page (anfs-hgiui; the records pages are anfs/dsm's plugin): ui/ is the
+# plugin pcm mounts into anfs/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc:
 # rpc: true lets the API run chorus (the tool this package ships), its reads being its cli_cmd
 # --read declarations (the records verbs among them exec dsm, kept for a while)
 meta:

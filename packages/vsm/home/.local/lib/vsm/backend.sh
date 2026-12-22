@@ -104,13 +104,13 @@ vsm_vault_items() {
 }
 
 # --- fnox's providers (decision 6) ----------------------------------------------------------------
-# One [providers.<account>] per account, from its plugin's `provider` lines, in a file stack/fnox
+# One [providers.<account>] per account, from its plugin's `provider` lines, in a file anfs/fnox
 # imports: $XDG_STATE_HOME/fnox/imports.d/vsm.toml. Generated state: vsm init writes it, and
 # `vsm config set|unset` of a cache setting; vsm status says when it is not what accounts.yml and
 # the settings give.
 #
 # fnox's daemon cache (fnox 1.52): a value stays cached until the daemon exits ([daemon]
-# idle_timeout, stack/fnox's config.toml) unless a TTL is set. cache_ttl is sliding (each read
+# idle_timeout, anfs/fnox's config.toml) unless a TTL is set. cache_ttl is sliding (each read
 # restarts it), max_cache_ttl absolute (from when the value was stored). An account's cache_ttl: /
 # max_cache_ttl: in accounts.yml beats the machine's VSM_CACHE_TTL / VSM_MAX_CACHE_TTL; none is
 # no limit.

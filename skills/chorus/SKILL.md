@@ -51,7 +51,7 @@ them, and its FORMAT.md for their rules.
 
 ## Reports
 
-Reports of what was done are rsm's (core/rsm), not chorus's: `rsm space` lists the space's,
+Reports of what was done are rsm's (anfs/rsm), not chorus's: `rsm space` lists the space's,
 `rsm facts <entry>` says what one would state, `rsm history` the ones written. A report is written
 when the person asks: do not start one on your own.
 

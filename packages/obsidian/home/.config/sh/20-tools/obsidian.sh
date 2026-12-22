@@ -1,4 +1,4 @@
-# obsidian.sh (stack/obsidian), in either shell. ovm is ovm.sh.
+# obsidian.sh (anfs/obsidian), in either shell. ovm is ovm.sh.
 
 if [[ "$(os)" == "macos" ]]; then
   alias ob="/Applications/Obsidian.app/Contents/MacOS/Obsidian"

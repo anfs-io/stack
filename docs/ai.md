@@ -42,4 +42,4 @@ Installs the latest Pi coding agent via mise
 `herdr` is herdr-core (`hc`): terminals for coding agents that stay alive, from herdr's vendor
 installer, with at least a pinned version. `hca <agent>` starts an agent through your shell so its
 keys apply. `herdr-app` points to the Herdr desktop app (macOS), which runs on that core.
-`herdr-tui` is herdr's older TUI (brew), kept to try; stack/firstmate runs on it.
+`herdr-tui` is herdr's older TUI (brew), kept to try; anfs/firstmate runs on it.

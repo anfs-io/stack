@@ -17,4 +17,4 @@ pcm install dnsmasq
 ```
 
 Machines and the images they run from (building, testing, running them) are `pmm`, part of anfs:
-`machines/` in any source, and the images in `images/` (a kind of its own since core/pmm 0.15.0).
+`machines/` in any source, and the images in `images/` (a kind of its own since anfs/pmm 0.15.0).

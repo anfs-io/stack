@@ -1,13 +1,13 @@
-# ~/.config/zsh/.zshrc — zsh assembled from package snippets (stack/zsh)
+# ~/.config/zsh/.zshrc — zsh assembled from package snippets (anfs/zsh)
 #
 # Plain zsh, complete with no framework: completion, history, options, keys, a prompt and the
-# aliases our files call are stack/zsh's own band snippets (10-lib/, 30-ui/). A framework
-# (stack/oh-my-zsh) is a package that adds a snippet of its own; removing it leaves this shell.
+# aliases our files call are anfs/zsh's own band snippets (10-lib/, 30-ui/). A framework
+# (anfs/oh-my-zsh) is a package that adds a snippet of its own; removing it leaves this shell.
 # This file holds only the base: an early hook, XDG, PATH, ensure_path, Homebrew, anfs's line
 # (the bands, through core's loader) and compinit.
 
 # The early hook: a file a package ships to run first thing in an interactive shell, before any
-# snippet can print or read (stack/oh-my-zsh's is powerlevel10k's instant prompt). The bands are
+# snippet can print or read (anfs/oh-my-zsh's is powerlevel10k's instant prompt). The bands are
 # too late for that: any snippet from sh/00-env/ on may print or read. Names no framework.
 [[ -r ${ZDOTDIR:-$HOME/.config/zsh}/instant-prompt.zsh ]] && source ${ZDOTDIR:-$HOME/.config/zsh}/instant-prompt.zsh
 
@@ -33,11 +33,11 @@ ANFS_SHELL=zsh
 typeset +x ANFS_SHELL
 
 # The base environment lives here, not in a snippet, because the snippets guard on
-# `command -v <tool>`: PATH must already be complete when the first one loads. stack/bash's
+# `command -v <tool>`: PATH must already be complete when the first one loads. anfs/bash's
 # .bashrc does the same.
 
 # Put $target first on PATH, removing any existing occurrence so repeats can't duplicate it.
-# Packages call this from their snippets (stack/ruby, stack/go, stack/solana), and stack/bash's
+# Packages call this from their snippets (anfs/ruby, anfs/go, anfs/solana), and anfs/bash's
 # .bashrc defines the same helper, so a portable ~/.config/sh/ snippet can call it in either
 # shell. Defined before the Homebrew block because that block calls it too.
 ensure_path() {

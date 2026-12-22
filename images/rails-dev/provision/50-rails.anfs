@@ -1,5 +1,5 @@
-# The toolkit, Ruby, Rails (its gems, pg among them: stack/rails brings libpq-dev and
+# The toolkit, Ruby, Rails (its gems, pg among them: anfs/rails brings libpq-dev and
 # postgresql-client) and Node, from the pushed sources (core and stack; no user source): the step
 # file alone is the build's key. A new Ruby or gem is `pmm image build -f rails-dev`
 sources: pushed
-packages: [stack/ruby, stack/rails, core/node]
+packages: [anfs/ruby, anfs/rails, anfs/node]

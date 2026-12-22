@@ -1,3 +1,3 @@
-# chorus.sh — chorus's completion (stack/chorus), in either shell.
+# chorus.sh — chorus's completion (anfs/chorus), in either shell.
 
 anfs_complete chorus

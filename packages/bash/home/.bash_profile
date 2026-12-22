@@ -1,2 +1,2 @@
-# Login shells read this, not ~/.bashrc (stack/bash)
+# Login shells read this, not ~/.bashrc (anfs/bash)
 [ -r "$HOME/.bashrc" ] && . "$HOME/.bashrc"

@@ -1,5 +1,5 @@
 # fnox.sh — fnox owns this host's tool secrets; tools get them on demand, never from the shell's
-# environment (stack/fnox, ADR anfs-001). Portable: bash 5.2 and zsh. See this package's AGENTS.md.
+# environment (anfs/fnox, ADR anfs-001). Portable: bash 5.2 and zsh. See this package's AGENTS.md.
 #
 # 1. The global config fnox reads is generated: $XDG_STATE_HOME/fnox/config.toml imports the
 #    shipped ~/.config/fnox/config.toml, every other ~/.config/fnox/*.toml (the person's values
@@ -60,7 +60,7 @@ _fnox_state_config() {
     q=${q//\"/\\\"}
     imports="$imports  \"$q\",$nl"
   done
-  local body="# Generated at shell start by stack/fnox's ~/.config/sh/20-tools/fnox.sh: do not edit.
+  local body="# Generated at shell start by anfs/fnox's ~/.config/sh/20-tools/fnox.sh: do not edit.
 # fnox's global config (FNOX_CONFIG_DIR): ~/.config/fnox/config.toml, your values file
 # ~/.config/fnox/secrets.toml, then what tools generate in imports.d/ (vsm's providers).
 # Change those; this list follows them.
@@ -151,7 +151,7 @@ _fnox_wrap_declared() {
 # _fnox_wrap_run <command> <prefix> <VAR>... -- <args>: what a wrapped command runs.
 # A function the wrapper chains to (a package's, defined before this file) can tell it runs under
 # the wrapper with at least one value exported: $_fnox_wrapping is the command's name there, set in
-# the subshell only. stack/opencode's starts its background service so.
+# the subshell only. anfs/opencode's starts its background service so.
 _fnox_wrap_run() {
   [ -z "${ZSH_VERSION-}" ] || emulate -L zsh
   local _fw_cmd=$1 _fw_pre=$2 _fw_var _fw_name _fw_val _fw_rv _fw_rp _fw_decl='' _fw_nl='

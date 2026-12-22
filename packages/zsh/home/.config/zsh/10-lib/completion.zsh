@@ -1,4 +1,4 @@
-# 10-lib/completion.zsh — the completion system, with no framework (stack/zsh)
+# 10-lib/completion.zsh — the completion system, with no framework (anfs/zsh)
 #
 # What a framework set before (oh-my-zsh's lib/completion.zsh), kept: the menu, case-insensitive
 # and partial-word matching, the cache. compinit itself is _zsh_compinit, which .zshrc runs once,

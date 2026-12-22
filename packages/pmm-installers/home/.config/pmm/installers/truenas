@@ -33,10 +33,10 @@ lib="$HOME/.local/lib/pmm.d/pmm-installers"
 
 case "${1:-}" in
   check)
-    command -v python3 >/dev/null || { echo "python3 is not installed (ppm install stack/python)"; exit 1; }
+    command -v python3 >/dev/null || { echo "python3 is not installed (ppm install anfs/python)"; exit 1; }
     python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' ||
       { echo "python3 is older than 3.8 ($(python3 --version 2>&1))"; exit 1; }
-    [[ -f "$lib/truenas.py" ]] || { echo "$lib/truenas.py is missing (ppm install stack/pmm-installers)"; exit 1; } ;;
+    [[ -f "$lib/truenas.py" ]] || { echo "$lib/truenas.py is missing (ppm install anfs/pmm-installers)"; exit 1; } ;;
   fingerprint)
     echo "$0"
     echo "$lib/truenas.py" ;;

@@ -1,8 +1,8 @@
-# prompt.zsh — a plain, fast prompt (stack/zsh): user@host when remote, the directory, the git
+# prompt.zsh — a plain, fast prompt (anfs/zsh): user@host when remote, the directory, the git
 # branch (vcs_info), the last status when it failed.
 #
 # Only when nothing else brings one: a package with its own prompt (a framework's theme) sets
-# ZSH_PROMPT_OWNER to its name before 30-ui, and this file does nothing. stack/oh-my-zsh does
+# ZSH_PROMPT_OWNER to its name before 30-ui, and this file does nothing. anfs/oh-my-zsh does
 # when it loads a theme.
 
 [[ -n ${ZSH_PROMPT_OWNER-} ]] && return 0

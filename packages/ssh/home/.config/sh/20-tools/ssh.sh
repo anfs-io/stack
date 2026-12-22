@@ -1,7 +1,7 @@
-# ssh.sh — `ssh` wrapped once, here, so packages extend it through events (stack/ssh, ADR
+# ssh.sh — `ssh` wrapped once, here, so packages extend it through events (anfs/ssh, ADR
 # anfs-001) instead of each defining a competing `ssh` function. Portable: bash 5.2 and zsh.
 #
-# Events (core/anfs's anfs_on; a handler is called with ssh's arguments, --no-op removed):
+# Events (anfs/anfs's anfs_on; a handler is called with ssh's arguments, --no-op removed):
 #
 #   ssh.connecting    before ssh runs. A handler may change these locals of _ssh_connect (dynamic
 #                     scope, which bash and zsh share):
@@ -14,7 +14,7 @@
 #                     unusable.
 #   ssh.disconnected  after ssh returns, or after a connecting handler stopped it; $1 is the status
 #                     ssh returns. Every handler runs, in registration order: each undoes only what
-#                     its own connecting handler did (stack/ghostty restores its colours).
+#                     its own connecting handler did (anfs/ghostty restores its colours).
 #
 # Neither fires for `ssh` with no arguments, nor for `ssh --no-op ...`, which runs ssh unmodified
 # (--no-op is taken out wherever it is on the line, a remote command's included).
@@ -48,7 +48,7 @@ _ssh_connect() {
     esac
   done
   [ ${#args[@]} -gt 0 ] || hooks=''
-  command -v anfs_emit >/dev/null 2>&1 || hooks=''   # core/anfs's events
+  command -v anfs_emit >/dev/null 2>&1 || hooks=''   # anfs/anfs's events
 
   if [ -n "$hooks" ]; then
     anfs_emit ssh.connecting "${args[@]}" || ret=$?

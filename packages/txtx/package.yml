@@ -2,13 +2,13 @@ version: 0.1.1
 author: rjayroach
 description: txtx, the runbook CLI (pinned; built from source on arm64 Linux)
 categories: [pdt]
-# linux-arm64 has no release binary: install.sh builds it with cargo (stack/rust)
+# linux-arm64 has no release binary: install.sh builds it with cargo (anfs/rust)
 depends:
   - rust
 system:
   debian: [build-essential, pkg-config, libssl-dev]
 # The version install.sh installs: pinned (TXTX_VERSION in the install's environment overrides it;
-# `latest` is the newest release). Split out of stack/solana 0.2 (anfs-l80q): a Solana project
+# `latest` is the newest release). Split out of anfs/solana 0.2 (anfs-l80q): a Solana project
 # deploys with anchor or surfpool's runbooks, and txtx's EVM add-on wants Foundry to build.
 meta:
   txtx:

@@ -3,18 +3,18 @@
 **A plumbing package, not one you work with.** It installs and configures the 1Password CLI and
 desktop app, and provides what other tools use:
 
-- **vsm's `1password` plugin** (`~/.local/lib/vsm.d/1password/`): how stack/vsm talks to 1Password;
+- **vsm's `1password` plugin** (`~/.local/lib/vsm.d/1password/`): how anfs/vsm talks to 1Password;
 - **the 1Password ssh agent's config** (`~/.ssh/config.d/99-op.conf`, macOS);
 - **the ssh hook that forwards a service account token** to a remote host, the one thing fnox
   cannot do on its own, so the `op` CLI there can authenticate;
 - **opm**, deprecated: kept only for the scopes it already manages, until vsm's spaces replace it.
 
-For your secrets, use vsm (stack/vsm's README): your accounts, vaults and items, and the fnox
+For your secrets, use vsm (anfs/vsm's README): your accounts, vaults and items, and the fnox
 providers they become.
 
 **Renamed from `op`** (0.6.0, 2026-12-14): a package is named after its product. The `op` CLI,
 `opm` and its `opm.env` keep their names. On a machine that had `stack/op`, install this first,
-then let the old one go: `ppm install -y stack/1password && ppm remove -y stack/op`. In that order
+then let the old one go: `ppm install -y anfs/1password && ppm remove -y stack/op`. In that order
 the casks (`1password`, `1password-cli`) stay: a cask is uninstalled on remove only when no other
 installed package records or declares it.
 
@@ -22,10 +22,10 @@ installed package records or declares it.
 directory declares what that directory needs; fnox resolves it through this same
 `op` CLI. There are no per-tool wrapper functions here.
 
-**Setting up your secrets is vsm's** (stack/vsm): `vsm init` finds your 1Password accounts and
+**Setting up your secrets is vsm's** (anfs/vsm): `vsm init` finds your 1Password accounts and
 makes each a fnox provider, `vsm vault add` declares and makes the vaults your working secrets
 live in, and `vsm secret add` writes a secret into your values file (`~/.config/fnox/secrets.toml`,
-stack/fnox's README) from an item there, or makes the item first (its value never in argv). This package no longer has
+anfs/fnox's README) from an item there, or makes the item first (its value never in argv). This package no longer has
 `anfs onboard` steps; onboarding is being redesigned (anfs-dev's `units/onboarding.md`).
 
 ## How it works
@@ -74,7 +74,7 @@ ones without a second token.
 
 ## vsm's 1Password plugin
 
-This package ships vsm's `1password` type (stack/vsm: your accounts, vaults and the rules over
+This package ships vsm's `1password` type (anfs/vsm: your accounts, vaults and the rules over
 them, on any backend), `~/.local/lib/vsm.d/1password/1password.sh`. vsm loads it; you never run it.
 
 | vsm asks | the plugin runs |
@@ -197,7 +197,7 @@ old token still grants read access.
 
 ## fnox configuration
 
-Yours, in your values file, `~/.config/fnox/secrets.toml` (stack/fnox's README), on
+Yours, in your values file, `~/.config/fnox/secrets.toml` (anfs/fnox's README), on
 your account's provider, which vsm generates (`[providers.<account>]`, `type = "1password"`,
 `account = "<account uuid>"`); the file has no provider of its own:
 
@@ -221,7 +221,7 @@ OP_SERVICE_ACCOUNT_TOKEN = { provider = "opm", value = "op://Private/lgat-sa-tok
 DATABASE_URL             = { provider = "opm", value = "postgres/url", env = "exec" }
 ```
 
-Both load (the values files through the config stack/fnox generates); the directory file wins
+Both load (the values files through the config anfs/fnox generates); the directory file wins
 on a key collision. Its provider is `opm`, not an account's name on purpose: a directory's
 `[providers.<name>]` replaces the global provider of that name for every secret in its tree,
 yours included, so one named `personal` would send your `GH_TOKEN` through a provider pinned to
@@ -280,7 +280,7 @@ the forwarded token remotely.
 | | |
 |---|---|
 | `home/.config/sh/20-tools/op.sh` | `op` and `opm` completions, 1Password's ssh agent on macOS |
-| `home/.config/sh/20-tools/op-ssh.sh` | forwards the token: a handler for stack/ssh's `ssh.connecting` event, in bash and zsh |
+| `home/.config/sh/20-tools/op-ssh.sh` | forwards the token: a handler for anfs/ssh's `ssh.connecting` event, in bash and zsh |
 | `home/.local/bin/opm` | vault and service account lifecycle (deprecated for the user scope: vsm) |
 | `home/.local/lib/vsm.d/1password/1password.sh` | vsm's `1password` plugin (one link: `links:` in `package.yml`) |
 | `home/.config/opm/opm.env` | opm's settings, each with its default (`OPM_*`) |
@@ -298,7 +298,7 @@ bats packages/1password/tests/vsm-plugin.bats    # vsm's plugin, and vsm's own s
 
 All run offline; nothing touches 1Password or the network. `vsm-plugin.bats` stubs `op` with
 canned op 2.39 JSON (`tests/vsm-plugin.bash`, items with their values, as op prints them) and runs
-stack/vsm's suites against the plugin (`VSM_TEST_PLUGIN`), which takes about 50 seconds. Its
+anfs/vsm's suites against the plugin (`VSM_TEST_PLUGIN`), which takes about 50 seconds. Its
 tests check that no value reaches op's argv or the plugin's output.
 
 ## Troubleshooting

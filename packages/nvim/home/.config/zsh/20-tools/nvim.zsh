@@ -1,5 +1,5 @@
 # nvim.zsh — viall, zsh only: emulate, recursive globs with qualifiers. The rest of neovim's
-# shell setup is ~/.config/sh/20-tools/nvim.sh (stack/nvim).
+# shell setup is ~/.config/sh/20-tools/nvim.sh (anfs/nvim).
 
 # Recursively open every matching regular file from the cwd down, each in its
 # own tab. Optional trailing arg is a basename glob (default: all files).

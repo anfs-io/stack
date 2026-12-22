@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stack/claude: the Claude Code adapter to anfs's coordinator (agents/06b, 06b2; moved out of core
+# anfs/claude: the Claude Code adapter to anfs's coordinator (agents/06b, 06b2; moved out of core
 # by agents/06's to-stack). One script, run by Claude Code from the hooks this package's settings
 # writes into the person's ~/.claude/settings.json (exec form: this absolute path and an entry, no
 # shell), so in every session on the machine. Claude Code is one kind of lease holder (core's

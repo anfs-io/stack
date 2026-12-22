@@ -19,14 +19,14 @@ cim_setup_row() {
 cim_setup_tools() {
   local tool how v
   local -A why=(
-    [nmap]="discovery's ARP scan (stack/network-tools)"
+    [nmap]="discovery's ARP scan (anfs/network-tools)"
     [yq]="reads and edits the site's files (mikefarah's; core installs it)"
     [ssh-keygen]="the site's key (OpenSSH)"
     [ssh-agent]="the site's agent (OpenSSH)"
   )
   if ! command -v mise >/dev/null 2>&1; then
-    cim_setup_row uv missing "mise is missing (core/anfs installs it); cim runs uv $CIM_UV_VERSION through it"
-    cim_setup_row tofu missing "mise is missing (core/anfs installs it); cim runs OpenTofu $CIM_PIN_TOFU through it"
+    cim_setup_row uv missing "mise is missing (anfs/anfs installs it); cim runs uv $CIM_UV_VERSION through it"
+    cim_setup_row tofu missing "mise is missing (anfs/anfs installs it); cim runs OpenTofu $CIM_PIN_TOFU through it"
     SETUP_RC=69
   else
     if ! "${CIM_UV[@]}" --version >/dev/null 2>&1; then

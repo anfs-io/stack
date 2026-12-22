@@ -10,7 +10,7 @@ meta:
     user: ~/.agents/skills
     project: .agents/skills
   # Every provider key pi reads from the environment: the table in pi's docs/providers.md (pi 1.9),
-  # providers with one key. stack/fnox wraps pi with them; one no fnox file declares costs nothing.
+  # providers with one key. anfs/fnox wraps pi with them; one no fnox file declares costs nothing.
   fnox:
     wrap:
       pi: [ANTHROPIC_API_KEY, ANT_LING_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY, NVIDIA_API_KEY,

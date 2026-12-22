@@ -1,5 +1,5 @@
 /**
- * stack/chorus: the Pi adapter (units/chorus.md, plans 02 and 02b). It only translates Pi's extension
+ * anfs/chorus: the Pi adapter (units/chorus.md, plans 02 and 02b). It only translates Pi's extension
  * events into `chorus brief` and `chorus check`; the rules are chorus's. `chorus hooks install`
  * links it as ~/.pi/agent/extensions/chorus.ts (Pi loads every .ts there, through jiti), so it is
  * in every Pi session on the machine.

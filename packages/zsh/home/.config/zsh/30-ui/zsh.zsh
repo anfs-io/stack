@@ -1,4 +1,4 @@
-# zsh.zsh — keys and interactive aliases (stack/zsh)
+# zsh.zsh — keys and interactive aliases (anfs/zsh)
 
 # vim keybindings
 bindkey -v

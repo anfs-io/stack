@@ -6,8 +6,8 @@ shared storage for migrations. amd64 only; built and run on an amd64 host with K
 
 ## How it is built
 
-`installer: truenas` is pmm's installer seam (core/pmm 0.17, `pmm help images`): pmm boots the ISO
-as a CD on the empty disk (`-no-reboot`, qemu's user-mode network) and stack/pmm-installers'
+`installer: truenas` is pmm's installer seam (anfs/pmm 0.17, `pmm help images`): pmm boots the ISO
+as a CD on the empty disk (`-no-reboot`, qemu's user-mode network) and anfs/pmm-installers'
 `truenas` kind drives TrueNAS's installer through its own JSON-RPC API on the guest's port 8080
 (forwarded to the host: no libvirt network for a build). It adopts the installer, installs on
 the disk (`set_pmbr` under BIOS, as the text UI's "Legacy Boot" yes), with `truenas_admin` and a
@@ -28,7 +28,7 @@ generated password and DHCP on every interface, follows the progress into the bu
   and checks the web UI answers.
 
 ```sh
-ppm install stack/pmm-installers         # the kind (python3's standard library)
+ppm install anfs/pmm-installers         # the kind (python3's standard library)
 pmm image validate truenas
 pmm image build -v --test truenas        # one install, a few minutes with KVM
 cat ~/.local/state/pmm/installs/truenas/admin-password
@@ -41,7 +41,7 @@ A machine of the lab's `pmm.yml`, beside the Proxmox nodes: 8G (TrueNAS's minimu
 
 ```yaml
   nas:
-    image: stack/truenas
+    image: anfs/truenas
     cpus: 2
     memory: 8G
     disks: [{name: tank1, size: 64G}, {name: tank2, size: 64G}]

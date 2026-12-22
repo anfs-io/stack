@@ -1,4 +1,4 @@
-# herdr-tui.sh (stack/herdr-tui): the TUI's aliases. herdr-core's `hc` is stack/herdr's.
+# herdr-tui.sh (anfs/herdr-tui): the TUI's aliases. herdr-core's `hc` is anfs/herdr's.
 
 alias hr=herdr
 alias hri="hr integration"

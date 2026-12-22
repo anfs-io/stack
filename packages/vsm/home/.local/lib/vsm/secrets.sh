@@ -4,11 +4,11 @@
 # rest of the file left as it is.
 #
 # The values file is ~/.config/fnox/secrets.toml, shipped by the person's source's layer of
-# stack/fnox: vsm writes <source>/packages/fnox/home/.config/fnox/secrets.toml, the checkout the
+# anfs/fnox: vsm writes <source>/packages/fnox/home/.config/fnox/secrets.toml, the checkout the
 # person commits (anfs-dev units/secrets.md, decision 5). It holds [secrets] only, each
 # `NAME = { provider = "<account>", value = "<reference>", env = "exec" }`.
 #
-# Which commands get a name: stack/fnox's $XDG_STATE_HOME/fnox/wraps, one `<command> <VAR>...`
+# Which commands get a name: anfs/fnox's $XDG_STATE_HOME/fnox/wraps, one `<command> <VAR>...`
 # line per command the installed packages declare (meta.fnox.wrap). A command <cmd> reads <VAR>
 # as <PREFIX>__<VAR> when a file declares that, else as <VAR>; the prefix is the command
 # upper-cased, every other character `_`. The nearer scope wins first (a project's fnox.toml over

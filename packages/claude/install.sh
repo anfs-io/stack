@@ -11,7 +11,7 @@ _claude_settings() { "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/home/.local/
 # claude itself is declared in .config/mise and installed by ppm
 
 post_install() {
-  _claude_settings install || ppm_fail "stack/claude could not write its Claude Code hooks (above): fix that, then ppm install stack/claude" || true
+  _claude_settings install || ppm_fail "anfs/claude could not write its Claude Code hooks (above): fix that, then ppm install anfs/claude" || true
 }
 
 post_remove() {

@@ -609,7 +609,7 @@ _pins_load() {
   local f="$OVM_LIB/plugins.yml" out id repo ver asset sha i=-1 last="" bad=""
   out=$(US="$US" yq -r 'to_entries[] | .key as $id | .value as $p | (($p.sha256 // {}) | to_entries[]) |
     [$id, ($p.repo // "" | tostring), ($p.version // "" | tostring), .key, (.value | tostring)] | join(strenv(US))' "$f" 2>/dev/null) ||
-    fail "$EX_UNAVAIL" "$(_display "$f") does not read: ppm install -f stack/obsidian"
+    fail "$EX_UNAVAIL" "$(_display "$f") does not read: ppm install -f anfs/obsidian"
   local -A man=()
   while IFS="$US" read -r id repo ver asset sha; do
     [[ -n "$id" ]] || continue
@@ -915,7 +915,7 @@ CFG
 
   # The workflow: what can be done is done; init or sync again finishes the rest
   if ! _ovm_lib; then
-    warn "ovm's files are missing: ppm install -f stack/obsidian (vault.yml is written; ovm init again then)"
+    warn "ovm's files are missing: ppm install -f anfs/obsidian (vault.yml is written; ovm init again then)"
     rc=$EX_UNAVAIL
   else
     if $fresh; then
@@ -984,7 +984,7 @@ cmd_sync() {
   _require_yq
   _work_vaults "$@"
   [[ ${#WV_ROOT[@]} -gt 0 ]] || { printf '' | _wf_table; return 0; }
-  _ovm_lib || fail "$EX_UNAVAIL" "ovm's files are missing: ppm install -f stack/obsidian"
+  _ovm_lib || fail "$EX_UNAVAIL" "ovm's files are missing: ppm install -f anfs/obsidian"
   _pins_load
   for i in "${!WV_ROOT[@]}"; do
     WF_PLACED=() WF_LEFT=() WF_UPDATED=() WF_STEPS=()
@@ -1004,7 +1004,7 @@ cmd_update() {
   _require_yq
   _work_vaults "$@"
   [[ ${#WV_ROOT[@]} -gt 0 ]] || { printf '' | _wf_table; return 0; }
-  _ovm_lib || fail "$EX_UNAVAIL" "ovm's files are missing: ppm install -f stack/obsidian"
+  _ovm_lib || fail "$EX_UNAVAIL" "ovm's files are missing: ppm install -f anfs/obsidian"
   _pins_load
   for i in "${!WV_ROOT[@]}"; do
     WF_PLACED=() WF_LEFT=() WF_UPDATED=() WF_STEPS=()
@@ -1573,7 +1573,7 @@ _wsm_load() {
   done < <(wsm ls --json 2>/dev/null | yq -p json -r ".[] | .space + \"$US\" + (.dir // \"\")" 2>/dev/null || true)
   WSM_OK=true
 }
-_wsm_missing() { anfs_fail_next "$EX_UNAVAIL" "ppm install core/wsm" "wsm is required to link vault spaces"; }
+_wsm_missing() { anfs_fail_next "$EX_UNAVAIL" "ppm install anfs/wsm" "wsm is required to link vault spaces"; }
 
 # The record of the symlinks ovm made: path, vault id, what it points at, the space. Loaded into
 # R_PATH, R_VID, R_DEST, R_TGT.
@@ -1731,7 +1731,7 @@ cmd_space_list() {
   _require_yq
   _pairs_load
   _wsm_load soft
-  $WSM_OK || warn "wsm is not installed: where vault spaces are linked is unknown (ppm install core/wsm)"
+  $WSM_OK || warn "wsm is not installed: where vault spaces are linked is unknown (ppm install anfs/wsm)"
   local all=false v i s name root
   local -a vs=()
   _live_vaults

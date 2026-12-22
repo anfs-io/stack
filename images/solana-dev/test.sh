@@ -1,7 +1,7 @@
 #!/bin/bash
 # solana-dev: runs as root in a throwaway boot of the build. debian-13's checks that still
 # matter, then the Solana toolchain as the image's user, in a login shell (as a machine's user
-# gets it), at the versions stack/solana pins (its package.yml in the guest's stack clone)
+# gets it), at the versions anfs/solana pins (its package.yml in the guest's stack clone)
 set -uo pipefail
 u="${ANFS_IMAGE_USER:-pmm}" rc=0
 ok()   { echo "ok  $*"; }
@@ -15,8 +15,8 @@ sudo -n -u "$u" sudo -n true && ok "$u has passwordless sudo" || bad "$u has no 
 pkg=$(as 'echo "${ANFS_SOURCES_HOME:-$HOME/.local/share/anfs/sources}"/stack/packages/solana/package.yml')
 pin() { as "yq -r '.meta.solana.$1' '$pkg'"; }
 agave=$(pin agave) sbf=$(pin sbf) anchor=$(pin anchor)
-[[ -n "$agave" && "$agave" != null ]] && ok "stack/solana pins Agave $agave, cargo-build-sbf $sbf, Anchor $anchor" ||
-  bad "no stack/solana pins in $pkg"
+[[ -n "$agave" && "$agave" != null ]] && ok "anfs/solana pins Agave $agave, cargo-build-sbf $sbf, Anchor $anchor" ||
+  bad "no anfs/solana pins in $pkg"
 
 v=$(as 'solana --version');          [[ "$v" == "solana-cli $agave"* ]]      && ok "$v" || bad "solana: $v"
 v=$(as 'cargo-build-sbf --version'); [[ "$v" == *"$sbf"* ]]                 && ok "${v%%$'\n'*}" || bad "cargo-build-sbf: $v"

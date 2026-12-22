@@ -2,6 +2,6 @@ version: 0.1.3
 author: rjayroach
 description: The command-line tools every shell gets (bat, fzf, htop, tree)
 categories: [pde]
-# The command-line toolset every shell gets: stack/bash and stack/zsh depend on this package, so the
+# The command-line toolset every shell gets: anfs/bash and anfs/zsh depend on this package, so the
 # tools and their config are the same whichever shell is installed
 brew: [bat, fzf, htop, tree]

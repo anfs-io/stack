@@ -1,6 +1,6 @@
-# 10-lib/oh-my-bash.bash — oh-my-bash, its theme, plugins, aliases and completions (stack/oh-my-bash)
+# 10-lib/oh-my-bash.bash — oh-my-bash, its theme, plugins, aliases and completions (anfs/oh-my-bash)
 #
-# On top of stack/bash's plain shell, which works with or without this file. In 10-lib, so it loads
+# On top of anfs/bash's plain shell, which works with or without this file. In 10-lib, so it loads
 # after sh/10-lib (core's anfs_complete) and before sh/20-tools: the rc loads band-major, so every
 # package's own aliases (sh/20-tools, sh/30-ui) come after oh-my-bash's and win a name both define.
 # A bash/ file, not sh/: oh-my-bash is bash's.
@@ -8,7 +8,7 @@
 export OSH=$XDG_DATA_HOME/omb
 # Not cloned (install.sh), or removed: the plain shell, as if this file were not here
 [[ -r $OSH/oh-my-bash.sh ]] || return 0
-# Once per shell: a reload (core/ppm's _ppm_shell_reload, `. ~/.bashrc`) sources every snippet
+# Once per shell: a reload (anfs/ppm's _ppm_shell_reload, `. ~/.bashrc`) sources every snippet
 # again, and oh-my-bash is not made to load twice
 [[ -n ${_anfs_omb_loaded-} ]] && return 0
 _anfs_omb_loaded=1

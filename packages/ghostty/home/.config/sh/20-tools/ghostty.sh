@@ -1,4 +1,4 @@
-# ghostty.sh — terminal colours and title by escape sequence (stack/ghostty). Portable.
+# ghostty.sh — terminal colours and title by escape sequence (anfs/ghostty). Portable.
 
 # Change terminal background color (OSC 11)
 set_bg() {

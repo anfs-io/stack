@@ -1,4 +1,4 @@
-# git.sh — git's aliases and helpers (stack/git), in either shell. gh's token: meta.fnox.wrap in package.yml.
+# git.sh — git's aliases and helpers (anfs/git), in either shell. gh's token: meta.fnox.wrap in package.yml.
 
 alias gmv="git mv"
 alias gpl="git pull"

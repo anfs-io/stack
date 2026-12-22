@@ -26,7 +26,7 @@ cim_discover_hosts() (
   [[ -z "$from" || -r "$from" ]] || anfs_die "cannot read $(anfs_display "$from")"
   network="$(cim_cidr_network "$network")" || anfs_die "$network is not a CIDR"
   if [[ -z "$from" ]]; then
-    anfs_require nmap "stack/network-tools"
+    anfs_require nmap "anfs/network-tools"
     nmap="$(command -v nmap)"
   fi
   anfs_require ip "iproute2"

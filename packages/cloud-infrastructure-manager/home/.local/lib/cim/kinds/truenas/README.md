@@ -5,7 +5,7 @@ API, the middleware's JSON-RPC 2.0 over a WebSocket (`wss://<address>/api/curren
 dataset and NFS share per share (open to the storage network alone), and each share as the
 cluster's Proxmox storage. A kind that is a playbook (`playbook.yml`; cim's `sh/play.sh`), not an
 OpenTofu module: there is no provider for TrueNAS's current API. `truenas.py` speaks it with
-Python's standard library (cim's venv, nothing added), as stack/pmm-installers' `truenas.py`
+Python's standard library (cim's venv, nothing added), as anfs/pmm-installers' `truenas.py`
 speaks the installer's.
 
 ```yaml

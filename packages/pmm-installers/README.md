@@ -1,6 +1,6 @@
 # pmm-installers
 
-pmm's installer kinds (core/pmm 0.17, `pmm help images`, core's AGENTS.md "Installer kinds"): an
+pmm's installer kinds (anfs/pmm 0.17, `pmm help images`, core's AGENTS.md "Installer kinds"): an
 image whose installer reads no answer file says `installer: <kind>` in its `image.yml`, and pmm
 calls `~/.config/pmm/installers/<kind>` (`check`, `fingerprint`, `run`) to install it from its ISO.
 pmm ships no kind; this package ships them.

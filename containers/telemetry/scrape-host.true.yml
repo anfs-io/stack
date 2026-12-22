@@ -1,7 +1,7 @@
-# This machine's node_exporter (stack/node-exporter: 127.0.0.1:9100 on the host), scraped when
+# This machine's node_exporter (anfs/node-exporter: 127.0.0.1:9100 on the host), scraped when
 # TELEMETRY_SCRAPE_HOST=true: compose.yml mounts this file, or scrape-host.false.yml (none), at
 # /etc/victoriametrics/scrape-host.yml. host.containers.internal is the host's loopback (macOS's
-# gvproxy; core/podman on Linux). VictoriaMetrics fills %{...} from its environment (compose.yml).
+# gvproxy; anfs/podman on Linux). VictoriaMetrics fills %{...} from its environment (compose.yml).
 - job_name: host-node
   static_configs:
     - targets: ["%{TELEMETRY_HOST_TARGET}"]

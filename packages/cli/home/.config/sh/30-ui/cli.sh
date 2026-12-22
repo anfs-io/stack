@@ -1,4 +1,4 @@
-# cli.sh (30-ui) — fzf's key bindings and xt, in either shell (stack/cli). The tools' aliases and
+# cli.sh (30-ui) — fzf's key bindings and xt, in either shell (anfs/cli). The tools' aliases and
 # functions are 20-tools/cli.sh.
 
 # key bindings (ctrl-r, ctrl-t) and completion: fzf prints a script for the shell, to be sourced

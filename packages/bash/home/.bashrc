@@ -1,11 +1,11 @@
-# ~/.bashrc — bash config assembled from package-contributed snippets (stack/bash)
+# ~/.bashrc — bash config assembled from package-contributed snippets (anfs/bash)
 #
 # Two tiers:
 #   ~/.config/sh/<band>/*.sh        portable, shared with zsh (most files)
 #   ~/.config/bash/<band>/*.bash    only what won't parse in zsh
 # loaded band-major by core's shell loader (lib/anfs/shell.sh, through anfs's line at the end of
 # this file: ADR anfs-001, its 2026-12-12 addendum): for each band in order, its sh/ files and
-# then its bash/ files, the order stack/zsh's .zshrc loads in. Nothing else in a tier is loaded.
+# then its bash/ files, the order anfs/zsh's .zshrc loads in. Nothing else in a tier is loaded.
 # Within a band, order must not matter: a file never calls, as it loads, a function another file
 # of its band defines.
 
@@ -14,7 +14,7 @@
 # tools on PATH: anfs-l64j), and ssh's remote command. Then, for an interactive shell only, the
 # rest. Nothing in the environment half prints on stdout (scp and rsync read it).
 
-# XDG and ppm directories, matching stack/zsh's .zshrc
+# XDG and ppm directories, matching anfs/zsh's .zshrc
 export XDG_CACHE_HOME=$HOME/.cache
 export XDG_CONFIG_HOME=$HOME/.config
 export XDG_DATA_HOME=$HOME/.local/share
@@ -29,8 +29,8 @@ ANFS_SHELL=bash
 export -n ANFS_SHELL
 
 # Put $target first on PATH, removing any existing occurrence so repeated sourcing can't
-# duplicate it. stack/zsh's .zshrc defines the same helper, so a portable ~/.config/sh/
-# snippet can call it in either shell (stack/ruby, stack/go and stack/solana do).
+# duplicate it. anfs/zsh's .zshrc defines the same helper, so a portable ~/.config/sh/
+# snippet can call it in either shell (anfs/ruby, anfs/go and anfs/solana do).
 ensure_path() {
   local target="$1"
   # Strip target from start, middle, and end of PATH
@@ -75,7 +75,7 @@ fi
 ensure_path "$BIN_DIR"
 
 # Everything below is for bash 5.2 or newer, the anfs floor: bash as a login shell is brew's bash 5
-# on macOS (stack/bash's install.sh makes it so when PPM_LOGIN_SHELL is bash) and the distro's 5.2+
+# on macOS (anfs/bash's install.sh makes it so when PPM_LOGIN_SHELL is bash) and the distro's 5.2+
 # on Linux. An older bash, such as macOS's /bin/bash 3.2 run by hand, keeps the environment above
 # and loads no snippets.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ] ||
@@ -86,7 +86,7 @@ fi
 
 # bash-completion, interactive shells only, before the snippets: generated completion scripts
 # (cobra-style, e.g. varlock's) call its _get_comp_words_by_ref, so a snippet that registers one
-# checks for it. A distro's own ~/.bashrc loads it, and stack/bash moves that file aside. Both
+# checks for it. A distro's own ~/.bashrc loads it, and anfs/bash moves that file aside. Both
 # profile.d scripts return early when already loaded (BASH_COMPLETION_VERSINFO), which keeps a
 # reload cheap. brew's copy also loads $HOMEBREW_PREFIX/etc/bash_completion.d, where formulas put
 # theirs.
@@ -114,7 +114,7 @@ esac
 
 # The snippets: anfs's line, which core's anfs setup prints and this package carries
 # (anfs writes into no rc). It runs core's shell loader (lib/anfs/shell.sh, anfs_shell_load: the
-# one place the band order is written, the order stack/zsh's .zshrc loads in too): the 00-env band
+# one place the band order is written, the order anfs/zsh's .zshrc loads in too): the 00-env band
 # (sh/ then bash/: mise's activation, the tools' exports) in every shell, it is the environment
 # too; the bands after it in an interactive shell only. When anfs cannot run (not on PATH yet, or
 # failing), the loader is sourced from the library itself, where every tool finds it (ANFS_LIB,

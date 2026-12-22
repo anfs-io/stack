@@ -2,8 +2,8 @@
 
 herdr-core (`hc`): it runs programs and coding agents in terminals that stay alive after you
 leave. You can list them, attach, read, send and wait, and agents can start other agents. "Core
-draws nothing": the UI is the Herdr desktop app (stack/herdr-app), herdr mobile (later), or `hc`
-itself. This is not herdr's older TUI (`herdr`), which is stack/herdr-tui.
+draws nothing": the UI is the Herdr desktop app (anfs/herdr-app), herdr mobile (later), or `hc`
+itself. This is not herdr's older TUI (`herdr`), which is anfs/herdr-tui.
 
 Why and how it was chosen: `units/remote-agents/01-herdr-laptop/` in the anfs docs (the plan,
 and the facts in its log).
@@ -71,7 +71,7 @@ You are a focused review agent. ...
 
 Agents report their own state (working, blocked, done, idle) through OSC 7501. pi, opencode and
 Claude Code do so themselves, so nothing is written into their config for herdr-core.
-(`herdr integration install` belongs to the TUI: stack/herdr-tui.)
+(`herdr integration install` belongs to the TUI: anfs/herdr-tui.)
 
 ## Security
 
