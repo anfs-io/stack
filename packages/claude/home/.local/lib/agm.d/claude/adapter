@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# agm's harness adapter for Claude Code (anfs/claude): how agm runs an agent on claude (agm help
+# harnesses). agent.json is what agm hands it: the definition with the space's entry over it, its
+# instructions an absolute path, mcp_servers the space's servers it names (agm's __exec writes it
+# in AGM_AGENT_DIR).
+#
+#   interactive <agent.json>   the command, a word a line, that runs it in a session host
+#   turn <agent.json>          one headless turn: the prompt on stdin, the answer on stdout
+#   attach <agent.json>        the command that joins a headless agent's conversation
+#   mcp list <dir>             the servers claude has for a space's directory (its .mcp.json)
+#   hooks check|sync           anfs's hooks in ~/.claude/settings.json (wsm.d/claude/settings)
+#   statusline                 (claude runs it) the session's spend into spend.jsonl
+#
+# What claude is given: --model, the instructions (--append-system-prompt-file), tools and
+# disallowed_tools (--allowedTools, --disallowedTools), exactly its MCP servers (--mcp-config with
+# --strict-mcp-config: the space's others are not its), a name (agm: <space>/<role>).
+# The conversation: AGM_AGENT_DIR/session holds its id. A new one is made (--session-id) and kept;
+# after a restart (the session host's, or the machine's), claude resumes it (--resume) while its
+# transcript is there, so the agent carries on where it was.
+# Spend: a turn's is the cost claude reports (--output-format json, total_cost_usd); an
+# interactive session's comes through its status line (--settings: this adapter's statusline,
+# for that session only), which claude runs as the session changes with the cost so far; the
+# increase is appended. Each a line {"time": "<UTC>", "usd": <x>} in AGM_AGENT_DIR/spend.jsonl.
+# A turn also stops at the budget left (--max-budget-usd, when agent.json has budget_usd).
+# The session runs with ANFS_COORDINATOR=off: agm holds the role's lease and delivers its events,
+# so anfs's coordinator hooks (wsm.d/claude/hook) stay out of it.
+set -euo pipefail
+
+CLAUDE="${AGM_CLAUDE:-claude}"
+HERE="${BASH_SOURCE[0]%/*}"
+
+die() { printf 'claude adapter: %s\n' "$*" >&2; exit "${RC:-1}"; }
+command -v yq >/dev/null 2>&1 || RC=69 die "yq is not installed"
+
+j() { yq -p json -oy -r "$1" "$AJ"; }
+
+agent_json() {
+  AJ="${1:-}"
+  [[ -n "$AJ" && -r "$AJ" ]] || RC=64 die "usage: $CMD <agent.json>"
+  DIR=$(j '.dir // ""'); [[ -n "$DIR" ]] || DIR="$PWD"
+  AD="${AGM_AGENT_DIR:-${AJ%/*}}"
+}
+
+# Claude Code's transcript of session <id> for directory <dir> (its project folder: each character
+# of the directory not a letter or digit a -)
+transcript() {
+  local d
+  d=$(printf '%s' "$2" | sed 's/[^A-Za-z0-9]/-/g')
+  printf '%s/projects/%s/%s.jsonl\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$d" "$1"
+}
+
+new_id() {
+  local u
+  u=$(uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null) || die "no uuidgen"
+  printf '%s\n' "$u" | tr '[:upper:]' '[:lower:]'
+}
+
+# The words for the conversation: --resume <id> when it can go on, else --session-id <new>
+# (written to AD/session); <headless>: a turn, whose transcript claude writes as it ends
+session_args() {
+  local id=""
+  [[ ! -s "$AD/session" ]] || id=$(head -n1 "$AD/session")
+  if [[ -n "$id" && ( -f "$(transcript "$id" "$DIR")" || -f "$(transcript "$id" "$(cd -P "$DIR" 2>/dev/null && pwd)")" ) ]]; then
+    ARGS+=(--resume "$id")
+  else
+    id=$(new_id)
+    printf '%s\n' "$id" > "$AD/session"
+    ARGS+=(--session-id "$id")
+  fi
+}
+
+# The words every run gets: model, instructions, tools, MCP servers, name
+common_args() {
+  local m ins t mcp
+  m=$(j '.model // ""'); [[ -z "$m" ]] || ARGS+=(--model "$m")
+  ins=$(j '.instructions // ""')
+  if [[ -n "$ins" ]]; then
+    [[ -r "$ins" ]] || die "its instructions $ins are not readable"
+    ARGS+=(--append-system-prompt-file "$ins")
+  fi
+  t=$(j '(.tools // []) | join(",")'); [[ -z "$t" ]] || ARGS+=(--allowedTools "$t")
+  t=$(j '(.disallowed_tools // []) | join(",")'); [[ -z "$t" ]] || ARGS+=(--disallowedTools "$t")
+  mcp=$(Q="'" QE="'\\''" yq -p json -o json -I0 '{"mcpServers": ((.mcp_servers // []) | map({"key": .name, "value": (
+    with(select(.command != null); . = {"type": "stdio", "command": .command[0], "args": .command[1:]}) |
+    with(select(.url != null); . = ({"type": "http", "url": .url} +
+      (with(select(.headers != null); . = {"headersHelper": (.headers | map(strenv(Q) + sub(strenv(Q); strenv(QE)) + strenv(Q)) | join(" "))}) // {}))))}) | from_entries)}' "$AJ")
+  ARGS+=(--mcp-config "$mcp" --strict-mcp-config)
+  ARGS+=(--name "agm: $(j '.space // ""')/$(j '.role // ""')")
+}
+
+cmd_interactive() {
+  agent_json "$@"
+  ARGS=(/usr/bin/env ANFS_COORDINATOR=off ANFS_INBOX_HINT=off "AGM_AGENT_DIR=$AD" "$CLAUDE")
+  session_args
+  common_args
+  local sl
+  sl=$(S="'$HERE/adapter' statusline" yq -n -o json -I0 '{"statusLine": {"type": "command", "command": strenv(S)}}')
+  ARGS+=(--settings "$sl")
+  printf '%s\n' "${ARGS[@]}"
+}
+
+# The budget left in any 24 h, from spend.jsonl: <budget> less what the last day spent
+budget_left() {
+  local b since spent
+  b=$(j '.budget_usd // ""')
+  [[ -n "$b" ]] || return 1
+  since=$(date -u -v-24H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+  spent=0
+  # spend.jsonl's lines are agm's fixed shape: {"time":"...","usd":x}
+  [[ ! -s "$AD/spend.jsonl" ]] || spent=$(awk -v s="$since" '{ t = ""; u = 0
+    if (match($0, /"time":"[^"]*"/)) t = substr($0, RSTART + 8, RLENGTH - 9)
+    if (match($0, /"usd":[0-9.eE+-]+/)) u = substr($0, RSTART + 6, RLENGTH - 6)
+    if (t >= s) sum += u } END { printf "%.6f", sum + 0 }' "$AD/spend.jsonl")
+  awk -v b="$b" -v s="$spent" 'BEGIN { l = b - s; if (l <= 0) exit 1; printf "%.4f\n", l }'
+}
+
+spend() { printf '{"time":"%s","usd":%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$AD/spend.jsonl"; }
+
+cmd_turn() {
+  agent_json "$@"
+  local out rc=0 left usd result
+  ARGS=("$CLAUDE" -p --output-format json)
+  session_args
+  common_args
+  if [[ -n "$(j '.budget_usd // ""')" ]]; then
+    left=$(budget_left) || die "its budget_usd is spent for the last 24 h"
+    ARGS+=(--max-budget-usd "$left")
+  fi
+  out=$(ANFS_COORDINATOR=off ANFS_INBOX_HINT=off "${ARGS[@]}") || rc=$?
+  usd=$(yq -p json -oy -r '.total_cost_usd // 0' <<< "$out" 2>/dev/null) || usd=0
+  [[ "$usd" =~ ^[0-9.eE+-]+$ ]] || usd=0
+  [[ "$usd" == 0 ]] || spend "$usd"
+  result=$(yq -p json -oy -r '.result // ""' <<< "$out" 2>/dev/null) || result="$out"
+  printf '%s\n' "$result"
+  (( rc == 0 )) || exit "$rc"
+  [[ "$(yq -p json -oy -r '.is_error // false' <<< "$out" 2>/dev/null)" != true ]] || exit 1
+}
+
+cmd_attach() {
+  agent_json "$@"
+  local id=""
+  [[ ! -s "$AD/session" ]] || id=$(head -n1 "$AD/session")
+  [[ -n "$id" ]] || die "no conversation yet ($AD/session)"
+  printf '%s\n' "$CLAUDE" --resume "$id"
+}
+
+# statusline: run by claude in an interactive session (its --settings); stdin is the session's
+# JSON, with cost.total_cost_usd so far. What it rose by since the last is appended.
+cmd_statusline() {
+  local in total sid last=0 f d
+  in=$(cat)
+  AD="${AGM_AGENT_DIR:-}"
+  [[ -n "$AD" && -d "$AD" ]] || exit 0
+  total=$(yq -p json -oy -r '.cost.total_cost_usd // 0' <<< "$in" 2>/dev/null) || total=0
+  sid=$(yq -p json -oy -r '.session_id // ""' <<< "$in" 2>/dev/null) || sid=""
+  f="$AD/statusline.last"
+  if [[ -s "$f" ]]; then
+    read -r s l < "$f" || true
+    [[ "${s:-}" != "$sid" ]] || last="${l:-0}"
+  fi
+  d=$(awk -v t="$total" -v l="$last" 'BEGIN { d = t - l; if (d > 0) printf "%.6f", d }')
+  if [[ -n "$d" ]]; then
+    spend "$d"
+    printf '%s %s\n' "$sid" "$total" > "$f"
+  fi
+  printf 'agm: %s $%.2f\n' "${ANFS_AS:-agent}" "$total"
+}
+
+cmd_mcp() {
+  [[ "${1:-}" == list && -n "${2:-}" ]] || RC=64 die "usage: mcp list <dir>"
+  [[ -f "$2/.mcp.json" ]] || return 0
+  yq -p json -oy -r '(.mcpServers // {}) | keys | .[]' "$2/.mcp.json"
+}
+
+# anfs's hooks: anfs/claude's settings writer, beside this adapter
+cmd_hooks() {
+  local s="$HERE/../../wsm.d/claude/settings" out rc=0
+  [[ -x "$s" ]] || RC=69 die "no settings writer ($s)"
+  case "${1:-}" in
+    check)
+      out=$("$s" status 2>&1) || rc=$?
+      printf '%s\n' "${out%%$'\n'*}"
+      (( rc == 0 )) && [[ "$out" == *": ok"* ]] ;;
+    sync) "$s" install ;;
+    *) RC=64 die "usage: hooks check|sync" ;;
+  esac
+}
+
+CMD="${1:-}"
+[[ -n "$CMD" ]] || RC=64 die "usage: adapter interactive|turn|attach|mcp|hooks|statusline ..."
+shift
+case "$CMD" in
+  interactive | turn | attach | mcp | hooks | statusline) "cmd_$CMD" "$@" ;;
+  *) RC=69 die "no command $CMD" ;;
+esac

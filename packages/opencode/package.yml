@@ -1,4 +1,4 @@
-version: 0.2.1
+version: 0.3.0
 author: rjayroach
 description: opencode, the coding agent, installed by mise
 categories: [ai]
@@ -9,6 +9,14 @@ meta:
   skills:
     user: ~/.agents/skills
     project: .agents/skills
+  # agm's harness (agm help harnesses): where opencode reads what agm syncs. No adapter yet: agm
+  # links its instructions and skills, and runs no agent on it (agm harness ls: no-adapter)
+  harness:
+    name: opencode
+    title: opencode
+    command: opencode
+    instructions: {user: ~/.config/opencode/AGENTS.md, project: AGENTS.md}
+    mcp: {project: opencode.json}
   # Provider keys opencode reads from the environment (its catalog, models.dev's `env` per provider):
   # the providers pi's list has too, under the same names. Not GITHUB_TOKEN (Copilot: gh's token
   # would reach opencode) nor the clouds' multi-variable credentials (AWS_*, Azure, Vertex).

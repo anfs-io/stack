@@ -1,4 +1,4 @@
-version: 0.3.0
+version: 0.4.0
 author: rjayroach
 description: Claude Code (mise), anfs's coordinator hooks and a space's MCP servers
 categories: [ai]
@@ -9,6 +9,15 @@ meta:
   skills:
     user: ~/.claude/skills
     project: .claude/skills
+  # agm's harness (agm help harnesses): what an agent's harness: names, where Claude Code reads
+  # what agm syncs, and the adapter, ~/.local/lib/agm.d/claude/adapter
+  harness:
+    name: claude
+    title: Claude Code
+    command: claude
+    instructions: {user: ~/.claude/CLAUDE.md, project: CLAUDE.md}
+    mcp: {project: .mcp.json}
+    hooks: {user: ~/.claude/settings.json}
 # the coordinator adapter (hook, settings) is wsm's extension: one link, ~/.local/lib/wsm.d/claude
-# (core AGENTS.md, "Linking")
-links: [.local/lib/wsm.d/claude/]
+# (core AGENTS.md, "Linking"); agm's adapter is agm's, ~/.local/lib/agm.d/claude
+links: [.local/lib/wsm.d/claude/, .local/lib/agm.d/claude/]

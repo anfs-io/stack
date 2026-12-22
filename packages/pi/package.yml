@@ -1,4 +1,4 @@
-version: 0.1.5
+version: 0.2.0
 author: rjayroach
 description: pi, the coding agent, installed by mise
 categories: [ai]
@@ -9,6 +9,14 @@ meta:
   skills:
     user: ~/.agents/skills
     project: .agents/skills
+  # agm's harness (agm help harnesses): where pi reads what agm syncs (pi has no MCP). No adapter
+  # yet: agm links its instructions and skills, and runs no agent on it (agm harness ls:
+  # no-adapter)
+  harness:
+    name: pi
+    title: pi
+    command: pi
+    instructions: {user: ~/.pi/agent/AGENTS.md, project: AGENTS.md}
   # Every provider key pi reads from the environment: the table in pi's docs/providers.md (pi 1.9),
   # providers with one key. anfs/fnox wraps pi with them; one no fnox file declares costs nothing.
   fnox:
