@@ -19,6 +19,6 @@ v=$(as 'ruby -e "require %q(pg); puts PG.library_version"') && [[ "$v" =~ ^[0-9]
 v=$(as 'psql --version');   [[ "$v" == psql* ]]    && ok "$v" || bad "psql: $v"
 v=$(as 'node --version');   [[ "$v" == v* ]]       && ok "node $v" || bad "node: $v"
 # what goes in no VM: the image carries core and stack only (anfs-j9p7)
-v=$(as "anfs src ls --json | yq -p json -r '.[].source' | sort | paste -sd' ' -")
-[[ "$v" == "anfs/core anfs/stack" ]] && ok "sources: anfs/core anfs/stack" || bad "sources: $v (want anfs/core and anfs/stack only)"
+v=$(as "anfs source ls --json | yq -p json -r '.[].source' | sort | paste -sd' ' -")
+[[ "$v" == "anfs/kernel anfs/extensions" ]] && ok "sources: anfs/kernel anfs/extensions" || bad "sources: $v (want anfs/kernel and anfs/extensions only)"
 exit $rc

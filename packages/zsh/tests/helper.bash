@@ -17,7 +17,7 @@ _test_source() {
   else echo "${XDG_DATA_HOME:-$HOME/.local/share}/anfs/sources/$sub"; fi
 }
 if [ -z "${ANFS_TEST_CORE:-}" ] && [ -n "${ANFS_TEST_LIB:-}" ]; then ANFS_TEST_CORE="$(cd "$ANFS_TEST_LIB/../../.." && pwd)"; fi
-CORE="${ANFS_TEST_CORE:-$(_test_source anfs/core)}"
+CORE="${ANFS_TEST_CORE:-$(_test_source anfs/kernel)}"
 # The rcs load the snippets through core's shell loader (lib/anfs/shell.sh): from core's library,
 # named the way every tool finds it (ANFS_LIB), since anfs itself is not on a test's PATH
 TEST_ANFS_LIB="$CORE/distro/lib/anfs"

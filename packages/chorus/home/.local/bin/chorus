@@ -11,10 +11,10 @@
 # the guard's level and the repos it covers.
 #
 # The guard (project/guard.sh) covers, for each store dsm finds, the repos of its space's tree (a
-# source the space works on among them: a repositories entry {source: <alias>}, anfs-mtsyn), but
+# source the space works on among them: a repositories entry {source: <org>/<label>}, anfs-mtsyn), but
 # guard.except (anfs-hgiui, anfs-pvkbg):
 #
-#   repositories: [{url: ...app}, {source: anfs/core}]    the tree; anfs/core: a source, linked in
+#   repositories: [{url: ...app}, {source: anfs/kernel}]    the tree; anfs/kernel: a source, linked in
 #   stores: {docs: docs}                             dsm's: the store
 #   guard: {level: block, except: []}               block | warn | off (CHORUS_LEVEL: this
 #                                                    machine's); the tree's, by name
@@ -273,7 +273,7 @@ names in stores: is one. Its space says what the guard covers too:
     - {url: git@github.com:you/docs}     the store
     - {url: git@github.com:you/app}      in the tree: guarded
     - {url: git@github.com:you/spec}     left out: guard.except
-    - {source: anfs/core}                an anfs source, linked in: guarded
+    - {source: anfs/kernel}                an anfs source, linked in: guarded
   stores: {docs: docs}                   dsm's: the store
   guard:
     level: block                         block | warn | off (default block)

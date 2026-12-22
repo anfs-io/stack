@@ -31,7 +31,7 @@ bin/rails g ruby_ui:component Button Badge Card Table DataTable Dialog Sheet Com
 
 ## Outside Rails (Roda + Phlex: anfs-ui)
 
-anfs-ui (`~/.local/share/anfs/sources/anfs/core/containers/ui`, README "Styles") is the worked
+anfs-ui (`~/.local/share/anfs/sources/anfs/kernel/containers/ui`, README "Styles") is the worked
 example; its plugins (packages' pages, `meta.ui.plugin`) use the same setup.
 
 - **The gem's require defines nothing** (its generator is Rails-only). Make the Kit and require

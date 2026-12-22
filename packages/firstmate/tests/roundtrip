@@ -10,7 +10,7 @@
 #   --keep  leave the box and its source copy in place afterwards, to poke at
 #
 # Uses the anfs test harness and its `bootstrap` snapshot (built by the anfs repo's
-# packages/dev/tests/roundtrip on first use). The sources anfs/core and anfs/stack are copied from
+# packages/dev/tests/roundtrip on first use). The sources anfs/kernel and anfs/extensions are copied from
 # $ANFS_SOURCES_HOME/anfs/ (working tree, uncommitted edits included) and mounted read-only at
 # /src/anfs/<name>, the sources dir's layout. Claude is not authenticated in the
 # box: the first mate is only checked to start and be detected by herdr.
@@ -50,7 +50,7 @@ box() {
 }
 
 echo "== install.sh"
-box 'bash /src/anfs/core/install.sh --sources /src' >/dev/null 2>&1 || { echo "!! install.sh failed"; exit 1; }
+box 'bash /src/anfs/kernel/install.sh --sources /src' >/dev/null 2>&1 || { echo "!! install.sh failed"; exit 1; }
 
 echo "== dependencies: $DEPS"
 box "ppm install $DEPS" >/dev/null 2>&1 || { echo "!! dependency install failed"; exit 1; }

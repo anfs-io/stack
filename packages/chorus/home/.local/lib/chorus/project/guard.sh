@@ -9,7 +9,7 @@
 # `level` block, warn or off (default block; CHORUS_LEVEL is this machine's); `except` the repos
 # of the store's tree it does not cover (by name: <name> in the store's space, <space>/<name>
 # beyond it; was role: reference). So the guard covers the store's repos (the finder's: its tree,
-# a source the space works on among them as a repositories entry {source: <alias>}, matched by its
+# a source the space works on among them as a repositories entry {source: <org>/<label>}, matched by its
 # clone from its link in the space and its own path alike) but `except`. The old shape is read for
 # a while, each named in the line's deprecated field (chorus lint says what to move): the space's
 # policy.guard (level) and a chorus.yml's level:. guard.also and policy.governs are read by nothing
@@ -170,9 +170,9 @@ _gd_lint() {
   for d in ${P_GDEP[$pi]:-}; do
     case "$d" in
       governs) _gd_key_line governs "$f"
-               _lint "$f" "$ln" project warning "policy.governs is read by nothing now: a source the space works on is a repositories entry, {source: <alias>} (wsm migrate)" ;;
+               _lint "$f" "$ln" project warning "policy.governs is read by nothing now: a source the space works on is a repositories entry, {source: <org>/<label>} (wsm migrate)" ;;
       also)    ln=$(grep -n -m1 -E '^ *also:' "$f" 2>/dev/null) && ln="${ln%%:*}" || ln=0
-               _lint "$f" "$ln" project warning "guard.also is read by nothing now: a source the space works on is a repositories entry, {source: <alias>}, guarded as its tree (wsm migrate)" ;;
+               _lint "$f" "$ln" project warning "guard.also is read by nothing now: a source the space works on is a repositories entry, {source: <org>/<label>}, guarded as its tree (wsm migrate)" ;;
     esac
   done
   [[ "${P_GSTATUS[$pi]:-ok}" == ok ]] || _lint "$f" 0 project error "${P_GSTATUS[$pi]}: the guard is skipped"

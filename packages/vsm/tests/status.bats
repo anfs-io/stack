@@ -31,7 +31,7 @@ vault rj-dev	ok	in roteoh
 providers	ok	~/.local/state/fnox/imports.d/vsm.toml
 private vault	ok	no secret in ~/.config/fnox/*.toml is in a private vault
 references	ok	every reference in ~/.config/fnox/*.toml is to a declared vault
-uncommitted	ok	me: packages/vsm and packages/fnox committed" ]
+uncommitted	ok	me/anfs: packages/vsm and packages/fnox committed" ]
 }
 
 # bats test_tags=vsm:private-by-kind

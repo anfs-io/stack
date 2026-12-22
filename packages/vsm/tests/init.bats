@@ -129,12 +129,12 @@ EOF
   [ "$(yq -r '.accounts[].id' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
 }
 
-@test "the source: the one of the machine's sources.yml; several need --source or VSM_SOURCE (64, naming them)" {
-  printf '[{"source":"me","layer":"machine","path":"%s"},{"source":"work","layer":"machine","path":"%s"},{"source":"anfs/stack","layer":"default","path":"%s"}]\n' \
-    "$SRC" "$XDG_DATA_HOME/anfs/sources/work/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/stack" > "$ANFS_SRC_JSON"
+@test "the source: the one of the machine's organizations.yml; several need --source or VSM_SOURCE (64, naming them)" {
+  printf '[{"source":"me/anfs","layer":"machine","path":"%s"},{"source":"work/anfs","layer":"machine","path":"%s"},{"source":"anfs/extensions","layer":"default","path":"%s"}]\n' \
+    "$SRC" "$XDG_DATA_HOME/anfs/sources/work/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/extensions" > "$ANFS_SRC_JSON"
   run "$VSM" init -y --add roteoh
   [ "$status" -eq 64 ]
-  [[ "$output" == *"--source"* && "$output" == *"me work"* ]]
+  [[ "$output" == *"--source"* && "$output" == *"me/anfs work/anfs"* ]]
   run "$VSM" init -y --add roteoh --source nosuch
   [ "$status" -eq 1 ]
   [[ "$output" == *"no source nosuch"* ]]
@@ -145,7 +145,7 @@ EOF
   vsm_link_files
   run "$VSM" init -y --source work
   [ "$status" -eq 64 ]
-  [[ "$output" == *"your vsm files are in source me"* ]]
+  [[ "$output" == *"your vsm files are in source me/anfs"* ]]
   printf '[]\n' > "$ANFS_SRC_JSON"
   run "$VSM" init -y --add personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]

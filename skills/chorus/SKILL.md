@@ -42,9 +42,9 @@ them, and its FORMAT.md for their rules.
   dsm skill has the rest). Findings go to the store as new items, not only to the conversation.
 - **Never drop a commit when you sync.** Never `git reset --hard` or `git reset --keep` a clone
   onto its upstream (a source, a worktree, the docs store, runtime) while its branch has commits
-  the upstream lacks (`git log @{u}..HEAD`; `anfs src ls`'s AHEAD): push them, or keep them on a
+  the upstream lacks (`git log @{u}..HEAD`; `anfs source ls`'s AHEAD): push them, or keep them on a
   branch (`git branch <name> <sha>`) first. When a sync would drop commits, stop and ask the
-  person. `anfs src update` keeps them itself (it rebases only when that is clean) and ends with
+  person. `anfs source update` keeps them itself (it rebases only when that is clean) and ends with
   `<source>: N unpushed`: say those to the person.
 - Run `chorus lint` after changing the store (dsm lint, and the guard's settings); fix what it
   flags.

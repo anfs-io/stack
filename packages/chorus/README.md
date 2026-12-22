@@ -43,7 +43,7 @@ repositories:
   - {url: git@github.com:anfs-io/docs}                  # its name: docs (the URL's last part)
   - {url: git@github.com:anfs-io/runtime}
   - {url: git@github.com:anfs-io/events}
-  - {source: anfs/core}                                 # an anfs source, linked in (wsm's): in the tree
+  - {source: anfs/kernel}                                 # an anfs source, linked in (wsm's): in the tree
 stores: {docs: docs}                                    # register: the parent's, else the top's docs
 guard:
   level: block                                          # block (the default) | warn | off
@@ -57,7 +57,7 @@ prefix: anfs                                            # its items' ids, and it
 
 - **Found through wsm.** chorus asks wsm for the installed spaces (`wsm ls --json`, each with its
   `space.yml`) and their repositories (`wsm repo list --json`, each with its `name`), and anfs
-  for the sources (`anfs src ls --json`); it reads each `space.yml`'s `stores:` itself (one yq).
+  for the sources (`anfs source ls --json`); it reads each `space.yml`'s `stores:` itself (one yq).
   A space with no `stores: {docs:}` reads its parent's, up the tree. Each cloned store is one;
   `--repo <wsm id>` and `--space` address one from anywhere (from the cache, no wsm, once found).
   A store is named by its prefix (its label in briefs, skips, `CHORUS_LEVEL` and `--store`);
@@ -68,7 +68,7 @@ prefix: anfs                                            # its items' ids, and it
   read.
 - **What its items count, what it guards.** The tree: the repositories of every space whose docs
   resolve to it (its own space's and its child spaces' that have no docs of their own), but the
-  stores. A source the space works on is one of its repositories, `{source: <alias>}` (wsm's,
+  stores. A source the space works on is one of its repositories, `{source: <org>/<label>}` (wsm's,
   anfs-mtsyn: the source's clone, where anfs keeps it, linked into the space), so it is guarded as
   the tree is, from its link in the space and its own path alike (one clone, one git common
   directory), and counted from its own clone where the link is not made. Its items count their
@@ -90,7 +90,7 @@ prefix: anfs                                            # its items' ids, and it
   level) and `repos:` (in place of the tree, when the space has no `stores:`); a repo anfs knows
   whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE `-`).
 - A repo is matched by its **git common directory**, so every worktree of a governed clone,
-  wherever it is (`~/work/<job>/core`), is governed too.
+  wherever it is (`~/work/<job>/kernel`), is governed too.
 - A `chorus.yml`'s `report.repos` (chorus's reports' before rsm) is read by nothing now: a
   `chorus lint` warning says to take it out (rsm's reports read `space.yml`'s `reports:`, an
   entry's `repos:`).
@@ -99,7 +99,7 @@ prefix: anfs                                            # its items' ids, and it
   `<level>` for every one (spaces or commas between). It wins over the space's; `store show`
   says which is in effect (`level_from`). `off`: check allows (and says why), the brief says the
   change is not checked.
-- **The cost.** Finding them runs `anfs src ls`, `wsm repo list`, `wsm ls` (each installed
+- **The cost.** Finding them runs `anfs source ls`, `wsm repo list`, `wsm ls` (each installed
   space's directory, the store its docs resolve to and its register: `#d` lines), a yq over every
   `space.yml` and one per store, so dsm does it once into `$XDG_CACHE_HOME/dsm/stores.tsv`
   with the paths it was found from: the source lists, the sources' directory, the spaces'

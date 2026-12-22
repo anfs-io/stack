@@ -84,7 +84,7 @@ when there are several. Whether an account can have remote identities (remote:)
 comes from the backend, not from you.
 The first time, it creates your source's packages/vsm/ (package.yml,
 accounts.yml, vaults.yml) and says to ppm install it (-y runs it). The source is
---source, else VSM_SOURCE, else the one anfs src list marks as yours.
+--source, else VSM_SOURCE, else the one anfs source list marks as yours.
 Run again, it offers only new accounts and keeps the others. An account you
 decline is recorded (accounts.yml's ignore:) and not offered again; --all offers
 those too. Every time, it writes fnox's providers,
@@ -278,7 +278,7 @@ complete_cmd() {
 }
 complete_source() {
   local out
-  out=$(anfs src list --json 2>/dev/null) || return 0
+  out=$(anfs source list --json 2>/dev/null) || return 0
   yq -p json -r '.[].source' <<< "$out" 2>/dev/null || true
 }
 
@@ -565,7 +565,7 @@ cmd_init() {
     mkdir -p "$VSM_SRC_PKG"
     if [[ ! -f "$VSM_SRC_PKG/package.yml" ]]; then
       printf 'version: 0.1.0\nauthor: %s\ndescription: My accounts and vaults for vsm (accounts.yml, vaults.yml)\n' \
-        "$VSM_SRC_ALIAS" > "$VSM_SRC_PKG/package.yml"
+        "$VSM_SRC_ORG" > "$VSM_SRC_PKG/package.yml"
       wrote+=("$VSM_SRC_PKG/package.yml")
     fi
   fi
@@ -1271,7 +1271,7 @@ cmd_secret_add() {
   local -a wrote=()
   mkdir -p "${vf%/*}"
   if $pkgnew; then
-    printf 'version: 0.1.0\nauthor: %s\n' "$VSM_SRC_ALIAS" > "$VSM_SRC_DIR/packages/fnox/package.yml"
+    printf 'version: 0.1.0\nauthor: %s\n' "$VSM_SRC_ORG" > "$VSM_SRC_DIR/packages/fnox/package.yml"
     wrote+=("packages/fnox/package.yml")
   fi
   # In place: the file (and its inode, which ~/.config's link reaches) stays, the line added

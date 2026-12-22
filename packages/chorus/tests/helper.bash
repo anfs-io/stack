@@ -41,7 +41,7 @@ chorus_setup() {
   local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$lib/bash.sh" && -f "$lib/table.sh" ]] || skip "anfs's libraries are not installed at $lib"
   lib=$(cd -P "$lib" && pwd -P)
-  local dsm="${DSM_TEST_PKG:-$lib/../../../../../dsm}"
+  local dsm="${DSM_TEST_PKG:-$lib/../../../packages/dsm}"
   if [[ -f "$dsm/home/.local/lib/dsm/dsm.sh" ]]; then
     dsm=$(cd -P "$dsm" && pwd -P)
     DSM_TLIB="$dsm/home/.local/lib/dsm" DSM_TBIN="$dsm/home/.local/bin/dsm"
@@ -65,11 +65,11 @@ chorus_setup() {
   unset COLUMNS NO_COLOR GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
   export ANFS_LOG=off ANFS_EVENTS=off
-  # The tool's own default list: the organisation anfs and its delegated source stack (no machine
-  # list: the test writes one when it needs it)
-  printf 'org: {label: anfs, url: https://example.invalid/anfs/.anfs}\nsources:\n  stack: {url: https://example.invalid/anfs/stack}\n' \
-    > "$BATS_TEST_TMPDIR/default-sources.yml"
-  export ANFS_SOURCES_DEFAULT="$BATS_TEST_TMPDIR/default-sources.yml"
+  # The tool's own list: the organisation anfs and its source extensions (no machine list: the
+  # test writes one when it needs it)
+  printf 'organizations:\n  anfs:\n    resolve: auto\n    sources:\n      anfs: {origin: "https://example.invalid/anfs/.anfs"}\n      extensions: {origin: "https://example.invalid/anfs/extensions"}\n' \
+    > "$BATS_TEST_TMPDIR/organizations.yml"
+  export ANFS_ORGS_DEFAULT="$BATS_TEST_TMPDIR/organizations.yml"
   export USER=tester
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   export GIT_CONFIG_NOSYSTEM=1
@@ -106,7 +106,7 @@ repo() {
 }
 
 # --- The repositories anfs knows (chorus finds projects among them: anfs-daqw) ----------------
-# Stub anfs and wsm, reading what the test registered: `anfs src ls --json` prints
+# Stub anfs and wsm, reading what the test registered: `anfs source ls --json` prints
 # $STUB/src.json ({source, path}), `wsm repo list --json` $STUB/wsm.json (wsm's keys; filters
 # ignored: chorus filters), `anfs events ...` $STUB/events.jsonl;
 # `anfs notify ...` keeps its argv in $STUB/notified, failing (69) while $STUB/notify-fail exists
@@ -118,7 +118,7 @@ stubs() {
   cat > "$BATS_TEST_TMPDIR/bin/anfs" <<STUBEOF
 #!/usr/bin/env bash
 case "\$1 \${2:-}" in
-  "src ls"|"src list") cat "$STUB/src.json" ;;
+  "source ls"|"source list") cat "$STUB/src.json" ;;
   events*) [[ ! -f "$STUB/events.jsonl" ]] || cat "$STUB/events.jsonl" ;;
   notify*) printf '%s|' "\$@" > "$STUB/notified"; [[ ! -f "$STUB/notify-fail" ]] || exit 69 ;;
   *) exit 64 ;;
@@ -314,12 +314,12 @@ governed() {
 }
 
 # anfs/<pkg> installed, as ppm records it: a tracker (installed/<org>/<pkg>.yml), and the package.yml
-# declaring meta.agent <agent> in the organisation's delegated source stack (the test's default
-# list: chorus_setup), at sources/anfs/stack
+# declaring meta.agent <agent> in the organisation's source extensions (the test's tool list:
+# chorus_setup), at sources/anfs/extensions
 installed() {
-  mkdir -p "$HOME/.local/state/ppm/installed/anfs" "$HOME/.local/share/anfs/sources/anfs/stack/packages/$1"
+  mkdir -p "$HOME/.local/state/ppm/installed/anfs" "$HOME/.local/share/anfs/sources/anfs/extensions/packages/$1"
   printf 'version: 0.1.0\n' > "$HOME/.local/state/ppm/installed/anfs/$1.yml"
-  printf 'version: 0.1.0\nmeta:\n  agent: %s\n' "$2" > "$HOME/.local/share/anfs/sources/anfs/stack/packages/$1/package.yml"
+  printf 'version: 0.1.0\nmeta:\n  agent: %s\n' "$2" > "$HOME/.local/share/anfs/sources/anfs/extensions/packages/$1/package.yml"
 }
 
 # A JSON field of <json>: <json> <jq filter>

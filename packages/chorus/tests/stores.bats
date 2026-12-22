@@ -175,7 +175,7 @@ acme_v2() {
   run chorus lint --repo acme/docs
   [ "$status" -eq 1 ]
   [[ "$output" == *"chorus.yml"*"warning"*"level:"*"guard.level"* ]]
-  [[ "$output" == *"chorus.yml"*"warning"*"repos:"*"{source: <alias>}"* ]]
+  [[ "$output" == *"chorus.yml"*"warning"*"repos:"*"{source: <org>/<label>}"* ]]
   # policy.governs: read by nothing (anfs-mtsyn), said; repos: still exactly the repos
   file spaces/acme/space.yml 'repositories: []\npolicy: {governs: [stack]}\n'
   rm -f .cache/chorus/projects.tsv .cache/dsm/stores.tsv

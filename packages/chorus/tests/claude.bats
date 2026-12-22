@@ -211,9 +211,9 @@ EOF
 
 # anfs/claude installed, as ppm records it: a tracker, and the source's package.yml with meta.agent
 installed_claude() {
-  mkdir -p .local/state/ppm/installed/anfs .local/share/anfs/sources/anfs/stack/packages/claude
+  mkdir -p .local/state/ppm/installed/anfs .local/share/anfs/sources/anfs/extensions/packages/claude
   printf 'version: 0.1.4\n' > .local/state/ppm/installed/anfs/claude.yml
-  printf 'version: 0.1.4\nmeta:\n  agent: claude-code\n' > .local/share/anfs/sources/anfs/stack/packages/claude/package.yml
+  printf 'version: 0.1.4\nmeta:\n  agent: claude-code\n' > .local/share/anfs/sources/anfs/extensions/packages/claude/package.yml
 }
 
 @test "chorus hooks: install only where the harness is installed; status; remove" {

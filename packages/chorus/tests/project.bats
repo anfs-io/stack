@@ -10,7 +10,7 @@ bats_require_minimum_version 1.5.0
 setup() { chorus_setup; }
 
 # A space acme, installed: its docs (a chorus source, format 2: an item), runtime (cloned), events
-# (not cloned); sources core and stack. acme's chorus.yml: <yaml, \n-escaped>
+# (not cloned); two sources, core and stack (ids the stub anfs lists). acme's chorus.yml: <yaml, \n-escaped>
 acme() {
   repo core && src core core
   repo stack && src stack stack
@@ -90,14 +90,14 @@ Repos:
   acme 'name: acme\nrepos:\n  - core\n  - nope\n  - acme/nope\n  - acme/events\n  - ~/stack\nreport: {repos: [gone]}\n'
   run chorus lint --repo acme/docs
   [ "$status" -eq 1 ]
-  [[ "$output" == *"chorus.yml"$'\t'"4"$'\t'"project"$'\t'"error"$'\t'"nope: no such source (anfs src ls)"* ]]
+  [[ "$output" == *"chorus.yml"$'\t'"4"$'\t'"project"$'\t'"error"$'\t'"nope: no such source (anfs source ls)"* ]]
   [[ "$output" == *"chorus.yml"$'\t'"5"$'\t'"project"$'\t'"error"$'\t'"acme/nope: no such wsm repository (wsm repo list)"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"warning"$'\t'"acme/events: not cloned here (wsm repo install acme/events)"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"error"$'\t'"~/stack: a path, not an id"* ]]
   [[ "$output" == *$'\t'"project"$'\t'"warning"$'\t'"read by nothing now: reports are rsm's"* ]]
   run chorus store list
   [ "$status" -eq 0 ]
-  [[ "$output" == *"store acme: nope: no such source (anfs src ls) (dsm lint)"* ]]
+  [[ "$output" == *"store acme: nope: no such source (anfs source ls) (dsm lint)"* ]]
   [[ "$output" == *"store acme: acme/nope: no such wsm repository"* ]]
   [[ "$output" != *"acme/events"* ]]
   [[ "$output" == *"acme"$'\t'"-"$'\t'"block"$'\t'"~/spaces/acme/docs"$'\t'"~/core" ]]
@@ -107,7 +107,7 @@ Repos:
   run chorus check core/f
   [ "$status" -eq 1 ] && [[ "$output" != *nope* ]]
   run chorus brief core
-  [[ "$output" == *"- Named in its chorus.yml, not governed here: nope (no such source (anfs src ls)); acme/nope ("*"acme/events (not cloned here"* ]]
+  [[ "$output" == *"- Named in its chorus.yml, not governed here: nope (no such source (anfs source ls)); acme/nope ("*"acme/events (not cloned here"* ]]
   # cloned later: governed (the space's directory changed)
   repo spaces/acme/events
   jq --arg h "$HOME" 'map(if .repository == "acme/events" then .dir = ($h + "/spaces/acme/events") | .status = "clean" else . end)' "$STUB/wsm.json" > "$STUB/w" && mv "$STUB/w" "$STUB/wsm.json"

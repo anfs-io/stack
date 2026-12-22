@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # The declared wraps (secrets/02): install.sh builds $XDG_STATE_HOME/fnox/wraps from every installed
-# package's meta.fnox.wrap (fake ppm trackers, fake sources in the machine's sources.yml found by
+# package's meta.fnox.wrap (fake ppm trackers, fake organisations in the machine's organizations.yml found by
 # anfs's resolver as ppm has it loaded: ANFS_TEST_LIB's, else the installed one; no ppm run), ppm's callback
 # rebuilds it, and fnox.sh wraps each line at shell start, in bash 5.2+ and zsh. The last cases
 # check stack's packages: their declarations, and no *-secrets.sh left.
@@ -20,11 +20,12 @@ setup() {
   STUB="$T/bin"
   mkdir -p "$T/home" "$T/config/fnox" "$T/config/anfs" "$T/state" "$T/data" "$T/cache" "$TRACK" "$SRC" "$STUB"
   echo '[daemon]' > "$T/config/fnox/config.toml"
-  # The machine's sources.yml: each fixture organisation's default source, at sources/<org>/anfs
-  printf 'sources:\n' > "$T/config/anfs/sources.yml"
+  # The machine's organizations.yml: the fixture organisations, each with its default source at
+  # sources/<org>/anfs (never cloned: nothing here updates a source)
+  printf 'organizations:\n' > "$T/config/anfs/organizations.yml"
   local o
   for o in anfs me rjayroach other; do
-    printf '  %s: {url: https://example.invalid/%s/.anfs}\n' "$o" "$o" >> "$T/config/anfs/sources.yml"
+    printf '  %s: {}\n' "$o" >> "$T/config/anfs/organizations.yml"
   done
 }
 
@@ -40,7 +41,7 @@ pkg() {
 # loaded as ppm has it, the temp HOME
 in_install() {
   env -i PATH="$PATH" HOME="$T/home" XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" \
-    XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" ANFS_SOURCES_DEFAULT= ANFS_LOG=off ANFS_EVENTS=off \
+    XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" ANFS_ORGS_DEFAULT= ANFS_LOG=off ANFS_EVENTS=off \
     PPM_CURRENT_PACKAGE=anfs/fnox bash -c '
       source "$3/paths.sh"; source "$3/log.sh"; source "$3/sources.sh"; source "$3/resolve.sh"
       anfs_gitsrc_env
@@ -99,11 +100,11 @@ pi ANTHROPIC_API_KEY NVIDIA_API_KEY OPENAI_API_KEY" ]
   [ "$(sed 1d "$WRAPS")" = "pi ANTHROPIC_API_KEY MY_PROXY_KEY OPENAI_API_KEY" ]
 }
 
-@test "rebuild: a package in a delegated source of its organisation (anfs/stack) is found there" {
-  mkdir -p "$T/config/anfs/sources" "$TRACK/anfs" "$SRC/anfs/stack/packages/git"
-  printf 'sources:\n  stack: {url: https://example.invalid/anfs/stack}\n' > "$T/config/anfs/sources/anfs.yml"
+@test "rebuild: a package in another source of its organisation (anfs/extensions) is found there" {
+  mkdir -p "$T/config/anfs/organizations" "$TRACK/anfs" "$SRC/anfs/extensions/packages/git"
+  printf 'name: anfs\nsources:\n  anfs: {origin: .anfs}\n  extensions: {origin: stack}\n' > "$T/config/anfs/organizations/anfs.yml"
   echo 'version: 0.1.0' > "$TRACK/anfs/git.yml"
-  printf 'meta: {fnox: {wrap: {gh: [GH_TOKEN]}}}\n' > "$SRC/anfs/stack/packages/git/package.yml"
+  printf 'meta: {fnox: {wrap: {gh: [GH_TOKEN]}}}\n' > "$SRC/anfs/extensions/packages/git/package.yml"
   run in_install fnox_wraps_build
   [ "$status" -eq 0 ] && [ -z "$output" ]
   [ "$(sed 1d "$WRAPS")" = "gh GH_TOKEN" ]

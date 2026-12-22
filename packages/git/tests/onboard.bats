@@ -3,7 +3,7 @@
 # reads what the other found (the key, who you are on GitHub). anfs/1password brings none (removed in
 # secrets/03: secrets setup is vsm's). The real anfs and ppm commands run in a temp $HOME with
 # this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
-# Needs the anfs repo (core) beside this one, or $ANFS_REPO.
+# Needs the kernel (anfs-io/system) beside this one (a job's kernel), or $ANFS_REPO.
 # Run: bats packages/git/tests/onboard.bats
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
@@ -17,7 +17,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   local stack tools="$BATS_TEST_TMPDIR/tools" t repo=""
   stack="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  for t in "${ANFS_REPO:-}" "$stack/../core" "$stack/../anfs"; do
+  for t in "${ANFS_REPO:-}" "$stack/../kernel"; do
     [[ -n "$t" && -x "$t/distro/bin/anfs" ]] && { repo="$(cd "$t" && pwd)"; break; }
   done
   [[ -n "$repo" ]] || skip "the anfs repo is not beside this one (set ANFS_REPO)"
@@ -39,7 +39,7 @@ setup() {
   export ANFS_LIB="$d/lib/anfs"
   # core's tree (anfs's own package.yml: the packages and repo steps) is the repo beside this one
   export ANFS_CORE_DIR="$repo"
-  ln -s "$stack" "$SOURCES/anfs/stack"
+  ln -s "$stack" "$SOURCES/anfs/extensions"
 
   # Only bash (the floor) and yq from wherever they are; the rest from the system dirs, which hold
   # no gh, op or fnox. A real one on PATH would be run for real.
@@ -55,10 +55,10 @@ setup() {
   export ANFS_LOG=off ANFS_TABLE=tsv GIT_CONFIG_NOSYSTEM=1
 
   # the machine's list starts empty; the tool's own list is the organisation anfs with this clone
-  # as its delegated source stack (sources/anfs/stack)
-  printf 'sources: {}\n' > "$HOME/.config/anfs/sources.yml"
-  printf 'org: {label: anfs, url: https://example.invalid/anfs-io/.anfs}\nsources:\n  stack: {url: %s}\n' "$SOURCES/anfs/stack" > "$BATS_TEST_TMPDIR/default-sources.yml"
-  export ANFS_SOURCES_DEFAULT="$BATS_TEST_TMPDIR/default-sources.yml"
+  # as its source extensions (sources/anfs/extensions)
+  printf 'organizations: {}\n' > "$HOME/.config/anfs/organizations.yml"
+  printf 'organizations:\n  anfs:\n    resolve: auto\n    sources:\n      anfs: {origin: "https://example.invalid/anfs-io/.anfs"}\n      extensions: {origin: "%s"}\n' "$SOURCES/anfs/extensions" > "$BATS_TEST_TMPDIR/organizations.yml"
+  export ANFS_ORGS_DEFAULT="$BATS_TEST_TMPDIR/organizations.yml"
   for t in bash zsh fish sh dash; do touch "$INSTALLED/anfs/$t.yml"; done
 
   # a repo onboard starts is named for this machine's user: never user (anfs-xyil); it is that
@@ -88,7 +88,7 @@ case "\$1 \$2" in
       mkdir -p "$INSTALLED/\${arg%%/*}"
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
-        anfs/1password) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/anfs/stack/packages/1password/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password" ;;
+        anfs/1password) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/anfs/extensions/packages/1password/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password" ;;
       esac
     done ;;
 esac
@@ -124,8 +124,8 @@ SH
   chmod +x "$STUBS/gh"
 }
 
-# The machine's list's first source, as "<alias> <url>"
-first_source() { yq -r '.sources | to_entries | .[0] | .key + " " + .value.url' "$HOME/.config/anfs/sources.yml"; }
+# The machine's list's first organisation, as "<name> <its origin> <its default source's origin>"
+first_source() { yq -r '.organizations | to_entries | .[0] | .key + " " + (.value.origin // "-") + " " + (.value.sources.anfs.origin // "-")' "$HOME/.config/anfs/organizations.yml"; }
 
 installed() { local p; for p in "$@"; do touch "$INSTALLED/anfs/$p.yml"; done; }
 
@@ -177,9 +177,11 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   grep -qF "$(awk '{print $2}' "$HOME/.ssh/id_ed25519.pub")" "$ST/gh-keys"
 
   grep -q "^repo create octo/.anfs --private --source $USER_REPO --remote origin --push" "$GHLOG"
-  [ "$(first_source)" = "$MEALIAS git@github.com:octo/.anfs.git" ]
-  # the repo names itself first in its own declaration
-  [ "$(yq -r '.sources | to_entries | .[0] | .key + " " + .value.url' "$USER_REPO/sources.yml")" = "$MEALIAS git@github.com:octo/.anfs.git" ]
+  [ "$(first_source)" = "$MEALIAS octo git@github.com:octo/.anfs.git" ]
+  # the repo names itself in its own declaration (its GitHub owner is octo, its name the label)
+  [ "$(yq -r '.name + " " + (.sources | to_entries | .[0] | .key + " " + .value.origin)' "$USER_REPO/organization.yml")" = "$MEALIAS anfs .anfs" ]
+  "$ANFS" source update "$MEALIAS/anfs" </dev/null >/dev/null 2>&1 || true
+  [ "$(readlink "$HOME/.config/anfs/organizations/$MEALIAS.yml")" = "$USER_REPO/organization.yml" ]
   [ -z "$(git -C "$USER_REPO" status --porcelain)" ]
   [ "$(git -C "$ST/remote.git" rev-list --count HEAD)" = "$(git -C "$USER_REPO" rev-list --count HEAD)" ]
 
@@ -213,7 +215,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
   onboard -y --repo new publish
   [ "$status" -eq 0 ]
-  [ "$(first_source)" = "$MEALIAS git@github.com:octo/.anfs.git" ]
+  [ "$(first_source)" = "$MEALIAS octo git@github.com:octo/.anfs.git" ]
 }
 
 @test "a repo you have, listed by its own alias: your git config goes into that repo, not 'user'" {
@@ -221,7 +223,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   local mine="$HOME/mine"
   mkdir -p "$mine/packages/anfs/home/.config/anfs"
   printf 'version: 0.1.0\n' > "$mine/packages/anfs/package.yml"
-  printf 'sources:\n  mine: {url: %s}\n' "$mine" > "$mine/sources.yml"
+  printf 'name: mine\nsources:\n  anfs: {origin: .anfs}\n' > "$mine/organization.yml"
   git -C "$mine" init -q
   git -C "$mine" add -A
   git -C "$mine" -c user.name=t -c user.email=t@t commit -qm init

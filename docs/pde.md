@@ -93,7 +93,7 @@ ssh_umount host
 
 ### Tmux
 
-Terminal Multiplexer and the ruby gem tmuxinator to set common window configurations for projects
+Terminal multiplexer
 
 ### Vsm
 

@@ -176,21 +176,22 @@ onboard_publish_detect() {
 }
 
 onboard_publish() {
-  local dir url login name=.anfs config="$XDG_CONFIG_HOME/git/config" alias
+  local dir url login name=.anfs config="$XDG_CONFIG_HOME/git/config" org
   ! onboard_publish_detect || return 0
   dir=$(onboard_user_repo)
-  # Your repo's alias: its name (ppm_user_repo: the machine's highest-priority source of its own);
-  # there is no `user` alias (core anfs-xyil)
-  alias=$(ppm_user_repo) || anfs_die "no repo of your own to publish (anfs onboard repo)"
+  # Your organisation: the one whose default source is your repo (ppm_user_repo: <org>/anfs, the
+  # machine's highest-priority organisation of its own)
+  org=$(ppm_user_repo) || anfs_die "no repo of your own to publish (anfs onboard repo)"
+  org="${org%%/*}"
 
   if _git_config_loose "$dir" && _git_yes publish "Keep your git config in your repo (${dir/#$HOME/~}/packages/git)"; then
     mkdir -p "$dir/packages/git"
     printf 'version: 0.1.0\nauthor: %s\n' "$(id -un)" > "$dir/packages/git/package.yml"
     # Moves the file into the package and stows it back from there
-    if "$BIN_DIR/ppm" file add "$alias/git" "$config"; then
+    if "$BIN_DIR/ppm" file add "$org/git" "$config"; then
       onboard_commit "$dir" "git: my config"
     else
-      ppm_fail "ppm file add $alias/git $config failed; your git config is where it was"
+      ppm_fail "ppm file add $org/git $config failed; your git config is where it was"
     fi
   fi
 
@@ -202,28 +203,26 @@ onboard_publish() {
     [[ -n "$login" ]] || anfs_die "gh does not say who you are (gh api user)"
     url="git@github.com:$login/$name.git"
     _git_yes publish "Create the private repo github.com/$login/$name and push ${dir/#$HOME/~} to it" || return 1
-    # The machine's list is written by anfs alone (sources.sh); one it cannot write stops here,
-    # before GitHub has a repo the list would not name
+    # The machine's list is written by anfs alone (anfs organization set, anfs source set); one it
+    # cannot write stops here, before GitHub has a repo the list would not name
     declare -F anfs_gitsrc_env >/dev/null && anfs_gitsrc_env
     gitsrc_list_writable "$GITSRC_LIST" ||
-      anfs_die "your source list cannot be written, so your repo cannot be listed by its GitHub URL; your repo stays local"
-    # its URL is set by anfs src set-url's writer (anfs/anfs 0.38.0)
-    declare -F gitsrc_set_url >/dev/null ||
-      anfs_die "this anfs has no anfs src set-url to list your repo by its GitHub URL (ppm install anfs/anfs); your repo stays local"
-    onboard_commit "$dir" "anfs onboard: $alias, your own source"
+      anfs_die "your list of organisations cannot be written, so your repo cannot be listed by its GitHub URL; your repo stays local"
+    # The repo declares itself first (organization.yml at its top): its name, the organisation's
+    # label here, so it keeps that name once its GitHub owner ($login) is its origin, and its
+    # default source
+    [[ -f "$dir/$GITSRC_DECL" ]] || printf 'sources: {}\n' > "$dir/$GITSRC_DECL"
+    N="$org" yq -i '{"name": strenv(N)} + (del(.name)) | .sources = ({"anfs": {"origin": ".anfs"}} + ((.sources // {}) | del(.anfs))) | .sources.anfs style="flow"' "$dir/$GITSRC_DECL" ||
+      ppm_fail "could not write ${dir/#$HOME/~}/$GITSRC_DECL; give it name: $org and sources: {anfs: {origin: .anfs}}"
+    onboard_commit "$dir" "anfs onboard: $org, your own organisation ($GITSRC_DECL)"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
-      anfs_die "gh could not create $login/$name. If it exists already: anfs src remove $alias, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
-    # Listed by its URL from here on, in the place anfs onboard's repo step gave it: anfs's own
-    # writer (anfs src set-url: one write, in the machine's sources.yml)
-    ( gitsrc_set_url "$alias" "$url" ) >/dev/null &&
+      anfs_die "gh could not create $login/$name. If it exists already: anfs organization remove $org, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
+    # Listed by its GitHub URL from here on, its owner the organisation's origin: anfs's own
+    # commands, in the machine's list
+    { [[ "$login" == "$org" ]] || "$ANFS_DISTRO_BIN/anfs" organization set "$org" origin "$login"; } >/dev/null &&
+      "$ANFS_DISTRO_BIN/anfs" source set "$org/anfs" origin "$url" >/dev/null &&
       [[ "$(onboard_user_repo_url)" == "$url" ]] ||
-      anfs_die "could not list your repo as $url; list it by hand: anfs src set-url $alias $url"
-    # and the repo names itself in its own declaration (sources.yml at its top), its first repo
-    [[ -f "$dir/sources.yml" ]] || printf 'sources: {}\n' > "$dir/sources.yml"
-    A="$alias" U="$url" yq -i '.sources = ({strenv(A): {"url": strenv(U)}} + ((.sources // {}) | del(.[strenv(A)]))) | .sources[strenv(A)] style="flow"' "$dir/sources.yml" ||
-      ppm_fail "could not name $url in ${dir/#$HOME/~}/sources.yml; add $alias: {url: $url} there"
-    onboard_commit "$dir" "sources.yml: the $alias source is $url"
-    git -C "$dir" push -q || ppm_fail "git push failed in $dir; push it by hand"
+      anfs_die "could not list your repo as $url; list it by hand: anfs organization set $org origin $login; anfs source set $org/anfs origin $url"
   fi
   onboard_publish_detect
 }

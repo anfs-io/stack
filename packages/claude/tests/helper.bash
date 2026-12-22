@@ -2,7 +2,7 @@
 #
 # Both source core's libraries and the hook runs core's wsm, so the tests need a core checkout:
 # ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the core checkout beside
-# this stack one (a job's worktrees, or anfs-dev's clones), else the installed libraries' source.
+# this stack one (a job's worktrees, or the anfs space's links), else the installed libraries' source.
 # Every test runs the package's scripts linked into a HOME in the per-test temp directory, as ppm
 # links them, with every XDG_* directory, the anfs and wsm homes, ANFSD_STATE_HOME and
 # WSM_SPACES_HOME inside it; claude_guard fails the test if any would still resolve outside it.
@@ -36,7 +36,7 @@ claude_guard() {
 }
 
 claude_setup() {
-  local lib="${ANFS_TEST_LIB:-}" beside="$BATS_TEST_DIRNAME/../../../../core/distro/lib/anfs"
+  local lib="${ANFS_TEST_LIB:-}" beside="$BATS_TEST_DIRNAME/../../../../kernel/distro/lib/anfs"
   if [[ -z "$lib" ]]; then
     if [[ -f "$beside/lease.sh" ]]; then lib="$beside"; else lib="${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}"; fi
   fi
@@ -73,7 +73,7 @@ claude_setup() {
   export WSM_CONFIG_HOME WSM_DATA_HOME WSM_CACHE_HOME WSM_STATE_HOME ANFSD_STATE_HOME ANFSD_CONFIG_HOME
   export ANFS_LOG=off   # no log file from tests (lib/anfs/log.sh)
   export ANFS_EVENTS=off   # no event log either (lib/anfs/events.sh); a test about events turns it on
-  export ANFS_SOURCES_DEFAULT=   # no tool's default list: only the sources a test lists (mksource)
+  export ANFS_ORGS_DEFAULT=   # no tool's default list: only the sources a test lists (mksource)
   # What ppm links: core's libraries and wsm, this package's lib/wsm.d/claude (one link each)
   mkdir -p "$HOME/.local/lib/wsm.d" "$HOME/.local/bin"
   ln -s "$lib" "$HOME/.local/lib/anfs"
@@ -90,16 +90,16 @@ claude_setup() {
 
 wsm() { "$WSM" "$@"; }
 
-# An anfs source <org> (a local directory): the default source of the organisation <org>, listed
-# in the test HOME's sources.yml (the machine's list) and linked at sources/<org>/anfs, where anfs
-# src update links a local path. Prints its path.
+# An organisation <org> whose default source is a local directory: listed in the test HOME's
+# organizations.yml (the machine's list; resolve: auto, so a bare name reaches it) and linked at
+# sources/<org>/anfs, where anfs source update links a local path. Prints its path.
 # Usage: mksource <org>
 mksource() {
-  local dir="$BATS_TEST_TMPDIR/srcs/$1" list="$HOME/.config/anfs/sources.yml"
+  local dir="$BATS_TEST_TMPDIR/srcs/$1" list="$HOME/.config/anfs/organizations.yml"
   mkdir -p "$dir/spaces" "$HOME/.config/anfs" "$HOME/.local/share/anfs/sources/$1"
   ln -sfn "$dir" "$HOME/.local/share/anfs/sources/$1/anfs"
-  [[ -f "$list" ]] || printf 'sources: {}\n' > "$list"
-  K="$1" U="$dir" yq -i '.sources[strenv(K)] = {"url": strenv(U)} | .sources[strenv(K)] style="flow"' "$list"
+  [[ -f "$list" ]] || printf 'organizations: {}\n' > "$list"
+  K="$1" U="$dir" yq -i '.organizations[strenv(K)] = {"resolve": "auto", "sources": {"anfs": {"origin": strenv(U)}}} | .organizations[strenv(K)].sources.anfs style="flow"' "$list"
   printf '%s\n' "$dir"
 }
 

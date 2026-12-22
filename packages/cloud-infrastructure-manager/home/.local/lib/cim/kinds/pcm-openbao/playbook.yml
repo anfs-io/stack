@@ -111,7 +111,7 @@
         that: obo_pcm_stat.stat.exists
         fail_msg: >-
           {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ obo_pcm }}): install anfs/pcm
-          for that account, its sources anfs/stack among them (anfs src list), then plan again
+          for that account, its sources anfs/extensions among them (anfs source list), then plan again
         quiet: true
 
     - name: The openbao resource
@@ -127,8 +127,8 @@
       ansible.builtin.assert:
         that: obo_def.rc == 0
         fail_msg: >-
-          {{ inventory_hostname }}: pcm's openbao is not defined (anfs/openbao, in the source anfs/stack:
-          anfs src update anfs/stack)
+          {{ inventory_hostname }}: pcm's openbao is not defined (anfs/openbao, in the source anfs/extensions:
+          anfs source update anfs/extensions)
         quiet: true
 
     - name: The resource against the one last brought up (anfs-fmeta)

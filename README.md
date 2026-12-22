@@ -1,8 +1,9 @@
 # stack
 
 The packages, containers and skills of [anfs](https://github.com/anfs-io/system), in one source.
-It is in anfs's own source list (`default-sources.yml`): `anfs/stack`, a delegated source of the
-organisation anfs beside the toolkit itself (`anfs/core`); its resources are `anfs/<name>`.
+It is in anfs's own list of organisations (`organizations.yml`, in the kernel): the source
+`anfs/extensions` (repository anfs-io/stack) of the organisation anfs, beside the kernel itself
+(`anfs/kernel`); its resources are `anfs/<name>`.
 
 ```
 packages/<name>/     ppm

@@ -14,7 +14,7 @@ Tiers are always sequential: foundation → production → platform.
 
 ## Plans
 
-The fields, files, ids and markers are dsm's FORMAT.md (`~/.local/share/anfs/sources/anfs/core/packages/dsm/FORMAT.md`)'s, the one
+The fields, files, ids and markers are dsm's FORMAT.md (`~/.local/share/anfs/sources/anfs/kernel/packages/dsm/FORMAT.md`)'s, the one
 source of the rules; this is how a plan is written and sized. A plan is an item, `kind: plan`
 (`dsm new item --kind plan --unit <unit> <title>`), `items/<id>-<slug>.md`. Plans of a unit
 are ordered by `after:`, not by numbers. Each is self-contained, in FORMAT.md's optional

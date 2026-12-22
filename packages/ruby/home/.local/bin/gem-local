@@ -47,11 +47,11 @@ cli_cmd list "The linked gems, and the repo dir each links to" --alias ls \
   --table "GEM:gem STATUS:status DIR:dir"
 cli_cmd path "Print the gems dir, or a gem's repo dir" --arg "[gem]"
 cli_cmd cd "Change to the gems dir, or a gem's repo dir (requires ~/.config/sh/20-tools/ruby.sh)" --arg "[gem]"
-cli_group src "The repos gems are looked for in"
-cli_cmd "src list" "The configured repos, and whether each is there" --alias ls \
+cli_group source "The repos gems are looked for in"
+cli_cmd "source list" "The configured repos, and whether each is there" --alias ls \
   --table "REPO:path STATUS:status"
-cli_cmd "src add" "Add a repo to the config ('.' adds the current dir)" --arg "dir"
-cli_cmd "src remove" "Remove a repo from the config" --alias rm --arg "dir"
+cli_cmd "source add" "Add a repo to the config ('.' adds the current dir)" --arg "dir"
+cli_cmd "source remove" "Remove a repo from the config" --alias rm --arg "dir"
 cli_standard
 
 cli_help_epilogue() {
@@ -203,7 +203,7 @@ cmd_cd() {
   die "cd requires the gem-local shell function (source ~/.config/sh/20-tools/ruby.sh)"
 }
 
-cmd_src_list() {
+cmd_source_list() {
   local entry status rows=""
 
   while IFS= read -r entry; do
@@ -213,10 +213,10 @@ cmd_src_list() {
   done < <(_config_entries)
   printf '%s' "$rows" | anfs_table
 
-  [[ -n "$rows" ]] || anfs_json_on || warn "no repos configured; add one with: gem-local src add <dir>"
+  [[ -n "$rows" ]] || anfs_json_on || warn "no repos configured; add one with: gem-local source add <dir>"
 }
 
-cmd_src_add() {
+cmd_source_add() {
   local path entry existing
   path="$(cd -P "$1" 2>/dev/null && pwd -P)" || die "not a directory: $1"
   # Written the way the config prefers: ~ instead of $HOME
@@ -239,7 +239,7 @@ cmd_src_add() {
   anfs_info "Run: gem-local build"
 }
 
-cmd_src_remove() {
+cmd_source_remove() {
   [[ -f "$RUBY_LOCAL_GEMS_CONFIG" ]] || die "config file $RUBY_LOCAL_GEMS_CONFIG not found"
 
   # Unlike add, a repo whose dir is gone must still be removable, so an

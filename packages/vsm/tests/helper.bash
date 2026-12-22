@@ -52,16 +52,16 @@ vsm_setup() {
   export PATH="$STUB:$TOOLS:/usr/bin:/bin:/usr/sbin:/sbin"
   export STUBLOG="$BATS_TEST_TMPDIR/stub.log"
   : > "$STUBLOG"
-  # anfs: `src list --json` from $ANFS_SRC_JSON; ppm: logs its argv; op: must never run unless a
+  # anfs: `source list --json` from $ANFS_SRC_JSON; ppm: logs its argv; op: must never run unless a
   # plugin's setup replaces it with its own stub
   export ANFS_SRC_JSON="$BATS_TEST_TMPDIR/sources.json"
-  # the person's organisation me (the machine's sources.yml) and anfs/stack (the tool's default list)
-  printf '[{"source":"me","status":"clean","layer":"machine","path":"%s"},{"source":"anfs/stack","status":"clean","layer":"default","path":"%s"}]\n' \
-    "$XDG_DATA_HOME/anfs/sources/me/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/stack" > "$ANFS_SRC_JSON"
+  # the person's organisation me (the machine's organizations.yml) and anfs/extensions (the tool's own list)
+  printf '[{"source":"me/anfs","status":"clean","layer":"machine","path":"%s"},{"source":"anfs/extensions","status":"clean","layer":"default","path":"%s"}]\n' \
+    "$XDG_DATA_HOME/anfs/sources/me/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/extensions" > "$ANFS_SRC_JSON"
   cat > "$STUB/anfs" <<'EOF'
 #!/usr/bin/env bash
 echo "anfs $*" >> "$STUBLOG"
-[[ "$1 $2" == "src list" ]] && { cat "$ANFS_SRC_JSON"; exit 0; }
+[[ "$1 $2" == "source list" ]] && { cat "$ANFS_SRC_JSON"; exit 0; }
 exit 1
 EOF
   cat > "$STUB/ppm" <<'EOF'

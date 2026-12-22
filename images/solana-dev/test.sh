@@ -12,7 +12,7 @@ test -f /etc/pmm-image && ok "built by pmm: $(tr '\n' ' ' < /etc/pmm-image)" || 
 systemctl is-active --quiet ssh && ok "ssh is running" || bad "ssh is not running"
 sudo -n -u "$u" sudo -n true && ok "$u has passwordless sudo" || bad "$u has no passwordless sudo"
 
-pkg=$(as "anfs src ls --json | yq -p json -r '.[] | select(.source == \"anfs/stack\") | .path'")/packages/solana/package.yml
+pkg=$(as "anfs source ls --json | yq -p json -r '.[] | select(.source == \"anfs/extensions\") | .path'")/packages/solana/package.yml
 pin() { as "yq -r '.meta.solana.$1' '$pkg'"; }
 agave=$(pin agave) sbf=$(pin sbf) anchor=$(pin anchor)
 [[ -n "$agave" && "$agave" != null ]] && ok "anfs/solana pins Agave $agave, cargo-build-sbf $sbf, Anchor $anchor" ||
@@ -24,6 +24,6 @@ v=$(as 'anchor --version');          [[ "$v" == "anchor-cli $anchor"* ]]     && 
 v=$(as 'agave-install list');        [[ "$v" == *"$agave"* ]]                && ok "agave-install lists $agave" || bad "agave-install: $v"
 v=$(as 'node --version');            [[ "$v" == v* ]]                        && ok "node $v" || bad "node: $v"
 # what goes in no VM: the image carries core and stack only (anfs-j9p7)
-v=$(as "anfs src ls --json | yq -p json -r '.[].source' | sort | paste -sd' ' -")
-[[ "$v" == "anfs/core anfs/stack" ]] && ok "sources: anfs/core anfs/stack" || bad "sources: $v (want anfs/core and anfs/stack only)"
+v=$(as "anfs source ls --json | yq -p json -r '.[].source' | sort | paste -sd' ' -")
+[[ "$v" == "anfs/kernel anfs/extensions" ]] && ok "sources: anfs/kernel anfs/extensions" || bad "sources: $v (want anfs/kernel and anfs/extensions only)"
 exit $rc

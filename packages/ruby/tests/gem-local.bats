@@ -29,8 +29,8 @@ setup() {
 @test "help lists the commands, and an unknown one is a usage error" {
   run "$GL" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Commands:"*"  src "* ]]
-  run "$GL" src -h
+  [[ "$output" == *"Commands:"*"  source "* ]]
+  run "$GL" source -h
   [[ "$output" == *"list"*"add"*"remove"* ]]
   run "$GL" bogus
   [ "$status" -eq 64 ]
@@ -43,32 +43,32 @@ setup() {
   [[ "$output" == *"usage: gem-local list"* ]]
 }
 
-@test "src add writes the path with ~, once" {
-  run "$GL" src add repo
+@test "source add writes the path with ~, once" {
+  run "$GL" source add repo
   [ "$status" -eq 0 ]
   [ "$(cat "$CONFIG")" = "~/repo" ]
-  run "$GL" src add "$HOME/repo"
+  run "$GL" source add "$HOME/repo"
   [[ "$output" == *"Already configured"* ]]
   [ "$(wc -l < "$CONFIG" | tr -d ' ')" = 1 ]
 }
 
-@test "src list: rows piped, objects with --json, STATUS ok or missing" {
+@test "source list: rows piped, objects with --json, STATUS ok or missing" {
   printf '%s\n' "~/repo" "~/gone" > "$(mkdir -p "${CONFIG%/*}" && echo "$CONFIG")"
-  run "$GL" src list
+  run "$GL" source list
   [ "${lines[0]}" = "~/repo"$'\t'"ok" ]
   [ "${lines[1]}" = "~/gone"$'\t'"missing" ]
-  run env -u ANFS_TABLE "$GL" src ls --json
+  run env -u ANFS_TABLE "$GL" source ls --json
   [ "$output" = "[{\"path\":\"$HOME/repo\",\"status\":\"ok\"},{\"path\":\"$HOME/gone\",\"status\":\"missing\"}]" ]
-  run "$GL" src ls --status=missing
+  run "$GL" source ls --status=missing
   [ "$output" = "~/gone"$'\t'"missing" ]
 }
 
-@test "src remove takes rm, and a dir that is gone" {
+@test "source remove takes rm, and a dir that is gone" {
   mkdir -p "${CONFIG%/*}"
   printf '%s\n' "# mine" "~/repo" "~/gone" > "$CONFIG"
-  run "$GL" src rm "~/gone"
+  run "$GL" source rm "~/gone"
   [ "$status" -eq 0 ]
-  run "$GL" src remove repo
+  run "$GL" source remove repo
   [ "$status" -eq 0 ]
   [ "$(cat "$CONFIG")" = "# mine" ]
 }

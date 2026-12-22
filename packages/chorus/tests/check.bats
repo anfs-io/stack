@@ -210,12 +210,12 @@ setup() { chorus_setup; }
   [ ! -f "$BATS_TEST_TMPDIR/lists.log" ]
   rm -r "$BATS_TEST_TMPDIR/bin"
   mv "$BATS_TEST_TMPDIR/bin.stubs" "$BATS_TEST_TMPDIR/bin"
-  # a source added (anfs src add writes its list): found again
+  # an organisation added (anfs organization add writes the machine's list): found again
   touch -t 200001010000 .cache/dsm/stores.tsv
-  mkdir -p .config/anfs && printf 'sources: {}\n' > .config/anfs/sources.yml
+  mkdir -p .config/anfs && printf 'organizations: {}\n' > .config/anfs/organizations.yml
   run chorus check repo/f
   [ "$status" -eq 1 ]
-  grep -q '^#w .*/.config/anfs/sources.yml$' .cache/dsm/stores.tsv
+  grep -q '^#w .*/.config/anfs/organizations.yml$' .cache/dsm/stores.tsv
   # a space's repository cloned: its space's directory changes, found again; a new clone with a
   # chorus.yml is a project
   mkdir -p spaces/acme
