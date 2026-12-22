@@ -122,3 +122,28 @@ key() { printf '%s\n' "$output" | sed -n "s/^$1=//p"; }
   "$DEF/bind" host=localhost scrape=a:1 >/dev/null 2>&1
   [ "$(yq eval '.[0].static_configs[0].targets[0]' "$JOB")" = a:1 ]
 }
+
+@test "token=: only read; read with Grafana on a socket is refused" {
+  run "$DEF/bind" host=localhost token=write
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"token= is read"* ]]
+  GRAFANA_PORT=8080 GRAFANA_SOCKET=true run "$DEF/bind" host=localhost token=read
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"on a socket"* ]]
+}
+
+@test "token=read: a token kept and still taken is given again with Grafana's URL" {
+  mkdir -p "$T/state/containers/telemetry"
+  printf 'kept-token' > "$T/state/containers/telemetry/grafana-shop.token"
+  cat > "$T/bin/podman" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  ps) echo telemetry_grafana_1 ;;
+  exec) cat >/dev/null; echo "SUB=/grafana"; echo "TOKEN=$KEPT" ;;
+esac
+STUB
+  PCM_STATE_HOME="$T/state" GRAFANA_PORT=8080 run --separate-stderr "$DEF/bind" host=localhost token=read
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"GRAFANA_URL=http://localhost:8080/grafana"* ]]
+  [[ "$output" == *"GRAFANA_TOKEN=kept-token"* ]]
+}

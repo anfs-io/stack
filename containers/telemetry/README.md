@@ -286,7 +286,14 @@ A pcm resource depends on it (`x-pcm.depends_on: {telemetry: {}}`) and gets
 | `SYSLOG` | `<victorialogs>:1514` (TCP and UDP) |
 | `JOURNALD` | `http://<victorialogs>:9428/insert/journald`, systemd-journal-upload's `URL=` |
 
-Settings: `host=<host>`; `scrape=<host:port>[,...]` (VictoriaMetrics scrapes the dependent:
+With `token=read` it also makes a Grafana service account of the dependent's, a Viewer
+(`pcm-<dependent>-read`), and prints `GRAFANA_URL` and `GRAFANA_TOKEN` (its token, kept in
+`$PCM_STATE_HOME/containers/telemetry/grafana-<dependent>.token`, 0600, and given again while
+Grafana still takes it: its database is not kept across a recreate). `./mcp-grafana [--as
+<dependent>]` runs Grafana's MCP server (`docker.io/grafana/mcp-grafana`, `--disable-write`) on stdio
+with that token, for an agent harness (a space's `mcp:`, wsm).
+
+Settings: `host=<host>`; `token=read`; `scrape=<host:port>[,...]` (VictoriaMetrics scrapes the dependent:
 the job `pcm-<dependent>` in `scrape.d`, removed by unbind), `metrics_path=` (default
 `/metrics`), `interval=` (default `30s`). The hook's header has the detail; its tests:
 `bats containers/telemetry/tests </dev/null`.
@@ -302,6 +309,26 @@ gem "opentelemetry-sdk"
 gem "opentelemetry-exporter-otlp"
 # gem "opentelemetry-instrumentation-all"   # optional auto-instrumentation
 ```
+
+## Alerts
+
+The collector turns every server span into request metrics (its spanmetrics connector):
+`traces_span_metrics_calls_total` and `traces_span_metrics_duration_milliseconds_bucket`, by
+`service_name`, `url_path`, `http_request_method` and `http_response_status_code`. Two Grafana
+alert rules read them (`grafana-alerting-rules.yaml`, folder anfs, every 30 s):
+
+| Rule | Fires when |
+|---|---|
+| Slow route | a path's p95 over the last 5 minutes is above 1 s |
+| Server error | any 5xx answer in the last 5 minutes |
+
+Every alert goes to one webhook contact point, `anfs` (`grafana-alerting-contact.yaml`), at
+`TELEMETRY_ALERT_WEBHOOK`: by default anfsd's receiver (`anfsd hooks url grafana`, when
+`ANFSD_HOOKS_PORT` is set), which puts each on the bus as a `telemetry.alert` event (deduped by the
+alert's fingerprint). Both files are provisioned on every start (`grafana-alerts.true.yml`, picked
+by `TELEMETRY_ALERTS`, which is true by itself once there is a webhook): Grafana's database is not
+kept, so the files are the configuration. To change the threshold, edit the rule's query (Grafana
+does not interpolate the environment in a rule). No webhook: no rules (`grafana-alerts.false.yml`).
 
 ## Tempo (3.0)
 
@@ -429,7 +456,7 @@ and the syslog listener.
 | File | Role |
 |------|------|
 | `compose.yml` | The services: collector, Tempo, VictoriaMetrics, VictoriaLogs, Grafana. |
-| `otel-collector-config.yaml` | OTLP in; traces to Tempo, metrics to VictoriaMetrics (remote write), logs to VictoriaLogs. |
+| `otel-collector-config.yaml` | OTLP in; traces to Tempo (and, as request metrics, to VictoriaMetrics), metrics to VictoriaMetrics (remote write), logs to VictoriaLogs. |
 | `tempo.yaml` | Monolithic Tempo 3.0: filesystem storage, `TEMPO_RETENTION`, live-store metrics. |
 | `vm-scrape.yml` | VictoriaMetrics' scrape config: its own jobs, `scrape.d/*.yml` added. |
 | `scrape-host.{true,false}.yml`, `host-label`, `tests/scrape-host.bats` | This machine's node_exporter, or nothing (`TELEMETRY_SCRAPE_HOST`); its `host` label's default ("This machine"). |
@@ -438,10 +465,12 @@ and the syslog listener.
 | `dashboards/` | The shipped dashboards (`site/`, `telemetry/`), `sources.json` (the pins), `vendor`, `check`; `tests/dashboards.bats`. |
 | `bind`, `unbind`, `tests/bind.bats` | The endpoints for a dependent; its scrape job. |
 | `grafana-start`, `tests/grafana-start.bats` | Grafana's entrypoint: with `GRAFANA_AUTH_PROXY=true`, password login off, CSRF, the whitelist's `self`, the operators ("On the tailnet"); with the socket, its dir 0700 and the sync over it. |
+| `grafana-alerting-rules.yaml`, `grafana-alerting-contact.yaml`, `grafana-alerts.{true,false}.yml`, `alert-webhook` | The alert rules, their webhook and policy, on or off (`TELEMETRY_ALERTS`, "Alerts"). |
+| `grafana-token`, `mcp-grafana` | bind's `token=read` inside Grafana; Grafana's MCP server for an agent. |
 | `grafana-socket.{false,true}.yml`, `tests/grafana-socket.bats` | Grafana's listener, picked by `GRAFANA_SOCKET` (`x-pcm.overrides`): its published port and TCP healthcheck, or the unix socket ("On a unix socket"). |
 
 Config is mounted file by file: ppm stows files as relative symlinks, and a directory mount
 would pass those into the container unresolved.
 
-Not yet: TLS and auth on ingest (a site keeps it on the management network), alerts (vmalert
-and Alertmanager, deferred: anfs-9rxb), Ceph's dashboards (ceph-mixin, with Ceph: anfs-7rg7).
+Not yet: TLS and auth on ingest (a site keeps it on the management network), alerts beyond the two request rules (vmalert and
+Alertmanager, anfs-9rxb), Ceph's dashboards (ceph-mixin, with Ceph: anfs-7rg7).

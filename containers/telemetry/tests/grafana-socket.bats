@@ -16,7 +16,7 @@ default() { sed -n "s/^$1=//p" "$DEF/.env.schema"; }
 @test "off by default; true and false are the only values, each with its file, picked by compose.yml" {
   [ "$(default GRAFANA_SOCKET)" = false ]
   grep -B1 '^GRAFANA_SOCKET=' "$DEF/.env.schema" | grep -qF '@type=enum(true, false)'
-  [ "$(yq -r '.["x-pcm"].overrides[]' "$DEF/compose.yml")" = 'grafana-socket.${GRAFANA_SOCKET}.yml' ]
+  [ "$(yq -r '.["x-pcm"].overrides[0]' "$DEF/compose.yml")" = 'grafana-socket.${GRAFANA_SOCKET}.yml' ]
   [ -f "$F" ] && [ -f "$S" ]
 }
 

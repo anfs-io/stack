@@ -163,7 +163,7 @@ grafana_token() {
   g=$(container_of grafana) || return 1
   file="${PCM_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/pcm}/containers/telemetry/grafana-${dependent}.token"
   [[ -f "$file" ]] && kept=$(<"$file")
-  out=$(KEPT="$kept" SA="pcm-${dependent}-read" podman exec -i -e KEPT -e SA "$g" sh -s < ./grafana-token) || return 1
+  out=$(KEPT="$kept" SA="pcm-${dependent}-read" podman exec -i -e KEPT -e SA "$g" sh -s < "${BASH_SOURCE[0]%/*}/grafana-token") || return 1
   GT_SUB=$(sed -n 's/^SUB=//p' <<< "$out")
   GT_TOKEN=$(sed -n 's/^TOKEN=//p' <<< "$out")
   [[ -n "$GT_TOKEN" ]] || return 1

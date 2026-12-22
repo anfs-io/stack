@@ -66,6 +66,8 @@ pcm unbind --as partitia/shop glitchtip project=shop  # when it's gone
 | `project` | (required) | project slug, `^[a-z0-9][a-z0-9-]*$` |
 | `org` | `dev` | organization slug, same pattern |
 | `platform` | `ruby-rails` | project platform, same pattern |
+| `token` | | `read`: also a read-only API token of the admin's (project, team, event, org, member read scopes), labelled `pcm <dependent> read`, printed as `API_TOKEN`: for GlitchTip's API, its MCP server, a Sentry-API client |
+| `webhook` | | an http(s) URL, or `anfsd`: also the project's alert "pcm <dependent>: new issue" posting GlitchTip's webhook (with the issue's `trace_id` tag) there, printed as `ALERT`. `anfsd` is this machine's receiver, looked up with `anfsd hooks url glitchtip` (its token never on a command line): each new issue becomes an `error.created` event on the bus |
 
 It get-or-creates the admin superuser (an existing user's password is never
 reset), the org with the admin as owner, a team named after the org (GlitchTip's UI
@@ -90,6 +92,14 @@ projects); bind fails on those rather than renaming.
 
 By hand instead: log in, create an organization and a project, and copy the DSN
 from the project's settings. That DSN is the `DSN` above.
+
+## MCP
+
+GlitchTip's own MCP server is on (`GLITCHTIP_ENABLE_MCP`), at `http://localhost:<port>/mcp`
+(streamable HTTP; issues, events, traces). Every call needs a token: `./mcp-headers --as <dependent>
+project=<slug> [org=<slug>]` prints `{"Authorization": "Bearer <token>"}` with bind's `token=read`
+token, for a harness's header helper (a space's `mcp:`, wsm). Read only: `update_issue` answers
+"Token lacks required scope".
 
 ## Configuration
 
