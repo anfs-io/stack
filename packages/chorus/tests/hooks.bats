@@ -159,7 +159,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   touch Library/LaunchAgents/io.anfs.chorus-notify.plist .local/state/chorus/notify.seen
   printf '#!/bin/sh\necho "launchctl $*" >> "%s/svc.log"\n' "$STUB" > "$BATS_TEST_TMPDIR/bin/launchctl"
   chmod +x "$BATS_TEST_TMPDIR/bin/launchctl"
-  printf 'CHORUS_LEVEL=warn\nCHORUS_NOTIFY_EVENTS=report.filed\nCHORUS_NOTIFY_CMD="ntfy -t \"$CHORUS_NOTIFY_TITLE\" \"$CHORUS_NOTIFY_MESSAGE\""\n' > .config/chorus/chorus.local.env
+  printf 'CHORUS_LEVEL=warn\nCHORUS_NOTIFY_EVENTS=report.created\nCHORUS_NOTIFY_CMD="ntfy -t \"$CHORUS_NOTIFY_TITLE\" \"$CHORUS_NOTIFY_MESSAGE\""\n' > .config/chorus/chorus.local.env
   run env ANFS_SERVICE_OS=macos bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
     source "$1/install.sh"; post_install' _ "$PKG"
   [ "$status" -eq 0 ] && [[ "$output" != *FAIL* ]] || { echo "$output"; false; }

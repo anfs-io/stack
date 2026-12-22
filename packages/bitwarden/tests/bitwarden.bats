@@ -34,7 +34,7 @@ setup() {
   export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
   export XDG_RUNTIME_DIR="$T/run"
-  export ANFS_LOG=off ANFS_EVENTS=off COLUMNS=80
+  export ANFS_LOG=off ANFS_EVENT_LOG=off COLUMNS=80
   # never the real keychain, bw's data, launchd or the system's boot
   export BITWARDEN_TEST_KEYCHAIN="$T/keychain" BITWARDEN_TEST_OS=linux BITWARDEN_TEST_BOOT_ID=boot1
   export ANFS_SERVICE_OS=linux BWT="$T/bwt"

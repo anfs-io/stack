@@ -64,12 +64,12 @@ chorus_setup() {
   unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
   unset COLUMNS NO_COLOR GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
-  export ANFS_LOG=off ANFS_EVENTS=off
+  export ANFS_LOG=off ANFS_EVENT_LOG=off
   # The tool's own list: the organisation anfs and its source extensions (no machine list: the
   # test writes one when it needs it)
   printf 'organizations:\n  anfs:\n    resolve: auto\n    sources:\n      anfs: {origin: "https://example.invalid/anfs/.anfs"}\n      extensions: {origin: "https://example.invalid/anfs/extensions"}\n' \
     > "$BATS_TEST_TMPDIR/machine.yml"
-  export ANFS_ORGS_DEFAULT="$BATS_TEST_TMPDIR/machine.yml"
+  export ANFS_MACHINE_DEFAULT="$BATS_TEST_TMPDIR/machine.yml"
   export USER=tester
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   export GIT_CONFIG_NOSYSTEM=1

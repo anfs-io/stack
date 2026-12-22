@@ -17,7 +17,7 @@ setup() {
   claude_setup
   T="$BATS_TEST_TMPDIR"
   cp "$(command -v bash)" "$T/bin/claude"
-  export USER=tester TMPDIR="$T" ANFS_EVENTS=on
+  export USER=tester TMPDIR="$T" ANFS_EVENT_LOG=on
   # the fake clock (lease.sh's): the real time until a test writes $T/clock; every session's
   # environment has it, as Claude Code's hooks inherit its environment
   export ANFS_TEST=1 ANFS_LEASE_NOW="@$T/clock"
@@ -235,12 +235,12 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   for (( i = 0; i < 100; i++ )); do [[ "$(lease_field state)" == listening ]] && break; sleep 0.1; done
   [ "$(lease_field state)" = listening ]
   [ "$(events_of lease.claimed)" -eq 1 ]
-  emit report.filed r-7 title=broken
+  emit report.created r-7 title=broken
   hook_wait a l1
   [ "$HRC" -eq 2 ]
   [ -z "$(cat "$T/s-a/l1")" ]
   grep -q '^acme: 1 event since ' "$T/s-a/l1.err"
-  grep -q 'report.filed  *r-7 .*broken' "$T/s-a/l1.err"
+  grep -q 'report.created  *r-7 .*broken' "$T/s-a/l1.err"
   [ "$(lease_field state)" = working ]
   # the turn that wake started ends: Stop listens again, the batch committed (not redelivered)
   hook_bg a l2 "listen --max 60" Stop stop_hook_active=false
@@ -343,7 +343,7 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   hook a session-start SessionStart source=startup
   hook a prompt UserPromptSubmit prompt=x
   [ -z "$HOUT" ]
-  summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install anfs/pcm"]},"cnfs234567":{"space":"cnfs","approvals":0,"unhandled":1,"oldest":"2026-10-24T12:00:00.000Z","items":["dispatch report.filed r-9 for triage (held: queue)"]}}}'
+  summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install anfs/pcm"]},"cnfs234567":{"space":"cnfs","approvals":0,"unhandled":1,"oldest":"2026-10-24T12:00:00.000Z","items":["dispatch report.created r-9 for triage (held: queue)"]}}}'
   printf '%s\n' "$EPOCHSECONDS" > "$T/clock"
   hook a prompt UserPromptSubmit prompt=x
   [ "$HOUT" = "anfs inbox: 2 waiting here (merge core +3 (r-20261024-2), install anfs/pcm), 1 elsewhere: anfs inbox" ]

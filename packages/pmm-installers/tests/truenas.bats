@@ -33,7 +33,7 @@ setup() {
   export HOME="$T/home"
   export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
-  export ANFS_LOG=off ANFS_EVENTS=off
+  export ANFS_LOG=off ANFS_EVENT_LOG=off
   # what pmm gives run (pmm's install.sh); the forward is the fake's port
   printf '#!/usr/bin/env bash\n[ "$1" = 8080 ] || exit 64\ncat %q\n' "$T/fake/port" > "$T/bin/forward"
   chmod +x "$T/bin/forward"

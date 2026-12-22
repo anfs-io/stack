@@ -284,7 +284,7 @@ its role, its os (and `storage_network` for a node or nas), its host_vars, cim's
 plays and roles: any of them changed, the host is `changed`.
 **One run at a time** changes a site (`~/.local/state/cim/sites/<site>/run.lock`, lib/anfs's
 record.sh): a second is 75, naming the first's pid; reads (status, list, show) take no lock.
-**Events** (lib/anfs's events.sh; `ANFS_EVENTS=off` for none): `io.anfs.site.applied` (an
+**Events** (lib/anfs's events.sh; `ANFS_EVENT_LOG=off` for none): `io.anfs.site.applied` (an
 entry's apply passed: `fingerprint`), `io.anfs.site.failed` (`step: apply`) and
 `io.anfs.site.blocked` (the gate refused a layer: `below`, `blocked_by`), subject
 `<site>/<layer>[/<entry>]`, data `site`, `layer`, `entry`, `version`; into the space the site's
