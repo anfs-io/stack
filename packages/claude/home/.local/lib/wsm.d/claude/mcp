@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# anfs/claude: a space's MCP servers (space.yml's mcp:, which wsm hands to every harness adapter
+# that has this script, core's wsm "MCP servers") into the space's .mcp.json, where Claude Code
+# reads a project's servers. wsm's extension, like hook and settings beside it.
+#
+#   mcp sync <space id> <space dir>   the servers on stdin, a JSON array of {name, command} or
+#                                     {name, url, headers}; prints .mcp.json when it wrote it
+#
+# command: [program, args...] becomes {"type": "stdio", "command", "args"}; url: {"type": "http",
+# "url"}, and headers: [program, args...] its "headersHelper" (one shell command, each word
+# single-quoted), which Claude Code runs for the headers: a token stays out of the file. The
+# file is merged, never overwritten: the servers the person (or another tool) put there are kept;
+# ours are the names written last time, recorded in
+# $XDG_STATE_HOME/anfs/claude/mcp/<space id>.names, replaced by the list each run. An empty list
+# takes ours out, and the file when nothing else is left in it.
+#
+# Claude Code asks in the space, once, before it starts a project's server it has not been
+# allowed (or the person lists it in enabledMcpjsonServers). A dispatched run gets none of them:
+# anfsd runs Claude Code with --strict-mcp-config.
+set -euo pipefail
+
+die() { echo "claude-anfs mcp: $*" >&2; exit 1; }
+[[ "${1:-}" == sync && $# -eq 3 ]] || die "usage: mcp sync <space id> <space dir> (servers on stdin)"
+id="$2" dir="$3"
+[[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "space id '$id'"
+[[ -d "$dir" ]] || die "no directory $dir"
+command -v yq >/dev/null 2>&1 || die "yq is not installed"
+file="$dir/.mcp.json"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/anfs/claude/mcp"
+names="$state/$id.names"
+
+new=$(cat)
+[[ -n "$new" ]] || new='[]'
+yq -p json -o json -e 'tag == "!!seq"' <<< "$new" >/dev/null 2>&1 || die "the servers are not a JSON array"
+[[ ! -L "$file" ]] || die "$file is a link: not written"
+cur='{}'
+if [[ -f "$file" ]]; then
+  cur=$(yq -p json -o json -I0 . "$file" 2>/dev/null) || die "$file is not JSON: not written"
+  yq -p json -o json -e 'tag == "!!map"' <<< "$cur" >/dev/null 2>&1 || die "$file is not a JSON object: not written"
+fi
+ours='[]'
+[[ ! -f "$names" ]] || ours=$(yq -p json -o json -I0 '. // []' "$names" 2>/dev/null) || ours='[]'
+
+# Ours out, the list in; headers' words single-quoted into one command
+MERGE='(strenv(OURS) | from_json) as $ours | (strenv(NEW) | from_json) as $new |
+  .mcpServers = ((.mcpServers // {}) | with_entries(select(.key as $k | ($ours | any_c(. == $k)) | not))) |
+  .mcpServers = (.mcpServers + ($new | map({"key": .name, "value": (
+    with(select(.command != null); . = {"type": "stdio", "command": .command[0], "args": .command[1:]}) |
+    with(select(.url != null); . = ({"type": "http", "url": .url} +
+      (with(select(.headers != null); . = {"headersHelper": (.headers | map(strenv(Q) + sub(strenv(Q); strenv(QE)) + strenv(Q)) | join(" "))}) // {})))
+    )}) | from_entries)) |
+  del(select(.mcpServers | length == 0) | .mcpServers)'
+out=$(Q="'" QE="'\\''" OURS="$ours" NEW="$new" yq -p json -o json -I2 "$MERGE" <<< "$cur") || die "could not merge $file"
+wrote=$(yq -p json -o json -I0 '[.[].name]' <<< "$new")
+
+if [[ "$(yq -p json -o json 'length' <<< "$out")" == 0 ]]; then
+  [[ ! -f "$file" ]] || rm -f -- "$file"
+else
+  if [[ "$out" != "$(yq -p json -o json -I2 . <<< "$cur")" || ! -f "$file" ]]; then
+    printf '%s\n' "$out" > "$file.anfs" && mv -f -- "$file.anfs" "$file"
+  fi
+  echo .mcp.json
+fi
+mkdir -p -- "$state"
+if [[ "$wrote" == '[]' ]]; then rm -f -- "$names"; else printf '%s\n' "$wrote" > "$names"; fi

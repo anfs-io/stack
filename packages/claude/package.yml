@@ -1,6 +1,6 @@
-version: 0.2.3
+version: 0.3.0
 author: rjayroach
-description: Claude Code (mise) and anfs's coordinator hooks
+description: Claude Code (mise), anfs's coordinator hooks and a space's MCP servers
 categories: [ai]
 meta:
   agent: claude-code
