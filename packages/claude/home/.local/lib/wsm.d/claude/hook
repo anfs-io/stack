@@ -237,7 +237,7 @@ _hook_brief() {
     printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default reports filed, runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused) arrive as one batch, even while you are idle.\n'
   fi
   printf -- '- Act on what is yours; tell the person what is theirs (approvals and unhandled work: anfs inbox).\n'
-  printf -- '- More: wsm events ls (in %s). Who holds the role: wsm lease holder %s.\n' "$HOOK_SDIR" "$HOOK_ROLE"
+  printf -- '- More: wsm event ls (in %s). Who holds the role: wsm lease holder %s.\n' "$HOOK_SDIR" "$HOOK_ROLE"
   printf -- '- Other sessions in this space do not listen. ANFS_COORDINATOR=off claude starts a session that never coordinates.\n'
 }
 

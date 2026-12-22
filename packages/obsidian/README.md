@@ -187,9 +187,9 @@ space), `no folder`, `dangling` (the folder is gone, ovm's link is not), `no vau
 naming a vault not in `~/vaults`) or `orphan` (a link ovm made that no entry declares any more).
 
 wsm tells ovm when a space is installed or removed: this package's `install.sh` registers
-`ovm space apply --event` as a wsm listener (`anfs callbacks wsm` lists it under
-`anfs/obsidian`), which wsm runs as `ovm space apply --event space.installed <id>...` or
-`--event space.removed <id>...`. wsm knows nothing about ovm or vaults.
+`ovm space apply --callback` as a wsm listener (`anfs callback list wsm` lists it under
+`anfs/obsidian`), which wsm runs as `ovm space apply --callback space.installed <id>...` or
+`--callback space.removed <id>...`. wsm knows nothing about ovm or vaults.
 
 ### Tasks
 
