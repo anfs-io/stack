@@ -38,7 +38,7 @@ recording_chorus() {
   [ "$(jf "$output" .call.block)" = true ]
   # the handlers the extension registers
   [ "$(jf "$output" '.handlers | join(",")')" = "before_agent_start,tool_call,tool_result" ]
-  # the range chorus hooks status reads
+  # the range chorus hook status reads
   grep -qE '^const TESTED = ">=1\.9\.0 <1\.10\.0";$' "$PI"
 }
 

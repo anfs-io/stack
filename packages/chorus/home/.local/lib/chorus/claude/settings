@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # anfs/chorus: chorus's Claude Code hooks in the person's ~/.claude/settings.json (units/chorus.md,
-# plan 01; built on anfs/claude's wsm.d/claude/settings, the same merge). Run by `chorus hooks
+# plan 01; built on anfs/claude's wsm.d/claude/settings, the same merge). Run by `chorus hook
 # install|remove|status`, which the package's install.sh runs (post_install, post_remove: from the
 # package's own copy, since post_remove runs after the unstow).
 #
@@ -61,7 +61,7 @@ cli_standard
 
 cli_help_epilogue() {
   cat <<'EOF'
-chorus-claude is ~/.local/lib/chorus/claude/settings (anfs/chorus), run by chorus hooks. The hooks
+chorus-claude is ~/.local/lib/chorus/claude/settings (anfs/chorus), run by chorus hook. The hooks
 it writes run ~/.local/lib/chorus/claude/hook: the brief at a session's start (chorus brief), and
 chorus check before an edit.
 EOF
@@ -123,9 +123,9 @@ _why() {
   local f
   f=$(anfs_display "$FILE")
   case "$1" in
-    outdated) REPLY="$f: chorus's Claude Code hooks are outdated: chorus hooks install writes them" ;;
-    invalid)  REPLY="$f is not a JSON object: chorus's Claude Code hooks are not in it (fix it, then chorus hooks install)" ;;
-    refused)  REPLY="$f is a link: chorus writes its Claude Code hooks only into a file: make it a file, then chorus hooks install" ;;
+    outdated) REPLY="$f: chorus's Claude Code hooks are outdated: chorus hook install writes them" ;;
+    invalid)  REPLY="$f is not a JSON object: chorus's Claude Code hooks are not in it (fix it, then chorus hook install)" ;;
+    refused)  REPLY="$f is a link: chorus writes its Claude Code hooks only into a file: make it a file, then chorus hook install" ;;
     *)        REPLY="" ;;
   esac
 }

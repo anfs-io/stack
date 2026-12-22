@@ -20,7 +20,7 @@ setup() { chorus_setup; }
   [[ "$output" == *"The project, its source and level"* ]]
   run chorus skip new --help
   [[ "$output" == *"never an agent's: refused when CHORUS_AGENT is set (77)"* ]]
-  run chorus hooks status --help
+  run chorus hook status --help
   [[ "$output" == *"STATUS is the adapter's state"* ]]
   run chorus store list --help
   [[ "$output" == *"is a warning naming it, and is left out"* ]]

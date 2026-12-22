@@ -1,7 +1,7 @@
 /**
  * anfs/chorus: the OpenCode adapter (units/chorus.md, plans 02 and 02b). It only translates
  * OpenCode's plugin hooks into `chorus brief` and `chorus check`; the rules are chorus's. `chorus
- * hooks install` links it as ~/.config/opencode/plugins/chorus.ts (OpenCode loads every .ts and .js
+ * hook install` links it as ~/.config/opencode/plugins/chorus.ts (OpenCode loads every .ts and .js
  * file directly in its global config directory's plugins/, through Bun), so it is in every
  * OpenCode session on the machine.
  *
@@ -10,7 +10,7 @@
  * {id, setup}, setup(ctx) registering hooks on ctx's domains. OpenCode 1's {id, server} returning
  * a hooks object is not loaded by 2.x ("Plugin must export a default definition with an id and an
  * effect or setup function": a warning in OpenCode's log, nothing else). TESTED below is the range
- * `chorus hooks status` checks the installed OpenCode against.
+ * `chorus hook status` checks the installed OpenCode against.
  *
  *   session.hook("context")         before each model request of a session: `chorus brief` of the
  *                        session's directory pushed onto event.system as a text part, worked out
@@ -47,7 +47,7 @@ import type { Plugin } from "@opencode/plugin";
 
 const AGENT = "opencode";
 const TIMEOUT_MS = 5000;
-// the OpenCode versions this adapter was tested with: `chorus hooks status` reads this line
+// the OpenCode versions this adapter was tested with: `chorus hook status` reads this line
 // (>=lowest <first-untested); TESTED is not used here
 const TESTED = ">=2.5.1 <2.6.0";
 // the tools that change files, and where each names its paths: OpenCode 2.5.1's edit and write

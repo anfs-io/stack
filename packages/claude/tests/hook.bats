@@ -319,11 +319,11 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   hook a session-start SessionStart source=startup
   local claim
   claim=$(lease_field claim)
-  [[ "$HOUT" == *"run \`wsm listen --claim $claim coordinator\` with Bash run_in_background"* ]]
+  [[ "$HOUT" == *"run \`wsm wait --claim $claim coordinator\` with Bash run_in_background"* ]]
   hook a prompt UserPromptSubmit prompt=x
-  [[ "$HOUT" == "anfs: the coordinator's listener is not running: start it again (Bash, in the background, in $SP): wsm listen --claim $claim coordinator" ]]
+  [[ "$HOUT" == "anfs: the coordinator's wsm wait is not running: start it again (Bash, in the background, in $SP): wsm wait --claim $claim coordinator" ]]
   # with a live listener: nothing
-  ( cd "$SP" && exec "$WSM" listen --claim "$claim" --max 30s coordinator ) > /dev/null 2>&1 3>&- &
+  ( cd "$SP" && exec "$WSM" wait --claim "$claim" --max 30s coordinator ) > /dev/null 2>&1 3>&- &
   local lp=$! i
   for (( i = 0; i < 100; i++ )); do [[ "$(lease_field state)" == listening ]] && break; sleep 0.1; done
   hook a prompt UserPromptSubmit prompt=x
