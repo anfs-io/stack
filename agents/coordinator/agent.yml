@@ -1,0 +1,34 @@
+# anfs/coordinator: a space's coordinator, the organisation's default (agm help agents). A space
+# runs it by naming it in its space.yml's agents:, e.g.
+#   agents:
+#     coordinator: {agent: anfs/coordinator}
+# anfsd then keeps it running (agm up <space>); it holds the space's coordinator lease, and each
+# batch of the space's events is delivered to it. What the space's entry says wins over this
+# (harness, model, budget_usd, session).
+description: The space's coordinator, the person's first point of contact; handles what arrives on the bus
+role: coordinator
+instructions: instructions.md
+harness: claude
+skills: [anfs/dsm, anfs/chorus, anfs/anfs-bug-report]
+# what it may do without asking: read, and the anfs tools' read commands (anything else waits on
+# the person, in the session: agm attach)
+tools:
+  - Read
+  - Glob
+  - Grep
+  - "Bash(anfs inbox:*)"
+  - "Bash(dsm list:*)"
+  - "Bash(dsm show:*)"
+  - "Bash(wsm event ls:*)"
+  - "Bash(wsm lease holder:*)"
+  - "Bash(agm run ls:*)"
+  - "Bash(agm run show:*)"
+  - "Bash(agm run logs:*)"
+  - "Bash(agm status:*)"
+  - "Bash(agm unhandled:*)"
+  - "Bash(git status:*)"
+  - "Bash(git log:*)"
+toolkit: read
+run: always
+session: interactive
+budget_usd: 5

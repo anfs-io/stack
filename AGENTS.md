@@ -26,6 +26,7 @@ images/<name>/       pmm: VM images (app-host, rails-dev, router, solana-dev), a
 skills/<name>/       psm
 isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
 stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and anfs/chorus)
+agents/<name>/       agm: agent.yml and its instructions (coordinator: the organisation's default)
 docs/<category>.md   what each category holds
 ```
 
@@ -132,6 +133,13 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikv
 Core does not depend on any one coding agent (agents/06's to-stack): it owns what every harness uses (leases, events, `wsm wait --hook`, each space's `coordinator:` policy and its recorded `coordinator.policy`, anfsd's inbox summary), and the glue for one harness is that harness's package, `stack/<harness>`, sourcing core's `~/.local/lib/anfs/*.sh` (the layering rule). A second harness (Codex, OpenCode, Gemini) is a new `stack/<harness>`, with no change in core.
 
 A harness's package also says where the harness reads skills, beside its `meta.agent`: `meta.skills: {user: <folder>, project: <folder>}` (anfs/claude: `~/.claude/skills`, `.claude/skills`; opencode and pi read the shared `~/.agents/skills` and `.agents/skills` themselves and declare those). psm links a source's skill into the user folder, wsm into a space's project folder (core AGENTS.md "psm: skills"), so a new harness changes no psm or wsm code.
+
+agm (core's agent manager) has two contracts packages adapt, both under `~/.local/lib/agm.d/<package>/` (one link each; `agm help harnesses`, `agm help hosts`):
+
+- **A harness**: `meta.harness: {name, title, command, instructions: {user, project}, mcp: {project}, hooks: {user}}` beside `meta.agent`, and the adapter `agm.d/<package>/adapter` (`interactive`, `turn`, `attach`, `mcp list`, `hooks check|sync`; 69 for one it lacks). anfs/claude has both (its README, "agm's harness adapter"); anfs/opencode and anfs/pi declare `meta.harness` only, so agm links their instructions and skills but runs no agent on them (`no-adapter`) until each ships an adapter.
+- **A session host**: `meta.session_host: {name, title, priority}` and the adapter `agm.d/<package>/session-host` (`start`, `list`, `status`, `deliver`, `attach`, `logs`, `stop`, optional `events`). agm uses `AGM_SESSION_HOST`, else the installed host with the highest `priority`: anfs/herdr (herdr-core, 20) is the default, anfs/tmux (10) the fallback. Their tests run the adapter against the real host on a private server (a scratch `HC_SESSION`, `tmux -L`) in a temp HOME, stopped at the end.
+
+`agents/coordinator` is the organisation's default coordinator (`agent: anfs/coordinator` in a space's `agents:`); `agents/tests/agents.bats` checks every definition against agm's schema.
 
 `anfs/chorus` has adapters of its own, for chorus rather than core: `~/.local/lib/chorus/<harness>/` (chorus's own lib directory, one link): `claude/{hook,settings}`, Claude Code's; `opencode/chorus.ts` and `pi/chorus.ts`, OpenCode's plugin and Pi's extension, each one link into the harness's global place (`~/.config/opencode/plugins/chorus.ts`, `~/.pi/agent/extensions/chorus.ts`), never its config file. They merge into the same `~/.claude/settings.json` the same way (the handlers whose command ends `/chorus/claude/hook` are chorus's; anfs/claude's and the person's are kept), and are written only where the harness is installed (a package that declares its `meta.agent`): `chorus hook install|remove|status`, run by anfs/chorus's install.sh. The package's README has the detail.
 
