@@ -73,6 +73,29 @@ Agents report their own state (working, blocked, done, idle) through OSC 7501. p
 Claude Code do so themselves, so nothing is written into their config for herdr-core.
 (`herdr integration install` belongs to the TUI: anfs/herdr-tui.)
 
+## agm's session host
+
+agm (the kernel's agent manager) runs a space's long-running agents interactively, each in a
+terminal you can join, on a session host (`agm help hosts`). This package is one:
+`meta.session_host` names it `herdr-core`, at priority 20 (tmux's is 10), so agm uses it when both
+are installed, unless `AGM_SESSION_HOST` says otherwise. Its adapter,
+`~/.local/lib/agm.d/herdr/session-host`, speaks the core's socket API (JSON-RPC, through
+`hc connect`):
+
+| agm | herdr-core |
+|---|---|
+| start `<id>` --cwd --env-file -- argv | `terminal.run` with the labels `agm.id`, `agm.space`, `agm.role` and the name `agm-<id>` (1-32 of a-z 0-9 - _; a long id is cut and ends in a hash). The file's variables go in `env`, and a fixed `sh` wrapper unsets every other one (the core's are the login shell's) but the terminal's identity (`TERM`, `TERM_PROGRAM*`, `COLORTERM`, `HC_*`). No `keep` |
+| list, status | `terminal.list` by the label. working is running, idle and done are idle, blocked and error are blocked, never reported is unknown; finished is exited |
+| deliver | `terminal.send` with `if: idle`: the core holds it while you are typing a draft, and refuses a blocked program. 75 (agm tries again) when working or blocked. A program that never reports its status is sent to as it is |
+| attach, logs | `hc attach`; `terminal.read` (`--follow`: `hc attach --observe` at a terminal, else read again every 2 s) |
+| stop | `terminal.kill`, then `terminal.rm` |
+| events | `events.subscribe` by the label: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
+
+The adapter checks the core's protocol generation (`hello`) and refuses one it does not know.
+After the core stops (`hc server stop`, a reboot) an agent's terminal is finished: agm starts it
+again, and its harness's adapter resumes the conversation. A core restart or update leaves it
+running.
+
 ## Security
 
 - Anyone who can connect to the core's socket can **run commands, and read and write files, as
@@ -110,5 +133,8 @@ A reinstall (`ppm install -r herdr`) leaves the core alone.
 
 ## Tests
 
-`timeout 300 bats packages/herdr/tests </dev/null`. They use a stub installer, a stub `hc` and a
-temp HOME, and never start a real core.
+`timeout 300 bats packages/herdr/tests/<file>.bats </dev/null`. install.bats and shell.bats use a
+stub installer, a stub `hc` and a temp HOME, and never start a real core. session-host.bats runs
+the adapter against a real core (skipped without `hc`): one for the file, in a scratch `HC_SESSION`
+with its socket and state in the test's temp directories, stopped at the end, and a stub agent
+that reports its state as the harnesses do.

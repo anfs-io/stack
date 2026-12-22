@@ -1,4 +1,4 @@
-version: 0.3.0
+version: 0.4.0
 author: rjayroach
 description: herdr-core (hc), terminals for coding agents that stay alive
 categories: [ai]
@@ -8,3 +8,9 @@ categories: [ai]
 # needs curl, tar and a sha256 tool, which macOS has.
 system:
   linux: [curl, tar]
+# agm's session host (agm help hosts): its adapter, ~/.local/lib/agm.d/herdr/session-host, drives
+# herdr-core through its socket API (hc connect). priority: agm's default among the hosts installed
+# (the highest wins; AGM_SESSION_HOST overrides): above tmux's 10
+meta:
+  session_host: {name: herdr-core, title: herdr-core (hc), priority: 20}
+links: [.local/lib/agm.d/herdr/]

@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# agm's session host on herdr-core (anfs/herdr): agm's contract (agm help hosts) through the core's
+# socket API, the JSON-RPC that `hc connect` speaks over stdin and stdout, one line a message.
+#
+#   start <id> --cwd DIR --env-file FILE -- <argv...>
+#   list | status <id> | deliver <id> | attach <id> | logs <id> [--follow] [--lines N] | stop <id>
+#   events <id>
+#
+# Identity: <id> is agm's (<space>/<role>), carried as the label agm.id (with agm.space and
+# agm.role); every lookup goes by that label. The terminal's name is this adapter's: agm-<id> in
+# hc's 1-32 of a-z 0-9 - _ (a longer one is cut and ends in a hash of the id).
+# Status is the program's own (OSC 7501): working is running, idle and done are idle, blocked
+# and error are blocked; a program that never reports is unknown.
+# Deliver is terminal.send with if: idle (the core holds it while the person has a draft, refuses
+# a blocked program): 0 it went in, 75 not taken (working, blocked), 1 failed. A program that does
+# not report its status cannot be asked, so it is sent to as it is.
+# Environment: FILE's KEY=value lines are the program's whole environment. terminal.run's env sets
+# them over the core's (which is the login shell's), and a fixed sh wrapper unsets every other
+# variable but the terminal's identity (TERM, TERM_PROGRAM*, COLORTERM, HC_*) before exec.
+# Restart: the terminal is started without keep: after the core stops (hc server stop, a reboot)
+# it is finished (status exited), and agm starts it again; its harness's adapter resumes the
+# session. A core restart or update keeps it running.
+# HC is the hc to run (default: hc on PATH); HC_SESSION, the core, is passed through.
+set -euo pipefail
+
+HC="${HC:-hc}"
+GENERATION=1   # herdr-core's protocol generation this adapter speaks (hello)
+
+die() { printf 'herdr session-host: %s\n' "$*" >&2; exit "${RC:-1}"; }
+
+command -v "$HC" >/dev/null 2>&1 || RC=69 die "hc (herdr-core) is not on PATH: ppm install anfs/herdr"
+
+# rpc <method> <params json>: the reply's result (compact JSON) in REPLY; on an error, its kind
+# in RPC_KIND, its message in RPC_ERR, and 2. The handshake's generation is checked first.
+RPC_KIND="" RPC_ERR=""
+rpc() {
+  local out hello reply gen
+  out=$(printf '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":%d}}\n{"jsonrpc":"2.0","id":2,"method":"%s","params":%s}\n' \
+    "$GENERATION" "$1" "$2" | "$HC" connect 2>&1) || true
+  hello=$(sed -n 1p <<< "$out") reply=$(sed -n 2p <<< "$out")
+  gen=$(yq -p json -oy -r '.result.generation // ""' <<< "$hello" 2>/dev/null) || gen=""
+  if [[ -z "$gen" ]]; then
+    RPC_KIND=connect RPC_ERR=$(yq -p json -oy -r '.error.message // .' <<< "$hello" 2>/dev/null || printf '%s' "$hello")
+    return 2
+  fi
+  [[ "$gen" == "$GENERATION" ]] || { RPC_KIND=generation RPC_ERR="herdr-core speaks protocol generation $gen, this adapter $GENERATION: update anfs/herdr"; return 2; }
+  if [[ "$(yq -p json -oy -r 'has("error")' <<< "$reply" 2>/dev/null)" == true || -z "$reply" ]]; then
+    RPC_KIND=$(yq -p json -oy -r '.error.data.kind // "error"' <<< "$reply" 2>/dev/null) || RPC_KIND=error
+    RPC_ERR=$(yq -p json -oy -r '.error.message // "no reply"' <<< "$reply" 2>/dev/null) || RPC_ERR="no reply"
+    return 2
+  fi
+  REPLY=$(yq -p json -o json -I0 '.result' <<< "$reply")
+}
+
+# The terminal's name for <id>: agm-<id>, lower case, other characters as -, at most 32
+name_of() {
+  local n h
+  n=$(printf 'agm-%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_\n-' '-')
+  if (( ${#n} > 32 )); then
+    h=$(printf '%s' "$1" | cksum | awk '{printf "%08x", $1}')
+    n="${n:0:23}-$h"
+  fi
+  printf '%s\n' "$n"
+}
+
+labels_of() { ID="$1" yq -n -o json -I0 '{"agm.id": strenv(ID)}'; }
+
+# Of a list's terminals, the live one, else the newest finished
+NEWEST='.terminals as $t | (($t | map(select(.state == "live"))) + ($t | map(select(.state != "live")) | sort_by(.created_ms) | reverse)) | .[0]'
+
+# The terminal holding <id> into T, its JSON (the live one, else the newest finished); 1: none
+T=""
+terminal_of() {
+  rpc terminal.list "{\"all\":true,\"labels\":$(labels_of "$1")}" || die "$RPC_ERR"
+  T=$(yq -p json -o json -I0 -e "$NEWEST" <<< "$REPLY" 2>/dev/null) || { T=""; return 1; }
+}
+
+# A terminal's agm status word
+word_of() {
+  [[ "$(field .state "$1")" == live ]] || { echo exited; return; }
+  case "$(yq -p json -oy -r '.status.state // ""' <<< "$1")" in
+    working) echo running ;;
+    idle | done) echo idle ;;
+    blocked | error) echo blocked ;;
+    *) echo unknown ;;
+  esac
+}
+
+field() { yq -p json -oy -r "$1" <<< "$2"; }
+
+cmd_start() {
+  local id="$1" cwd="" envf="" k v keys="" envj='{}' t addr
+  shift
+  while (( $# )); do
+    case "$1" in
+      --cwd) cwd="$2"; shift 2 ;;
+      --env-file) envf="$2"; shift 2 ;;
+      --) shift; break ;;
+      *) RC=64 die "start: unknown option $1" ;;
+    esac
+  done
+  (( $# )) || RC=64 die "start: no command"
+  if terminal_of "$id"; then
+    t="$T"
+    [[ "$(field .state "$t")" != live ]] || die "start: $id is running already ($(field .address "$t"))"
+    rpc terminal.rm "{\"terminal\":\"$(field .address "$t")\"}" >/dev/null || true
+  fi
+  # the environment: the file's lines, never the terminal's identity (hc sets those)
+  if [[ -n "$envf" ]]; then
+    [[ -r "$envf" ]] || die "start: $envf is not readable"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+      k="${BASH_REMATCH[1]}" v="${BASH_REMATCH[2]}"
+      case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | HC_*) continue ;; esac
+      envj=$(K="$k" V="$v" yq -o json -I0 '.[strenv(K)] = strenv(V)' <<< "$envj")
+      keys+=" $k"
+    done < "$envf"
+  fi
+  envj=$(K="$keys " yq -o json -I0 '.AGM_ENV_KEYS = strenv(K)' <<< "$envj")
+  # the wrapper: every variable the file did not name goes (the terminal's identity stays)
+  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|HC_*|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
+  local params
+  params=$(N="$(name_of "$id")" C="${cwd:-$PWD}" E="$envj" W="$wrap" ID="$id" SP="${id%/*}" RO="${id##*/}" \
+    yq -n -o json -I0 '.name = strenv(N) | .cwd = strenv(C) | .env = (strenv(E) | from_json) |
+      .labels = {"agm.id": strenv(ID), "agm.space": strenv(SP), "agm.role": strenv(RO)} |
+      .argv = ["/bin/sh", "-c", strenv(W), "agm-session"]')
+  for a in "$@"; do params=$(A="$a" yq -o json -I0 '.argv += [strenv(A)]' <<< "$params"); done
+  rpc terminal.run "$params" || die "start: $RPC_ERR"
+  t="$REPLY"
+  addr=$(field .address "$t")
+  [[ "$(field .state "$t")" == live ]] || die "start: $id ended at once (hc read $addr)"
+  printf '%s\n' "$addr"
+}
+
+cmd_list() {
+  local list
+  rpc terminal.list '{}' || die "$RPC_ERR"
+  yq -p json -oy -r '.terminals[] | select(.labels["agm.id"] != null) | .labels["agm.id"]' <<< "$REPLY"
+}
+
+cmd_status() {
+  local t w
+  terminal_of "$1" && t="$T" || { echo exited; return 1; }
+  w=$(word_of "$t"); echo "$w"
+  [[ "$w" != exited ]]
+}
+
+cmd_deliver() {
+  local id="$1" t text addr st params
+  text=$(cat)
+  terminal_of "$id" && t="$T" || return 1
+  [[ "$(field .state "$t")" == live ]] || return 1
+  addr=$(field .address "$t") st=$(field '.status.state // ""' "$t")
+  params=$(A="$addr" T="$text" yq -n -o json -I0 '.terminal = strenv(A) | .text = strenv(T)')
+  case "$st" in
+    idle) params=$(yq -o json -I0 '.if = "idle"' <<< "$params") ;;
+    working | blocked | error) return 75 ;;
+    *) ;;   # done (a turn ended, unseen) or never reported: send as it is
+  esac
+  rpc terminal.send "$params" >/dev/null && return 0
+  case "$RPC_KIND" in
+    blocked | status_mismatch) return 75 ;;
+    *) printf 'herdr session-host: deliver: %s\n' "$RPC_ERR" >&2; return 1 ;;
+  esac
+}
+
+cmd_attach() {
+  local t
+  terminal_of "$1" && t="$T" || die "attach: no session $1"
+  [[ "$(field .state "$t")" == live ]] || die "attach: $1 has ended (agm run logs $1)"
+  exec "$HC" attach "$(field .address "$t")"
+}
+
+cmd_logs() {
+  local id="$1" follow=false lines=200 t addr r text seen=""
+  shift
+  while (( $# )); do
+    case "$1" in
+      -f | --follow) follow=true; shift ;;
+      --lines) lines="$2"; shift 2 ;;
+      *) RC=64 die "logs: unknown option $1" ;;
+    esac
+  done
+  terminal_of "$id" && t="$T" || die "logs: no session $id"
+  addr=$(field .address "$t")
+  # followed at a terminal: watch it (never typing); else its screen and history, read again
+  # every 2 s, what is new after what was printed
+  if $follow && [[ -t 1 ]] && [[ "$(field .state "$t")" == live ]]; then exec "$HC" attach --observe "$addr"; fi
+  while :; do
+    rpc terminal.read "{\"terminal\":\"$addr\",\"lines\":$lines}" || die "logs: $RPC_ERR"
+    r="$REPLY"
+    text=$(field .text "$r")
+    if [[ -n "$seen" && "$text" == "$seen"* ]]; then printf '%s' "${text#"$seen"}"
+    elif [[ "$text" != "$seen" ]]; then printf '%s\n' "$text"
+    fi
+    seen="$text"
+    $follow || return 0
+    terminal_of "$id" && t="$T" || return 0
+    [[ "$(field .state "$t")" == live ]] || return 0
+    sleep 2
+  done
+}
+
+cmd_stop() {
+  local t addr
+  terminal_of "$1" && t="$T" || return 0
+  addr=$(field .address "$t")
+  [[ "$(field .state "$t")" != live ]] || rpc terminal.kill "{\"terminal\":\"$addr\"}" >/dev/null || die "stop: $RPC_ERR"
+  rpc terminal.rm "{\"terminal\":\"$addr\"}" >/dev/null || true
+}
+
+# events <id>: a status word a line as it changes, from the core's subscription (a snapshot, then
+# each change); "resync" and the word after a gap (missed); "exited" and the end when it finishes.
+# The connection lost: 1, and agm re-lists and takes over what is there.
+cmd_events() {
+  local id="$1" line kind word last=""
+  coproc HCC { "$HC" connect 2>/dev/null; }
+  trap 'kill "$HCC_PID" 2>/dev/null || true' EXIT
+  printf '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":%d}}\n' "$GENERATION" >&"${HCC[1]}"
+  printf '{"jsonrpc":"2.0","id":2,"method":"events.subscribe","params":{"labels":%s}}\n' "$(labels_of "$id")" >&"${HCC[1]}"
+  while IFS= read -r line <&"${HCC[0]}"; do
+    kind=$(yq -p json -oy -r 'if .id == 1 then "hello" elif .id == 2 then "snapshot" else (.params.type // .method // "") end' <<< "$line" 2>/dev/null) || continue
+    case "$kind" in
+      snapshot)
+        word=$(yq -p json -o json -I0 ".result | $NEWEST // {\"state\": \"finished\"}" <<< "$line")
+        word=$(word_of "$word") ;;
+      missed) echo resync; last=""; word=$(cmd_status "$id" || true) ;;
+      status)
+        case "$(yq -p json -oy -r '.params.data.status.state // ""' <<< "$line")" in
+          working) word=running ;; idle | done) word=idle ;; blocked | error) word=blocked ;; *) word=unknown ;;
+        esac ;;
+      finished | removed | lost) word=exited ;;
+      restarted) echo resync; last=""; word=$(cmd_status "$id" || true) ;;
+      *) continue ;;
+    esac
+    [[ "$word" == "$last" ]] || { echo "$word"; last="$word"; }
+    [[ "$word" != exited ]] || return 0
+  done
+  return 1
+}
+
+cmd="${1:-}"
+[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop|events <id>"
+shift
+case "$cmd" in
+  list) cmd_list ;;
+  start | status | deliver | attach | logs | stop | events)
+    [[ -n "${1:-}" ]] || RC=64 die "$cmd: no session id"
+    "cmd_$cmd" "$@" ;;
+  *) RC=69 die "no command $cmd" ;;
+esac
