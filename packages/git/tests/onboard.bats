@@ -271,7 +271,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [[ "$output" == *"--authorize <FINGERPRINT>"* ]]
 }
 
-@test "a forwarded agent's key is used as it is: none is made on this host" {
+@test "a forwarded agent's key is used as it is: none is made on this machine" {
   installed git ssh
   pubkey laptop > "$ST/agent-keys"
   onboard "${ME[@]}" --key agent --repo local

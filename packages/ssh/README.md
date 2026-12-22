@@ -2,7 +2,7 @@
 
 Ships the `Include config.d/*.conf` line that lets packages drop
 ssh config fragments into `~/.ssh/config.d/`, and wraps `ssh` so packages extend it through
-**ssh events**.
+**ssh hooks**.
 
 The `Include` is put first in your own `~/.ssh/config` (once, and first so ssh reads it for every host, not only the last `Host` block's; ssh dictates the file): the one
 edit of a person's config file an install makes, accepted in core's AGENTS.md ("Where files
@@ -12,14 +12,14 @@ recorded in `~/.local/state/ssh/include`; an install from before that record lea
 No other file in `~/.ssh` is touched. Fragments are linked files (anfs/1password's `99-op.conf`,
 anfs/pmm's `05-pmm.conf`, which only includes pmm's state file of running machines); nothing writes into `config.d/` as it runs.
 
-## ssh events
+## ssh hooks
 
 Several packages extend `ssh`. Competing `ssh` functions silently clobber each other depending
 on load order, and a differently named command (the old `sshg`) works only when you remember to
 type it. So `ssh` is wrapped exactly once, in `~/.config/sh/20-tools/ssh.sh` (bash 5.2 and zsh),
-and it fires two of anfs/anfs's in-shell events (`anfs_on`, ADR anfs-001). A package registers
-from its own `20-tools/` snippet; load order does not matter, and without this package the
-events never fire, so the registration needs no guard:
+and it runs two of anfs/anfs's in-shell hooks (`anfs_hook_run`, ADR anfs-001). A package adds its
+handlers from its own `20-tools/` snippet; load order does not matter, and without this package the
+hooks never run, so adding needs no guard:
 
 ```sh
 # ~/.config/sh/20-tools/example-ssh.sh
@@ -28,16 +28,16 @@ _example_ssh_hook() {
   ssh_env+=("EXAMPLE=$(compute-it)")
 }
 _example_ssh_restore() { :; }
-anfs_on ssh.connecting _example_ssh_hook
-anfs_on ssh.disconnected _example_ssh_restore
+anfs_hook_add ssh.connecting _example_ssh_hook
+anfs_hook_add ssh.disconnected _example_ssh_restore
 ```
 
 ### The contract
 
-| Event | When | Handlers |
+| Hook | When | Handlers |
 |---|---|---|
 | `ssh.connecting` | before ssh runs, with ssh's arguments (`--no-op` removed) | may append to the wrapper's locals below; a non-zero return stops the remaining handlers and the connection, and becomes ssh's status |
-| `ssh.disconnected` | after ssh returns, or after a connecting handler stopped it; `$1` is ssh's status | all run, in registration order; each undoes only what its own connecting handler did |
+| `ssh.disconnected` | after ssh returns, or after a connecting handler stopped it; `$1` is ssh's status | all run, in the order added; each undoes only what its own connecting handler did |
 
 | Local of the wrapper | |
 |---|---|
@@ -59,7 +59,7 @@ A handler with nothing to contribute returns 0 and appends nothing. Handlers sho
 the connection for "there is nothing to do here": one that cannot do its job warns and returns
 0, so a broken handler never makes `ssh` unusable.
 
-Neither event fires for `ssh` with no arguments, or for `ssh --no-op <host>`, which runs ssh
+Neither hook runs for `ssh` with no arguments, or for `ssh --no-op <host>`, which runs ssh
 unmodified for one invocation.
 
 ### Chaining
@@ -82,7 +82,7 @@ the chain: the wrapper is never its own `_ssh_next`.
 | anfs/1password | forwards `OP_SERVICE_ACCOUNT_TOKEN` to the remote | |
 | anfs/ghostty | per-host background colour and tab title | puts them back |
 
-`anfs_on --list ssh.connecting` shows what is registered in this shell.
+`anfs_hook_add --list ssh.connecting` shows what is added in this shell.
 
 ## Commands
 
@@ -96,5 +96,5 @@ the chain: the wrapper is never its own `_ssh_next`.
 - `ssh-key`'s completion, in zsh and bash: `anfs_complete ssh-key` in `ssh.sh`.
 - `install.sh` — optionally fetches `$HOME/.ssh/authorized_keys`:
   `PPM_SSH_AUTHORIZED_KEYS_URL=https://github.com/USER.keys ppm install ssh`
-- `tests/` — `wrapper.bats` (the wrapper and its events, under bash 5.2+ and zsh),
+- `tests/` — `wrapper.bats` (the wrapper and its hooks, under bash 5.2+ and zsh),
   `ssh-key.bats`.

@@ -1,4 +1,4 @@
-# fnox — the owner of this host's secrets
+# fnox — the owner of this machine's secrets
 
 fnox resolves secrets (1Password through `op`, and other stores) and hands them to the one
 command that needs them. Nothing here exports a secret into an interactive shell. ADR anfs-001
@@ -178,16 +178,16 @@ stack's declarations: `gh` (anfs/git), `nvim` (anfs/nvim: avante's `AVANTE_ANTHR
 the providers of pi's list that opencode reads under the same name).
 
 **fnox_wrap and fnox.loaded**, for a person's own wraps. `fnox_wrap <command> <VAR>...` stays
-public, and `fnox.sh` ends with `anfs_emit --once fnox.loaded`, so a `90-local` snippet can wrap a
+public, and `fnox.sh` ends with `anfs_hook_run --once fnox.loaded`, so a `90-local` snippet can wrap a
 command by hand:
 
 ```sh
 _my_secrets() { fnox_wrap terraform TF_TOKEN; }
-anfs_on fnox.loaded _my_secrets
+anfs_hook_add fnox.loaded _my_secrets
 ```
 
-`--once` calls a handler registered after the emit at once, so load order does not matter;
-without this package the event never fires and the command stays as it was. Wrapping a command
+`--once` calls a handler added after the run at once, so load order does not matter;
+without this package the hook never runs and the command stays as it was. Wrapping a command
 again adds the VARs it does not have yet (a VAR it has adds nothing), so a hand wrap adds to a
 declared one; the wrapper and `_fnox_next_<command>` are made once. A package never does this: it
 declares.
@@ -266,7 +266,7 @@ bats packages/fnox/tests                  # wrap.bats and wraps.bats stub fnox; 
 fnox config-files                         # the generated config, then what it imports
 printenv GH_TOKEN                         # empty in an interactive shell
 cat ~/.local/state/fnox/wraps            # what the installed packages declare
-type gh; anfs_on --list fnox.loaded       # the wrapper; who wrapped by hand
+type gh; anfs_hook_add --list fnox.loaded # the wrapper; who wrapped by hand
 anfs_callback_list ppm                    # anfs/fnox fnox_ppm_changed
 fnox exec --only GH_TOKEN -- sh -c 'echo ${#GH_TOKEN}'
 ```

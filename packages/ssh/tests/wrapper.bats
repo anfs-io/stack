@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# sh/20-tools/ssh.sh: the ssh wrapper and its events (ssh.connecting, ssh.disconnected; ADR
+# sh/20-tools/ssh.sh: the ssh wrapper and its hooks (ssh.connecting, ssh.disconnected; ADR
 # anfs-001). Each case runs a small script under bash 5.2+ (Homebrew's when present) and under
 # `zsh -f`, and expects the same output from each. A stub `ssh` on PATH prints its argv; nothing
 # connects anywhere.
@@ -8,7 +8,7 @@
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   SSH_SH="$PKG/home/.config/sh/20-tools/ssh.sh"
-  # anfs/anfs's 10-lib (the events, anfs_complete): ANFS_TEST_LIB's checkout (its lib/anfs), else
+  # anfs/anfs's 10-lib (the hooks, anfs_complete): ANFS_TEST_LIB's checkout (its lib/anfs), else
   # the core checkout beside this one, else the installed one
   local lib="$HOME/.config/sh/10-lib"
   if [ -n "${ANFS_TEST_LIB:-}" ]; then
@@ -16,9 +16,9 @@ setup() {
   elif [ -f "$PKG/../../../core/packages/anfs/home/.config/sh/10-lib/anfs-shell.sh" ]; then
     lib="$PKG/../../../core/packages/anfs/home/.config/sh/10-lib"
   fi
-  EVENTS="$lib/anfs-events.sh"
+  HOOKS="$lib/anfs-hooks.sh"
   SHELL_LIB="$lib/anfs-shell.sh"
-  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  [ -f "$HOOKS" ] || skip "anfs/anfs's anfs-hooks.sh is not at $HOOKS"
   [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   S="$BATS_TEST_TMPDIR/script"
   E="$BATS_TEST_TMPDIR/expected"
@@ -36,10 +36,10 @@ EOF
   [ -x "${HOMEBREW_PREFIX:-/nonexistent}/bin/bash" ] && BASH5="$HOMEBREW_PREFIX/bin/bash"
 }
 
-# The script on stdin, after lines that set $events and $ssh_sh (the files to source) and source
+# The script on stdin, after lines that set $hooks and $ssh_sh (the files to source) and source
 # core's anfs-shell.sh, as the rc's 10-lib/ band would (ANFS_SHELL unset: anfs_complete does nothing)
 script() {
-  { printf 'events=%q; ssh_sh=%q; . %q\n' "$EVENTS" "$SSH_SH" "$SHELL_LIB"; cat; } > "$S"
+  { printf 'hooks=%q; ssh_sh=%q; . %q\n' "$HOOKS" "$SSH_SH" "$SHELL_LIB"; cat; } > "$S"
 }
 
 expect() {
@@ -67,7 +67,7 @@ both() {
 
 @test "without handlers ssh runs the real ssh with its arguments, and returns its status" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 STUB_STATUS=5 ssh -p 2222 vm1 'echo hi'
 echo "ret=$?"
 SH
@@ -80,9 +80,9 @@ OUT
 
 @test "ssh.connecting handlers add options and environment for the ssh process only" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 h() { ssh_opts+=(-o SendEnv=FOO); ssh_env+=("FOO=a b"); }
-anfs_on ssh.connecting h
+anfs_hook_add ssh.connecting h
 _ssh_next() { echo "next: $* FOO=${FOO-unset}"; }
 ssh vm1 uptime
 echo "after: FOO=${FOO-unset}"
@@ -96,13 +96,13 @@ OUT
 
 @test "a connecting handler's non-zero stops the rest and the connection; disconnected gets it" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 no() { echo "no: $*"; return 3; }
 later() { echo "later ran"; }
 done_() { echo "disconnected: $1"; }
-anfs_on ssh.connecting no
-anfs_on ssh.connecting later
-anfs_on ssh.disconnected done_
+anfs_hook_add ssh.connecting no
+anfs_hook_add ssh.connecting later
+anfs_hook_add ssh.disconnected done_
 _ssh_next() { echo "SHOULD NOT RUN"; }
 ssh vm1
 echo "ret=$?"
@@ -115,13 +115,13 @@ OUT
   both
 }
 
-@test "disconnected handlers all run, in registration order, with ssh's status" {
+@test "disconnected handlers all run, in the order added, with ssh's status" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 c1() { echo "one $1"; return 1; }
 c2() { echo "two $1"; }
-anfs_on ssh.disconnected c1
-anfs_on ssh.disconnected c2
+anfs_hook_add ssh.disconnected c1
+anfs_hook_add ssh.disconnected c2
 STUB_STATUS=42 ssh vm1
 echo "ret=$?"
 SH
@@ -134,12 +134,12 @@ OUT
   both
 }
 
-@test "--no-op skips both events and never reaches ssh; bare ssh fires nothing" {
+@test "--no-op skips both hooks and never reaches ssh; bare ssh runs none" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 h() { echo "handler: $*"; }
-anfs_on ssh.connecting h
-anfs_on ssh.disconnected h
+anfs_hook_add ssh.connecting h
+anfs_hook_add ssh.disconnected h
 ssh --no-op vm1 uptime
 ssh vm1 --no-op
 STUB_STATUS=255 ssh | tr -d ' '
@@ -158,9 +158,9 @@ OUT
 @test "an ssh function defined before is chained, not clobbered" {
   script <<'SH'
 ssh() { echo "PREEXISTING got: $*"; }
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 h() { ssh_opts+=(-A); }
-anfs_on ssh.connecting h
+anfs_hook_add ssh.connecting h
 ssh vm1
 type _ssh_next >/dev/null && echo "_ssh_next defined"
 SH
@@ -173,9 +173,9 @@ OUT
 
 @test "an ssh function defined after the rc is adopted at the first prompt, keeping \$?" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 h() { ssh_opts+=(-A); }
-anfs_on ssh.connecting h
+anfs_hook_add ssh.connecting h
 ssh() { echo "LATER got: $*"; }       # Ghostty's integration, after the rc
 (exit 9); _ssh_prompt; echo "status kept: $?"
 ssh vm1
@@ -193,7 +193,7 @@ OUT
 
 @test "the first-prompt hook is registered once, in the shell's own prompt hook list" {
   script <<'SH'
-. "$events"; . "$ssh_sh"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"; . "$ssh_sh"
 if [ -n "${ZSH_VERSION-}" ]; then echo "${precmd_functions[*]}"; else echo "${PROMPT_COMMAND[*]}"; fi
 SH
   expect <<'OUT'
@@ -205,7 +205,7 @@ OUT
 @test "sourcing again keeps the chain and does not recurse" {
   script <<'SH'
 ssh() { echo "first: $*"; }
-. "$events"; . "$ssh_sh"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"; . "$ssh_sh"
 _ssh_adopt; _ssh_prompt; . "$ssh_sh"
 ssh vm1
 SH
@@ -215,7 +215,7 @@ OUT
   both
 }
 
-@test "without core's events ssh still runs, unmodified" {
+@test "without core's hooks ssh still runs, unmodified" {
   script <<'SH'
 . "$ssh_sh"
 ssh vm1
@@ -248,11 +248,11 @@ OUT
 
 @test "ssh_target resolves once per connection, shared by the handlers" {
   script <<'SH'
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 a() { ssh_target "$@" && echo "a: $REPLY"; }
 b() { ssh_target "$@" && echo "b: $REPLY"; }
-anfs_on ssh.connecting a
-anfs_on ssh.connecting b
+anfs_hook_add ssh.connecting a
+anfs_hook_add ssh.connecting b
 _ssh_next() { :; }
 ssh vm1
 SH
@@ -269,7 +269,7 @@ OUT
 @test "ssh.sh registers ssh-key's completion with anfs_complete, in both shells" {
   script <<'SH'
 anfs_complete() { echo "anfs_complete $*"; }
-. "$events"; . "$ssh_sh"
+. "$hooks"; . "$ssh_sh"
 SH
   expect <<'OUT'
 anfs_complete ssh-key

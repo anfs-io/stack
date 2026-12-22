@@ -21,7 +21,7 @@ post_install() {
   _op_sshd_accept_env
 }
 
-# This host answers ssh, so the AcceptEnv is worth writing.
+# This machine answers ssh, so the AcceptEnv is worth writing.
 _op_sshd_is_server() {
   command -v sshd >/dev/null 2>&1 || return 1
   pgrep -x sshd >/dev/null 2>&1 && return 0
@@ -54,7 +54,7 @@ _op_sshd_accept_env() {
     | sudo -n tee "$_OP_SSHD_DROPIN" >/dev/null || { user_message "Could not write $_OP_SSHD_DROPIN"; return 0; }
   sudo -n chmod 0644 "$_OP_SSHD_DROPIN" 2>/dev/null
 
-  # Validate before reloading. This host is quite possibly only reachable over ssh, so a drop-in
+  # Validate before reloading. This machine is quite possibly only reachable over ssh, so a drop-in
   # that fails validation must not be left where the next sshd restart would find it.
   if ! sudo -n sshd -t 2>/dev/null; then
     sudo -n rm -f "$_OP_SSHD_DROPIN"

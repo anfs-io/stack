@@ -37,7 +37,7 @@ guard:
   but what `guard.except` names (a repository of the store's space by name, a child space's as
   `<space>/<name>`). A repo is covered with every worktree of its clone (its git common
   directory), so a source is covered from its link in the space and its own path alike. A tree
-  repository not cloned on this host is left out.
+  repository not cloned on this machine is left out.
 - **[lint: project]** (`chorus lint`'s guard findings, beside dsm lint's): `guard` a map, its
   `level` block, warn or off (else the guard is skipped, a warning naming it); a name
   `guard.except` gives that is no repository of the tree is a warning. `guard.also` and

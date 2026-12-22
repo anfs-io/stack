@@ -1,8 +1,8 @@
 # ghostty-ssh.sh — per-host background colour and tab title over ssh (anfs/ghostty). Portable:
 # bash 5.2 and zsh.
 #
-# Handlers for anfs/ssh's events, so plain `ssh` is themed: ssh.connecting sets the colour and
-# title, ssh.disconnected puts them back. Without anfs/ssh the events never fire.
+# Handlers for anfs/ssh's hooks, so plain `ssh` is themed: ssh.connecting sets the colour and
+# title, ssh.disconnected puts them back. Without anfs/ssh the hooks never run.
 #
 # Host -> colour/title rules live in a profiles file, so they change without touching this code:
 # see sshg-profiles.conf; $GHOSTTY_SSHG_PROFILES overrides its path.
@@ -60,5 +60,5 @@ _ghostty_trim() {
   done
 }
 
-anfs_on ssh.connecting _ghostty_ssh_hook
-anfs_on ssh.disconnected _ghostty_ssh_restore
+anfs_hook_add ssh.connecting _ghostty_ssh_hook
+anfs_hook_add ssh.disconnected _ghostty_ssh_restore

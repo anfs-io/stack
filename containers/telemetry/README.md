@@ -153,7 +153,7 @@ ANFS_UI_OPERATORS=you@example.com       # tailnet logins, comma-separated: Grafa
 ```
 
 and declares the serve entry in `~/.config/tailscale/serve.yml` (anfs/tsm's README,
-"What this host serves"), then `pcm up telemetry` and `tsm serve apply`:
+"What this machine serves"), then `pcm up telemetry` and `tsm serve apply`:
 
 ```yaml
 443:

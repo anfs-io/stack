@@ -1,4 +1,4 @@
-# NFS exports - copy to exports.local and edit for this host
+# NFS exports - copy to exports.local and edit for this machine
 #
 # Format: /path/to/share  client(options)
 #

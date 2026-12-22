@@ -4306,7 +4306,7 @@ YML
   [[ "$output" == *"services is not applied: network, below it, is not all ok"* && "$output" == *"network router pending"* ]]
 }
 
-# --- Telemetry: the site's receiver, and what each layer sends to it (sh/telemetry.sh) ----------
+# --- Telemetry: the site's receiver, and the signals each layer emits to it (sh/telemetry.sh) ----
 
 # SG with pcm's telemetry on node2 (pcm-telemetry) as its service, on the cluster (network.yml
 # declares nothing): node2 a Debian host, node3 a Proxmox one, both ok by their records

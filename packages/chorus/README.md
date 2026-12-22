@@ -75,7 +75,7 @@ prefix: anfs                                            # its items' ids, and it
   commits (`Dsm-Item:`). The guard covers them but what `guard.except` names (by name,
   `<space>/<name>` for a child space's). `guard.also` and `policy.governs` are read by nothing: a
   `chorus lint` warning names `wsm migrate`, which makes their sources `source:` entries. A tree
-  repository not cloned on this host is left out. Settings that cannot be read (a
+  repository not cloned on this machine is left out. Settings that cannot be read (a
   `.anfs/store.yml` or `chorus.yml` that is not YAML or not a map, a bad prefix) are a warning
   naming the file, and that store is skipped; a `guard:` that is not a map, or a level that is not
   block, warn or off, skips its guard only. It

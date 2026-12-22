@@ -76,7 +76,7 @@ post_remove() {
 # --- anfs onboard (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   key      an ssh key to be you with: one in ~/.ssh, one your forwarded agent holds, or a new one
 #            here
-#   access   in an ssh session: offer the agent's keys for this host's authorized_keys
+#   access   in an ssh session: offer the agent's keys for this machine's authorized_keys
 
 _ssh_fingerprint() { ssh-keygen -lf /dev/stdin <<< "$1" 2>/dev/null | awk '{print $2}'; }
 
@@ -152,7 +152,7 @@ onboard_key() {
   onboard_key_detect
 }
 
-# The agent's keys this host does not accept yet, one per line. Only in an ssh session: that is
+# The agent's keys this machine does not accept yet, one per line. Only in an ssh session: that is
 # when the agent is the one the person logged in from.
 _ssh_access_new() {
   local auth="$HOME/.ssh/authorized_keys" keys line blob
@@ -183,7 +183,7 @@ onboard_access_detect() {
   return 1
 }
 
-# Never on -y alone: who may log in to this host is answered key by key, or named with --authorize
+# Never on -y alone: who may log in to this machine is answered key by key, or named with --authorize
 onboard_access() {
   local auth="$HOME/.ssh/authorized_keys" wanted new line fp add added=0
   ! onboard_access_detect || return 0
@@ -197,7 +197,7 @@ onboard_access() {
     add=false
     if [[ -n "$wanted" ]]; then
       if grep -qxF -e all -e "$fp" <<< "$wanted"; then add=true; fi
-    elif onboard_confirm "Let $fp ($(awk '{print $1, $3}' <<< "$line")) log in to this host as $(id -un)"; then
+    elif onboard_confirm "Let $fp ($(awk '{print $1, $3}' <<< "$line")) log in to this machine as $(id -un)"; then
       add=true
     fi
     $add || continue

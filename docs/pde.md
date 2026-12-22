@@ -76,8 +76,8 @@ Removing it leaves the plain shell.
 
 ### SSH
 
-- Wraps `ssh` once, in bash and zsh, and fires `ssh.connecting` and `ssh.disconnected`: packages
-  extend ssh by registering with `anfs_on` (1password forwards its token, ghostty themes the terminal),
+- Wraps `ssh` once, in bash and zsh, and runs `ssh.connecting` and `ssh.disconnected`: packages
+  extend ssh by adding handlers with `anfs_hook_add` (1password forwards its token, ghostty themes the terminal),
   rather than each defining a competing wrapper or a separate command you have to remember to
   type. See `packages/ssh/README.md`.
 - Mounting directories on remote hosts over ssh is its own package: `remotefs` (utils)

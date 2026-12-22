@@ -27,11 +27,11 @@ home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in p
 install.sh                         sshd AcceptEnv drop-in (no onboarding steps: invariant 8)
 ```
 
-`op-ssh.sh` registers `_op_ssh_hook` with `anfs_on ssh.connecting` (anfs/anfs's in-shell
-events, ADR anfs-001). anfs/ssh's `ssh` wrapper fires the event with ssh's arguments; the
+`op-ssh.sh` adds `_op_ssh_hook` with `anfs_hook_add ssh.connecting` (anfs/anfs's in-shell
+hooks, ADR anfs-001). anfs/ssh's `ssh` wrapper runs the hook with ssh's arguments; the
 handler appends to the wrapper's locals `ssh_env` (the token, for the ssh process only) and
 `ssh_opts` (`-o SendEnv=OP_SERVICE_ACCOUNT_TOKEN`). Load order does not matter and the
-registration needs no guard: without anfs/ssh the event never fires.
+handler needs no guard: without anfs/ssh the hook never runs.
 
 ## Invariants — do not break these
 

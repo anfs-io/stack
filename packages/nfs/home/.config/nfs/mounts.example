@@ -1,4 +1,4 @@
-# autofs NFS mounts - copy to mounts.local and edit for this host
+# autofs NFS mounts - copy to mounts.local and edit for this machine
 #
 # Format: /local/mount/point  -nfs,options  server:/remote/path
 #
