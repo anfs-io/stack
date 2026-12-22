@@ -62,11 +62,11 @@ pin() { sed -n 's/^HERDR_CORE_MIN=//p' "$PKG/install.sh"; }
 @test "a failed download or installer is a ppm_fail, not a crash" {
   CURL_FAIL=1 run hook post_install
   [ "$status" -eq 0 ]
-  [[ "$output" == *"fail: stack/herdr: could not download the herdr-core installer"* ]]
+  [[ "$output" == *"fail: anfs/herdr: could not download the herdr-core installer"* ]]
   not grep -q "^installer" "$STATE/log"
 
   INSTALLER_FAIL=1 run hook post_install
-  [[ "$output" == *"fail: stack/herdr: the herdr-core installer failed"* ]]
+  [[ "$output" == *"fail: anfs/herdr: the herdr-core installer failed"* ]]
   [[ "$output" != *"msg:"* ]]
 }
 
@@ -194,8 +194,8 @@ pin() { sed -n 's/^HERDR_CORE_MIN=//p' "$PKG/install.sh"; }
   echo 0.1.30 > "$STATE/latest"
   CURL_FAIL=1 run hook upgrade
   [ "$status" -ne 0 ]
-  [[ "$output" == *"fail: stack/herdr: could not read"* ]]
+  [[ "$output" == *"fail: anfs/herdr: could not read"* ]]
   INSTALLER_FAIL=1 run hook upgrade
   [ "$status" -ne 0 ]
-  [[ "$output" == *"fail: stack/herdr: the herdr-core installer failed"* ]]
+  [[ "$output" == *"fail: anfs/herdr: the herdr-core installer failed"* ]]
 }

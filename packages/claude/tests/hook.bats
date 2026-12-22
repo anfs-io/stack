@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# lib/wsm.d/claude/hook, the Claude Code adapter (agents/06b, 06b2; moved here from core/anfs's
+# lib/wsm.d/claude/hook, the Claude Code adapter (agents/06b, 06b2; moved here from anfs/anfs's
 # claude-hook.bats by agents/06's to-stack), fed fake hook input; the sessions inherit the test's
 # WSM_SPACES_HOME, as Claude Code inherits sh/20-tools/wsm.sh's. A fake Claude Code is a copy of bash named
 # claude (so ps says claude on macOS and Linux) running a driver that runs the hook as its child on
@@ -343,19 +343,19 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   hook a session-start SessionStart source=startup
   hook a prompt UserPromptSubmit prompt=x
   [ -z "$HOUT" ]
-  summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install core/pcm"]},"cnfs234567":{"space":"cnfs","approvals":0,"unhandled":1,"oldest":"2026-10-24T12:00:00.000Z","items":["dispatch report.filed r-9 for triage (held: queue)"]}}}'
+  summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install anfs/pcm"]},"cnfs234567":{"space":"cnfs","approvals":0,"unhandled":1,"oldest":"2026-10-24T12:00:00.000Z","items":["dispatch report.filed r-9 for triage (held: queue)"]}}}'
   printf '%s\n' "$EPOCHSECONDS" > "$T/clock"
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = "anfs inbox: 2 waiting here (merge core +3 (r-20261024-2), install core/pcm), 1 elsewhere: anfs inbox" ]
+  [ "$HOUT" = "anfs inbox: 2 waiting here (merge core +3 (r-20261024-2), install anfs/pcm), 1 elsewhere: anfs inbox" ]
   hook a prompt UserPromptSubmit prompt=x
   [ -z "$HOUT" ]
   printf '%s\n' "$(( EPOCHSECONDS + 1801 ))" > "$T/clock"
   hook a prompt UserPromptSubmit prompt=x
   [[ "$HOUT" == "anfs inbox: 2 waiting here"* ]]
   # changed: printed at once; more than two: the count
-  summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":1,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install \"core/pcm\""]}}}'
+  summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":1,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install \"anfs/pcm\""]}}}'
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = 'anfs inbox: 3 waiting here (merge core +3 (r-20261024-2), install "core/pcm", +1 more): anfs inbox' ]
+  [ "$HOUT" = 'anfs inbox: 3 waiting here (merge core +3 (r-20261024-2), install "anfs/pcm", +1 more): anfs inbox' ]
   # elsewhere only
   summary '{"v":1,"total":1,"spaces":{"cnfs234567":{"space":"cnfs","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["push core: origin main"]}}}'
   hook a prompt UserPromptSubmit prompt=x

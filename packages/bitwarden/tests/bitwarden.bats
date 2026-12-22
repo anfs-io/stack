@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/bitwarden: what it declares (a vsm backend, bw, its onboarding questions), its onboarding
+# anfs/bitwarden: what it declares (a vsm backend, bw, its onboarding questions), its onboarding
 # step (still a stub), its hooks (fnox's side, the agent's service) and the bitwarden tool (status,
 # unlock, lock, login, logout, apikey, agent), run as a person runs them, in a temp HOME with every
 # XDG directory inside it. bw, fnox and systemctl are stubs; the keychain is files

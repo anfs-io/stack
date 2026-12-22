@@ -1,4 +1,4 @@
-# Shared setup for stack/herdr's tests.
+# Shared setup for anfs/herdr's tests.
 #
 # Every test has its own HOME and a PATH of stubs plus /usr/bin:/bin, so neither the person's hc
 # nor a real core is ever reached. The stubs:

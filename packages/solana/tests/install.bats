@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/solana's install.sh (anfs-l80q): the pinned versions (package.yml's meta.solana, the
+# anfs/solana's install.sh (anfs-l80q): the pinned versions (package.yml's meta.solana, the
 # environment's over them), the linux-arm64 source build in agave-install's layout with its
 # version.yml, cargo-build-sbf beside solana, Anchor through avm at its pin. Nothing is fetched or
 # built: git, curl, cargo, rustc, avm and agave-install are stubs that log their calls, and the
@@ -123,7 +123,7 @@ REL() { echo "$XDG_DATA_HOME/solana/install/releases/$1/solana-release"; }
   grep -qx "avm use 1.2.2" "$CALLS"
 }
 
-@test "linux-arm64: stack/solana 0.1's layout (bin/ in the release directory) is moved into solana-release/ and given its version.yml" {
+@test "linux-arm64: anfs/solana 0.1's layout (bin/ in the release directory) is moved into solana-release/ and given its version.yml" {
   old="$XDG_DATA_HOME/solana/install/releases/4.1.2"
   mkdir -p "$old/bin" && : > "$old/bin/solana" && chmod +x "$old/bin/solana"
   ln -s "$old" "$XDG_DATA_HOME/solana/install/active_release"

@@ -240,7 +240,7 @@ EOF
 @test "item mv: the plan, the move, the source's references rewritten (layout kept), by hand outside" {
   person_files
   # another source's file, and a project's: vsm writes neither
-  fnox_file "$XDG_DATA_HOME/anfs/sources/stack" opencode opencode.toml <<EOF
+  fnox_file "$XDG_DATA_HOME/anfs/sources/anfs/stack" opencode opencode.toml <<EOF
 [secrets]
 ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev Anthropic)", env = "exec" }
 EOF
@@ -275,11 +275,11 @@ PLAIN = { provider = \"plain\", value = \"plain-SECRET4\" }" ]
   grep -qF "value = \"$(test_ref rj-ops "$newid")\"" "$SRC/packages/nvim/home/.config/fnox/nvim.toml"
   # still links: the source's file was written, not ~/.config's link replaced
   [ -L "$XDG_CONFIG_HOME/fnox/pi.toml" ]
-  [[ "$output" == *"Rewrote ~/.local/share/anfs/sources/me/packages/pi/home/.config/fnox/pi.toml"* ]]
-  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/nvim/home/.config/fnox/nvim.toml packages/pi/home/.config/fnox/pi.toml"* ]]
+  [[ "$output" == *"Rewrote ~/.local/share/anfs/sources/me/anfs/packages/pi/home/.config/fnox/pi.toml"* ]]
+  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add packages/nvim/home/.config/fnox/nvim.toml packages/pi/home/.config/fnox/pi.toml"* ]]
   [[ "$output" == *"rewrite by hand: opencode.toml: ANTHROPIC_API_KEY  $(test_change rj-dev rj-ops Anthropic)"* ]]
   [[ "$output" == *"fnox daemon clear"* ]]
-  grep -qF "$(test_ref rj-dev Anthropic)" "$XDG_DATA_HOME/anfs/sources/stack/packages/opencode/home/.config/fnox/opencode.toml"
+  grep -qF "$(test_ref rj-dev Anthropic)" "$XDG_DATA_HOME/anfs/sources/anfs/stack/packages/opencode/home/.config/fnox/opencode.toml"
   # and now ls agrees
   run "$VSM" item ls
   [ "$(grep $'^Anthropic\tok\trj-ops' <<< "$output" | cut -f7)" = "nvim.toml:AVANTE_ANTHROPIC_API_KEY pi.toml:ANTHROPIC_API_KEY" ]

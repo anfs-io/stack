@@ -138,8 +138,9 @@ meta:
   package, and that entry is left out.
 - `install.sh` registers `fnox_ppm_changed` with ppm (`anfs_callback_register ppm`), which after
   every `ppm install` and `ppm remove` run rebuilds `$XDG_STATE_HOME/fnox/wraps` from every
-  installed layer: each tracker in `$PPM_STATE_HOME/installed/<repo>/<pkg>.yml` names one layer,
-  and its `$ANFS_SOURCES_HOME/<repo>/packages/<pkg>/package.yml` is read (one `yq` for all of
+  installed layer: each tracker in `$PPM_STATE_HOME/installed/<org>/<pkg>.yml` names one layer,
+  and its `package.yml`, found among that organisation's sources by the resolver ppm has loaded
+  (`anfs_sources packages`), is read (one `yq` for all of
   them; about 30 ms for 57 layers). Merged per command, variables sorted and unique, written whole
   (temp file, `mv`). `post_install` rebuilds too, so installing fnox wraps what is there;
   `post_remove` deletes the file.

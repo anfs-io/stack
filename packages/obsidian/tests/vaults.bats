@@ -225,7 +225,7 @@ setup() { ovm_setup; }
 }
 
 @test "a package's links: entry puts a vault stored elsewhere in ~/vaults, as a relative link" {
-  # What stack/obsidian's layer in the person's repository declares (linker 02's src: entry),
+  # What anfs/obsidian's layer in the person's repository declares (linker 02's src: entry),
   # applied the way ppm applies it: lib/anfs/manifest.sh's plan, then anfs_link_one
   local icloud="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/apex"
   mkdir -p "$icloud" "$BATS_TEST_TMPDIR/layer/home"

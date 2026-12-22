@@ -1,4 +1,4 @@
-# The 1password plugin under vsm's suites (stack/vsm's tests/helper.bash; VSM_TEST_PLUGIN=<this
+# The 1password plugin under vsm's suites (anfs/vsm's tests/helper.bash; VSM_TEST_PLUGIN=<this
 # file>): the plugin linked as ppm would, and `op` a stub serving the backend files vsm's helper
 # writes (accounts.tsv, vaults/<id>.tsv, items/<id>/<vault>.tsv, next-id), shaped like op 2.39's
 # JSON. No jq (the plugin reads with yq; vsm's helper puts a jq that fails first on PATH):

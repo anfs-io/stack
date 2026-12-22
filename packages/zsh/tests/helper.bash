@@ -6,13 +6,18 @@
 STACK="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
 ZSH_BIN="$(command -v zsh)"
 # The other sources (read only), the checkouts beside this one (a job's worktrees, or the live
-# sources), else the installed ones: core's anfs-events.sh and anfs-shell.sh are what stack's
-# snippets call anfs_on and anfs_complete from. ANFS_TEST_CORE overrides core's.
+# sources), else the installed ones (<org>/<name> at sources/<org>/<name>, an organisation's
+# default source at sources/<org>/anfs): core's anfs-events.sh and anfs-shell.sh are what stack's
+# snippets call anfs_on and anfs_complete from. ANFS_TEST_CORE overrides core's, else
+# ANFS_TEST_LIB's checkout (stack's convention: its distro/lib/anfs).
 _test_source() {
-  if [ -d "$STACK/../$1/packages" ]; then (cd "$STACK/../$1" && pwd)
-  else echo "$HOME/.local/share/anfs/sources/$1"; fi
+  local name="${1##*/}" sub="$1"
+  [[ "$sub" == */* ]] || sub="$sub/anfs"
+  if [ -d "$STACK/../$name/packages" ]; then (cd "$STACK/../$name" && pwd)
+  else echo "${XDG_DATA_HOME:-$HOME/.local/share}/anfs/sources/$sub"; fi
 }
-CORE="${ANFS_TEST_CORE:-$(_test_source core)}"
+if [ -z "${ANFS_TEST_CORE:-}" ] && [ -n "${ANFS_TEST_LIB:-}" ]; then ANFS_TEST_CORE="$(cd "$ANFS_TEST_LIB/../../.." && pwd)"; fi
+CORE="${ANFS_TEST_CORE:-$(_test_source anfs/core)}"
 # The rcs load the snippets through core's shell loader (lib/anfs/shell.sh): from core's library,
 # named the way every tool finds it (ANFS_LIB), since anfs itself is not on a test's PATH
 TEST_ANFS_LIB="$CORE/distro/lib/anfs"
@@ -109,7 +114,7 @@ zrun() {
   while IFS= read -r l; do lines+=("$l"); done < "$outf"
 }
 
-# bash -i -c <script>, in the temp HOME with its .bashrc (stack/bash linked), as zrun. bash -i with
+# bash -i -c <script>, in the temp HOME with its .bashrc (anfs/bash linked), as zrun. bash -i with
 # no terminal says it cannot set the terminal's process group and has no job control: those two
 # lines of bash's own are taken out of $stderr, nothing else is.
 brun() {

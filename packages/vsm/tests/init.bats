@@ -23,10 +23,10 @@ setup() {
 @test "the first time: the source's package, both files, the providers; the install suggested" {
   run "$VSM" init -y --add roteoh,personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]
-  [[ "$output" == *"CREATE  ~/.local/share/anfs/sources/me/packages/vsm/"* ]]
+  [[ "$output" == *"CREATE  ~/.local/share/anfs/sources/me/anfs/packages/vsm/"* ]]
   [[ "$output" == *"ADD     account roteoh: $PT, roteoh.1password.com, $(test_remote business)"* ]]
   [[ "$output" == *"ADD     account personal: $PT, my.1password.com, $(test_remote individual)"* ]]
-  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/vsm"* ]]
+  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add packages/vsm"* ]]
   grep -q '^version: 0.1.0$' "$SRC/packages/vsm/package.yml"
   grep -q '^description: ' "$SRC/packages/vsm/package.yml"
   [ "$(yq -r '.accounts[] | [.name, .type, .id, .url, .remote, (.default // "-")] | join(" ")' "$SRC_FILES/accounts.yml")" = \
@@ -129,14 +129,15 @@ EOF
   [ "$(yq -r '.accounts[].id' "$SRC_FILES/accounts.yml")" = ACC2PERSONAL ]
 }
 
-@test "the source: the one user source; several need --source or VSM_SOURCE (64, naming them)" {
-  printf '[{"source":"me","list":"user"},{"source":"work","list":"user"},{"source":"stack","list":"system"}]\n' > "$ANFS_SRC_JSON"
+@test "the source: the one of the machine's sources.yml; several need --source or VSM_SOURCE (64, naming them)" {
+  printf '[{"source":"me","layer":"machine","path":"%s"},{"source":"work","layer":"machine","path":"%s"},{"source":"anfs/stack","layer":"default","path":"%s"}]\n' \
+    "$SRC" "$XDG_DATA_HOME/anfs/sources/work/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/stack" > "$ANFS_SRC_JSON"
   run "$VSM" init -y --add roteoh
   [ "$status" -eq 64 ]
   [[ "$output" == *"--source"* && "$output" == *"me work"* ]]
   run "$VSM" init -y --add roteoh --source nosuch
   [ "$status" -eq 1 ]
-  [[ "$output" == *"source nosuch is not at"* ]]
+  [[ "$output" == *"no source nosuch"* ]]
   VSM_SOURCE=me run "$VSM" init -y --add roteoh
   [ "$status" -eq 0 ]
   [ -f "$SRC_FILES/accounts.yml" ]

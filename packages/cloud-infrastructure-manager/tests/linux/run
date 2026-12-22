@@ -6,7 +6,7 @@
 #                the sources are mounted read-only)
 #   run check    anfs tool check on cim, with core's anfs from the mounted core
 set -uo pipefail
-pkg=/src/stack/packages/cloud-infrastructure-manager
+pkg=/src/anfs/stack/packages/cloud-infrastructure-manager
 what="${1:-all}"
 [[ $# -eq 0 ]] || shift
 rc=0
@@ -31,15 +31,16 @@ run_tofu() {
 run_check() {
   local h
   h="$(mktemp -d)"
-  mkdir -p "$h/.local/lib" "$h/.config/anfs" "$h/.local/share/anfs/sources"
-  # the sources check reads core's vocabulary (columns.yml) from the HOME's sources
-  ln -s /src/core "$h/.local/share/anfs/sources/core"
+  mkdir -p "$h/.local/lib" "$h/.config/anfs" "$h/.local/share/anfs/sources/anfs"
+  # the sources check reads core's vocabulary (columns.yml) from the HOME's sources: anfs/core,
+  # at sources/anfs/core
+  ln -s /src/anfs/core "$h/.local/share/anfs/sources/anfs/core"
   ln -s "$ANFS_TEST_LIB" "$h/.local/lib/anfs"
   export ANFS_LIB="$(cd -P "$h/.local/lib/anfs" && pwd)"
-  : > "$h/.config/anfs/system.list"
+  printf 'sources: {}\n' > "$h/.config/anfs/sources.yml"
   HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
-    XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENTS=off \
-    /src/core/distro/bin/anfs tool check "$@" "$pkg" </dev/null || rc=1
+    XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENTS=off ANFS_SOURCES_DEFAULT= \
+    /src/anfs/core/distro/bin/anfs tool check "$@" "$pkg" </dev/null || rc=1
   rm -rf "$h"
 }
 

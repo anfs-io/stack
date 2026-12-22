@@ -1,6 +1,6 @@
 # The plugin vsm's suites run against (tests/helper.bash): the fake one, in tests/fake/fake.sh.
-# A suite selects another with VSM_TEST_PLUGIN=<its plugin.bash> (stack/1password's and
-# stack/bitwarden's run them with their plugins), which defines everything this file does (PT,
+# A suite selects another with VSM_TEST_PLUGIN=<its plugin.bash> (anfs/1password's and
+# anfs/bitwarden's run them with their plugins), which defines everything this file does (PT,
 # plugin_setup, test_ref, test_prov, test_change, test_remote, test_vault_keys, TEST_FIELD,
 # TEST_CATEGORY, TEST_MOVE_NEW_ID, TEST_REF_UNDECLARED, provider_lines, plugin_argv), and
 # plugin_account_added and PLUGIN_SKIP_TAGS (bats --filter-tags) when it needs them.

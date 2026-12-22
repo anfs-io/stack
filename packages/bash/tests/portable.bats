@@ -59,7 +59,7 @@ setup() {
 @test "the same helpers in both: os, load_conf, mconf, sconf, gacp, git-status, anfs_complete and the cc functions" {
   link_all_sources
   stub_tools
-  # cc and its kin are functions of stack/claude (an alias of the old version is unaliased)
+  # cc and its kin are functions of anfs/claude (an alias of the old version is unaliased)
   local check='for f in os load_conf mconf sconf gacp git-status anfs_complete cc cc-continue cc-resume cc-yolo; do
   typeset -f "$f" >/dev/null || echo "missing $f"
 done

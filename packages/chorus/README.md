@@ -38,12 +38,12 @@ gets them from `git pull`. Nothing is registered per machine. `chorus project` i
 0.26.0): `chorus store`.
 
 ```yaml
-# ~/spaces/anfs-dev/space.yml (the space's, in its source)
+# ~/spaces/anfs/space.yml (the space's, in its source)
 repositories:
   - {url: git@github.com:anfs-io/docs}                  # its name: docs (the URL's last part)
   - {url: git@github.com:anfs-io/runtime}
   - {url: git@github.com:anfs-io/events}
-  - {source: core}                                      # an anfs source, linked in (wsm's): in the tree
+  - {source: anfs/core}                                 # an anfs source, linked in (wsm's): in the tree
 stores: {docs: docs}                                    # register: the parent's, else the top's docs
 guard:
   level: block                                          # block (the default) | warn | off
@@ -134,7 +134,7 @@ on for a governed path (the slow test holds it under 50).
 ## brief
 
 For a directory in a governed repo, in a project's source (or a worktree of it), one that holds
-a project's source or a governed repo directly (a wsm space's directory: `~/spaces/anfs-dev`, which
+a project's source or a governed repo directly (a wsm space's directory: `~/spaces/anfs`, which
 holds `docs/`), or else any directory of an installed space (the store its docs resolve to: a
 department with no docs or repos of its own is its parent's; `list`, `show` and `search` read it
 there too, chorus 0.29.1): about ten lines for an agent's context. The project and its level; its source;
@@ -361,7 +361,7 @@ that reads it. Agents give the person the printed link, never one built by hand.
 Every one of these takes `--repo <id>` or `--space <id>` in place of the current directory (the
 ui calls chorus through `anfs rpc`, which runs in `~`): `list`, `show`, `features`, `units`, `new
 item`, `new doc`, `docs`, `decisions`, `lint`, `state`, `promote`, `set`, `verify`, and `store list|show`. `--repo` is a wsm repository's id
-(`anfs-dev/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
+(`anfs/docs`: `<space id>/<path>`, as `wsm repo list` prints it); `--space` a wsm space's id,
 when exactly one of its repositories here is a format 2 source (`items/`, or `.anfs/store.yml`; several: exit 2, naming them). Both are resolved by `wsm repo list --json`, never
 by guessing paths; dsm then finds the project by that source (the repo whose `.anfs/store.yml`
 defines it, or a worktree of it).

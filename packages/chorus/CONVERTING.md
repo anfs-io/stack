@@ -15,7 +15,7 @@ and the rest needs reading (see the end).
 
 ## The shape after
 
-One docs repo is the project's source (like anfs's `anfs-dev/docs`), holding everything that plans:
+One docs repo is the project's source (like anfs's `anfs/docs`), holding everything that plans:
 
 ```
 <docs>/

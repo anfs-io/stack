@@ -8,7 +8,7 @@ load helper
 setup() {
   ovm_setup
   OVM_SH="$BATS_TEST_DIRNAME/../home/.config/sh/20-tools/ovm.sh"
-  # anfs.sh is core/anfs's, in the checkout of the libraries ovm_setup linked: distro/lib/anfs ->
+  # anfs.sh is anfs/anfs's, in the checkout of the libraries ovm_setup linked: distro/lib/anfs ->
   # packages/anfs/home/.config/sh
   ANFS_SH="$(cd "$HOME/.local/lib/anfs" && pwd -P)/../../../packages/anfs/home/.config/sh/10-lib/anfs.sh"
 }

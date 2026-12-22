@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# The steps stack/git and stack/ssh bring to `anfs onboard`: one walk through both, since each
-# reads what the other found (the key, who you are on GitHub). stack/1password brings none (removed in
+# The steps anfs/git and anfs/ssh bring to `anfs onboard`: one walk through both, since each
+# reads what the other found (the key, who you are on GitHub). anfs/1password brings none (removed in
 # secrets/03: secrets setup is vsm's). The real anfs and ppm commands run in a temp $HOME with
 # this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
-# Needs the anfs repo beside this one (sources/core or sources/anfs), or $ANFS_REPO.
+# Needs the anfs repo (core) beside this one, or $ANFS_REPO.
 # Run: bats packages/git/tests/onboard.bats
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
@@ -27,7 +27,7 @@ setup() {
   STUBS="$HOME/stubs" ST="$HOME/stub-state"
   SOURCES="$HOME/.local/share/anfs/sources"
   INSTALLED="$HOME/.local/state/ppm/installed"
-  mkdir -p "$HOME/.local/lib" "$HOME/.local/bin" "$HOME/.config/anfs" "$STUBS" "$ST" "$tools" "$SOURCES" "$INSTALLED/stack"
+  mkdir -p "$HOME/.local/lib" "$HOME/.local/bin" "$HOME/.config/anfs" "$STUBS" "$ST" "$tools" "$SOURCES/anfs" "$INSTALLED/anfs"
   # the installed anfs: a distro tree of the test's own, its lib core's and its bin anfs the real
   # one, bin/ppm the stub below (anfs runs its own ppm: core's lib/anfs/paths.sh, anfs_tool_bin)
   local d="$BATS_TEST_TMPDIR/distro"
@@ -39,7 +39,7 @@ setup() {
   export ANFS_LIB="$d/lib/anfs"
   # core's tree (anfs's own package.yml: the packages and repo steps) is the repo beside this one
   export ANFS_CORE_DIR="$repo"
-  ln -s "$stack" "$SOURCES/stack"
+  ln -s "$stack" "$SOURCES/anfs/stack"
 
   # Only bash (the floor) and yq from wherever they are; the rest from the system dirs, which hold
   # no gh, op or fnox. A real one on PATH would be run for real.
@@ -54,15 +54,17 @@ setup() {
   unset SSH_CONNECTION SSH_AUTH_SOCK GH_TOKEN OP_SERVICE_ACCOUNT_TOKEN ANFS_JSON
   export ANFS_LOG=off ANFS_TABLE=tsv GIT_CONFIG_NOSYSTEM=1
 
-  # the machine's list starts empty; the tool's own list is this clone as stack
+  # the machine's list starts empty; the tool's own list is the organisation anfs with this clone
+  # as its delegated source stack (sources/anfs/stack)
   printf 'sources: {}\n' > "$HOME/.config/anfs/sources.yml"
-  printf 'sources:\n  stack: {url: %s}\n' "$SOURCES/stack" > "$BATS_TEST_TMPDIR/default-sources.yml"
+  printf 'org: {label: anfs, url: https://example.invalid/anfs-io/.anfs}\nsources:\n  stack: {url: %s}\n' "$SOURCES/anfs/stack" > "$BATS_TEST_TMPDIR/default-sources.yml"
   export ANFS_SOURCES_DEFAULT="$BATS_TEST_TMPDIR/default-sources.yml"
-  for t in bash zsh fish sh dash; do touch "$INSTALLED/stack/$t.yml"; done
+  for t in bash zsh fish sh dash; do touch "$INSTALLED/anfs/$t.yml"; done
 
-  # a repo onboard starts is named for this machine's user: never user (core anfs-xyil)
+  # a repo onboard starts is named for this machine's user: never user (anfs-xyil); it is that
+  # organisation's default source, at sources/<org>/anfs
   MEALIAS=$(id -un)
-  USER_REPO="$SOURCES/$MEALIAS"
+  USER_REPO="$SOURCES/$MEALIAS/anfs"
   ME=(-y --name "Ada L" --email ada@example.com)
   PPMLOG="$ST/ppm.log" GHLOG="$ST/gh.log"
   : > "$PPMLOG"; : > "$GHLOG"
@@ -75,7 +77,7 @@ if [ "\$1" = __onboard ] || [ "\$1" = list ]; then exec "$repo/distro/bin/ppm" "
 echo "\$*" >> "$PPMLOG"
 case "\$1 \$2" in
   "file add")
-    dest="$SOURCES/\${3%%/*}/packages/\${3#*/}/home/\${4#$HOME/}"
+    dest="$SOURCES/\${3%%/*}/anfs/packages/\${3#*/}/home/\${4#$HOME/}"
     mkdir -p "\${dest%/*}" && mv "\$4" "\$dest" && ln -s "\$dest" "\$4" ;;
   install\ *)
     shift
@@ -86,7 +88,7 @@ case "\$1 \$2" in
       mkdir -p "$INSTALLED/\${arg%%/*}"
       touch "$INSTALLED/\$arg.yml"
       case "\$arg" in
-        stack/1password) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/stack/packages/1password/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password" ;;
+        anfs/1password) mkdir -p "$HOME/.local/lib/vsm.d" && ln -sfn "$SOURCES/anfs/stack/packages/1password/home/.local/lib/vsm.d/1password" "$HOME/.local/lib/vsm.d/1password" ;;
       esac
     done ;;
 esac
@@ -125,7 +127,7 @@ SH
 # The machine's list's first source, as "<alias> <url>"
 first_source() { yq -r '.sources | to_entries | .[0] | .key + " " + .value.url' "$HOME/.config/anfs/sources.yml"; }
 
-installed() { local p; for p in "$@"; do touch "$INSTALLED/stack/$p.yml"; done; }
+installed() { local p; for p in "$@"; do touch "$INSTALLED/anfs/$p.yml"; done; }
 
 # A real public key, labelled <name>
 pubkey() {
@@ -140,7 +142,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "not installed: bitwarden, git, ssh and vsm are on offer (1password offers nothing), and bring no steps" {
   onboard --check
-  [[ "$(col packages 4)" == "on offer: stack/bitwarden stack/git stack/ssh stack/vsm (--install)" ]]
+  [[ "$(col packages 4)" == "on offer: anfs/bitwarden anfs/git anfs/ssh anfs/vsm (--install)" ]]
   [ "$(order)" = "shell packages repo " ]
 }
 
@@ -148,8 +150,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   installed git ssh 1password
   onboard --check
   [ "$(order)" = "shell packages identity key access github repo publish " ]
-  [ "$(col github 2)" = stack/git ]
-  [ "$(col key 2)" = stack/ssh ]
+  [ "$(col github 2)" = anfs/git ]
+  [ "$(col key 2)" = anfs/ssh ]
 }
 
 @test "--key op is no kind any more" {
@@ -326,8 +328,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '1'
   # by their titles: a newcomer knows 1Password and Bitwarden, not their packages
   [[ "$output" == *"Which password managers do you use?"*"1) 1Password"*"2) Bitwarden"*"3) Neither (or not now)"* ]]
-  [[ "$output" != *"1) stack/"* ]]
-  grep -qx "install --by manual stack/1password" "$PPMLOG"
+  [[ "$output" != *"1) anfs/"* ]]
+  grep -qx "install --by manual anfs/1password" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [[ "$(col backend 4)" == "1password (next: vsm init, your accounts)" ]]
   : > "$PPMLOG"
@@ -349,7 +351,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect <<< $'1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n\n4\n'
   [ "$status" -eq 0 ]
   local f="$HOME/.config/anfs/answers.yml"
-  [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "stack/1password stack/bitwarden" ]
+  [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "anfs/1password anfs/bitwarden" ]
   [ "$(yq -r '.answers."bitwarden-email"' "$f")" = ada@example.com ]
   [ "$(yq -r '.answers."bitwarden-unattended"' "$f")" = yes ]
   [ "$(yq -r '.answers."bitwarden-client-id"' "$f")" = user.ab12-cd ]
@@ -362,8 +364,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "vsm: applying both backends installs both; bitwarden's step is still a stub (by hand: bitwarden login)" {
   installed vsm
-  onboard -y --repo skip --backend stack/1password --backend stack/bitwarden --bitwarden-email ada@example.com
-  grep -qx "install --by manual stack/1password stack/bitwarden" "$PPMLOG"
+  onboard -y --repo skip --backend anfs/1password --backend anfs/bitwarden --bitwarden-email ada@example.com
+  grep -qx "install --by manual anfs/1password anfs/bitwarden" "$PPMLOG"
   [ "$(state backend)" = ok ]
   [ "$(state bitwarden)" = optional ]
   [[ "$(col bitwarden 4)" == "Bitwarden onboarding: not applied yet (bitwarden login, then bitwarden unlock)"* ]]
@@ -397,27 +399,27 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 }
 
 @test "--collect follows depends: picking git brings ssh's key question, asked first, once" {
-  onboard --collect -y -v --install stack/git -o "$ST/a.yml"
+  onboard --collect -y -v --install anfs/git -o "$ST/a.yml"
   [ "$status" -eq 0 ]
   [ "$(yq -r '.answers.key' "$ST/a.yml")" = local ]
   [ "$(yq -r '.answers.github' "$ST/a.yml")" = yes ]
   [ "$(yq -r '.answers.publish' "$ST/a.yml")" = yes ]
   # dependencies first: ssh's key before git's questions (repo after github: its before:)
   [ "$(yq -r '.answers | keys | join(" ")' "$ST/a.yml")" = "install key github repo publish" ]
-  [ "$(grep -c '(key, stack/ssh)' <<< "$output")" = 1 ]
+  [ "$(grep -c '(key, anfs/ssh)' <<< "$output")" = 1 ]
   not grep -q install "$PPMLOG"
 }
 
 @test "--answers -n: each step and install said, with its claims; nothing done, nothing installed" {
-  onboard --collect -y --install stack/git --name "Ada L" --email ada@example.com -o "$ST/a.yml"
+  onboard --collect -y --install anfs/git --name "Ada L" --email ada@example.com -o "$ST/a.yml"
   [ "$status" -eq 0 ]
   echo 'left_out: [bitwarden-client-secret]' >> "$ST/a.yml"
   onboard --answers "$ST/a.yml" -n
   [ "$status" -eq 0 ]
-  [[ "$output" == *"would install: ppm install --by manual stack/git, claiming:"* ]]
-  [[ "$output" == *"stack/ssh  by: dep:stack/git"*"stack/git  by: manual"* ]]
-  [[ "$output" == *"stack/ssh (not installed: installed first, then its steps run)"*"== key"*"key: local"* ]]
-  [[ "$output" == *"stack/git (not installed"*"== identity"*"name: Ada L"*"== github"*"github: yes"* ]]
+  [[ "$output" == *"would install: ppm install --by manual anfs/git, claiming:"* ]]
+  [[ "$output" == *"anfs/ssh  by: dep:anfs/git"*"anfs/git  by: manual"* ]]
+  [[ "$output" == *"anfs/ssh (not installed: installed first, then its steps run)"*"== key"*"key: local"* ]]
+  [[ "$output" == *"anfs/git (not installed"*"== identity"*"name: Ada L"*"== github"*"github: yes"* ]]
   [[ "$output" == *"would start your repo at"* ]]
   [[ "$output" == *"nothing done"* ]]
   [ ! -s "$PPMLOG" ]

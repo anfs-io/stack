@@ -110,8 +110,8 @@
       ansible.builtin.assert:
         that: obo_pcm_stat.stat.exists
         fail_msg: >-
-          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ obo_pcm }}): install core's pcm
-          and add stack's source for that account (anfs src add stack), then plan again
+          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ obo_pcm }}): install anfs/pcm
+          for that account, its sources anfs/stack among them (anfs src list), then plan again
         quiet: true
 
     - name: The openbao resource
@@ -123,12 +123,12 @@
       failed_when: false
       check_mode: false
 
-    - name: pcm has openbao (stack/containers/openbao)
+    - name: pcm has openbao (anfs/openbao)
       ansible.builtin.assert:
         that: obo_def.rc == 0
         fail_msg: >-
-          {{ inventory_hostname }}: pcm's openbao is not defined (stack/containers/openbao: anfs src add stack,
-          or anfs src update stack)
+          {{ inventory_hostname }}: pcm's openbao is not defined (anfs/openbao, in the source anfs/stack:
+          anfs src update anfs/stack)
         quiet: true
 
     - name: The resource against the one last brought up (anfs-fmeta)

@@ -1,5 +1,5 @@
-# The bitwarden plugin under vsm's suites (stack/vsm's tests/helper.bash; VSM_TEST_PLUGIN=<this
-# file>): the plugin and stack/bitwarden's library linked as ppm would, and `bw` a stub serving the
+# The bitwarden plugin under vsm's suites (anfs/vsm's tests/helper.bash; VSM_TEST_PLUGIN=<this
+# file>): the plugin and anfs/bitwarden's library linked as ppm would, and `bw` a stub serving the
 # backend files vsm's helper writes (accounts.tsv, vaults/<id>.tsv, items/<id>/<vault>.tsv,
 # next-id), shaped like bw 2026.11's JSON. An account is a profile: the stub knows it by
 # BITWARDENCLI_APPDATA_DIR ("<bw's directory> <id>"), and the plugin finds the profiles by those

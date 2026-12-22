@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/txtx's install.sh (anfs-l80q): the pinned version (package.yml's meta.txtx.version,
+# anfs/txtx's install.sh (anfs-l80q): the pinned version (package.yml's meta.txtx.version,
 # TXTX_VERSION over it), the release download, and on linux-arm64 the build from the tag with a
 # `forge` that does nothing when there is no Foundry. git, curl, cargo and tar are stubs that log.
 #

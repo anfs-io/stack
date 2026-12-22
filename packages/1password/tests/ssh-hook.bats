@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # sh/20-tools/op-ssh.sh: the ssh.connecting handler that forwards the service account token,
-# through stack/ssh's wrapper (sh/20-tools/ssh.sh; its own tests are packages/ssh/tests). Each case
+# through anfs/ssh's wrapper (sh/20-tools/ssh.sh; its own tests are packages/ssh/tests). Each case
 # runs under bash 5.2+ (Homebrew's when present) and under `zsh -f`. Everything is stubbed: no
 # network, no 1Password, no real ssh.
 # Run: bats packages/1password/tests/ssh-hook.bats
@@ -13,13 +13,13 @@ setup() {
   REPO="$BATS_TEST_DIRNAME/../../.."
   SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
   OP_SSH="$REPO/packages/1password/home/.config/sh/20-tools/op-ssh.sh"
-  # core/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  # anfs/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
-  # core/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
+  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
   SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
-  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
+  [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   STUB="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$STUB"
   BASH5=bash
@@ -137,7 +137,7 @@ run_ssh() {
   done
 }
 
-@test "op-ssh.sh registers once for ssh.connecting, with or without stack/ssh" {
+@test "op-ssh.sh registers once for ssh.connecting, with or without anfs/ssh" {
   run "$BASH5" --norc --noprofile -c '. "$1"; . "$2"; . "$2"; anfs_on --list' _ "$EVENTS" "$OP_SSH"
   [ "$status" -eq 0 ]
   [ "$output" = "ssh.connecting _op_ssh_hook" ]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/zsh with no framework: .zshrc and its band snippets in a temp HOME, zsh -i run there.
+# anfs/zsh with no framework: .zshrc and its band snippets in a temp HOME, zsh -i run there.
 # Run: bats packages/zsh/tests </dev/null
 
 load helper
@@ -145,7 +145,7 @@ whence -w add-zsh-hook'
   [[ "${lines[1]}" == *'x%F{red}$HOME'* ]]
 }
 
-@test "stack/zsh's code names no framework (comments may)" {
+@test "anfs/zsh's code names no framework (comments may)" {
   run bash -c "grep -rniE 'omz|oh-my-zsh|p10k|powerlevel|ZSH_THEME|plugins=|\\\$ZSH\\b' \
     '$STACK/packages/zsh/home' '$STACK/packages/zsh/install.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#'"
   [ "$status" -eq 1 ]

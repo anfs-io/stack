@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/go: GOPATH is DATA (core AGENTS.md, "Where files go"), GOBIN is GOPATH/bin and on PATH,
+# anfs/go: GOPATH is DATA (core AGENTS.md, "Where files go"), GOBIN is GOPATH/bin and on PATH,
 # the same in go.toml (mise) and sh/00-env/go.sh (the rc). Offline: a temp HOME, mise a stub that fails.
 #
 #   bats packages/go/tests </dev/null

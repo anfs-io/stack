@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# chorus's records verbs are dsm's (core/dsm; its tests are core's): chorus <verb> execs dsm,
+# chorus's records verbs are dsm's (anfs/dsm; its tests are core's): chorus <verb> execs dsm,
 # the same output, a note on stderr only with -v; chorus lint is dsm's and the guard's; the options
 # every tool takes. The fixture is store acme's (prefix acme), not anfs's.
 # Run: bats packages/chorus/tests/chorus.bats </dev/null
@@ -48,7 +48,7 @@ setup() {
   rm "$HOME/.local/bin/dsm"
   run chorus ls
   [ "$status" -eq 69 ]
-  [[ "$output" == *"ppm install core/dsm"* ]]
+  [[ "$output" == *"ppm install anfs/dsm"* ]]
 }
 
 @test "lint: dsm's findings and the guard's" {

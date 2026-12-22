@@ -131,10 +131,10 @@ EOF
   run "$VSM" vault create coll -y
   [ "$status" -eq 69 ]
   [[ "$output" == *"no plugin for type keepass (its backend's package ships one)"* ]]
-  export STUB_PPM_BACKEND_PKG=stack/keepass
+  export STUB_PPM_BACKEND_PKG=anfs/keepass
   run "$VSM" vault create coll -y
   [ "$status" -eq 69 ]
-  [[ "$output" == *"no plugin for type keepass: ppm install stack/keepass"* ]]
+  [[ "$output" == *"no plugin for type keepass: ppm install anfs/keepass"* ]]
   grep -q 'ppm list --all --meta vsm.backend --value=keepass' "$STUBLOG"
 }
 

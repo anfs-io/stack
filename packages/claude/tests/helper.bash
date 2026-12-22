@@ -1,4 +1,4 @@
-# Shared setup for stack/claude's tests: the adapter (hook) and the settings writer (settings).
+# Shared setup for anfs/claude's tests: the adapter (hook) and the settings writer (settings).
 #
 # Both source core's libraries and the hook runs core's wsm, so the tests need a core checkout:
 # ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the core checkout beside
@@ -73,6 +73,7 @@ claude_setup() {
   export WSM_CONFIG_HOME WSM_DATA_HOME WSM_CACHE_HOME WSM_STATE_HOME ANFSD_STATE_HOME ANFSD_CONFIG_HOME
   export ANFS_LOG=off   # no log file from tests (lib/anfs/log.sh)
   export ANFS_EVENTS=off   # no event log either (lib/anfs/events.sh); a test about events turns it on
+  export ANFS_SOURCES_DEFAULT=   # no tool's default list: only the sources a test lists (mksource)
   # What ppm links: core's libraries and wsm, this package's lib/wsm.d/claude (one link each)
   mkdir -p "$HOME/.local/lib/wsm.d" "$HOME/.local/bin"
   ln -s "$lib" "$HOME/.local/lib/anfs"
@@ -89,14 +90,16 @@ claude_setup() {
 
 wsm() { "$WSM" "$@"; }
 
-# An anfs source <alias> (a local directory) registered in the test HOME's user.list and linked
-# into the sources dir. Prints its path.
-# Usage: mksource <alias>
+# An anfs source <org> (a local directory): the default source of the organisation <org>, listed
+# in the test HOME's sources.yml (the machine's list) and linked at sources/<org>/anfs, where anfs
+# src update links a local path. Prints its path.
+# Usage: mksource <org>
 mksource() {
-  local dir="$BATS_TEST_TMPDIR/srcs/$1"
-  mkdir -p "$dir/spaces" "$HOME/.config/anfs" "$HOME/.local/share/anfs/sources"
-  ln -sfn "$dir" "$HOME/.local/share/anfs/sources/$1"
-  printf '%s  %s\n' "$dir" "$1" >> "$HOME/.config/anfs/user.list"
+  local dir="$BATS_TEST_TMPDIR/srcs/$1" list="$HOME/.config/anfs/sources.yml"
+  mkdir -p "$dir/spaces" "$HOME/.config/anfs" "$HOME/.local/share/anfs/sources/$1"
+  ln -sfn "$dir" "$HOME/.local/share/anfs/sources/$1/anfs"
+  [[ -f "$list" ]] || printf 'sources: {}\n' > "$list"
+  K="$1" U="$dir" yq -i '.sources[strenv(K)] = {"url": strenv(U)} | .sources[strenv(K)] style="flow"' "$list"
   printf '%s\n' "$dir"
 }
 

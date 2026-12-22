@@ -277,9 +277,9 @@ complete_cmd() {
   while IFS=' ' read -r cmd rest; do [[ -z "$cmd" || "$cmd" == '#'* ]] || printf '%s\n' "$cmd"; done < "$f"
 }
 complete_source() {
-  local d
-  for d in "$ANFS_SOURCES_HOME"/*; do [[ -d "$d" ]] && printf '%s\n' "${d##*/}"; done
-  return 0
+  local out
+  out=$(anfs src list --json 2>/dev/null) || return 0
+  yq -p json -r '.[].source' <<< "$out" 2>/dev/null || true
 }
 
 # --- Helpers --------------------------------------------------------------------------------------
@@ -588,10 +588,10 @@ cmd_init() {
   anfs_info "Wrote $(anfs_display "$pfile") (fnox's providers: a new shell reads them)"
   if $first; then
     if ${CLI_OPT[yes]:-false}; then
-      anfs_info "Installing it: ppm install $VSM_SRC_ALIAS/vsm"
-      ppm install --by manual "$VSM_SRC_ALIAS/vsm"
+      anfs_info "Installing it: ppm install $VSM_SRC_ORG/vsm"
+      ppm install --by manual "$VSM_SRC_ORG/vsm"
     else
-      anfs_info "Then link them: ppm install $VSM_SRC_ALIAS/vsm"
+      anfs_info "Then link them: ppm install $VSM_SRC_ORG/vsm"
     fi
   fi
   anfs_result source "$VSM_SRC_ALIAS" added "$(IFS=,; echo "${keepn[*]}")" default "${dflt:-$current}"
@@ -1285,9 +1285,9 @@ cmd_secret_add() {
   # What fnox reads: ~/.config/fnox/secrets.toml, the link to this file
   local link="$XDG_CONFIG_HOME/fnox/secrets.toml"
   if [[ ! -e "$link" && ! -L "$link" ]]; then
-    anfs_info "Then link it: ppm install $VSM_SRC_ALIAS/fnox (a new shell reads it)"
+    anfs_info "Then link it: ppm install $VSM_SRC_ORG/fnox (a new shell reads it)"
   elif ! _vsm_resolve "$link" || [[ "$REPLY" != "$vf" ]]; then
-    anfs_warn "$(anfs_display "$link") is not this file (it leads to $(anfs_display "${REPLY:-nowhere}")): fnox reads that one (ppm install $VSM_SRC_ALIAS/fnox)"
+    anfs_warn "$(anfs_display "$link") is not this file (it leads to $(anfs_display "${REPLY:-nowhere}")): fnox reads that one (ppm install $VSM_SRC_ORG/fnox)"
   fi
   anfs_result secret "$name" for "$cmd" item "$title" vault "${VSM_V_NAME[v]}" account "${VSM_A_NAME[a]}" \
     reference "$ref" file "$vf" created "$new"

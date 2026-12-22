@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/node-exporter: what it declares (macOS, brew's node_exporter) and its hooks (the service
+# anfs/node-exporter: what it declares (macOS, brew's node_exporter) and its hooks (the service
 # written and loaded on 127.0.0.1:9100 alone, removed), in a temp HOME with every XDG directory
 # inside it. launchctl and node_exporter are stubs: no service manager, no brew.
 # Run: bats packages/node-exporter/tests/node-exporter.bats </dev/null

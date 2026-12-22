@@ -8,13 +8,13 @@
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   FNOX_SH="$PKG/home/.config/sh/20-tools/fnox.sh"
-  # core/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  # anfs/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
-  # core/anfs's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
+  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
   SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
-  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
+  [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   S="$BATS_TEST_TMPDIR/script"
   E="$BATS_TEST_TMPDIR/expected"
   STUB="$BATS_TEST_TMPDIR/bin"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # vsm's Bitwarden plugin (~/.local/lib/vsm.d/bitwarden/bitwarden.sh), against a stubbed `bw`
 # (vsm-plugin.bash) serving bw 2026.11-shaped JSON from files in a temp HOME. No Bitwarden account,
-# no network, no keychain: the real bw is never on PATH (stack/vsm's tests/helper.bash builds it),
+# no network, no keychain: the real bw is never on PATH (anfs/vsm's tests/helper.bash builds it),
 # and the library keeps its keychain entries in files (BITWARDEN_TEST_KEYCHAIN).
 # Run: bats packages/bitwarden/tests/vsm-plugin.bats </dev/null
 

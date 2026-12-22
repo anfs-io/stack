@@ -8,7 +8,9 @@
 
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  CORE_SH="${ANFS_SOURCES_HOME:-$HOME/.local/share/anfs/sources}/core/distro/lib/ppm/core.sh"
+  # core's: ANFS_TEST_LIB's checkout (its distro/lib/anfs), else the installed source anfs/core
+  if [[ -n "${ANFS_TEST_LIB:-}" ]]; then CORE_SH="$ANFS_TEST_LIB/../ppm/core.sh"
+  else CORE_SH="${XDG_DATA_HOME:-$HOME/.local/share}/anfs/sources/anfs/core/distro/lib/ppm/core.sh"; fi
   [[ -f "$CORE_SH" ]] || skip "core's ppm is not at $CORE_SH"
   T="$BATS_TEST_TMPDIR/t"
   mkdir -p "$T/home" "$T/config" "$T/state" "$T/data" "$T/cache"

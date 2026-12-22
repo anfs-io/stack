@@ -44,7 +44,7 @@ key() { yq -p json -o json -r "$1" "$SETTINGS"; }
   [ -d "$HOME/Applications/Herdr.app" ]
   grep -q "releases.herdr.dev/app/install.sh" "$HOME/curl.log"
   [[ "$output" == *"installed in ~/Applications/Herdr.app"* ]]
-  [[ "$output" == *"uses stack/herdr's herdr-core"* ]]
+  [[ "$output" == *"uses anfs/herdr's herdr-core"* ]]
   [[ "$output" == *"set \"updates\": \"notify\" in $SETTINGS"* ]]
 }
 
@@ -87,7 +87,7 @@ JSON
   run hook post_install
   [ "$status" -eq 0 ]
   cmp "$SETTINGS" "$BATS_TEST_TMPDIR/orig"
-  [[ "$output" == *"fail: stack/herdr-app: $SETTINGS is not a JSON object"* ]]
+  [[ "$output" == *"fail: anfs/herdr-app: $SETTINGS is not a JSON object"* ]]
 
   echo '[1, 2]' > "$SETTINGS"
   run hook post_install
@@ -137,7 +137,7 @@ JSON
 @test "a failed download is said, the settings still set" {
   CURL_FAIL=1 run hook post_install
   [ ! -d "$HOME/Applications/Herdr.app" ]
-  [[ "$output" == *"fail: stack/herdr-app: could not download"* ]]
+  [[ "$output" == *"fail: anfs/herdr-app: could not download"* ]]
   [[ "$output" == *"not installed: get it from https://herdr.dev/download/"* ]]
   [ "$(key '.updates')" = notify ]
 }

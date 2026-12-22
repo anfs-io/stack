@@ -29,4 +29,4 @@ RUN set -eu; arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
 # Not root: a test about a file's permissions means what it says
 RUN useradd -m -u 1000 -s /bin/bash tester
 USER tester
-WORKDIR /src/stack
+WORKDIR /src/anfs/stack

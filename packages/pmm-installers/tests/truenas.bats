@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/pmm-installers: the truenas kind (pmm's installer seam, anfs-3oay; anfs-j00a): its verbs,
+# anfs/pmm-installers: the truenas kind (pmm's installer seam, anfs-3oay; anfs-j00a): its verbs,
 # and its run against a fake of TrueNAS's installer API (tests/fake-installer.py: a WebSocket
 # JSON-RPC server on 127.0.0.1), in a temp HOME with every XDG directory inside it. No VM, no
 # network: ANFS_INSTALL_FORWARD is a stub that prints the fake's port.

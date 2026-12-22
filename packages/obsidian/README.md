@@ -158,7 +158,7 @@ one away).
 ```yaml
 - vault: apex                 # an entry of ~/vaults
   space: anfs/product         # a folder under that vault's spaces_path, by its path
-  to: [anfs-dev, lgat/tech]   # wsm space ids (wsm ls)
+  to: [anfs, lgat/tech]   # wsm space ids (wsm ls)
   as: apex                    # optional: the link's name in each wsm space (default: product)
 ```
 

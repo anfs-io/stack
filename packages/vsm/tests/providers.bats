@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # fnox's providers (decision 6): one [providers.<account>] per account, in
-# $XDG_STATE_HOME/fnox/imports.d/vsm.toml, which stack/fnox's generated config imports.
+# $XDG_STATE_HOME/fnox/imports.d/vsm.toml, which anfs/fnox's generated config imports.
 # Run: bats packages/vsm/tests </dev/null
 
 load helper
@@ -49,7 +49,7 @@ EOF
 }
 
 # bats test_tags=vsm:account-provider
-@test "stack/fnox imports it: the real fnox loads both accounts' providers, the values file naming one" {
+@test "anfs/fnox imports it: the real fnox loads both accounts' providers, the values file naming one" {
   fnox_on_path
   run "$VSM" init -y --add roteoh,personal=ACC2PERSONAL --default roteoh
   [ "$status" -eq 0 ]

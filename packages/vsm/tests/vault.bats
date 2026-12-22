@@ -68,9 +68,9 @@ rj-new	missing	roteoh	$PT	user	dev" ]
 @test "vault add: the entry in the source's vaults.yml (comments kept), the vault made with its stamp" {
   run "$VSM" vault add rj-dev --purpose dev -y
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ADD     ~/.local/share/anfs/sources/me/packages/vsm/home/.config/vsm/vaults.yml: rj-dev (account roteoh, user, dev)"* ]]
+  [[ "$output" == *"ADD     ~/.local/share/anfs/sources/me/anfs/packages/vsm/home/.config/vsm/vaults.yml: rj-dev (account roteoh, user, dev)"* ]]
   [[ "$output" == *"CREATE  vault rj-dev in roteoh ($PT), stamped 'anfs: user, dev'"* ]]
-  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me add packages/vsm"* ]]
+  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add packages/vsm"* ]]
   [ "$(backend_desc ACC1ROTEOH rj-dev)" = "anfs: user, dev" ]
   grep -q '^# my vaults' "$SRC_FILES/vaults.yml"
   [ "$(yq -r '.[] | [.name, .account, .kind, .purpose] | join(" ")' "$SRC_FILES/vaults.yml")" = "rj-dev roteoh user dev" ]

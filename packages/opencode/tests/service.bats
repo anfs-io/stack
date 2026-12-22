@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # sh/10-lib/opencode.sh: opencode's background service is started under fnox's wrapper, so it has
 # the keys (secrets/03-values, section 5). Each case runs a script under bash 5.2+ and `zsh -f`
-# that sources this package's opencode.sh, then stack/fnox's fnox.sh (as the rc's bands do), with:
+# that sources this package's opencode.sh, then anfs/fnox's fnox.sh (as the rc's bands do), with:
 #   - a stub `fnox` serving ANTHROPIC_API_KEY from a file (no secret store);
 #   - a stub `opencode` whose `service start|restart` runs a stand-in service (a sleep) and records
 #     the key it was started with, writes service.json ({"pid":N}) as opencode does, and whose

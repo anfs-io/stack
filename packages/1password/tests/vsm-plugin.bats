@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # vsm's 1Password plugin (~/.local/lib/vsm.d/1password/1password.sh), against a stubbed `op`
 # (vsm-plugin.bash) serving canned op 2.39 JSON from files in a temp HOME. No 1Password account,
-# no network: the real op is never on PATH (stack/vsm's tests/helper.bash builds it).
+# no network: the real op is never on PATH (anfs/vsm's tests/helper.bash builds it).
 # Run: bats packages/1password/tests/vsm-plugin.bats </dev/null
 
 load ../../vsm/tests/helper

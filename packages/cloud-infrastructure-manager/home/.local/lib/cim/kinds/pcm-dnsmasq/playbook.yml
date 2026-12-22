@@ -121,8 +121,8 @@
       ansible.builtin.assert:
         that: dns_pcm_stat.stat.exists
         fail_msg: >-
-          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ dns_pcm }}): install core's pcm
-          and add stack's source for that account (anfs src add stack), then plan again
+          {{ inventory_hostname }}: {{ ansible_facts.user_id }} has no pcm ({{ dns_pcm }}): install anfs/pcm
+          for that account, its sources anfs/stack among them (anfs src list), then plan again
         quiet: true
 
     - name: The dnsmasq resource
@@ -147,8 +147,8 @@
           - dns_def.rc == 0
           - dns_def_version is version('0.3.0', '>=')
         fail_msg: >-
-          {{ inventory_hostname }}: pcm's dnsmasq {{ 'is not defined (stack/containers/dnsmasq: anfs src add stack)'
-          if dns_def.rc != 0 else 'is ' ~ dns_def_version ~ ', and cim needs 0.3.0 or later (anfs src update stack)' }}
+          {{ inventory_hostname }}: pcm's dnsmasq {{ 'is not defined (anfs/dnsmasq, in the source anfs/stack: anfs src update anfs/stack)'
+          if dns_def.rc != 0 else 'is ' ~ dns_def_version ~ ', and cim needs 0.3.0 or later (anfs src update anfs/stack)' }}
         quiet: true
       vars:
         dns_def_version: >-

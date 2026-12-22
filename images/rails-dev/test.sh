@@ -20,5 +20,5 @@ v=$(as 'psql --version');   [[ "$v" == psql* ]]    && ok "$v" || bad "psql: $v"
 v=$(as 'node --version');   [[ "$v" == v* ]]       && ok "node $v" || bad "node: $v"
 # what goes in no VM: the image carries core and stack only (anfs-j9p7)
 v=$(as "anfs src ls --json | yq -p json -r '.[].source' | sort | paste -sd' ' -")
-[[ "$v" == "core stack" ]] && ok "sources: core stack" || bad "sources: $v (want core and stack only)"
+[[ "$v" == "anfs/core anfs/stack" ]] && ok "sources: anfs/core anfs/stack" || bad "sources: $v (want anfs/core and anfs/stack only)"
 exit $rc

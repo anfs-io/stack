@@ -258,7 +258,7 @@ curl_calls() { grep -c . "$CURL_LOG" || true; }
   mkdir "$VAULTS" "$VAULTS/notes"
   run "$BATS_TEST_TMPDIR/alone/ovm" init "$VAULTS/notes"
   [ "$status" -eq 69 ]
-  [[ "$output" == *"ovm's files are missing: ppm install -f stack/obsidian"* ]]
+  [[ "$output" == *"ovm's files are missing: ppm install -f anfs/obsidian"* ]]
   [ -f "$VAULTS/notes/vault.yml" ]
   [ ! -e "$VAULTS/notes/_templates" ]
   # Run from the package, the package's own library is found

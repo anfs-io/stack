@@ -10,7 +10,7 @@ setup() {
 }
 
 hook() {
-  PPM_CURRENT_PACKAGE=stack/obsidian bash -c '
+  PPM_CURRENT_PACKAGE=anfs/obsidian bash -c '
     user_message() { local a m=""; for a in "$@"; do m="$m${a#"${a%%[![:space:]]*}"}"; done; echo "msg: $m"; }
     anfs_callback_register() { echo "register: $*"; }
     anfs_callback_unregister() { echo "unregister: $*"; }
@@ -20,9 +20,9 @@ hook() {
 @test "post_install registers ovm's wsm listener; post_remove unregisters it" {
   run hook post_install
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "register: wsm stack/obsidian ovm space apply --event" ]]
+  [[ "${lines[0]}" == "register: wsm anfs/obsidian ovm space apply --event" ]]
   [[ "$output" == *"ovm new <name>"* ]]
   run hook post_remove
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "unregister: wsm stack/obsidian" ]]
+  [[ "${lines[0]}" == "unregister: wsm anfs/obsidian" ]]
 }

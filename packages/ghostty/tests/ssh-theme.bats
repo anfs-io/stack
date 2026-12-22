@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# sh/20-tools/ghostty-ssh.sh: per-host colour and title over ssh, through stack/ssh's wrapper and
+# sh/20-tools/ghostty-ssh.sh: per-host colour and title over ssh, through anfs/ssh's wrapper and
 # its events. Each case runs under bash 5.2+ (Homebrew's when present) and under `zsh -f`, and
 # expects the same output from each. The escape-sequence functions are stubbed to print what they
 # would set; nothing connects.
@@ -9,13 +9,13 @@ setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
   THEME="$REPO/packages/ghostty/home/.config/sh/20-tools/ghostty-ssh.sh"
-  # core/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  # anfs/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
   [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
-  # core/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
+  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
   SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
-  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
+  [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   export GHOSTTY_SSHG_PROFILES="$BATS_TEST_TMPDIR/profiles.conf"
   cat > "$GHOSTTY_SSHG_PROFILES" <<'EOF'
 # a comment

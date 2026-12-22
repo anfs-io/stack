@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# lib/wsm.d/claude/settings (agents/06b2 and the status line; moved here from core/wsm's
+# lib/wsm.d/claude/settings (agents/06b2 and the status line; moved here from anfs/wsm's
 # claude-settings.bats by agents/06's to-stack). The coordinator's hooks go into the person's
 # ~/.claude/settings.json (the test's HOME), written by this package's install.sh (post_install:
 # settings install) and taken out by its removal: the package owns only the handlers whose command
@@ -77,7 +77,7 @@ EOF
   jq '.hooks.Stop += [{"hooks":[{"type":"command","command":"/old/home/.local/lib/wsm.d/claude/hook","args":["listen"]}]}]' "$S" > "$S.n" && mv "$S.n" "$S"
   run settings status
   [ "$status" -eq 1 ]
-  [[ "$output" == *"~/.claude/settings.json: stack/claude's Claude Code hooks are outdated: ppm install stack/claude writes them"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"~/.claude/settings.json: anfs/claude's Claude Code hooks are outdated: ppm install anfs/claude writes them"* ]] || { echo "$output"; false; }
   settings install >/dev/null
   [ "$(handlers Stop)" = $'/opt/herdr/hook||sync|7\nH|listen --max 86340|rewake|86400' ]
   # remove: our hooks out, the person's file stays
@@ -142,7 +142,7 @@ EOF
   [ "$status" -eq 1 ] && [[ "$output" == *"is a link"* ]]
 }
 
-@test "stack/claude's install.sh: post_install writes the hooks, post_remove takes them out" {
+@test "anfs/claude's install.sh: post_install writes the hooks, post_remove takes them out" {
   run bash -c 'ppm_fail() { echo "FAIL $*"; return 1; }; user_message() { :; }
     source "$1/install.sh"; post_install' _ "$PKG"
   [ "$status" -eq 0 ] && [[ "$output" != *FAIL* ]] || { echo "$output"; false; }
@@ -155,7 +155,7 @@ EOF
   printf '[1]\n' > "$S"
   run bash -c 'ppm_fail() { echo "FAIL $*"; return 1; }; user_message() { :; }
     source "$1/install.sh"; post_install' _ "$PKG"
-  [ "$status" -eq 0 ] && [[ "$output" == *"FAIL stack/claude could not write its Claude Code hooks (above): fix that, then ppm install stack/claude"* ]] || { echo "$output"; false; }
+  [ "$status" -eq 0 ] && [[ "$output" == *"FAIL anfs/claude could not write its Claude Code hooks (above): fix that, then ppm install anfs/claude"* ]] || { echo "$output"; false; }
 }
 
 # --- the status line ------------------------------------------------------------------------------
@@ -177,7 +177,7 @@ sl() { jq -c '.statusLine // empty' "$S"; }
   # taken out by hand: status says outdated, install writes it back
   jq 'del(.statusLine)' "$S" > "$S.n" && mv "$S.n" "$S"
   run settings status
-  [ "$status" -eq 1 ] && [[ "$output" == *"outdated: ppm install stack/claude writes them"* ]]
+  [ "$status" -eq 1 ] && [[ "$output" == *"outdated: ppm install anfs/claude writes them"* ]]
   settings install >/dev/null
   [ -n "$(sl)" ]
   run settings remove

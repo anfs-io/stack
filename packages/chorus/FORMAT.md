@@ -8,7 +8,7 @@ format: 2.5
 
 The records' format (units, items, documents, questions, the register's notices, progress from
 git) is dsm's: anfs/dsm's FORMAT.md, installed at
-`~/.local/share/anfs/sources/core/packages/dsm/FORMAT.md`. Format 2.5 of the
+`~/.local/share/anfs/sources/anfs/core/packages/dsm/FORMAT.md`. Format 2.5 of the
 records is dsm's; this document is chorus's own keys, the workflow chorus puts on top of a store:
 the guard on a governed repo's default branch and the person's skips. Reports are anfs/rsm's
 (its README), never chorus's. chorus reads
@@ -25,7 +25,7 @@ repositories:
   - url: git@github.com:anfs-io/docs      # the docs store (dsm's stores.docs)
   - url: git@github.com:anfs-io/runtime   # in the tree: guarded
   - url: git@github.com:anfs-io/events    # left out of the guard: guard.except
-  - source: core                          # an anfs source, linked into the space (wsm's): guarded
+  - source: anfs/core                     # an anfs source, linked into the space (wsm's): guarded
 stores: {docs: docs}                      # dsm's (its FORMAT.md 2.6)
 guard:
   level: block                  # block | warn | off; default block

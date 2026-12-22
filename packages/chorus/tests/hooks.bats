@@ -45,7 +45,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [ "$(cd -P "$(dirname "$PI_LINK")" && cd -P "$(dirname "$(readlink "$PI_LINK")")" && pwd)/chorus.ts" -ef "$PKG/home/.local/lib/chorus/pi/chorus.ts" ]
   [ ! -e "$OC_LINK" ] && [ ! -e .claude/settings.json ]
   [ "$(state pi)" = ok ] && [ "$(state opencode)" = "not installed" ]
-  [ "$(jf "$(chorus hooks status --json)" '.[2].package')" = stack/pi ]
+  [ "$(jf "$(chorus hooks status --json)" '.[2].package')" = anfs/pi ]
   run chorus hooks install
   [ "$status" -eq 0 ] && [[ "$output" == *"chorus pi adapter: up to date"* ]]
   # OpenCode: beside its own config, which is not touched
@@ -63,7 +63,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   run chorus hooks install
   [[ "$output" == *"chorus claude settings: written"* ]]
   run chorus hooks status
-  [ "$output" = "claude-code"$'\t'"ok"$'\t'"stack/claude"$'\t'"-"$'\t'"-"$'\n'"opencode"$'\t'"ok"$'\t'"stack/opencode"$'\t'"-"$'\t'">=2.5.1 <2.6.0"$'\n'"pi"$'\t'"ok"$'\t'"stack/pi"$'\t'"-"$'\t'">=1.9.0 <1.10.0" ]
+  [ "$output" = "claude-code"$'\t'"ok"$'\t'"anfs/claude"$'\t'"-"$'\t'"-"$'\n'"opencode"$'\t'"ok"$'\t'"anfs/opencode"$'\t'"-"$'\t'">=2.5.1 <2.6.0"$'\n'"pi"$'\t'"ok"$'\t'"anfs/pi"$'\t'"-"$'\t'">=1.9.0 <1.10.0" ]
 }
 
 @test "remove: our links go, the harnesses' directories and everything else stay" {
@@ -148,7 +148,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   touch "$PI_LINK"
   run bash -c 'ppm_fail() { echo "FAIL: $*"; }; user_message() { echo "MSG: $*"; }
     source "$1/install.sh"; post_install' _ "$PKG"
-  [[ "$output" == *"FAIL: stack/chorus could not write its harness hooks"* ]]
+  [[ "$output" == *"FAIL: anfs/chorus could not write its harness hooks"* ]]
 }
 
 # chorus before 0.36.0 had its own notifier: an upgrade (post_install) stops and deletes its
@@ -177,7 +177,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [ "$(cat .config/anfs/anfs.local.env)" = 'ANFS_NOTIFY_CMD=ntfy -t "$ANFS_NOTIFY_TITLE" "$ANFS_NOTIFY_MESSAGE"' ]
 }
 
-# Reports are core/rsm's: an upgrade (post_install) unloads and deletes chorus's daily reports'
+# Reports are anfs/rsm's: an upgrade (post_install) unloads and deletes chorus's daily reports'
 # timer (launchd's plist, systemd's service and timer) and takes chorus.local.env's CHORUS_REPORT_*
 # out; post_remove takes the timer too
 @test "install.sh: the old daily reports' timer and its settings go on upgrade" {
@@ -223,16 +223,16 @@ harness() {
   harness pi "1.9.0"
   run chorus hooks status
   [ "$status" -eq 0 ]
-  [ "${lines[1]}" = "opencode"$'\t'"ok"$'\t'"stack/opencode"$'\t'"2.5.1"$'\t'">=2.5.1 <2.6.0" ]
-  [ "${lines[2]}" = "pi"$'\t'"ok"$'\t'"stack/pi"$'\t'"1.9.0"$'\t'">=1.9.0 <1.10.0" ]
+  [ "${lines[1]}" = "opencode"$'\t'"ok"$'\t'"anfs/opencode"$'\t'"2.5.1"$'\t'">=2.5.1 <2.6.0" ]
+  [ "${lines[2]}" = "pi"$'\t'"ok"$'\t'"anfs/pi"$'\t'"1.9.0"$'\t'">=1.9.0 <1.10.0" ]
   harness opencode "opencode v2.6.0"
   harness pi "1.4.0"
   run chorus hooks status
   [ "$status" -eq 0 ]
   [[ "$output" == *"opencode 2.6.0 is outside the versions chorus's adapter was tested with (>=2.5.1 <2.6.0): it may not load it"* ]]
   [[ "$output" == *"pi 1.4.0 is outside the versions chorus's adapter was tested with (>=1.9.0 <1.10.0)"* ]]
-  [[ "$output" == *"opencode"$'\t'"untested"$'\t'"stack/opencode"$'\t'"2.6.0"$'\t'">=2.5.1 <2.6.0"* ]]
-  [[ "$output" == *"pi"$'\t'"untested"$'\t'"stack/pi"$'\t'"1.4.0"$'\t'">=1.9.0 <1.10.0"* ]]
+  [[ "$output" == *"opencode"$'\t'"untested"$'\t'"anfs/opencode"$'\t'"2.6.0"$'\t'">=2.5.1 <2.6.0"* ]]
+  [[ "$output" == *"pi"$'\t'"untested"$'\t'"anfs/pi"$'\t'"1.4.0"$'\t'">=1.9.0 <1.10.0"* ]]
   run chorus hooks status --json
   [ "$(jf "$output" '.[1] | .status + " " + .version + " " + .tested')" = "untested 2.6.0 >=2.5.1 <2.6.0" ]
   # 2.5.10 and 1.9.12 are inside (numbers, not strings)
@@ -275,7 +275,7 @@ harness() {
   run chorus hooks status --probe
   [[ "$output" == *"opencode does not load chorus's adapter: Plugin must export a default definition with an id and an effect or setup function."* ]]
   [[ "$output" == *"pi does not load chorus's adapter: \"$PI_LINK\": Extension does not export a valid factory function"* ]]
-  [[ "$output" == *"opencode"$'\t'"failed"$'\t'"stack/opencode"* ]] && [[ "$output" == *"pi"$'\t'"failed"$'\t'"stack/pi"* ]]
+  [[ "$output" == *"opencode"$'\t'"failed"$'\t'"anfs/opencode"* ]] && [[ "$output" == *"pi"$'\t'"failed"$'\t'"anfs/pi"* ]]
   run chorus hooks status --probe --json
   [ "$(jf "$output" '.[1].error')" = "Plugin must export a default definition with an id and an effect or setup function." ]
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/oh-my-bash on stack/bash: the loading snippet against a local stub of oh-my-bash (no network),
+# anfs/oh-my-bash on anfs/bash: the loading snippet against a local stub of oh-my-bash (no network),
 # removing it, and install.sh's pinned checkout against a local bare repository.
 # Run: bats packages/oh-my-bash/tests </dev/null
 
@@ -132,8 +132,8 @@ prompt='for _c in "${PROMPT_COMMAND[@]}"; do eval "$_c"; done'
 @test "an alias oh-my-bash also defines is ours: sh/20-tools/ loads after bash/10-lib/ (band-major)" {
   [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
   stub_omb
-  # stack/git's sh/20-tools/git.sh defines both; and oh-my-bash's git plugin has gam, which
-  # stack/gam's function takes back
+  # anfs/git's sh/20-tools/git.sh defines both; and oh-my-bash's git plugin has gam, which
+  # anfs/gam's function takes back
   printf "alias gmv='git mv -v'\nalias gpl='git pull --rebase'\nalias gam='command git am'\n" >> "$XDG_DATA_HOME/omb/oh-my-bash.sh"
   link_pkg "$CORE/packages/anfs" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>/dev/null

@@ -5,7 +5,7 @@
 # nothing reaches the real ~/.config/chorus, ~/.claude, ~/.config/opencode, ~/.pi or the skips
 # (PI_CODING_AGENT_DIR and OPENCODE_* unset). anfs's libraries are
 # ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the installed ones, linked
-# in; dsm (core/dsm: the stores and their records, which chorus reads and runs) is DSM_TEST_PKG's,
+# in; dsm (anfs/dsm: the stores and their records, which chorus reads and runs) is DSM_TEST_PKG's,
 # else that core checkout's packages/dsm, else the installed one. PATH is the stubs', bash's, git's, yq's and jq's directories and the system's. Git
 # repositories are made in the test (repo, worktree); none has a remote but the one a test adds.
 
@@ -48,7 +48,7 @@ chorus_setup() {
   elif [[ -f "$HOME/.local/lib/dsm/dsm.sh" ]]; then
     DSM_TLIB=$(cd -P "$HOME/.local/lib/dsm" && pwd -P) DSM_TBIN=$(cd -P "$HOME/.local/bin" && pwd -P)/dsm
   else
-    skip "dsm (core/dsm) is not installed, and no DSM_TEST_PKG"
+    skip "dsm (anfs/dsm) is not installed, and no DSM_TEST_PKG"
   fi
   mkdir -p "$BATS_TEST_TMPDIR/home" "$BATS_TEST_TMPDIR/bin"
   # BATS_TEST_TMPDIR sits under /var on macOS, a symlink to /private/var: HOME canonical, so the
@@ -65,6 +65,11 @@ chorus_setup() {
   unset COLUMNS NO_COLOR GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
   export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
   export ANFS_LOG=off ANFS_EVENTS=off
+  # The tool's own default list: the organisation anfs and its delegated source stack (no machine
+  # list: the test writes one when it needs it)
+  printf 'org: {label: anfs, url: https://example.invalid/anfs/.anfs}\nsources:\n  stack: {url: https://example.invalid/anfs/stack}\n' \
+    > "$BATS_TEST_TMPDIR/default-sources.yml"
+  export ANFS_SOURCES_DEFAULT="$BATS_TEST_TMPDIR/default-sources.yml"
   export USER=tester
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   export GIT_CONFIG_NOSYSTEM=1
@@ -308,12 +313,13 @@ governed() {
   project anfs "source: {type: chorus, path: ~/docs}\nrepos:\n  - ~/repo\nlevel: ${1:-block}\n"
 }
 
-# stack/<pkg> installed, as ppm records it: a tracker, and the source's package.yml declaring
-# meta.agent <agent>
+# anfs/<pkg> installed, as ppm records it: a tracker (installed/<org>/<pkg>.yml), and the package.yml
+# declaring meta.agent <agent> in the organisation's delegated source stack (the test's default
+# list: chorus_setup), at sources/anfs/stack
 installed() {
-  mkdir -p "$HOME/.local/state/ppm/installed/stack" "$HOME/.local/share/anfs/sources/stack/packages/$1"
-  printf 'version: 0.1.0\n' > "$HOME/.local/state/ppm/installed/stack/$1.yml"
-  printf 'version: 0.1.0\nmeta:\n  agent: %s\n' "$2" > "$HOME/.local/share/anfs/sources/stack/packages/$1/package.yml"
+  mkdir -p "$HOME/.local/state/ppm/installed/anfs" "$HOME/.local/share/anfs/sources/anfs/stack/packages/$1"
+  printf 'version: 0.1.0\n' > "$HOME/.local/state/ppm/installed/anfs/$1.yml"
+  printf 'version: 0.1.0\nmeta:\n  agent: %s\n' "$2" > "$HOME/.local/share/anfs/sources/anfs/stack/packages/$1/package.yml"
 }
 
 # A JSON field of <json>: <json> <jq filter>

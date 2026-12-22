@@ -6,7 +6,7 @@
 # A person's or a run's variables never reach a test
 unset ANFS_WORK ANFS_WORK_SAID ANFS_RUN ANFS_AS ANFS_ACTOR ANFS_SPACE ANFS_EVENTS_SPOOL
 unset "${!CLAUDE@}"
-# every VSM_* but the plugin a suite runs against (stack/1password's and stack/bitwarden's nested
+# every VSM_* but the plugin a suite runs against (anfs/1password's and anfs/bitwarden's nested
 # runs set it; unset with the rest, they ran the fake plugin until vsm/05)
 _VSM_TEST_PLUGIN_KEEP=${VSM_TEST_PLUGIN:-}
 unset "${!VSM_@}"
@@ -17,7 +17,7 @@ unset "${!OP_@}"
 not() { ! "$@"; }
 
 vsm_setup() {
-  # this file's package (another package's suite may load it: stack/1password's)
+  # this file's package (another package's suite may load it: anfs/1password's)
   VSM_PKG=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd -P)
   VSM="$VSM_PKG/home/.local/bin/vsm"
   STACK=$(cd "$VSM_PKG/../.." && pwd -P)
@@ -55,7 +55,9 @@ vsm_setup() {
   # anfs: `src list --json` from $ANFS_SRC_JSON; ppm: logs its argv; op: must never run unless a
   # plugin's setup replaces it with its own stub
   export ANFS_SRC_JSON="$BATS_TEST_TMPDIR/sources.json"
-  printf '[{"source":"me","status":"clean","list":"user"},{"source":"stack","status":"clean","list":"system"}]\n' > "$ANFS_SRC_JSON"
+  # the person's organisation me (the machine's sources.yml) and anfs/stack (the tool's default list)
+  printf '[{"source":"me","status":"clean","layer":"machine","path":"%s"},{"source":"anfs/stack","status":"clean","layer":"default","path":"%s"}]\n' \
+    "$XDG_DATA_HOME/anfs/sources/me/anfs" "$XDG_DATA_HOME/anfs/sources/anfs/stack" > "$ANFS_SRC_JSON"
   cat > "$STUB/anfs" <<'EOF'
 #!/usr/bin/env bash
 echo "anfs $*" >> "$STUBLOG"
@@ -84,8 +86,9 @@ exit 99
 EOF
   chmod +x "$STUB/anfs" "$STUB/ppm" "$STUB/op" "$STUB/jq"
 
-  # The person's source: a git checkout in the sources directory
-  SRC="$XDG_DATA_HOME/anfs/sources/me"
+  # The person's source: a git checkout in the sources directory, the default source of the
+  # organisation me (sources/<org>/anfs)
+  SRC="$XDG_DATA_HOME/anfs/sources/me/anfs"
   mkdir -p "$SRC/packages"
   git -C "$SRC" init -q
   git -C "$SRC" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init

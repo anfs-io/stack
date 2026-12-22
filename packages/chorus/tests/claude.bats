@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The Claude Code adapter: ~/.local/lib/chorus/claude/hook with fixture hook inputs on stdin, and
 # its writer, ~/.local/lib/chorus/claude/settings, merging chorus's handlers into the test HOME's
-# ~/.claude/settings.json beside the person's and stack/claude's; chorus hooks; install.sh's hooks.
+# ~/.claude/settings.json beside the person's and anfs/claude's; chorus hooks; install.sh's hooks.
 # jq only checks the JSON here.
 # Run: bats packages/chorus/tests/claude.bats </dev/null
 
@@ -147,7 +147,7 @@ handlers() {
   [ "$(jf "$output" .state)" = ok ]
 }
 
-@test "the person's and stack/claude's hooks are kept, in place; remove takes only ours" {
+@test "the person's and anfs/claude's hooks are kept, in place; remove takes only ours" {
   mkdir -p "$HOME/.claude"
   cat > "$S" <<EOF
 {
@@ -209,11 +209,11 @@ EOF
 
 # --- chorus hooks, install.sh ----------------------------------------------------------------
 
-# stack/claude installed, as ppm records it: a tracker, and the source's package.yml with meta.agent
+# anfs/claude installed, as ppm records it: a tracker, and the source's package.yml with meta.agent
 installed_claude() {
-  mkdir -p .local/state/ppm/installed/stack .local/share/anfs/sources/stack/packages/claude
-  printf 'version: 0.1.4\n' > .local/state/ppm/installed/stack/claude.yml
-  printf 'version: 0.1.4\nmeta:\n  agent: claude-code\n' > .local/share/anfs/sources/stack/packages/claude/package.yml
+  mkdir -p .local/state/ppm/installed/anfs .local/share/anfs/sources/anfs/stack/packages/claude
+  printf 'version: 0.1.4\n' > .local/state/ppm/installed/anfs/claude.yml
+  printf 'version: 0.1.4\nmeta:\n  agent: claude-code\n' > .local/share/anfs/sources/anfs/stack/packages/claude/package.yml
 }
 
 @test "chorus hooks: install only where the harness is installed; status; remove" {
@@ -229,7 +229,7 @@ installed_claude() {
   run chorus hooks status --json
   [ "$(jf "$output" '.[0].harness')" = claude-code ]
   [ "$(jf "$output" '.[0].status')" = ok ]
-  [ "$(jf "$output" '.[0].package')" = stack/claude ]
+  [ "$(jf "$output" '.[0].package')" = anfs/claude ]
   run chorus hooks remove
   [ "$status" -eq 0 ]
   [ ! -e "$S" ]

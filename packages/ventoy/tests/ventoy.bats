@@ -614,7 +614,7 @@ udisksctl mount -b ${d}1" ]
   local d="$D" mnt="$HOME/mnt/v"
   mkdir -p "$mnt/ventoy"
   echo "$d usb yes $mnt" > "$HOME/disks.txt"
-  printf '{"ventoy": "1.1.17", "prepared": "2026-11-01", "by": "stack/ventoy"}\n' > "$mnt/ventoy/anfs.json"
+  printf '{"ventoy": "1.1.17", "prepared": "2026-11-01", "by": "anfs/ventoy"}\n' > "$mnt/ventoy/anfs.json"
   run "$VENTOY" disk status
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\nVentoy: 1.1.17\nPrepared: 2026-11-01\nPinned: 1.1.18\nState: outdated (1.1.18 is pinned here: ventoy disk prepare updates it, ISOs kept)' ]]
@@ -653,7 +653,7 @@ udisksctl mount -b ${d}1" ]
   chmod +x "$BATS_TEST_TMPDIR/bin/curl"
   ON_DISK=1.1.18 run "$VENTOY" disk prepare
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Fetching Ventoy 1.1.18 (the release stack/ventoy pins)"*"nothing to update"* ]]
+  [[ "$output" == *"Fetching Ventoy 1.1.18 (the release anfs/ventoy pins)"*"nothing to update"* ]]
   [ "$(cat "$HOME/fetched")" = "https://github.com/ventoy/Ventoy/releases/download/v1.1.18/ventoy-1.1.18-linux.tar.gz" ]
   [ -f "$XDG_DATA_HOME/ventoy/v1.1.18/ventoy-1.1.18/Ventoy2Disk.sh" ]
   ON_DISK=1.1.18 run "$VENTOY" disk prepare

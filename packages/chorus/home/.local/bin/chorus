@@ -14,7 +14,7 @@
 # source the space works on among them: a repositories entry {source: <alias>}, anfs-mtsyn), but
 # guard.except (anfs-hgiui, anfs-pvkbg):
 #
-#   repositories: [{url: ...app}, {source: core}]    the tree; core: the source, linked in
+#   repositories: [{url: ...app}, {source: anfs/core}]    the tree; anfs/core: a source, linked in
 #   stores: {docs: docs}                             dsm's: the store
 #   guard: {level: block, except: []}               block | warn | off (CHORUS_LEVEL: this
 #                                                    machine's); the tree's, by name
@@ -159,7 +159,7 @@ lint), then the guard's settings that are wrong or deprecated (space.yml
 guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
 --warn-ok)." --arg "[dir]" \
   --opt "--warn-ok: Warnings alone exit 0" \
-  --opt "--repo id: The source as a wsm repository id (anfs-dev/docs: wsm repo list)" \
+  --opt "--repo id: The source as a wsm repository id (anfs/docs: wsm repo list)" \
   --opt "--space id: The source: the docs store of this wsm space" \
   --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
 
@@ -189,7 +189,7 @@ effect here (CHORUS_LEVEL, else the space's policy.guard). A store whose
 settings cannot be read is a warning naming it, and is left out; so is an
 id that names no repo (chorus lint). A project of chorus 0.25 (a chorus.yml
 with name:) is listed too, deprecated." \
-  --opt "--repo id: Only the store that is this wsm repository (anfs-dev/docs)" \
+  --opt "--repo id: Only the store that is this wsm repository (anfs/docs)" \
   --alias ls --table "STORE:store SPACE:space LEVEL:level SOURCE:source REPOS:repos[] :id :source_type :file :source_id :prefix :ids[] :deprecated[] :project? :up :above[]" --read
 cli_cmd "store show" "One docs store: its space, id, level, settings and repos
 
@@ -201,7 +201,7 @@ Planned: the repos to come (planned:); Priorities: what each priority means
 (priorities:); adr: where its decision records are (FORMAT.md 2.6);
 Deprecated: the old project keys it was read from. --repo or --space in
 place of STORE: the store that is that repository." --arg "[store]" \
-  --opt "--repo id: The store as a wsm repository (anfs-dev/docs: wsm repo list)" \
+  --opt "--repo id: The store as a wsm repository (anfs/docs: wsm repo list)" \
   --opt "--space id: The store the wsm space reads (its own, else the nearest up the tree)" \
   --detail "store:Name id space for_space:- register:- file level level_from:- prefix project?:- source{} source.id:Source_id source.type:Source_type source.path:Source above[store,space,id,source_id,path]:Above repos[id,path,common] unresolved[id,severity] deprecated[] planned[] priorities{} adr{} adr.dir:ADR_directory adr.pattern:ADR_names" --read
 cli_cmd check "Whether <path> is in a governed repo, and may be changed now
@@ -273,7 +273,7 @@ names in stores: is one. Its space says what the guard covers too:
     - {url: git@github.com:you/docs}     the store
     - {url: git@github.com:you/app}      in the tree: guarded
     - {url: git@github.com:you/spec}     left out: guard.except
-    - {source: core}                     an anfs source, linked in: guarded
+    - {source: anfs/core}                an anfs source, linked in: guarded
   stores: {docs: docs}                   dsm's: the store
   guard:
     level: block                         block | warn | off (default block)
@@ -918,18 +918,29 @@ CHORUS_LIB="${BASH_SOURCE[0]%/bin/chorus}/lib/chorus"
 HARNESSES=("claude-code claude" "opencode opencode" "pi pi")
 
 # The installed packages that declare each agent id (meta.agent), into HARNESS_PKGS[<agent id>]
-# (space-separated). One yq over every installed package's package.yml (ppm's trackers name them)
+# (space-separated). One yq over every installed package's package.yml: ppm's trackers name them
+# (installed/<org>/<pkg>.yml), and the resolver finds each among its organisation's sources
+# (lib/anfs/resolve.sh: anfs_dir <org>/<pkg>)
 declare -A HARNESS_PKGS=()
 _harness_index() {
-  local dir="${PPM_STATE_HOME:-$XDG_STATE_HOME/ppm}/installed" t repo pkg meta out line agent
+  local dir="${PPM_STATE_HOME:-$XDG_STATE_HOME/ppm}/installed" t org pkg meta out line agent
   local -a files=() names=()
   HARNESS_PKGS=()
+  if ! declare -F anfs_sources >/dev/null; then
+    # shellcheck source=/dev/null
+    source "$ANFS_LIB_DIR/sources.sh"
+    # shellcheck source=/dev/null
+    source "$ANFS_LIB_DIR/resolve.sh"
+    anfs_gitsrc_env
+  fi
+  anfs_sources packages
   for t in "$dir"/*/*.yml; do
     [[ -f "$t" ]] || continue
-    repo="${t%/*}" repo="${repo##*/}" pkg="${t##*/}" pkg="${pkg%.yml}"
-    meta="$ANFS_SOURCES_HOME/$repo/packages/$pkg/package.yml"
+    org="${t%/*}" org="${org##*/}" pkg="${t##*/}" pkg="${pkg%.yml}"
+    meta=$(anfs_dir "$org/$pkg") || continue
+    meta="$meta/package.yml"
     [[ -f "$meta" ]] || continue
-    files+=("$meta") names+=("$repo/$pkg")
+    files+=("$meta") names+=("$org/$pkg")
   done
   [[ ${#files[@]} -gt 0 ]] || return 0
   out=$(yq -r '(filename) as $f | [.meta.agent] | flatten | .[] | select(. != null) | $f + " " + .' "${files[@]}" 2>/dev/null) || return 0

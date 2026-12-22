@@ -8,7 +8,7 @@
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   SSH_SH="$PKG/home/.config/sh/20-tools/ssh.sh"
-  # core/anfs's 10-lib (the events, anfs_complete): ANFS_TEST_LIB's checkout (its lib/anfs), else
+  # anfs/anfs's 10-lib (the events, anfs_complete): ANFS_TEST_LIB's checkout (its lib/anfs), else
   # the core checkout beside this one, else the installed one
   local lib="$HOME/.config/sh/10-lib"
   if [ -n "${ANFS_TEST_LIB:-}" ]; then
@@ -18,8 +18,8 @@ setup() {
   fi
   EVENTS="$lib/anfs-events.sh"
   SHELL_LIB="$lib/anfs-shell.sh"
-  [ -f "$EVENTS" ] || skip "core/anfs's anfs-events.sh is not at $EVENTS"
-  [ -f "$SHELL_LIB" ] || skip "core/anfs's anfs-shell.sh is not at $SHELL_LIB"
+  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   S="$BATS_TEST_TMPDIR/script"
   E="$BATS_TEST_TMPDIR/expected"
   STUB="$BATS_TEST_TMPDIR/bin"

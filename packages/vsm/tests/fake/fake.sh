@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The fake backend: vsm's test plugin (type fake), backed by files in the test's temp HOME
-# ($VSM_TEST_BACKEND), so every command runs with no backend. The same files back stack/1password's
+# ($VSM_TEST_BACKEND), so every command runs with no backend. The same files back anfs/1password's
 # stubbed `op`, so vsm's suites run unchanged against the 1password plugin (tests/helper.bash):
 #   accounts.tsv      id url email plan          the accounts the backend sees (read with vsm_tsv, vsm's)
 #   vaults/<id>.tsv   name description kind      an account's vaults (kind: private, shared or empty)

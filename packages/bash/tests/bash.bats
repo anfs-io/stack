@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# stack/bash: .bashrc in a temp HOME with every XDG_* inside it, bash -i (5.2+) run there.
+# anfs/bash: .bashrc in a temp HOME with every XDG_* inside it, bash -i (5.2+) run there.
 # Run: bats packages/bash/tests </dev/null
 
 load ../../zsh/tests/helper
@@ -56,7 +56,7 @@ setup() {
   [ "$output" = "sh/00-env bash/00-env sh/10-lib bash/10-lib sh/20-tools bash/30-ui" ]
 }
 
-@test "a reload (core/ppm's _ppm_shell_reload: .bashrc again) loads the same, without error" {
+@test "a reload (anfs/ppm's _ppm_shell_reload: .bashrc again) loads the same, without error" {
   tier_snippet sh 00-env e.sh <<<'loads=$((${loads:-0} + 1))'
   brun '. "$HOME/.bashrc"; echo "$loads"'
   [ "$status" -eq 0 ]
