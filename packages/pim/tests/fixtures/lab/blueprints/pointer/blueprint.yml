@@ -1,0 +1,10 @@
+# A test blueprint: points at another's output
+description: "A pointer to a host (a test)"
+categories: [test]
+inputs:
+  to:
+    description: "The host it points at"
+    required: true
+outputs:
+  points_to:
+    description: "What it points at"

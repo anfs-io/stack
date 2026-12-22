@@ -1,0 +1,13 @@
+# The contract every implementation of dns-zone keeps (pim blueprint check): what a deployment
+# gives it, what it gives back. An implementation is a folder beside this file, one per provider.
+description: "A DNS zone: a domain whose records a provider serves"
+categories: [dns]
+inputs:
+  zone:
+    description: "The domain (example.com)"
+    required: true
+outputs:
+  zone_id:
+    description: "The zone's id at the provider, for its records (dns-record's zone)"
+  name_servers:
+    description: "The name servers to set at the registrar"

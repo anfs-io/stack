@@ -1,0 +1,5 @@
+# A test target: OpenTofu's built-in provider; its credential a reference the fake resolver answers
+description: "Here (a test)"
+provider: terraform
+credentials:
+  LAB_TOKEN: "test://lab/token"

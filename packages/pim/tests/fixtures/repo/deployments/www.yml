@@ -1,0 +1,10 @@
+# The site's DNS record, on Cloudflare: www.lgat.io a CNAME to the site's origin
+description: "www.lgat.io, at the site's origin"
+blueprint: anfs/dns-record
+target: lgat/cloudflare
+inputs:
+  zone_id: "fedcba9876543210fedcba9876543210"
+  name: www
+  type: CNAME
+  content: site.origin
+  proxied: true

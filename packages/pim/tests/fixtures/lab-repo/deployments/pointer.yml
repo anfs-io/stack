@@ -1,0 +1,4 @@
+blueprint: lab/pointer
+target: lab/here
+inputs:
+  to: origin.host

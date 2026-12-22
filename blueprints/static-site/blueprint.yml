@@ -1,0 +1,17 @@
+# The contract every implementation of static-site keeps (pim blueprint check): a deployment that
+# gives only these moves between providers by its target line alone.
+description: "A static site: a directory of built files served at a hostname over HTTPS"
+categories: [web]
+inputs:
+  hostname:
+    description: "The site's hostname (www.example.com)"
+    required: true
+  assets:
+    description: "The site's built files: a directory, relative to the deployment's file"
+    required: true
+    path: true
+outputs:
+  url:
+    description: "The site's URL (https://<hostname>)"
+  origin:
+    description: "The hostname the site's DNS record points at (a CNAME's content)"

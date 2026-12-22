@@ -1,0 +1,6 @@
+# The categories a blueprint of this source may name in its blueprint.yml (`categories:`), each
+# with what it holds. `pim blueprint check` holds every blueprint to the list (a typo is a
+# failure, with the nearest name), and `pim blueprint list --categories=<name>` filters by it.
+categories:
+  dns: "Names: DNS zones and the records in them"
+  web: "Sites, and what serves them"

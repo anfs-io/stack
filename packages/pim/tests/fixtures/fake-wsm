@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# The tests' wsm: `wsm repo list --json` answers an installed repository for each
+# <space>=<dir> word of PIM_TEST_REPOS (pim reads nothing else of wsm's)
+[[ "$1 $2" == "repo list" || "$1 $2" == "repo ls" ]] || { echo "fake wsm: $*" >&2; exit 64; }
+out="" sep=""
+for r in ${PIM_TEST_REPOS:-}; do
+  out+="$sep{\"repository\":\"${r%%=*}/repo\",\"status\":\"clean\",\"space\":\"${r%%=*}\",\"path\":\"repo\",\"dir\":\"${r#*=}\",\"name\":\"repo\"}"
+  sep=","
+done
+printf '[%s]\n' "$out"

@@ -1,0 +1,10 @@
+# lgat's marketing site, on DigitalOcean's App Platform (the worked example of anfs-w6lbp)
+description: "lgat's marketing site"
+blueprint: anfs/static-site
+target: lgat/digitalocean
+inputs:
+  hostname: www.lgat.io
+  assets: ../site/dist
+  # App Platform builds from git: the digitalocean implementation's extras
+  repository: https://github.com/lgat-io/site.git
+  source_dir: dist

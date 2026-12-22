@@ -1,0 +1,5 @@
+blueprint: lab/origin
+target: lab/here
+inputs:
+  name: alpha
+  secret: "test://lab/secret"

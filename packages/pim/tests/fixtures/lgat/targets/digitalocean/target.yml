@@ -1,0 +1,7 @@
+# A test fixture: lgat's DigitalOcean team. The credential is a reference the tests' fake
+# resolver answers; nothing here is a secret.
+description: "lgat's DigitalOcean team (a fixture)"
+provider: digitalocean
+account: lgat
+credentials:
+  DIGITALOCEAN_TOKEN: "test://lgat/digitalocean/token"

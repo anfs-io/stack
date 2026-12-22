@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The tests' resolver (PIM_RESOLVER): a test:// reference resolves to a made-up value; any other
+# does not. Never a real secret; never a password manager.
+case "$1" in
+  test://*) printf 'fake-%s-0123456789\n' "${1//[^a-z]/}" ;;
+  *) exit 1 ;;
+esac

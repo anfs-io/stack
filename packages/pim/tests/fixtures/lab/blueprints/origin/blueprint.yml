@@ -1,0 +1,13 @@
+# A test blueprint on OpenTofu's built-in provider (no network, no account): a name, given back
+description: "A name, given back as host (a test)"
+categories: [test]
+inputs:
+  name:
+    description: "The name"
+    required: true
+  secret:
+    description: "A sensitive input: a reference the resolver answers"
+    sensitive: true
+outputs:
+  host:
+    description: "The name, once applied"

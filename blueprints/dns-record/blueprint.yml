@@ -1,0 +1,21 @@
+# The contract every implementation of dns-record keeps (pim blueprint check).
+description: "A DNS record in a zone: a name pointed at an address or another name"
+categories: [dns]
+inputs:
+  zone_id:
+    description: "The zone's id at the provider (a dns-zone deployment's zone_id)"
+    required: true
+  name:
+    description: "The record's name in the zone (www, or @ for the apex)"
+    required: true
+  type:
+    description: "A, AAAA, CNAME, TXT, MX, ..."
+    required: true
+  content:
+    description: "What it points at: an address, a hostname (a site's origin), a text"
+    required: true
+  ttl:
+    description: "Seconds a resolver may keep it (1: the provider's automatic)"
+outputs:
+  hostname:
+    description: "The record's full name (www.example.com)"

@@ -1,0 +1,9 @@
+# A test fixture: lgat's Cloudflare account. account_id is an input every deployment on it gets
+# (dns-zone's and static-site's implementations have the variable); the token is a reference.
+description: "lgat's Cloudflare account (a fixture)"
+provider: cloudflare
+account: "0123456789abcdef0123456789abcdef"
+inputs:
+  account_id: "0123456789abcdef0123456789abcdef"
+credentials:
+  CLOUDFLARE_API_TOKEN: "test://lgat/cloudflare/token"

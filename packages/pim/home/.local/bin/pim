@@ -1,0 +1,364 @@
+#!/usr/bin/env bash
+# pim — the Personal Infrastructure Manager: infrastructure made outside this machine by
+# OpenTofu, from blueprints (anfs-mnbg). A blueprint (blueprints/<name>/, a catalog kind) is a
+# contract, its blueprint.yml, beside one implementation folder per provider; a target
+# (targets/<name>/, a catalog kind) is a place and how to reach it; a deployment
+# (deployments/<name>.yml in a space's repository) is a blueprint applied to a target with values.
+# `pim plan` writes each deployment's root module and tfvars and saves a plan; `pim apply`
+# applies that plan as it is. The library is ~/.local/lib/pim (pim.sh's header lists its files).
+set -euo pipefail
+# lib/anfs: ANFS_LIB when set, else the installed anfs's: <prefix>/lib/anfs beside the anfs on PATH,
+# <prefix>/bin/anfs, its links followed until one has it (core AGENTS.md, "Where the library is")
+_anfs_lib=${ANFS_LIB:-}
+if [ -z "$_anfs_lib" ] && _anfs_lib=$(command -v anfs); then
+  while [ ! -d "${_anfs_lib%/*/*}/lib/anfs" ] && [ -L "$_anfs_lib" ]; do
+    _anfs_l=$(readlink "$_anfs_lib"); case $_anfs_l in /*) _anfs_lib=$_anfs_l ;; *) _anfs_lib=${_anfs_lib%/*}/$_anfs_l ;; esac
+  done
+  _anfs_lib=${_anfs_lib%/*/*}/lib/anfs
+fi
+# A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
+[ -z "${ANFS_WORK:-}" ] || [ ! -f "$_anfs_lib/work.sh" ] || . "$_anfs_lib/work.sh"
+
+if [[ ! -f "$_anfs_lib/table.sh" ]]; then
+  echo "pim: ${_anfs_lib:-the anfs library} is missing or out of date: install or upgrade anfs, or set ANFS_LIB" >&2
+  exit 69
+fi
+# The bash floor, first: re-execs under bash 5 when this is macOS's 3.2 (lib/anfs/bash.sh)
+# shellcheck source=/dev/null
+source "$_anfs_lib/bash.sh"
+# shellcheck source=/dev/null
+source "$_anfs_lib/paths.sh"
+# Messages and the log, the command line, lists, detail views, the config group; the catalog
+# (sources, resolve, resource: blueprints/ and targets/), record.sh's run lock, mask.sh, link.sh's
+# anfs_relpath, pins.sh's anfs_sha256
+for _lib in log.sh cli.sh table.sh detail.sh config.sh sources.sh resolve.sh resource.sh record.sh mask.sh link.sh pins.sh; do
+  # shellcheck source=/dev/null
+  source "$ANFS_LIB_DIR/$_lib"
+done
+unset _lib
+
+# pim's directories (PIM_CONFIG_HOME, _DATA_HOME, _STATE_HOME, _CACHE_HOME) and its
+# settings (~/.config/pim/pim.env, then pim.local.env, the environment over both)
+anfs_tool_paths pim
+anfs_gitsrc_env
+PIM_LIB_DIR="${PIM_LIB_DIR:-$HOME/.local/lib/pim}"
+[[ -f "$PIM_LIB_DIR/pim.sh" ]] || { echo "pim: its library is missing ($PIM_LIB_DIR): ppm install anfs/pim" >&2; exit 69; }
+# shellcheck source=/dev/null
+source "$PIM_LIB_DIR/pim.sh"
+anfs_kind_marker blueprints && anfs_res_type blueprints "$REPLY" pim blueprint
+anfs_kind_marker targets && anfs_res_type targets "$REPLY" pim target
+
+CLI_TOOL=pim
+CLI_DESCRIPTION="Infrastructure from blueprints: targets, deployments, plan and apply (OpenTofu)"
+CLI_COMMON="blueprint target deployment plan apply"
+
+cli_group blueprint "The blueprints: each a contract and its implementations"
+cli_cmd "blueprint list" "The blueprints in the catalog, each with its implementations
+
+A blueprint is blueprints/<name>/ in a source: its blueprint.yml (the
+contract) and one implementation folder per provider. PROVIDERS are its
+implementation folders (--provider=cloudflare: those with one).
+A name a higher organisation has too is shadowed (--json)." --alias ls --grant read \
+  --example "pim blueprint ls --provider=digitalocean" --example "pim blueprint ls --category=dns" \
+  --table "BLUEPRINT:blueprint PROVIDERS:provider[] CATEGORIES:category[] DESCRIPTION:description :source :path :shadowed?"
+cli_cmd "blueprint show" "One blueprint: its contract and its implementations" --arg "blueprint" --grant read \
+  --example "pim blueprint show anfs/static-site" \
+  --detail "blueprint:Name description source path category[]:Categories provider[]:Implementations input[name,required?,sensitive?,path?,description]:Inputs output[name,description]:Outputs"
+cli_cmd "blueprint check" "Each implementation against its blueprint's contract
+
+Every implementation folder has a variable for each input of
+blueprint.yml (an optional one with a default, a sensitive one
+sensitive), and each of its outputs; every category is on the source's
+list (blueprints/categories.yml). Read from the HCL by tofu show (no
+init, no network). warn: an extra input with no default. None: every
+blueprint. Exit 1 when one fails." --arg "[blueprint...]" --grant read \
+  --example "pim blueprint check anfs/static-site" \
+  --table "BLUEPRINT:blueprint IMPLEMENTATION:implementation STATUS:status DETAIL:detail"
+
+cli_group target "The targets: the places a deployment is made, and how to reach them"
+cli_cmd "target list" "The targets in the catalog: provider and account
+
+A target is targets/<name>/target.yml in an organisation's source. Its
+credentials are references, resolved for one tofu run; never a value." \
+  --alias ls --grant read --example "pim target ls --provider=cloudflare" \
+  --table "TARGET:target PROVIDER:provider ACCOUNT:account DESCRIPTION:description :path :credentials[] :shadowed?"
+cli_cmd "target show" "One target: its provider, inputs and credentials' names" --arg "target" --grant read \
+  --example "pim target show lgat/cloudflare" \
+  --detail "target:Name provider account description source path credential[]:Credentials input[name,value]:Inputs config[name,value]:Config"
+
+cli_group deployment "The deployments: blueprints applied to targets, in the spaces"
+cli_cmd "deployment list" "The deployments in the spaces' repositories, and their status
+
+A deployment is deployments/<name>.yml in a repository of a space (wsm
+repo list), addressed <space>/<name>. STATUS is its last plan's:
+validated (stopped before planning), waiting, planned, applied, failed." \
+  --alias ls --grant read --example "pim deployment ls --status=planned" \
+  --table "DEPLOYMENT:deployment STATUS:status BLUEPRINT:blueprint TARGET:target :implementation :description :path :space"
+cli_cmd "deployment show" "One deployment: its blueprint, target, inputs and last plan" --arg "deployment" --grant read \
+  --example "pim deployment show lgat/next/site" \
+  --detail "deployment:Name status blueprint target implementation description path state:State input[name,value]:Inputs reference[name,from]:References"
+
+cli_cmd plan "Plan deployments, in the order their references make
+
+For each, dependencies first: the blueprint and the target resolved,
+the implementation picked by the target's provider, the root module and
+terraform.tfvars.json written to its state folder, tofu init and tofu
+validate; then tofu plan -out, when the target's credentials resolve.
+Without them: validated, and said that it stopped before planning. One
+referring to a deployment with no outputs yet: waiting (no placeholder).
+None: every deployment. Exit 75 when one stopped or waits, 1 when one
+failed." --arg "[deployment...]" \
+  --example "pim plan lgat/next/site lgat/next/www"
+cli_cmd apply "Apply the saved plans, as they were planned
+
+Refused: no saved plan, a blueprint that moved since, a reference
+applied again since, or credentials that do not resolve. None: every deployment with a plan." \
+  --arg "[deployment...]" --opt "-y --yes: Do not ask" \
+  --example "pim apply -y lgat/next/site"
+anfs_config_declare
+cli_standard
+
+cli_help_epilogue() {
+  echo "State and runs: ~/.local/state/pim/<org>/<space path>/<name>/. Writing a"
+  echo "blueprint: the pim-blueprints skill (psm install pim-blueprints)."
+}
+
+# --- blueprints ----------------------------------------------------------------------------------
+
+cmd_blueprint_list() {
+  local id dir src shadowed
+  while IFS=$'\t' read -r id dir src shadowed; do
+    [[ -n "$id" ]] || continue
+    local desc cats impls
+    desc=$(yq -r '.description // ""' "$dir/blueprint.yml" 2>/dev/null) || desc=""
+    cats=$(yq -r '.categories // [] | join(" ")' "$dir/blueprint.yml" 2>/dev/null) || cats=""
+    impls=$(pim_impls "$dir" | paste -sd' ' -)
+    anfs_row "$id" "$impls" "$cats" "$desc" "$src" "$dir" "$shadowed"
+  done < <(pim_rows blueprints) | anfs_table
+}
+
+complete_blueprint() { pim_rows blueprints 2>/dev/null | cut -f1; }
+complete_target() { pim_rows targets 2>/dev/null | cut -f1; }
+complete_deployment() { pim_deployments 2>/dev/null | cut -f1; }
+
+cmd_blueprint_show() {
+  pim_find blueprints "$1" || anfs_die_next "pim blueprint list" "$PIM_ERR"
+  pim_contract "$PIM_DIR" || anfs_die_next "pim blueprint check $PIM_ID" "$PIM_ID: $PIM_ERR"
+  local k impl c
+  anfs_field blueprint "$PIM_ID"
+  anfs_field description "$PIM_C_DESC"
+  anfs_field source "$PIM_SRC"
+  anfs_field path "$PIM_DIR"
+  anfs_items --header category ${PIM_C_CATS[@]+"${PIM_C_CATS[@]}"}
+  while IFS= read -r impl; do
+    [[ -n "$impl" ]] || continue
+    anfs_entry provider "$impl" ""
+  done < <(pim_impls "$PIM_DIR")
+  for k in ${PIM_C_IN[@]+"${PIM_C_IN[@]}"}; do
+    anfs_entry input "$k" "" required="${PIM_C_REQ[$k]:-false}" sensitive="${PIM_C_SENS[$k]:-false}" \
+      path="${PIM_C_PATH[$k]:-false}" description="$(K="$k" yq -r '.inputs[strenv(K)].description // ""' "$PIM_DIR/blueprint.yml")"
+  done
+  for k in ${PIM_C_OUT[@]+"${PIM_C_OUT[@]}"}; do
+    anfs_entry output "$k" "" description="$(K="$k" yq -r '.outputs[strenv(K)].description // ""' "$PIM_DIR/blueprint.yml")"
+  done
+  anfs_detail
+}
+
+cmd_blueprint_check() {
+  local id dir src shadowed spec failed=false
+  local -a rows=()
+  if [[ $# -eq 0 ]]; then
+    while IFS=$'\t' read -r id dir src shadowed; do
+      [[ -n "$id" ]] || continue
+      rows+=("$id"$'\t'"$dir")
+    done < <(pim_rows blueprints)
+  else
+    for spec in "$@"; do
+      pim_find blueprints "$spec" || anfs_die_next "pim blueprint list" "$PIM_ERR"
+      rows+=("$PIM_ID"$'\t'"$PIM_DIR")
+    done
+  fi
+  local r line out
+  out=""
+  for r in ${rows[@]+"${rows[@]}"}; do
+    id="${r%%$'\t'*}" dir="${r#*$'\t'}"
+    pim_kind blueprints
+    local idx
+    idx=$(anfs_source_index "${id%%/*}")
+    line=$(pim_check_rows "$id" "$dir" "$idx"; printf '\x1f%s' "$PIM_CHECK_FAILED")
+    [[ "${line##*$'\x1f'}" != true ]] || failed=true
+    out+="${line%$'\x1f'*}"
+    [[ "$out" == *$'\n' || -z "$out" ]] || out+=$'\n'
+  done
+  printf '%s' "$out" | while IFS=$'\t' read -r id impl status detail; do
+    [[ -n "$id" ]] && anfs_row "$id" "$impl" "$status" "$detail"
+  done | anfs_table
+  ! $failed || return 1
+}
+
+# --- targets ---------------------------------------------------------------------------------------
+
+cmd_target_list() {
+  local id dir src shadowed
+  while IFS=$'\t' read -r id dir src shadowed; do
+    [[ -n "$id" ]] || continue
+    if pim_target_file "$dir/target.yml"; then
+      anfs_row "$id" "$PIM_T_PROVIDER" "$PIM_T_ACCOUNT" "$PIM_T_DESC" "$dir/target.yml" "${PIM_T_CREDS[*]:-}" "$shadowed"
+    else
+      anfs_warn "$PIM_ERR"
+      anfs_row "$id" "" "" "invalid: $PIM_ERR" "$dir/target.yml" "" "$shadowed"
+    fi
+  done < <(pim_rows targets) | anfs_table
+}
+
+cmd_target_show() {
+  pim_target "$1" || anfs_die_next "pim target list" "$PIM_ERR"
+  local k v
+  anfs_field target "$PIM_T_ID"
+  anfs_field provider "$PIM_T_PROVIDER"
+  anfs_field account "$PIM_T_ACCOUNT"
+  anfs_field description "$PIM_T_DESC"
+  anfs_field source "$PIM_T_SRC"
+  anfs_field path "$PIM_T_FILE"
+  anfs_items credential ${PIM_T_CREDS[@]+"${PIM_T_CREDS[@]}"}
+  while IFS=$'\t' read -r k v; do [[ -z "$k" ]] || anfs_entry input "$k" "$v" value="$v"; done \
+    < <(yq -p json -r 'to_entries[] | .key + "	" + (.value as $v | ($v | type) as $t | (select($t == "!!str") | $v) // ($v | to_json(0)))' <<< "$PIM_T_INPUTS")
+  while IFS=$'\t' read -r k v; do [[ -z "$k" ]] || anfs_entry config "$k" "$v" value="$v"; done \
+    < <(yq -p json -r 'to_entries[] | .key + "	" + (.value as $v | ($v | type) as $t | (select($t == "!!str") | $v) // ($v | to_json(0)))' <<< "$PIM_T_CONFIG")
+  anfs_detail
+}
+
+# --- deployments -----------------------------------------------------------------------------------
+
+cmd_deployment_list() {
+  local addr space f
+  pim_deployments_load
+  while IFS=$'\t' read -r addr space f; do
+    [[ -n "$addr" ]] || continue
+    pim_status "$PIM_STATE_HOME/$addr"
+    local status="$REPLY"
+    if pim_deployment "$addr"; then
+      anfs_row "$addr" "$status" "$PIM_D_BLUEPRINT" "$PIM_D_TARGET" "$PIM_D_IMPL" "$PIM_D_DESC" "$f" "$space"
+    else
+      anfs_warn "$PIM_ERR"
+      anfs_row "$addr" invalid "" "" "" "" "$f" "$space"
+    fi
+  done <<< "$_PIM_DEPLOYMENTS" | anfs_table
+}
+
+cmd_deployment_show() {
+  local addr k v key dep out
+  pim_deployment_spec "$1" || anfs_die_next "pim deployment list" "$PIM_ERR"
+  addr="$REPLY"
+  pim_deployment "$addr" || anfs_die_next "pim deployment list" "$PIM_ERR"
+  pim_status "$PIM_D_STATE"
+  local status="$REPLY"
+  anfs_field deployment "$PIM_D_ADDR"
+  anfs_field status "$status"
+  anfs_field blueprint "$PIM_D_BLUEPRINT"
+  anfs_field target "$PIM_D_TARGET"
+  anfs_field implementation "$PIM_D_IMPL"
+  anfs_field description "$PIM_D_DESC"
+  anfs_field path "$PIM_D_FILE"
+  anfs_field state "$PIM_D_STATE"
+  while IFS=$'\t' read -r k v; do [[ -z "$k" ]] || anfs_entry input "$k" "$v" value="$v"; done \
+    < <(yq -p json -r 'to_entries[] | .key + "	" + (.value as $v | ($v | type) as $t | (select($t == "!!str") | $v) // ($v | to_json(0)))' <<< "$PIM_D_INPUTS")
+  while IFS=$'\t' read -r key dep out; do [[ -z "$key" ]] || anfs_entry reference "$key" "$dep.$out" from="$dep.$out"; done < <(_pim_refs)
+  anfs_detail
+}
+
+# --- plan and apply --------------------------------------------------------------------------------
+
+# The addresses the arguments name (none: every deployment), into PIM_ASKED
+_pim_asked() {
+  local spec addr space f
+  PIM_ASKED=()
+  pim_deployments_load
+  if [[ $# -eq 0 ]]; then
+    while IFS=$'\t' read -r addr space f; do [[ -z "$addr" ]] || PIM_ASKED+=("$addr"); done <<< "$_PIM_DEPLOYMENTS"
+    [[ ${#PIM_ASKED[@]} -gt 0 ]] || anfs_die_next "pim deployment list" "no deployments: deployments/<name>.yml in a space's repository (wsm repo list)"
+    return 0
+  fi
+  for spec in "$@"; do
+    pim_deployment_spec "$spec" || anfs_fail_next 64 "pim deployment list" "$PIM_ERR"
+    PIM_ASKED+=("$REPLY")
+  done
+}
+
+# The machine's run lock (the folder rule: a run lock is the machine's, not an organisation's)
+_pim_lock() {
+  local rc=0
+  mkdir -p "$PIM_STATE_HOME"
+  anfs_record_lock "$PIM_STATE_HOME/run.lock" 3 || rc=$?
+  (( rc == 0 )) || anfs_fail 75 "another pim run holds the lock (${ANFS_LOCK_WHY:-$PIM_STATE_HOME/run.lock}): wait for it"
+  anfs_on_exit "anfs_record_unlock '$PIM_STATE_HOME/run.lock'"
+}
+
+cmd_plan() {
+  local a planned=0 validated=0 waiting=0 failed=0
+  _pim_asked "$@"
+  pim_order "${PIM_ASKED[@]}" || anfs_die_next "pim deployment list" "$PIM_ERR"
+  local -A asked=()
+  for a in "${PIM_ASKED[@]}"; do asked[$a]=1; done
+  _pim_lock
+  anfs_item_width "${PIM_ORDER[@]}"
+  for a in "${PIM_ORDER[@]}"; do
+    [[ -n "${asked[$a]:-}" ]] || continue
+    pim_plan_one "$a" || true
+    anfs_item "$a" "$PIM_RESULT" "$PIM_DETAIL"
+    case "$PIM_RESULT" in
+      planned) planned=$((planned + 1)) ;;
+      validated) validated=$((validated + 1)) ;;
+      waiting) waiting=$((waiting + 1)) ;;
+      *) failed=$((failed + 1)) ;;
+    esac
+  done
+  anfs_summary "Planned $planned, stopped before planning $validated, waiting $waiting, failed $failed"
+  if (( failed > 0 )); then return 1; fi
+  (( validated == 0 )) || anfs_warn "stopped before planning $validated: their targets' credentials did not resolve (the root module and tfvars are written and validated; nothing was planned)"
+  (( waiting == 0 )) || anfs_warn "$waiting waiting: a deployment they refer to has no outputs yet (apply it, then plan them)"
+  (( validated + waiting == 0 )) || return 75
+  anfs_next "pim apply ${PIM_ASKED[*]}"
+}
+
+cmd_apply() {
+  local a applied=0 refused=0 failed=0 status
+  local -a todo=()
+  _pim_asked "$@"
+  pim_order "${PIM_ASKED[@]}" || anfs_die_next "pim deployment list" "$PIM_ERR"
+  local -A asked=() bad=()
+  for a in "${PIM_ASKED[@]}"; do asked[$a]=1; done
+  for a in "${PIM_ORDER[@]}"; do
+    [[ -n "${asked[$a]:-}" ]] || continue
+    if [[ $# -eq 0 ]]; then pim_status "$PIM_STATE_HOME/$a"; [[ "$REPLY" == planned ]] || continue; fi
+    todo+=("$a")
+  done
+  [[ ${#todo[@]} -gt 0 ]] || anfs_die_next "pim plan" "no saved plans to apply"
+  if [[ "${CLI_OPT[yes]:-false}" != true ]]; then
+    [[ -t 0 ]] || anfs_fail 64 "pim apply changes infrastructure: -y to go ahead with no terminal"
+    printf 'Apply the saved plans of %s? [y/N] ' "${todo[*]}" >&2
+    local yn=""
+    read -r yn || true
+    [[ "$yn" == [yY]* ]] || { anfs_info "Nothing applied"; return 0; }
+  fi
+  _pim_lock
+  anfs_item_width "${todo[@]}"
+  for a in "${todo[@]}"; do
+    local key dep out blocked=""
+    pim_deployment "$a" || true
+    while IFS=$'\t' read -r key dep out; do [[ -z "${bad[$dep]:-}" ]] || blocked="$dep"; done < <(_pim_refs)
+    if [[ -n "$blocked" ]]; then
+      bad[$a]=1; refused=$((refused + 1))
+      anfs_item "$a" refused "$blocked was not applied"
+      continue
+    fi
+    pim_apply_one "$a" || bad[$a]=1
+    anfs_item "$a" "$PIM_RESULT" "$PIM_DETAIL"
+    case "$PIM_RESULT" in applied) applied=$((applied + 1)) ;; refused) refused=$((refused + 1)) ;; *) failed=$((failed + 1)) ;; esac
+  done
+  anfs_summary "Applied $applied, refused $refused, failed $failed"
+  (( failed + refused == 0 )) || return 1
+}
+
+cli_dispatch "$@"
+
