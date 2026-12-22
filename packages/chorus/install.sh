@@ -52,7 +52,7 @@ _chorus_old_notify() {
   anfs_service_file CHORUS_OLD_NOTIFY_SVC
   [[ -f "$REPLY" ]] || return 0
   anfs_service_remove CHORUS_OLD_NOTIFY_SVC
-  user_message "Removed the chorus-notify service: notifications are anfs notify's now, and a space turns on the events it wants in its space.yml (rules: - {on: report.filed, notify: person}); anfs bus notify-test tries it"
+  user_message "Removed the chorus-notify service: notifications are anfs notify's now, and a space turns on the events it wants in its space.yml (rules: - {on: report.filed, notify: person}); anfs bus test-notify tries it"
 }
 
 # The daily reports' timer of chorus before rsm (chorus timer install), unloaded and deleted

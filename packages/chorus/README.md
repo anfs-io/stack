@@ -515,7 +515,7 @@ their command lines the config group is not declared (check.bats's timing test: 
 
 chorus has no notifier of its own: core's `anfs notify` tells you. Which of the bus's events reach you is each space's `rules:` (`- {on:
 report.filed, notify: person}`; anfsd, anfs/anfsd's README), none until a space says so; `anfs bus
-notify-test` tries it. chorus before 0.36.0 ran its own (`chorus-notify`): installing this one
+test-notify` tries it. chorus before 0.36.0 ran its own (`chorus-notify`): installing this one
 again (`ppm upgrade`) stops and deletes that service, and moves `CHORUS_NOTIFY_CMD` to anfs's
 `ANFS_NOTIFY_CMD`.
 
