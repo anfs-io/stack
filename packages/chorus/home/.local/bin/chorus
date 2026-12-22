@@ -33,7 +33,7 @@
 # rev-parse per path).
 #
 # The adapters (~/.local/lib/chorus/<harness>/) translate a harness's events into `chorus brief`
-# and `chorus check`; `chorus hooks` writes and checks them: Claude Code's (hooks merged into its
+# and `chorus check`; `chorus hook` writes and checks them: Claude Code's (hooks merged into its
 # settings.json), OpenCode's (a plugin) and Pi's (an extension), each linked into the harness's
 # own global place.
 #
@@ -166,12 +166,12 @@ guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
 # The records verbs: dsm's (anfs/dsm). chorus <verb> execs dsm <verb> (_chorus_to_dsm, above);
 # declared here for chorus's help only
 if ! $_CHORUS_HOT; then
-for _v in list show features docs decisions next graph search index units new state promote verify set ask answer wait questions notice format migrate; do
+for _v in list show feature doc decision next graph search index unit new state promote verify set ask answer wait question notice format migrate; do
   # the reads (cli_cmd --grant read: the toolkit API runs them under its read grant), as dsm's are;
   # their result is dsm's --json as written (--result records: an object or an array of them),
   # so the toolkit API's schema says so without copying dsm's columns here
   _g=()
-  [[ " list show features docs decisions next graph search units questions " != *" $_v "* ]] || _g=(--grant read --result records)
+  [[ " list show feature doc decision next graph search unit question " != *" $_v "* ]] || _g=(--grant read --result records)
   cli_cmd "$_v" "dsm $_v, run for a while (the records are dsm's)" "${_g[@]}"
 done
 unset _v _g
@@ -235,8 +235,8 @@ cli_cmd "skip end" "End a store's live skip now" \
   --opt "--store store: The store (default: the current directory's)" \
   --opt "--project project: The store, its old name (deprecated: --store)"
 
-cli_group hooks "The adapters that make each harness ask chorus"
-cli_cmd "hooks status" "Each harness's adapter: HARNESS STATUS PACKAGE VERSION TESTED
+cli_group hook "The adapters that make each harness ask chorus"
+cli_cmd "hook status" "Each harness's adapter: HARNESS STATUS PACKAGE VERSION TESTED
 
 The harnesses chorus has an adapter for: claude-code, opencode, pi. PACKAGE is the installed package that declares the harness (meta.agent; - none); VERSION the
 harness's own (its --version; - unknown); TESTED the versions its adapter was tested with (-
@@ -245,11 +245,11 @@ is outside TESTED: it may not load it; check, or see if anfs/chorus has a newer 
 failed (--probe: the harness will not load it), missing, outdated, invalid, refused, or not
 installed (no package declares the harness and nothing of ours is there). ok says the adapter is
 in place for a version it was tested with; only --probe asks the harness whether it loads it.
-Installed a harness since? chorus hooks install." \
+Installed a harness since? chorus hook install." \
   --opt "--probe: Also ask OpenCode and Pi whether they load the adapter (OpenCode: its server's plugin list, which starts OpenCode's background service when it is not running; Pi: a start with only this extension, offline, listing models)" \
   --table "HARNESS:harness STATUS:status PACKAGE:package VERSION:version TESTED:tested :adapter :target :loaded :error" --grant read
-cli_cmd "hooks install" "Write the adapter of each installed harness (post_install runs it)"
-cli_cmd "hooks remove" "Take every adapter out (post_remove runs it)" --alias rm
+cli_cmd "hook install" "Write the adapter of each installed harness (post_install runs it)"
+cli_cmd "hook remove" "Take every adapter out (post_remove runs it)" --alias rm
 
 if ! $_CHORUS_HOT; then
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
@@ -993,7 +993,7 @@ _link_install() {
   case "$state" in
     ok) echo "chorus $dir adapter: up to date ($(anfs_display "$f"))"; return 0 ;;
     refused)
-      anfs_warn "$(anfs_display "$f") is not chorus's: chorus links its $dir adapter only where nothing else is (move it, then chorus hooks install)"
+      anfs_warn "$(anfs_display "$f") is not chorus's: chorus links its $dir adapter only where nothing else is (move it, then chorus hook install)"
       return 1 ;;
     outdated) rm -f -- "$f" ;;
   esac
@@ -1149,7 +1149,7 @@ _probe() {
   return 0
 }
 
-cmd_hooks_status() {
+cmd_hook_status() {
   local h agent dir state version tested probe="${CLI_OPT[probe]:-false}" LOADED ERROR
   _harness_index
   {
@@ -1167,7 +1167,7 @@ cmd_hooks_status() {
         # a version outside what the adapter was tested with: it may not load it (02b)
         if [[ -n "$version" && -n "$tested" ]] && ! _in_range "$version" "$tested"; then
           state=untested
-          anfs_json_on || anfs_warn "$agent $version is outside the versions chorus's adapter was tested with ($tested): it may not load it (chorus hooks status --probe asks it)"
+          anfs_json_on || anfs_warn "$agent $version is outside the versions chorus's adapter was tested with ($tested): it may not load it (chorus hook status --probe asks it)"
         fi
         if [[ "$probe" == true && "$dir" != claude ]]; then
           _probe "$dir"
@@ -1182,13 +1182,13 @@ cmd_hooks_status() {
   } | anfs_table
 }
 
-cmd_hooks_install() {
+cmd_hook_install() {
   local h agent dir rc=0
   _harness_index
   for h in "${HARNESSES[@]}"; do
     agent="${h%% *}" dir="${h#* }"
     if [[ -z "${HARNESS_PKGS[$agent]:-}" ]]; then
-      echo "chorus hooks: $agent: not installed (no installed package declares meta.agent $agent): its adapter is not written"
+      echo "chorus hook: $agent: not installed (no installed package declares meta.agent $agent): its adapter is not written"
       continue
     fi
     if [[ "$dir" == claude ]]; then
@@ -1200,7 +1200,7 @@ cmd_hooks_install() {
   return "$rc"
 }
 
-cmd_hooks_remove() {
+cmd_hook_remove() {
   local h dir rc=0
   for h in "${HARNESSES[@]}"; do
     dir="${h#* }"

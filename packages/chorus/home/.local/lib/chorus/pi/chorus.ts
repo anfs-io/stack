@@ -1,6 +1,6 @@
 /**
  * anfs/chorus: the Pi adapter (units/chorus.md, plans 02 and 02b). It only translates Pi's extension
- * events into `chorus brief` and `chorus check`; the rules are chorus's. `chorus hooks install`
+ * events into `chorus brief` and `chorus check`; the rules are chorus's. `chorus hook install`
  * links it as ~/.pi/agent/extensions/chorus.ts (Pi loads every .ts there, through jiti), so it is
  * in every Pi session on the machine.
  *
@@ -21,7 +21,7 @@
  * before_agent_start's systemPromptOptions.sections, tool_call's {block, reason}, tool_result's
  * partial patch, write and edit taking input.path, and the bash tool's environment copied from
  * process.env at each call are unchanged. A codemode script's tool calls reach tool_call too (with
- * parentToolCallId set), so they are checked the same way. TESTED below is the range `chorus hooks
+ * parentToolCallId set), so they are checked the same way. TESTED below is the range `chorus hook
  * status` checks the installed Pi against.
  *
  * A tool_call handler that throws blocks the tool. This adapter never throws: chorus missing or
@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const AGENT = "pi";
-// the Pi versions this adapter was tested with: `chorus hooks status` reads this line
+// the Pi versions this adapter was tested with: `chorus hook status` reads this line
 // (>=lowest <first-untested); TESTED is not used here
 const TESTED = ">=1.9.0 <1.10.0";
 const TIMEOUT_MS = 5000;

@@ -45,9 +45,9 @@ dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**`
      the space and its docs store; read the store's README, its root docs
      (for anfs: CHORUS.md, AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
      AGENTS.md;
-   - the units: `dsm units` (or `ls units/`) and their objectives; for each area X touches,
+   - the units: `dsm unit list` (or `ls units/`) and their objectives; for each area X touches,
      `dsm list --unit <unit>` and `dsm show <id>` of the items that matter; feature
-     catalogs where kept (`dsm features <unit>`);
+     catalogs where kept (`dsm feature <unit>`);
    - earlier evaluations: `grep -ril '<X>\|<its category>' items/ notes/` (the category in a
      few words: "orchestrat", "front end", "message bus") - an evaluation of X or its peers, or a
      contract written for its kind (anfs: `notes/orchestrators-eval.md`), is the baseline; say
@@ -98,7 +98,7 @@ recommendations. State `draft`. Its body, in this order:
   ui lists); under it a heading naming the item, the sources and the baseline. Keep the item, at
   most about 130 lines, to the verdict, table, ideas, recommendations and links. (A source still
   in format 2, without `--attach`: the same file by hand, the same front matter.)
-- `dsm units sync` (the unit's item list), then `dsm lint` clean (`dsm show <id>` lists
+- `dsm unit sync` (the unit's item list), then `dsm lint` clean (`dsm show <id>` lists
   the attachment under `documents`); commit only your paths
   (the item, its attachment, the unit) with `Dsm-Item: <id>`; never push.
 

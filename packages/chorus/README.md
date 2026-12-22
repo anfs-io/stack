@@ -26,7 +26,7 @@ chorus brief [dir]               # what an agent should know on starting in <dir
 chorus skip "<reason>" [--store NAME] [--for 2h]   # the person's way past the guard, recorded
 chorus skip list | end [--store NAME]               # (--project: its old name, a warning)
 
-chorus hooks status|install|remove   # the harness adapters (Claude Code, OpenCode, Pi)
+chorus hook status|install|remove   # the harness adapters (Claude Code, OpenCode, Pi)
 ```
 
 ## Docs stores
@@ -158,7 +158,7 @@ skip early (an end record: the file is only appended to).
 ## The harness adapters
 
 Each harness gets a thin adapter that only translates its events into `chorus brief` and `chorus
-check`, in `~/.local/lib/chorus/<harness>/` (one link): Claude Code, OpenCode and Pi. `chorus hooks
+check`, in `~/.local/lib/chorus/<harness>/` (one link): Claude Code, OpenCode and Pi. `chorus hook
 status` lists the three (`HARNESS STATUS PACKAGE VERSION TESTED`): `VERSION` is the installed
 harness's own (`opencode --version`, `pi --version`; `-` unknown), `TESTED` the versions its adapter
 was tested with (the adapter's `const TESTED = "<range>";` line; Claude Code's declares none), and
@@ -167,9 +167,9 @@ was tested with (the adapter's `const TESTED = "<range>";` line; Claude Code's d
 reason), `missing`, `outdated`, `invalid`, `refused`, or `not installed` when no installed package
 declares the harness's `meta.agent` and nothing of ours is there. `--json` adds `adapter` (the
 adapter's file), `target` (where it is written), and with `--probe`, `loaded` (`active`, `failed`)
-and `error`. `hooks install` writes the adapter of each installed harness and says which it
-skipped; `hooks remove` takes every one out. `install.sh` runs `install` and `remove`.
-**Installing a harness after chorus does not wire it: run `chorus hooks install`.**
+and `error`. `hook install` writes the adapter of each installed harness and says which it
+skipped; `hook remove` takes every one out. `install.sh` runs `install` and `remove`.
+**Installing a harness after chorus does not wire it: run `chorus hook install`.**
 
 **What `ok` proves, and what it does not.** `ok` says the adapter is where the harness loads it
 from (our link, to the installed adapter; Claude Code's handlers in its settings) and that the
@@ -302,8 +302,8 @@ dsm ls [dir] [--state s,s] [--kind k] [--unit u] [--needs person] [--assignee a]
 dsm next [dir]                                    # what can start: ready, nothing open in its after:; by priority, then unblocks
 dsm graph [<id>] [--unit u] [--format mermaid]    # the after: graph as layers: ITEM DEPTH STATE UNBLOCKS TITLE, or Mermaid
 dsm show <id|old name|path|unit|unit#slug>       # an item's fields, its progress, its files
-dsm features [unit]                               # a unit's feature catalog: ITEM UNIT RANK PRIORITY STATE PROGRESS FEATURE AREA
-dsm units [ls|sync [-n]]                          # the units; rewrite their generated lists
+dsm feature [unit]                                # a unit's feature catalog: ITEM UNIT RANK PRIORITY STATE PROGRESS FEATURE AREA
+dsm unit [ls|sync [-n]]                           # the units; rewrite their generated lists
 dsm new item --kind bug --unit cli Title words    # a fresh id; prints the commit to make
 dsm state <id> <draft|ready|done|dropped> [--note TEXT]   # state, closed:, a log line; one commit
 dsm promote <id>|<unit#slug>                      # kind plan, the plan's sections it lacks; a catalog's row made an item
@@ -312,8 +312,8 @@ dsm verify <id> [--by actor]                      # the person's review: verifie
 dsm lint [dir] [--warn-ok]                        # FILE LINE RULE SEVERITY MESSAGE; 1 errors, 2 warnings
 dsm format github --out <repo>/.github/ISSUE_TEMPLATE   # issue forms from the format (FORMAT.md 6.1)
 dsm migrate [-n] [--commit] [--trailer t] [dir]   # format 1 to 2: git mv, BACKLOG split, links, MIGRATION.md
-dsm docs [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # DOCUMENT TYPE DATE STATUS UNIT TITLE (2.1)
-dsm decisions [dir]                               # every ADR and unit decision, newest first: DECISION DATE STATUS UNIT TITLE
+dsm doc [dir] [--type t] [--unit u] [--status s] [--tags x] [--all]   # DOCUMENT TYPE DATE STATUS UNIT TITLE (2.1)
+dsm decision [dir]                                # every ADR and unit decision, newest first: DECISION DATE STATUS UNIT TITLE
 dsm show <path>                                   # a document: its fields, both directions of every relation
 dsm new doc --type adr|standard|guide|note [--unit u] [--items ids] [--description text] Title words   # at its type's home
 dsm new item --attach research|review|findings <id> [description]   # a typed attachment of an item
@@ -322,7 +322,7 @@ dsm show <id|path|unit> --url                     # only its page in the anfs ui
 dsm ask <id> --question TEXT [--type bool|select|multi|text] [--options a,b] | --from FILE   # questions beside it (2.10); its link
 dsm answer <id> <Q> [value] [--note TEXT] [--discuss|--withdraw]   # the ui's write path too; one commit, question.answered
 dsm wait <id> [--answered all|any] [--timeout S]  # in the background: 0 once answered, 1 at the timeout
-dsm questions [id] [--state open,...]             # QUESTION ITEM STATE TYPE ANSWER PROMPT, every item's
+dsm question [id] [--state open,...]              # QUESTION ITEM STATE TYPE ANSWER PROMPT, every item's
 dsm notice publish TITLE --summary TEXT [--document REF] [--audience S] [--responsible S] [--consulted S] [--informed S] [--comment-by D|--proposed] [--supersedes ID] [--expires D]   # to the register (2.12)
 dsm notice list [--in-force] [--space S]          # the register, oldest first: NOTICE STATE DATE PUBLISHER ROLE STATUS TITLE
 dsm notice show <id>                              # one notice: RACI and each space's status, its responses, what names it

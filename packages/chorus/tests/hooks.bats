@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# chorus hooks status|install|remove for the three harnesses: Claude Code's hooks (its settings
+# chorus hook status|install|remove for the three harnesses: Claude Code's hooks (its settings
 # writer, claude.bats has the detail), OpenCode's plugin and Pi's extension (one link each, into
 # the test HOME's ~/.config/opencode/plugins and ~/.pi/agent/extensions), only where the harness's
 # package is installed (a ppm tracker and the source's package.yml declaring meta.agent); the
@@ -14,16 +14,16 @@ setup() {
   OC_LINK="$HOME/.config/opencode/plugins/chorus.ts"
 }
 
-# The status of <harness> (chorus hooks status --json)
-state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(chorus hooks status --json)"; }
+# The status of <harness> (chorus hook status --json)
+state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(chorus hook status --json)"; }
 
 @test "status: the three harnesses; not installed when no package declares one" {
-  run chorus hooks status
+  run chorus hook status
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "claude-code"$'\t'"not installed"$'\t'"-"$'\t'"-"$'\t'"-" ]
   [ "${lines[1]}" = "opencode"$'\t'"not installed"$'\t'"-"$'\t'"-"$'\t'">=2.5.1 <2.6.0" ]
   [ "${lines[2]}" = "pi"$'\t'"not installed"$'\t'"-"$'\t'"-"$'\t'">=1.9.0 <1.10.0" ]
-  run chorus hooks status --json
+  run chorus hook status --json
   [ "$(jf "$output" '[.[].harness] | join(",")')" = "claude-code,opencode,pi" ]
   [ "$(jf "$output" '.[2].package')" = null ]
   [ "$(jf "$output" '.[2].adapter')" = "$HOME/.local/lib/chorus/pi/chorus.ts" ]
@@ -35,7 +35,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
 
 @test "install: only the installed harnesses, one link each to the installed adapter; idempotent; status ok" {
   installed pi pi
-  run chorus hooks install
+  run chorus hook install
   [ "$status" -eq 0 ]
   [[ "$output" == *"claude-code: not installed (no installed package declares meta.agent claude-code)"* ]]
   [[ "$output" == *"opencode: not installed (no installed package declares meta.agent opencode)"* ]]
@@ -45,14 +45,14 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [ "$(cd -P "$(dirname "$PI_LINK")" && cd -P "$(dirname "$(readlink "$PI_LINK")")" && pwd)/chorus.ts" -ef "$PKG/home/.local/lib/chorus/pi/chorus.ts" ]
   [ ! -e "$OC_LINK" ] && [ ! -e .claude/settings.json ]
   [ "$(state pi)" = ok ] && [ "$(state opencode)" = "not installed" ]
-  [ "$(jf "$(chorus hooks status --json)" '.[2].package')" = anfs/pi ]
-  run chorus hooks install
+  [ "$(jf "$(chorus hook status --json)" '.[2].package')" = anfs/pi ]
+  run chorus hook install
   [ "$status" -eq 0 ] && [[ "$output" == *"chorus pi adapter: up to date"* ]]
   # OpenCode: beside its own config, which is not touched
   installed opencode opencode
   mkdir -p .config/opencode
   printf '{"model":"x"}\n' > .config/opencode/opencode.json
-  run chorus hooks install
+  run chorus hook install
   [ "$status" -eq 0 ]
   [[ "$output" == *"chorus opencode adapter: linked (~/.config/opencode/plugins/chorus.ts -> ~/.local/lib/chorus/opencode/chorus.ts)"* ]]
   [ "$(readlink "$OC_LINK")" = "$HOME/.local/lib/chorus/opencode/chorus.ts" ] && [ -f "$OC_LINK" ]
@@ -60,18 +60,18 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [ "$(state opencode)" = ok ]
   # Claude Code too, through its writer
   installed claude claude-code
-  run chorus hooks install
+  run chorus hook install
   [[ "$output" == *"chorus claude settings: written"* ]]
-  run chorus hooks status
+  run chorus hook status
   [ "$output" = "claude-code"$'\t'"ok"$'\t'"anfs/claude"$'\t'"-"$'\t'"-"$'\n'"opencode"$'\t'"ok"$'\t'"anfs/opencode"$'\t'"-"$'\t'">=2.5.1 <2.6.0"$'\n'"pi"$'\t'"ok"$'\t'"anfs/pi"$'\t'"-"$'\t'">=1.9.0 <1.10.0" ]
 }
 
 @test "remove: our links go, the harnesses' directories and everything else stay" {
   installed pi pi
   installed opencode opencode
-  chorus hooks install >/dev/null
+  chorus hook install >/dev/null
   touch .pi/agent/extensions/mine.ts
-  run chorus hooks remove
+  run chorus hook remove
   [ "$status" -eq 0 ]
   [[ "$output" == *"chorus pi adapter: taken out (~/.pi/agent/extensions/chorus.ts)"* ]]
   [[ "$output" == *"chorus opencode adapter: taken out (~/.config/opencode/plugins/chorus.ts)"* ]]
@@ -79,7 +79,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   [ -f .pi/agent/extensions/mine.ts ] && [ -d .config/opencode/plugins ]
   [ "$(state pi)" = missing ]
   # nothing there: nothing to say, exit 0
-  run chorus hooks remove
+  run chorus hook remove
   [ "$status" -eq 0 ] && [[ "$output" != *"taken out"* ]]
 }
 
@@ -89,13 +89,13 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   mkdir -p .pi/agent/extensions .config/opencode/plugins
   printf 'export default function () {}\n' > "$PI_LINK"
   ln -s /somewhere/else/plugin.ts "$OC_LINK"
-  run chorus hooks install
+  run chorus hook install
   [ "$status" -eq 1 ]
   [[ "$output" == *"~/.pi/agent/extensions/chorus.ts is not chorus's: chorus links its pi adapter only where nothing else is"* ]]
   [[ "$output" == *"~/.config/opencode/plugins/chorus.ts is not chorus's"* ]]
   [ "$(state pi)" = refused ] && [ "$(state opencode)" = refused ]
   [ "$(cat "$PI_LINK")" = "export default function () {}" ]
-  run chorus hooks remove
+  run chorus hook remove
   [ "$status" -eq 0 ]
   [ -f "$PI_LINK" ] && [ "$(readlink "$OC_LINK")" = /somewhere/else/plugin.ts ]
   [ "$(cat "$PI_LINK")" = "export default function () {}" ]
@@ -106,11 +106,11 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   mkdir -p .pi/agent/extensions
   ln -s /old/home/.local/lib/chorus/pi/chorus.ts "$PI_LINK"
   [ "$(state pi)" = outdated ]
-  run chorus hooks install
+  run chorus hook install
   [ "$status" -eq 0 ] && [ "$(readlink "$PI_LINK")" = "$HOME/.local/lib/chorus/pi/chorus.ts" ]
   rm "$PI_LINK"
   ln -s /old/home/.local/lib/chorus/pi/chorus.ts "$PI_LINK"
-  chorus hooks remove >/dev/null
+  chorus hook remove >/dev/null
   [ ! -L "$PI_LINK" ]
 }
 
@@ -118,7 +118,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   mkdir -p .pi/agent/extensions
   ln -s "$HOME/.local/lib/chorus/pi/chorus.ts" "$PI_LINK"
   [ "$(state pi)" = ok ]
-  chorus hooks remove >/dev/null
+  chorus hook remove >/dev/null
   [ ! -L "$PI_LINK" ]
 }
 
@@ -126,7 +126,7 @@ state() { jq -r --arg h "$1" '.[] | select(.harness == $h) | .status' <<< "$(cho
   installed pi pi
   installed opencode opencode
   export PI_CODING_AGENT_DIR="$HOME/pi-agent" XDG_CONFIG_HOME="$HOME/xdg"
-  run chorus hooks install
+  run chorus hook install
   [ "$status" -eq 0 ]
   [ -L pi-agent/extensions/chorus.ts ] && [ -L xdg/opencode/plugins/chorus.ts ]
   [ ! -e "$PI_LINK" ] && [ ! -e "$OC_LINK" ]
@@ -218,22 +218,22 @@ harness() {
 @test "status: the harness's version against the adapter's tested range: ok inside, untested outside, both versions said" {
   installed pi pi
   installed opencode opencode
-  chorus hooks install >/dev/null
+  chorus hook install >/dev/null
   harness opencode "opencode v2.5.1"
   harness pi "1.9.0"
-  run chorus hooks status
+  run chorus hook status
   [ "$status" -eq 0 ]
   [ "${lines[1]}" = "opencode"$'\t'"ok"$'\t'"anfs/opencode"$'\t'"2.5.1"$'\t'">=2.5.1 <2.6.0" ]
   [ "${lines[2]}" = "pi"$'\t'"ok"$'\t'"anfs/pi"$'\t'"1.9.0"$'\t'">=1.9.0 <1.10.0" ]
   harness opencode "opencode v2.6.0"
   harness pi "1.4.0"
-  run chorus hooks status
+  run chorus hook status
   [ "$status" -eq 0 ]
   [[ "$output" == *"opencode 2.6.0 is outside the versions chorus's adapter was tested with (>=2.5.1 <2.6.0): it may not load it"* ]]
   [[ "$output" == *"pi 1.4.0 is outside the versions chorus's adapter was tested with (>=1.9.0 <1.10.0)"* ]]
   [[ "$output" == *"opencode"$'\t'"untested"$'\t'"anfs/opencode"$'\t'"2.6.0"$'\t'">=2.5.1 <2.6.0"* ]]
   [[ "$output" == *"pi"$'\t'"untested"$'\t'"anfs/pi"$'\t'"1.4.0"$'\t'">=1.9.0 <1.10.0"* ]]
-  run chorus hooks status --json
+  run chorus hook status --json
   [ "$(jf "$output" '.[1] | .status + " " + .version + " " + .tested')" = "untested 2.6.0 >=2.5.1 <2.6.0" ]
   # 2.5.10 and 1.9.12 are inside (numbers, not strings)
   harness opencode "opencode v2.5.10"
@@ -251,7 +251,7 @@ harness() {
 @test "status --probe: OpenCode's plugin list and Pi's load errors; failed with the harness's reason" {
   installed pi pi
   installed opencode opencode
-  chorus hooks install >/dev/null
+  chorus hook install >/dev/null
   # OpenCode: GET /api/plugin, our link's entry (a failed reload beside a running instance: failed)
   local oc_ok oc_failed
   oc_ok=$(jq -cn --arg p "$OC_LINK" '{location: {directory: "x"}, data: [{id: "opencode.agent", source: {type: "builtin"}, state: {status: "active"}}, {id: "chorus", source: {type: "local", path: $p}, state: {status: "active"}}]}')
@@ -260,7 +260,7 @@ harness() {
   harness opencode "opencode v2.5.1" 'echo "$*" >> "'"$BATS_TEST_TMPDIR"'/oc.calls"; cat "'"$BATS_TEST_TMPDIR"'/oc.json"'
   # Pi: a load failure is a line on stderr
   harness pi "1.9.0" 'echo "$*" >> "'"$BATS_TEST_TMPDIR"'/pi.calls"; [ -f "'"$BATS_TEST_TMPDIR"'/pi.fail" ] && echo "Error: Failed to load extension \"$4\": Extension does not export a valid factory function: $4" >&2; echo "No models available." >&2; exit 0'
-  run chorus hooks status --probe --json
+  run chorus hook status --probe --json
   [ "$status" -eq 0 ]
   [ "$(jf "$output" '.[1] | .status + " " + .loaded')" = "ok active" ]
   [ "$(jf "$output" '.[2] | .status + " " + .loaded')" = "ok active" ]
@@ -268,14 +268,14 @@ harness() {
   [ "$(cat "$BATS_TEST_TMPDIR/pi.calls")" = "--offline -ne -e $PI_LINK --list-models" ]
   # without --probe neither is asked
   rm "$BATS_TEST_TMPDIR/oc.calls" "$BATS_TEST_TMPDIR/pi.calls"
-  chorus hooks status >/dev/null
+  chorus hook status >/dev/null
   [ ! -f "$BATS_TEST_TMPDIR/oc.calls" ] && [ ! -f "$BATS_TEST_TMPDIR/pi.calls" ]
   printf '%s\n' "$oc_failed" > "$BATS_TEST_TMPDIR/oc.json"
   touch "$BATS_TEST_TMPDIR/pi.fail"
-  run chorus hooks status --probe
+  run chorus hook status --probe
   [[ "$output" == *"opencode does not load chorus's adapter: Plugin must export a default definition with an id and an effect or setup function."* ]]
   [[ "$output" == *"pi does not load chorus's adapter: \"$PI_LINK\": Extension does not export a valid factory function"* ]]
   [[ "$output" == *"opencode"$'\t'"failed"$'\t'"anfs/opencode"* ]] && [[ "$output" == *"pi"$'\t'"failed"$'\t'"anfs/pi"* ]]
-  run chorus hooks status --probe --json
+  run chorus hook status --probe --json
   [ "$(jf "$output" '.[1].error')" = "Plugin must export a default definition with an id and an effect or setup function." ]
 }

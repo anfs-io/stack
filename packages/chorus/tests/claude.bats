@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The Claude Code adapter: ~/.local/lib/chorus/claude/hook with fixture hook inputs on stdin, and
 # its writer, ~/.local/lib/chorus/claude/settings, merging chorus's handlers into the test HOME's
-# ~/.claude/settings.json beside the person's and anfs/claude's; chorus hooks; install.sh's hooks.
+# ~/.claude/settings.json beside the person's and anfs/claude's; chorus hook; install.sh's hooks.
 # jq only checks the JSON here.
 # Run: bats packages/chorus/tests/claude.bats </dev/null
 
@@ -174,7 +174,7 @@ EOF
   # an older entry of ours (another path to the hook): outdated, then replaced
   jq '.hooks.SessionStart += [{"hooks":[{"type":"command","command":"/old/.local/lib/chorus/claude/hook","args":["session-start"]}]}]' "$S" > "$S.n" && mv "$S.n" "$S"
   run settings status
-  [ "$status" -eq 1 ] && [[ "$output" == *"chorus claude settings: outdated"* && "$output" == *"chorus hooks install writes them"* ]]
+  [ "$status" -eq 1 ] && [[ "$output" == *"chorus claude settings: outdated"* && "$output" == *"chorus hook install writes them"* ]]
   settings install >/dev/null
   [ "$(handlers SessionStart | grep -c /old/)" -eq 0 ]
   run settings remove
@@ -207,7 +207,7 @@ EOF
   [ "$(cat "$S")" = "[1, 2]" ]
 }
 
-# --- chorus hooks, install.sh ----------------------------------------------------------------
+# --- chorus hook, install.sh ----------------------------------------------------------------
 
 # anfs/claude installed, as ppm records it: a tracker, and the source's package.yml with meta.agent
 installed_claude() {
@@ -216,21 +216,21 @@ installed_claude() {
   printf 'version: 0.1.4\nmeta:\n  agent: claude-code\n' > .local/share/anfs/sources/anfs/extensions/packages/claude/package.yml
 }
 
-@test "chorus hooks: install only where the harness is installed; status; remove" {
-  run chorus hooks install
+@test "chorus hook: install only where the harness is installed; status; remove" {
+  run chorus hook install
   [ "$status" -eq 0 ]
   [[ "$output" == *"claude-code: not installed (no installed package declares meta.agent claude-code)"* ]]
   [ ! -e "$S" ]
-  run chorus hooks status
+  run chorus hook status
   [ "${lines[0]}" = "claude-code"$'\t'"not installed"$'\t'"-"$'\t'"-"$'\t'"-" ]
   installed_claude
-  run chorus hooks install
+  run chorus hook install
   [ "$status" -eq 0 ] && [[ "$output" == *"chorus claude settings: written"* ]]
-  run chorus hooks status --json
+  run chorus hook status --json
   [ "$(jf "$output" '.[0].harness')" = claude-code ]
   [ "$(jf "$output" '.[0].status')" = ok ]
   [ "$(jf "$output" '.[0].package')" = anfs/claude ]
-  run chorus hooks remove
+  run chorus hook remove
   [ "$status" -eq 0 ]
   [ ! -e "$S" ]
 }

@@ -11,7 +11,7 @@
 #                                     say who holds it; print the brief (stdout: Claude's context).
 #                                     Below the space's root: only the line saying who holds it
 #   hook listen [--max SECONDS]       SessionStart and Stop, asyncRewake: when this session holds
-#                                     the role, wsm listen --hook until events wake it (exit 2:
+#                                     the role, wsm wait --hook until events wake it (exit 2:
 #                                     the batch on stderr wakes Claude even when it is idle)
 #   hook prompt                       UserPromptSubmit, sync: take over a dead, expired or free
 #                                     lease; say once when this session lost it; then the inbox line
@@ -232,7 +232,7 @@ _hook_brief() {
   fi
   printf 'anfs: this session %s the coordinator of %s (%s/%s, space %s)%s.\n' "$how" "$HOOK_SPATH" "$HOOK_SPATH" "$HOOK_ROLE" "$HOOK_SID" "$taken"
   if [[ "$HOOK_ARM" == task ]]; then
-    printf -- '- Listen for the space'\''s events yourself: run `wsm listen --claim %s %s` with Bash run_in_background in %s, and run it again after you handle each batch.\n' "$HOOK_CLAIM" "$HOOK_ROLE" "$HOOK_SDIR"
+    printf -- '- Wait for the space'\''s events yourself: run `wsm wait --claim %s %s` with Bash run_in_background in %s, and run it again after you handle each batch.\n' "$HOOK_CLAIM" "$HOOK_ROLE" "$HOOK_SDIR"
   else
     printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default reports filed, runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused) arrive as one batch, even while you are idle.\n'
   fi
@@ -321,7 +321,7 @@ _hook_prompt() {
     _hook_lease
     if $HOOK_OURS && _hook_live; then
       if [[ "$HOOK_ARM" == task && "$L_STATE" == working ]] && ! anfs_pid_alive "${L_LPID:-x}"; then
-        printf 'anfs: the coordinator'\''s listener is not running: start it again (Bash, in the background, in %s): wsm listen --claim %s %s\n' "$HOOK_SDIR" "$L_CLAIM" "$HOOK_ROLE"
+        printf 'anfs: the coordinator'\''s wsm wait is not running: start it again (Bash, in the background, in %s): wsm wait --claim %s %s\n' "$HOOK_SDIR" "$L_CLAIM" "$HOOK_ROLE"
       fi
     else
       if _hook_session_read lease && [[ "$REPLY" == "$HOOK_SID "* ]]; then had="${REPLY#* }"; fi
@@ -359,7 +359,7 @@ _hook_listen() {
   [[ -x "$wsm" ]] || wsm=$(command -v wsm) || { _anfs_log warn "listen: no wsm"; return 0; }
   cd -- "$HOOK_SDIR" || return 0
   # The hook's timeout (Claude Code enforces it on asyncRewake) ends the listener with it
-  "$wsm" listen --hook --max "${max}s" --claim "$claim" "$HOOK_ROLE" < /dev/null &
+  "$wsm" wait --hook --max "${max}s" --claim "$claim" "$HOOK_ROLE" < /dev/null &
   local child=$!
   trap 'kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 0' TERM HUP INT
   wait "$child" || rc=$?

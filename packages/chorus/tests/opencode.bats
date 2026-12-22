@@ -36,7 +36,7 @@ oc() { adapter opencode "$OC" "$@"; }
   [ "$(jf "$output" '.keys | join(",")')" = "id,setup" ]
   run oc "$HOME" edit read '{"path":"/x"}'
   [ "$(jf "$output" '.hooks | join(",")')" = "session.context,shell.create.before,tool.execute.after,tool.execute.before" ]
-  # the range chorus hooks status reads
+  # the range chorus hook status reads
   grep -qE '^const TESTED = ">=2\.5\.1 <2\.6\.0";$' "$OC"
 }
 

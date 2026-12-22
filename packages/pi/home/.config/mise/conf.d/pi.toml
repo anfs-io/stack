@@ -2,5 +2,5 @@
 
 [tools]
 # Pinned to the major version: anfs/chorus's extension targets pi's extension API
-# (chorus/02b). `chorus hooks status` says untested when a minor is outside its tested range.
+# (chorus/02b). `chorus hook status` says untested when a minor is outside its tested range.
 pi = "1"
