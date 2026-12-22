@@ -115,6 +115,7 @@ from apps.organizations_ext.models import Organization
 from apps.projects.models import Project, ProjectKey
 from apps.teams.models import Team
 from apps.users.models import User
+from allauth.account.models import EmailAddress
 from apps.api_tokens.models import APIToken
 from apps.alerts.constants import RecipientType
 from apps.alerts.models import AlertRecipient, ProjectAlert
@@ -129,12 +130,21 @@ dependent = env.get("GT_DEPENDENT", "unknown")
 
 # What GLITCHTIP_ADMIN_PASSWORD defaulted to before 0.5.0 (now generated: ./secret)
 OLD_DEV_PASSWORD = "dev-insecure-change-me"
+OLD_DEV_EMAIL = "admin@glitchtip.localhost"
 
 def log(msg):
     print(f"bind: {msg}", file=sys.stderr)
 
 with transaction.atomic():
     user = User.objects.filter(email__iexact=email).first()
+    old_admin = User.objects.filter(email__iexact=OLD_DEV_EMAIL).first() if user is None else None
+    if old_admin is not None and old_admin.is_superuser:
+        # The default before 0.5.0, which GlitchTip's UI refuses (a reserved domain): renamed
+        old_admin.email = email
+        old_admin.save(update_fields=["email"])
+        EmailAddress.objects.filter(user=old_admin).update(email=email)
+        user = old_admin
+        log(f"renamed the admin {OLD_DEV_EMAIL} to {email}")
     if user is None:
         user = User.objects.create_superuser(email, env["GT_ADMIN_PASSWORD"])
         log(f"created superuser {email}")
