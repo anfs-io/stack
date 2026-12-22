@@ -1,11 +1,11 @@
 # op-ssh.sh — forward the 1Password service account token to the remote host (anfs/1password).
 # Portable: bash 5.2 and zsh.
 #
-# A handler for anfs/ssh's ssh.connecting event, so plain `ssh` carries the token: there is no
+# A handler for anfs/ssh's ssh.connecting hook, so plain `ssh` carries the token: there is no
 # separate command to remember, and anything run through that wrapper gets it too. Without
-# anfs/ssh the event never fires and this does nothing.
+# anfs/ssh the hook never runs and this does nothing.
 #
-# It fires only when a fnox config applying to the current directory declares
+# It acts only when a fnox config applying to the current directory declares
 # OP_SERVICE_ACCOUNT_TOKEN. That is deliberately a per-directory declaration and not a global
 # one: a global one would resolve from anywhere and every `ssh`, github.com's included, would
 # offer your token.
@@ -38,4 +38,4 @@ _op_ssh_hook() {
   return 0
 }
 
-anfs_on ssh.connecting _op_ssh_hook
+anfs_hook_add ssh.connecting _op_ssh_hook

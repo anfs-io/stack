@@ -8,12 +8,12 @@
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   FNOX_SH="$PKG/home/.config/sh/20-tools/fnox.sh"
-  # anfs/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
-  EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
-  [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  # anfs/anfs's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  HOOKS="$HOME/.config/sh/10-lib/anfs-hooks.sh"
+  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$HOOKS" ] || skip "anfs/anfs's anfs-hooks.sh is not at $HOOKS"
   # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
-  SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
+  SHELL_LIB="${HOOKS%/*}/anfs-shell.sh"
   [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   S="$BATS_TEST_TMPDIR/script"
   E="$BATS_TEST_TMPDIR/expected"
@@ -53,11 +53,11 @@ EOF
   [ -x "${HOMEBREW_PREFIX:-/nonexistent}/bin/bash" ] && BASH5="$HOMEBREW_PREFIX/bin/bash"
 }
 
-# The script on stdin, after lines that set $events and $fnox_sh (the files to source), a temp
+# The script on stdin, after lines that set $hooks and $fnox_sh (the files to source), a temp
 # HOME and every XDG dir inside the test's directory
 script() {
   {
-    printf 'events=%q; fnox_sh=%q; . %q\n' "$EVENTS" "$FNOX_SH" "$SHELL_LIB"
+    printf 'hooks=%q; fnox_sh=%q; . %q\n' "$HOOKS" "$FNOX_SH" "$SHELL_LIB"
     printf 'export HOME=%q XDG_CONFIG_HOME=%q XDG_STATE_HOME=%q XDG_DATA_HOME=%q XDG_CACHE_HOME=%q\n' \
       "$T/home" "$T/config" "$T/state" "$T/data" "$T/cache"
     printf 'unset FNOX_CONFIG_DIR FNOX_DAEMON_SOCKET_DIR GH_TOKEN\n'
@@ -92,7 +92,7 @@ both() {
 
 @test "a wrapped command gets the secret; the shell never has it" {
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 fnox_wrap gh GH_TOKEN
 GH_STATUS=4 gh api user
 echo "ret=$? shell=${GH_TOKEN-unset} exported=$(printenv GH_TOKEN || echo no)"
@@ -106,7 +106,7 @@ OUT
 
 @test "fnox_wrap chains to the function the command was, and wrapping again is a no-op" {
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 gh() { echo "mine: $* token=${GH_TOKEN-unset}"; return 3; }
 fnox_wrap gh GH_TOKEN
 fnox_wrap gh GH_TOKEN
@@ -123,7 +123,7 @@ OUT
 @test "a declared secret that does not resolve warns once; the command runs without it" {
   : > "$FNOX_VALUES"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 fnox_wrap gh GH_TOKEN
 gh one
 gh two
@@ -140,7 +140,7 @@ OUT
   : > "$FNOX_VALUES"
   export FNOX_DECLARED=OTHER
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 fnox_wrap gh GH_TOKEN
 gh status
 SH
@@ -154,7 +154,7 @@ OUT
   printf 'GH_TOKEN=plain\nGH__GH_TOKEN=for gh\nCLAUDE_CODE__GH_TOKEN=for claude-code\n' > "$FNOX_VALUES"
   export FNOX_DECLARED="GH_TOKEN GH__GH_TOKEN CLAUDE_CODE__GH_TOKEN"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 claude-code() { echo "cc: token=${GH_TOKEN-unset} prefixed=${CLAUDE_CODE__GH_TOKEN-unset}"; }
 glab() { echo "glab: token=${GH_TOKEN-unset}"; }
 fnox_wrap gh GH_TOKEN
@@ -176,7 +176,7 @@ OUT
   printf 'GH_TOKEN=plain\n' > "$FNOX_VALUES"
   export FNOX_DECLARED="GH_TOKEN GH__GH_TOKEN"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 fnox_wrap gh GH_TOKEN
 gh one
 gh two
@@ -193,7 +193,7 @@ OUT
   printf 'GH_TOKEN=tok\nGH_HOST=host\n' > "$FNOX_VALUES"
   export FNOX_DECLARED="GH_TOKEN GH_HOST"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 gh() { echo "mine: token=${GH_TOKEN-unset} host=${GH_HOST-unset}"; }
 fnox_wrap gh GH_TOKEN
 fnox_wrap gh GH_HOST GH_TOKEN
@@ -213,7 +213,7 @@ OUT
 @test "one fnox list per call; an undeclared name is never fetched" {
   export FNOX_DECLARED="GH_TOKEN"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 fnox_wrap gh GH_TOKEN GH_HOST
 gh x >/dev/null
 SH
@@ -225,7 +225,7 @@ SH
 @test "without fnox on PATH the command runs as it is" {
   rm "$STUB/fnox"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 fnox_wrap gh GH_TOKEN
 gh status
 echo "ret=$?"
@@ -237,14 +237,14 @@ OUT
   both
 }
 
-@test "fnox.loaded reaches handlers registered before and after the snippet" {
+@test "fnox.loaded reaches handlers added before and after the snippet" {
   script <<'SH'
-. "$events"
+. "$hooks"
 early() { fnox_wrap gh GH_TOKEN; echo early; }
-anfs_on fnox.loaded early
+anfs_hook_add fnox.loaded early
 . "$fnox_sh"
 late() { echo late; }
-anfs_on fnox.loaded late
+anfs_hook_add fnox.loaded late
 type gh | sed -n '1{s/ from .*//;s/shell function/function/;p;}'
 gh x
 SH
@@ -257,12 +257,12 @@ OUT
   both
 }
 
-@test "without the package's config nothing is defined and fnox.loaded never fires" {
+@test "without the package's config nothing is defined and fnox.loaded never runs" {
   rm "$T/config/fnox/config.toml"
   script <<'SH'
-. "$events"
+. "$hooks"
 h() { echo called; }
-anfs_on fnox.loaded h
+anfs_hook_add fnox.loaded h
 . "$fnox_sh"
 command -v fnox_wrap >/dev/null || echo "no fnox_wrap"
 echo "dir=${FNOX_CONFIG_DIR-unset}"
@@ -279,7 +279,7 @@ OUT
   printf '[secrets]\n' > "$T/config/fnox/a-nvim.toml"
   ln -s "$T/config/fnox/missing.toml" "$T/config/fnox/dangling.toml"
   script <<'SH'
-. "$events"; . "$fnox_sh"
+. "$hooks"; . "$fnox_sh"
 echo "dir=${FNOX_CONFIG_DIR#$XDG_STATE_HOME/} sock=${FNOX_DAEMON_SOCKET_DIR#$XDG_STATE_HOME/}"
 sed -n '/^import/,$p' "$FNOX_CONFIG_DIR/config.toml" | sed "s|$XDG_CONFIG_HOME|C|"
 touch -t 200001010000 "$FNOX_CONFIG_DIR/config.toml"
@@ -306,7 +306,7 @@ OUT
 @test "a tool's drop-in in imports.d is imported after the package files; a dangling one is skipped" {
   printf '[secrets]\n' > "$T/config/fnox/git.toml"
   script <<'SH'
-. "$events"
+. "$hooks"
 mkdir -p "$XDG_STATE_HOME/fnox/imports.d"
 printf '[providers.roteoh]\ntype = "1password"\n' > "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"
 ln -s "$XDG_STATE_HOME/fnox/imports.d/gone.toml" "$XDG_STATE_HOME/fnox/imports.d/dangling.toml"

@@ -1,7 +1,7 @@
-# ssh.sh — `ssh` wrapped once, here, so packages extend it through events (anfs/ssh, ADR
+# ssh.sh — `ssh` wrapped once, here, so packages extend it through hooks (anfs/ssh, ADR
 # anfs-001) instead of each defining a competing `ssh` function. Portable: bash 5.2 and zsh.
 #
-# Events (anfs/anfs's anfs_on; a handler is called with ssh's arguments, --no-op removed):
+# Hooks (anfs/anfs's anfs_hook_run; a handler is called with ssh's arguments, --no-op removed):
 #
 #   ssh.connecting    before ssh runs. A handler may change these locals of _ssh_connect (dynamic
 #                     scope, which bash and zsh share):
@@ -13,10 +13,10 @@
 #                     cannot do its job warns and returns 0, so a broken handler never makes ssh
 #                     unusable.
 #   ssh.disconnected  after ssh returns, or after a connecting handler stopped it; $1 is the status
-#                     ssh returns. Every handler runs, in registration order: each undoes only what
+#                     ssh returns. Every handler runs, in the order added: each undoes only what
 #                     its own connecting handler did (anfs/ghostty restores its colours).
 #
-# Neither fires for `ssh` with no arguments, nor for `ssh --no-op ...`, which runs ssh unmodified
+# Neither runs for `ssh` with no arguments, nor for `ssh --no-op ...`, which runs ssh unmodified
 # (--no-op is taken out wherever it is on the line, a remote command's included).
 #
 # Helpers for handlers, called with the handler's arguments:
@@ -48,10 +48,10 @@ _ssh_connect() {
     esac
   done
   [ ${#args[@]} -gt 0 ] || hooks=''
-  command -v anfs_emit >/dev/null 2>&1 || hooks=''   # anfs/anfs's events
+  command -v anfs_hook_run >/dev/null 2>&1 || hooks=''   # anfs/anfs's hooks
 
   if [ -n "$hooks" ]; then
-    anfs_emit ssh.connecting "${args[@]}" || ret=$?
+    anfs_hook_run ssh.connecting "${args[@]}" || ret=$?
   fi
   if [ "$ret" -eq 0 ]; then
     if [ ${#ssh_env[@]} -gt 0 ]; then
@@ -62,7 +62,7 @@ _ssh_connect() {
     fi
     ret=$?
   fi
-  [ -z "$hooks" ] || anfs_emit ssh.disconnected "$ret"
+  [ -z "$hooks" ] || anfs_hook_run ssh.disconnected "$ret"
   return "$ret"
 }
 

@@ -36,8 +36,8 @@
 #    installed package, one `<command> <VAR>...` line each. Here, each line is a fnox_wrap, for a
 #    command found at shell start. No YAML at shell start: the file is read with builtins.
 #
-#    Then anfs_emit --once fnox.loaded: a handler registered with anfs_on fnox.loaded (a person's
-#    own wraps, in 90-local) is called whichever loads first. Without this package it never fires.
+#    Then anfs_hook_run --once fnox.loaded: a handler added to fnox.loaded (a person's
+#    own wraps, in 90-local) is called whichever loads first. Without this package it never runs.
 #
 # 4. fnox's prompt hook (`fnox activate $ANFS_SHELL`), its completion and fconf, at the end. fnox
 #    comes from mise, activated in 00-env/, which every rc loads before this band.
@@ -223,8 +223,8 @@ _fnox_wraps_load() {
 
 _fnox_state_config
 _fnox_wraps_load
-if command -v anfs_emit >/dev/null 2>&1; then
-  anfs_emit --once fnox.loaded
+if command -v anfs_hook_run >/dev/null 2>&1; then
+  anfs_hook_run --once fnox.loaded
 fi
 
 # Not without an rc's ANFS_SHELL (a script that sources this file alone)

@@ -7,8 +7,8 @@ STACK="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
 ZSH_BIN="$(command -v zsh)"
 # The other sources (read only), the checkouts beside this one (a job's worktrees, or the live
 # sources), else the installed ones (<org>/<name> at sources/<org>/<name>, an organisation's
-# default source at sources/<org>/anfs): core's anfs-events.sh and anfs-shell.sh are what stack's
-# snippets call anfs_on and anfs_complete from. ANFS_TEST_CORE overrides core's, else
+# default source at sources/<org>/anfs): core's anfs-hooks.sh and anfs-shell.sh are what stack's
+# snippets call anfs_hook_add and anfs_complete from. ANFS_TEST_CORE overrides core's, else
 # ANFS_TEST_LIB's checkout (stack's convention: its distro/lib/anfs).
 _test_source() {
   local name="${1##*/}" sub="$1"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # sh/20-tools/ghostty-ssh.sh: per-host colour and title over ssh, through anfs/ssh's wrapper and
-# its events. Each case runs under bash 5.2+ (Homebrew's when present) and under `zsh -f`, and
+# its hooks. Each case runs under bash 5.2+ (Homebrew's when present) and under `zsh -f`, and
 # expects the same output from each. The escape-sequence functions are stubbed to print what they
 # would set; nothing connects.
 # Run: bats packages/ghostty/tests/ssh-theme.bats
@@ -9,12 +9,12 @@ setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
   THEME="$REPO/packages/ghostty/home/.config/sh/20-tools/ghostty-ssh.sh"
-  # anfs/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
-  EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
-  [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  # anfs/anfs's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  HOOKS="$HOME/.config/sh/10-lib/anfs-hooks.sh"
+  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$HOOKS" ] || skip "anfs/anfs's anfs-hooks.sh is not at $HOOKS"
   # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
-  SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
+  SHELL_LIB="${HOOKS%/*}/anfs-shell.sh"
   [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   export GHOSTTY_SSHG_PROFILES="$BATS_TEST_TMPDIR/profiles.conf"
   cat > "$GHOSTTY_SSHG_PROFILES" <<'EOF'
@@ -33,7 +33,7 @@ EOF
 # The script on stdin, after the files and stubs that print what the terminal would be told
 script() {
   {
-    printf 'cd %q; . %q; . %q; . %q; . %q\n' "$BATS_TEST_TMPDIR/work/here" "$SHELL_LIB" "$EVENTS" "$SSH_SH" "$THEME"
+    printf 'cd %q; . %q; . %q; . %q; . %q\n' "$BATS_TEST_TMPDIR/work/here" "$SHELL_LIB" "$HOOKS" "$SSH_SH" "$THEME"
     cat <<'SH'
 set_bg() { echo "bg $1"; }
 tab_title() { echo "title $1"; }

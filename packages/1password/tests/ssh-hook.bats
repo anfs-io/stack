@@ -13,12 +13,12 @@ setup() {
   REPO="$BATS_TEST_DIRNAME/../../.."
   SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
   OP_SSH="$REPO/packages/1password/home/.config/sh/20-tools/op-ssh.sh"
-  # anfs/anfs's events: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
-  EVENTS="$HOME/.config/sh/10-lib/anfs-events.sh"
-  [ -z "${ANFS_TEST_LIB:-}" ] || EVENTS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$EVENTS" ] || skip "anfs/anfs's anfs-events.sh is not at $EVENTS"
+  # anfs/anfs's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  HOOKS="$HOME/.config/sh/10-lib/anfs-hooks.sh"
+  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$HOOKS" ] || skip "anfs/anfs's anfs-hooks.sh is not at $HOOKS"
   # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
-  SHELL_LIB="${EVENTS%/*}/anfs-shell.sh"
+  SHELL_LIB="${HOOKS%/*}/anfs-shell.sh"
   [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
   STUB="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$STUB"
@@ -60,7 +60,7 @@ run_ssh() {
     ARGV=$1; ENVF=$2; . "$6"; . "$3"; . "$4"; . "$5"; shift 6
     _ssh_next() { printf "%s\n" "$*" > "$ARGV"; printf "%s\n" "${OP_SERVICE_ACCOUNT_TOKEN-UNSET}" > "$ENVF"; }
     ssh "$@"
-  ' _ "$ARGV" "$ENVF" "$EVENTS" "$SSH_SH" "$OP_SSH" "$SHELL_LIB" "$@"
+  ' _ "$ARGV" "$ENVF" "$HOOKS" "$SSH_SH" "$OP_SSH" "$SHELL_LIB" "$@"
 }
 
 @test "no token declared: ssh runs unmodified and says nothing" {
@@ -137,11 +137,11 @@ run_ssh() {
   done
 }
 
-@test "op-ssh.sh registers once for ssh.connecting, with or without anfs/ssh" {
-  run "$BASH5" --norc --noprofile -c '. "$1"; . "$2"; . "$2"; anfs_on --list' _ "$EVENTS" "$OP_SSH"
+@test "op-ssh.sh adds its handler once to ssh.connecting, with or without anfs/ssh" {
+  run "$BASH5" --norc --noprofile -c '. "$1"; . "$2"; . "$2"; anfs_hook_add --list' _ "$HOOKS" "$OP_SSH"
   [ "$status" -eq 0 ]
   [ "$output" = "ssh.connecting _op_ssh_hook" ]
-  run zsh -f -c '. "$1"; . "$2"; . "$2"; anfs_on --list' _ "$EVENTS" "$OP_SSH"
+  run zsh -f -c '. "$1"; . "$2"; . "$2"; anfs_hook_add --list' _ "$HOOKS" "$OP_SSH"
   [ "$status" -eq 0 ]
   [ "$output" = "ssh.connecting _op_ssh_hook" ]
 }

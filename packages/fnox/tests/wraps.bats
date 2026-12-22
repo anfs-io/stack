@@ -118,11 +118,11 @@ pi ANTHROPIC_API_KEY NVIDIA_API_KEY OPENAI_API_KEY" ]
   run in_install 'fnox_ppm_changed package.installed anfs/pi'
   [ "$(sed 1d "$WRAPS")" = "gh GH_HOST GH_TOKEN
 pi ANTHROPIC_API_KEY" ]
-  # ppm removes the tracker, then emits
+  # ppm removes the tracker, then invokes the callback
   rm "$TRACK/anfs/pi.yml"
   run in_install 'fnox_ppm_changed package.removed anfs/pi'
   [ "$(sed 1d "$WRAPS")" = "gh GH_TOKEN" ]
-  # Another event changes nothing
+  # Another callback changes nothing
   rm "$WRAPS"
   run in_install 'fnox_ppm_changed space.installed x'
   [ ! -e "$WRAPS" ]
@@ -166,9 +166,9 @@ pi ANTHROPIC_API_KEY" ]
 
 # shell <bash|zsh> <code>: fnox.sh sourced in that shell (no rc), the temp HOME, stubs first on PATH
 shell() {
-  local events="$HOME/.config/sh/10-lib/anfs-events.sh" sh
-  [ -z "${ANFS_TEST_LIB:-}" ] || events="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-events.sh"
-  [ -f "$events" ] || skip "anfs/anfs's anfs-events.sh is not at $events"
+  local hooks="$HOME/.config/sh/10-lib/anfs-hooks.sh" sh
+  [ -z "${ANFS_TEST_LIB:-}" ] || hooks="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$hooks" ] || skip "anfs/anfs's anfs-hooks.sh is not at $hooks"
   if [ "$1" = bash ]; then
     sh=bash
     [ -x "${HOMEBREW_PREFIX:-/nonexistent}/bin/bash" ] && sh="$HOMEBREW_PREFIX/bin/bash"
@@ -180,7 +180,7 @@ shell() {
   fi
   env -i PATH="$STUB:/usr/bin:/bin" HOME="$T/home" XDG_CONFIG_HOME="$T/config" \
     XDG_STATE_HOME="$T/state" XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" \
-    "$@" _ "$events" "$FNOX_SH"
+    "$@" _ "$hooks" "$FNOX_SH"
 }
 
 @test "fnox.sh: each line of the wraps file is a wrapper, in bash and zsh; a command not found is not" {
@@ -209,7 +209,7 @@ nosuch: none" ] || { echo "under $sh: $output"; false; }
   mkdir -p "${WRAPS%/*}"
   echo "pi ANTHROPIC_API_KEY" > "$WRAPS"
   for sh in bash zsh; do
-    run shell "$sh" '. "$1"; mine() { fnox_wrap pi MY_KEY; }; anfs_on fnox.loaded mine; . "$2"
+    run shell "$sh" '. "$1"; mine() { fnox_wrap pi MY_KEY; }; anfs_hook_add fnox.loaded mine; . "$2"
       typeset -f pi | grep -o "_fnox_wrap_run.*--"'
     [ "$output" = "_fnox_wrap_run pi PI ANTHROPIC_API_KEY MY_KEY --" ]
   done
@@ -235,6 +235,6 @@ nosuch: none" ] || { echo "under $sh: $output"; false; }
 @test "stack's packages: no *-secrets.sh, and nothing outside fnox calls fnox_wrap on fnox.loaded" {
   run find "$STACK/packages" -path '*/home/*' -name '*-secrets.sh'
   [ -z "$output" ]
-  run grep -rlE 'anfs_on fnox\.loaded|^[^#]*fnox_wrap ' "$STACK/packages" --include='*.sh' --exclude-dir=fnox
+  run grep -rlE 'anfs_hook_add fnox\.loaded|^[^#]*fnox_wrap ' "$STACK/packages" --include='*.sh' --exclude-dir=fnox
   [ -z "$output" ]
 }

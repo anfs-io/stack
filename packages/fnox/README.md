@@ -44,7 +44,7 @@ own `~/.config/sh/90-local/` snippet:
 
 ```sh
 _my_secrets() { fnox_wrap terraform TF_TOKEN; }
-anfs_on fnox.loaded _my_secrets
+anfs_hook_add fnox.loaded _my_secrets
 ```
 
 Every secret names its `provider`, and has `env = "exec"`: a secret with no provider resolves
