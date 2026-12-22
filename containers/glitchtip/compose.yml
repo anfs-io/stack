@@ -4,7 +4,7 @@
 # which starts them if needed, creates the `glitchtip` database, allocates a valkey
 # db and injects PCM_POSTGRES_URL and PCM_VALKEY_URL.
 # Every variable, with its default, lives in .env.schema.
-# Secrets ship with an insecure dev-only default — override them for anything shared.
+# Its secrets are generated once per machine (./secret, .env.schema), unless set.
 #
 # Dependents get a DSN with no sign-up: `bind` (run by pcm once `web` is healthy)
 # creates the admin, an org and a project, and prints the DSN. See README.md.
@@ -19,7 +19,7 @@ services:
   web:
     image: ${GLITCHTIP_IMAGE}:${GLITCHTIP_TAG}
     ports:
-      - "${GLITCHTIP_PORT}:8000"
+      - "${GLITCHTIP_LISTEN}:${GLITCHTIP_PORT}:8000"
     environment:
       DATABASE_URL: ${PCM_POSTGRES_URL}
       VALKEY_URL: ${PCM_VALKEY_URL}
@@ -27,6 +27,7 @@ services:
       EMAIL_URL: ${GLITCHTIP_EMAIL_URL}
       GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN}
       DEFAULT_FROM_EMAIL: ${GLITCHTIP_DEFAULT_FROM_EMAIL}
+      ENABLE_USER_REGISTRATION: ${GLITCHTIP_ENABLE_USER_REGISTRATION}
       ENABLE_ADMIN: ${GLITCHTIP_ENABLE_ADMIN}
       ENABLE_OPENAPI: ${GLITCHTIP_ENABLE_OPENAPI}
       GLITCHTIP_ENABLE_MCP: ${GLITCHTIP_ENABLE_MCP}

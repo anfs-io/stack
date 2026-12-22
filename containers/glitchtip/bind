@@ -14,7 +14,8 @@
 # Get-or-creates, through the Django ORM in the web container (no HTTP API, no
 # sign-up form):
 #   - the superuser GLITCHTIP_ADMIN_EMAIL / GLITCHTIP_ADMIN_PASSWORD. An existing
-#     user is left as it is: its password is never reset.
+#     user is left as it is: its password is never reset, but for the fixed dev password
+#     resources before 0.5.0 gave it, which becomes GLITCHTIP_ADMIN_PASSWORD.
 #   - the organization, with the admin as an owner member
 #   - a team named after the org, with the admin in it (GlitchTip's UI shows a
 #     project to the members of its teams)
@@ -29,6 +30,9 @@
 #            same URL), for an app on the host. A credential: never logged.
 #   INTERNAL_DSN  the same key and project at http://<web container>:8000, for a
 #            dependent running in a pcm container (resolvable on pcm's shared network).
+#   CONTAINER_DSN  the same at http://host.containers.internal:${GLITCHTIP_PORT}, for a
+#            container not on the shared network (one that does not depend on glitchtip, as
+#            the anfs ui): the host's published port, from inside podman, macOS and Linux.
 #   ORG      the organization slug
 #   PROJECT  the project slug
 #   URL      the project's issues page in the UI
@@ -98,6 +102,9 @@ email, org_slug, project_slug, platform, port = (
 host = env["GT_HOST"]
 dependent = env.get("GT_DEPENDENT", "unknown")
 
+# What GLITCHTIP_ADMIN_PASSWORD defaulted to before 0.5.0 (now generated: ./secret)
+OLD_DEV_PASSWORD = "dev-insecure-change-me"
+
 def log(msg):
     print(f"bind: {msg}", file=sys.stderr)
 
@@ -108,6 +115,10 @@ with transaction.atomic():
         log(f"created superuser {email}")
     elif not user.is_superuser:
         log(f"{email} exists but is not a superuser; left unchanged")
+    elif user.check_password(OLD_DEV_PASSWORD) and env["GT_ADMIN_PASSWORD"] != OLD_DEV_PASSWORD:
+        user.set_password(env["GT_ADMIN_PASSWORD"])
+        user.save(update_fields=["password"])
+        log(f"replaced {email}'s fixed dev password with GLITCHTIP_ADMIN_PASSWORD")
 
     org = Organization.objects.filter(slug=org_slug).first()
     if org is None:
@@ -155,6 +166,7 @@ if key.get_dsn() != dsn:
     log("GLITCHTIP_DOMAIN is not http://localhost:GLITCHTIP_PORT, so the UI shows a different DSN host")
 print(f"PCM-OUT DSN={dsn}")
 print(f"PCM-OUT INTERNAL_DSN=http://{key.public_key_hex}@{host}:8000/{project.id}")
+print(f"PCM-OUT CONTAINER_DSN=http://{key.public_key_hex}@host.containers.internal:{port}/{project.id}")
 print(f"PCM-OUT ORG={org.slug}")
 print(f"PCM-OUT PROJECT={project.slug}")
 print(f"PCM-OUT URL=http://localhost:{port}/{org.slug}/issues?project={project.id}")

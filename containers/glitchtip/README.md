@@ -31,9 +31,11 @@ the `glitchtip` database and passes the connection string in as
 `PCM_POSTGRES_URL`. Plain `podman compose up` in this directory has neither the
 database URL nor the defaults from `.env.schema`, so use pcm (or `--pcm`).
 
-Web UI: <http://localhost:8000> (`GLITCHTIP_PORT`). Log in as the admin
-(`GLITCHTIP_ADMIN_EMAIL` / `GLITCHTIP_ADMIN_PASSWORD`), which the bind hook
-creates; no sign-up form needed.
+Web UI: <http://localhost:8000> (`GLITCHTIP_PORT`), published on 127.0.0.1 only
+(`GLITCHTIP_LISTEN`; `0.0.0.0` for apps on other machines). Log in as the admin
+(`GLITCHTIP_ADMIN_EMAIL` / `GLITCHTIP_ADMIN_PASSWORD`, below), which the bind hook
+creates; sign-up is off (`GLITCHTIP_ENABLE_USER_REGISTRATION=False`): the admin invites
+anyone else.
 
 ## Getting a DSN
 
@@ -74,6 +76,7 @@ key. Re-running changes nothing and prints the same values:
 |-----|-------|
 | `DSN` | `http://<key>@localhost:<GLITCHTIP_PORT>/<project id>`, for an app on the host. The UI shows the same one (`GLITCHTIP_DOMAIN` follows `GLITCHTIP_PORT`). |
 | `INTERNAL_DSN` | the same key at `http://<web container>:8000/<project id>`, for a pcm container on the shared network |
+| `CONTAINER_DSN` | the same key at `http://host.containers.internal:<GLITCHTIP_PORT>/<project id>`, for a container that does not depend on glitchtip (not on the shared network), through the published port: the anfs ui's `ANFS_UI_SENTRY_DSN` |
 | `ORG`, `PROJECT` | the slugs |
 | `URL` | the project's issues page, `http://localhost:<port>/<org>/issues?project=<id>` |
 
@@ -98,10 +101,17 @@ To override, put the lines in `~/.config/pcm/containers/glitchtip/local.env`; no
 providers in `../fnox.toml`. pcm resolves the environment first, then `local.env`,
 then the schema defaults, and validates the result before starting anything.
 
-> **Secrets:** `GLITCHTIP_SECRET_KEY` and `GLITCHTIP_ADMIN_PASSWORD` ship with
-> insecure dev defaults. Set real ones (`openssl rand -hex 32`) before exposing
-> GlitchTip beyond localhost. The admin password only applies when bind first
-> creates the user; change it in the UI after that.
+## Secrets
+
+`GLITCHTIP_SECRET_KEY` and `GLITCHTIP_ADMIN_PASSWORD` are generated once per machine:
+the schema runs `./secret <NAME>`, which makes a random value on first use and records it
+in `~/.local/state/pcm/containers/glitchtip/state.env` (mode 0600, in a 0700 directory);
+pcm exports that file on every later run. A value in `local.env` or the environment (fnox)
+wins, and then nothing is generated. They are never in git and never logged.
+
+The admin password applies when bind first creates the user. An admin that still has the
+fixed dev password of the resource before 0.5.0 gets the generated one at the next bind; any
+other password is left as it is. To log in, the password is in that `state.env`.
 
 If you move the UI off `localhost`, set `GLITCHTIP_DOMAIN`: the UI then shows DSNs
 on that host, while bind's `DSN` stays on `localhost:<GLITCHTIP_PORT>`.
