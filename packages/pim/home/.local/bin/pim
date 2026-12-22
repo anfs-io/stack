@@ -74,6 +74,10 @@ init, no network). warn: an extra input with no default. None: every
 blueprint. Exit 1 when one fails." --arg "[blueprint...]" --grant read \
   --example "pim blueprint check anfs/static-site" \
   --table "BLUEPRINT:blueprint IMPLEMENTATION:implementation STATUS:status DETAIL:detail"
+cli_cmd "blueprint path" "Print a blueprint's directory" --arg "blueprint" --grant read --result text \
+  --example "pim blueprint path anfs/dns-zone"
+cli_cmd "blueprint cd" "Change to a blueprint's directory (requires the pim shell function)" --arg "blueprint" \
+  --example "pim blueprint cd anfs/dns-zone"
 
 cli_group target "The targets: the places a deployment is made, and how to reach them"
 cli_cmd "target list" "The targets in the catalog: provider and account
@@ -85,6 +89,11 @@ credentials are references, resolved for one tofu run; never a value." \
 cli_cmd "target show" "One target: its provider, inputs and credentials' names" --arg "target" --grant read \
   --example "pim target show lgat/cloudflare" \
   --detail "target:Name provider account description source path credential[]:Credentials input[name,value]:Inputs config[name,value]:Config"
+
+cli_cmd "target path" "Print a target's directory" --arg "target" --grant read --result text \
+  --example "pim target path lgat/cloudflare"
+cli_cmd "target cd" "Change to a target's directory (requires the pim shell function)" --arg "target" \
+  --example "pim target cd lgat/cloudflare"
 
 cli_group deployment "The deployments: blueprints applied to targets, in the spaces"
 cli_cmd "deployment list" "The deployments in the spaces' repositories, and their status
@@ -210,6 +219,17 @@ cmd_target_list() {
     fi
   done < <(pim_rows targets) | anfs_table
 }
+
+cmd_blueprint_path() {
+  pim_find blueprints "$1" || anfs_die_next "pim blueprint list" "$PIM_ERR"
+  echo "$PIM_DIR"
+}
+cmd_target_path() {
+  pim_target "$1" || anfs_die_next "pim target list" "$PIM_ERR"
+  echo "${PIM_T_FILE%/*}"
+}
+cmd_blueprint_cd() { echo "pim blueprint cd needs the pim shell function (source ~/.config/sh/20-tools/pim.sh)" >&2; return 1; }
+cmd_target_cd() { echo "pim target cd needs the pim shell function (source ~/.config/sh/20-tools/pim.sh)" >&2; return 1; }
 
 cmd_target_show() {
   pim_target "$1" || anfs_die_next "pim target list" "$PIM_ERR"

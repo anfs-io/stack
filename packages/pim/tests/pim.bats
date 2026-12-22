@@ -502,3 +502,22 @@ EOF
   run "$TOOL" __complete target show ''
   [[ $'\n'"$output"$'\n' == *$'\n'cdtg$'\n'c/cdtg$'\n'* ]]
 }
+
+@test "blueprint path and target path: the directories; cd through the shell function" {
+  run "$TOOL" blueprint path anfs/dns-zone
+  [ "$status" -eq 0 ]
+  [ "$(cd -P "$output" && pwd -P)" = "$(cd -P "$SRC/blueprints/dns-zone" && pwd -P)" ]
+  run "$TOOL" target path lgat/cloudflare
+  [ "$status" -eq 0 ]
+  [ -f "$output/target.yml" ]
+  run "$TOOL" blueprint path anfs/nothing
+  [ "$status" -eq 1 ]
+  # the shell function: _anfs_cd (anfs/anfs's sh/10-lib/anfs.sh) asks pim <group> path
+  local sh="$ANFS_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs.sh"
+  [[ -f "$sh" ]] || sh="$(dirname "$ANFS_LIB")/../../packages/anfs/home/.config/sh/10-lib/anfs.sh"
+  [[ -f "$sh" ]] || skip "anfs/anfs's shell library is not beside $ANFS_LIB"
+  run bash -c "anfs_complete() { :; }; PATH='$PKG/home/.local/bin':\$PATH; . '$sh'; . '$PKG/home/.config/sh/20-tools/pim.sh'; pim blueprint cd anfs/dns-zone && pwd -P; pim target cd lgat/cloudflare && test -f target.yml && echo target-ok"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "$(cd -P "$SRC/blueprints/dns-zone" && pwd -P)" ]
+  [ "${lines[1]}" = target-ok ]
+}
