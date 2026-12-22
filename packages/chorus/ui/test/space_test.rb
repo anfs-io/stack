@@ -40,7 +40,7 @@ end
 
 class ChorusGuardSectionTest < ChorusGuardBase
   test "shows the guard on the space's own docs store: its level, where it is set, the repos it covers" do
-    get "/spaces/anfs-dev"
+    get "/admin/spaces/anfs-dev"
 
     assert_predicate last_response, :ok?
     assert_has section, ">Guard</h2>", ">block</code>", "the space&#39;s guard (space.yml)", "anfs-dev/runtime, core"
@@ -48,13 +48,13 @@ class ChorusGuardSectionTest < ChorusGuardBase
   end
 
   test "says a guard inherited from above" do
-    get "/spaces/anfs-dev/orig"
+    get "/admin/spaces/anfs-dev/orig"
 
     assert_has section, ">block</code>", "the guard of anfs-dev (space.yml)"
   end
 
   test "adds nothing for a space with no docs store" do
-    get "/spaces/lone"
+    get "/admin/spaces/lone"
 
     assert_predicate last_response, :ok?
     assert_nil section
@@ -65,7 +65,7 @@ class ChorusGuardSectionTest < ChorusGuardBase
     space("older", { "exit" => 2, "error" => "refused: chorus is not a toolkit tool" })
 
     %w[broken older].each do |name|
-      get "/spaces/#{name}"
+      get "/admin/spaces/#{name}"
       assert_predicate last_response, :ok?
       assert_nil section, name
     end
@@ -74,7 +74,7 @@ class ChorusGuardSectionTest < ChorusGuardBase
   test "says when the level is this machine's CHORUS_LEVEL, not the space's file" do
     space("env", fixture("store-show.json").merge("space" => "env", "level" => "warn", "level_from" => "env"))
 
-    get "/spaces/env"
+    get "/admin/spaces/env"
 
     assert_has section, ">warn</code>", "this machine&#39;s CHORUS_LEVEL"
     refute_has section, "space.yml"
@@ -83,7 +83,7 @@ class ChorusGuardSectionTest < ChorusGuardBase
   test "says no repository here when the guard covers none" do
     space("bare", fixture("store-show.json").merge("space" => "bare", "repos" => []))
 
-    get "/spaces/bare"
+    get "/admin/spaces/bare"
 
     assert_has section, ">block</code>", "no repository here"
   end
@@ -91,7 +91,7 @@ class ChorusGuardSectionTest < ChorusGuardBase
   test "adds nothing when chorus names no level" do
     space("unset", fixture("store-show.json").merge("space" => "unset", "level" => ""))
 
-    get "/spaces/unset"
+    get "/admin/spaces/unset"
 
     assert_predicate last_response, :ok?
     assert_nil section

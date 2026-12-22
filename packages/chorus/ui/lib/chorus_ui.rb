@@ -12,8 +12,9 @@ module ChorusUi
 
     module_function
 
+    # space: wsm show's object for the page's space (the ui's typed result: space.space)
     def facts(plugin, space)
-      id = space["space"].to_s
+      id = space.space.to_s
       result = plugin.read("chorus.store.show", space: id)
       of(result.rows.to_h, id) if result.ok?
     end
