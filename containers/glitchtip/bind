@@ -4,11 +4,17 @@
 # Run by pcm (from this directory) once glitchtip's web container is healthy, for
 # each service that declares it in x-pcm.depends_on:
 #
-#   bind project=<slug> [org=<slug>] [platform=<name>]
+#   bind project=<slug> [org=<slug>] [platform=<name>] [token=read] [webhook=<url>]
 #
 #   project   required. The GlitchTip project the dependent reports to.
 #   org       organization holding it (default: dev).
 #   platform  project platform as GlitchTip names it (default: ruby-rails).
+#   token     read: also an API token of the admin's, read scopes only (project, team, event,
+#             org, member: GlitchTip's API and a Sentry-API client, never a write), labelled
+#             "pcm <dependent> read", printed as API_TOKEN.
+#   webhook   an http(s) URL: also the project's alert "pcm <dependent>: new issue" (an issue's
+#             first event within a minute) posting to it (GlitchTip's general webhook, the
+#             Slack-compatible JSON). The alert is the dependent's: its recipients become this one.
 #   Slugs match ^[a-z0-9][a-z0-9-]*$; platform matches ^[a-z0-9][a-z0-9-]*$ too.
 #
 # Get-or-creates, through the Django ORM in the web container (no HTTP API, no
@@ -36,6 +42,8 @@
 #   ORG      the organization slug
 #   PROJECT  the project slug
 #   URL      the project's issues page in the UI
+#   API_TOKEN  with token=read: the read-only API token (a credential: never logged)
+#   ALERT    with webhook=: the alert's id
 #
 # pcm runs it under varlock, which sets the GLITCHTIP_* vars from .env.schema
 # (overridden by local.env and the environment). The admin credentials reach the
@@ -50,15 +58,27 @@ port="${GLITCHTIP_PORT:?not set; run via pcm (varlock resolves it from .env.sche
 org=dev
 project=
 platform=ruby-rails
+token=
+webhook=
 
 for arg in "$@"; do
   case "$arg" in
     org=*) org="${arg#*=}" ;;
     project=*) project="${arg#*=}" ;;
     platform=*) platform="${arg#*=}" ;;
+    token=*) token="${arg#*=}" ;;
+    webhook=*) webhook="${arg#*=}" ;;
     *) echo "bind: unknown setting '$arg'" >&2; exit 1 ;;
   esac
 done
+if [[ -n "$token" && "$token" != read ]]; then
+  echo "bind: token=read is the only token it makes" >&2
+  exit 1
+fi
+if [[ -n "$webhook" && ! "$webhook" =~ ^https?://[^[:space:]]+$ ]]; then
+  echo "bind: webhook= wants an http(s) URL" >&2
+  exit 1
+fi
 
 if [[ -z "$project" ]]; then
   echo "bind: project=<slug> is required" >&2
@@ -95,6 +115,11 @@ from apps.organizations_ext.models import Organization
 from apps.projects.models import Project, ProjectKey
 from apps.teams.models import Team
 from apps.users.models import User
+from apps.api_tokens.models import APIToken
+from apps.alerts.constants import RecipientType
+from apps.alerts.models import AlertRecipient, ProjectAlert
+
+READ_SCOPES = ["project:read", "team:read", "event:read", "org:read", "member:read"]
 
 env = os.environ
 email, org_slug, project_slug, platform, port = (
@@ -161,6 +186,36 @@ with transaction.atomic():
         key = ProjectKey.objects.create(project=project)
         log(f"created a client key for '{org_slug}/{project_slug}'")
 
+    api_token = None
+    if env.get("GT_TOKEN") == "read":
+        label = f"pcm {dependent} read"
+        api_token = APIToken.objects.filter(user=user, label=label).first()
+        if api_token is None:
+            api_token = APIToken.objects.create(user=user, label=label)
+            log(f"created the read-only API token '{label}'")
+        if sorted(api_token.get_scopes()) != sorted(READ_SCOPES):
+            for scope, _ in api_token.scopes.items():
+                setattr(api_token.scopes, scope, scope in READ_SCOPES)
+            api_token.save(update_fields=["scopes"])
+
+    alert = None
+    if env.get("GT_WEBHOOK"):
+        name = f"pcm {dependent}: new issue"
+        alert, created = ProjectAlert.objects.get_or_create(
+            project=project, name=name, defaults={"timespan_minutes": 1, "quantity": 1})
+        if created:
+            log(f"created the alert '{name}' on '{org_slug}/{project_slug}'")
+        elif (alert.timespan_minutes, alert.quantity) != (1, 1):
+            alert.timespan_minutes, alert.quantity = 1, 1
+            alert.save(update_fields=["timespan_minutes", "quantity"])
+        stale = alert.alertrecipient_set.exclude(
+            recipient_type=RecipientType.GENERAL_WEBHOOK, url=env["GT_WEBHOOK"])
+        if stale.exists():
+            stale.delete()
+            log(f"replaced the recipients of '{name}'")
+        AlertRecipient.objects.get_or_create(
+            alert=alert, recipient_type=RecipientType.GENERAL_WEBHOOK, url=env["GT_WEBHOOK"])
+
 dsn = f"http://{key.public_key_hex}@localhost:{port}/{project.id}"
 if key.get_dsn() != dsn:
     log("GLITCHTIP_DOMAIN is not http://localhost:GLITCHTIP_PORT, so the UI shows a different DSN host")
@@ -170,15 +225,19 @@ print(f"PCM-OUT CONTAINER_DSN=http://{key.public_key_hex}@host.containers.intern
 print(f"PCM-OUT ORG={org.slug}")
 print(f"PCM-OUT PROJECT={project.slug}")
 print(f"PCM-OUT URL=http://localhost:{port}/{org.slug}/issues?project={project.id}")
+if api_token:
+    print(f"PCM-OUT API_TOKEN={api_token.token}")
+if alert:
+    print(f"PCM-OUT ALERT={alert.id}")
 PY
 
 export GT_ADMIN_EMAIL="$GLITCHTIP_ADMIN_EMAIL" GT_ADMIN_PASSWORD="$GLITCHTIP_ADMIN_PASSWORD" \
   GT_ORG="$org" GT_PROJECT="$project" GT_PLATFORM="$platform" GT_PORT="$port" GT_HOST="$container" \
-  GT_DEPENDENT="${PCM_DEPENDENT:-unknown}"
+  GT_DEPENDENT="${PCM_DEPENDENT:-unknown}" GT_TOKEN="$token" GT_WEBHOOK="$webhook"
 
 out=$(podman exec \
   -e GT_ADMIN_EMAIL -e GT_ADMIN_PASSWORD -e GT_ORG -e GT_PROJECT -e GT_PLATFORM \
-  -e GT_PORT -e GT_HOST -e GT_DEPENDENT \
+  -e GT_PORT -e GT_HOST -e GT_DEPENDENT -e GT_TOKEN -e GT_WEBHOOK \
   "$container" ./manage.py shell --no-imports -c "$py")
 
 result=$(grep '^PCM-OUT ' <<<"$out" | sed 's/^PCM-OUT //' || true)

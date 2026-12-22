@@ -7,8 +7,9 @@
 #
 #   unbind project=<slug> [org=<slug>] [platform=<name>]
 #
-# Same settings as bind (platform is accepted and ignored). Deletes the project
-# with its events, issues and client keys, synchronously (GlitchTip's own delete only
+# Same settings as bind (platform, token and webhook are accepted and ignored). Deletes the
+# dependent's read-only API token (bind's token=read), and the project with its events, issues,
+# alerts and client keys, synchronously (GlitchTip's own delete only
 # marks it and queues the cleanup). A project that isn't there is not an error.
 #
 # Never deletes the organization, its team or the admin user. GlitchTip records
@@ -28,6 +29,7 @@ for arg in "$@"; do
     org=*) org="${arg#*=}" ;;
     project=*) project="${arg#*=}" ;;
     platform=*) platform="${arg#*=}" ;;
+    token=* | webhook=*) ;;
     *) echo "unbind: unknown setting '$arg'" >&2; exit 1 ;;
   esac
 done
@@ -64,6 +66,11 @@ dependent = os.environ.get("GT_DEPENDENT", "unknown")
 
 def log(msg):
     print(f"unbind: {msg}", file=sys.stderr)
+
+from apps.api_tokens.models import APIToken
+deleted, _ = APIToken.objects.filter(label=f"pcm {dependent} read").delete()
+if deleted:
+    log(f"deleted the read-only API token of {dependent}")
 
 org = Organization.objects.filter(slug=org_slug).first()
 project = org and Project.objects.filter(organization=org, slug=project_slug).first()

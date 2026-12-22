@@ -43,3 +43,11 @@ setup() {
 @test "bind: prints CONTAINER_DSN, on host.containers.internal and the published port" {
   grep -q 'PCM-OUT CONTAINER_DSN=http://{key.public_key_hex}@host.containers.internal:{port}/{project.id}' "$DEF/bind"
 }
+
+@test "bind: refuses a token other than read, and a webhook that is not an http(s) URL" {
+  export GLITCHTIP_ADMIN_EMAIL=a@b GLITCHTIP_ADMIN_PASSWORD=x GLITCHTIP_PORT=8000
+  run "$DEF/bind" project=p token=write
+  [ "$status" -eq 1 ]; [[ "$output" == *"token=read"* ]]
+  run "$DEF/bind" project=p webhook=file:///etc/passwd
+  [ "$status" -eq 1 ]; [[ "$output" == *"http(s) URL"* ]]
+}
