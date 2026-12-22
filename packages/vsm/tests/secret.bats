@@ -73,7 +73,7 @@ EOF
   run "$VSM" secret add ANTHROPIC_API_KEY --item Anthropic -y
   [ "$status" -eq 0 ]
   [[ "$output" == *"ADD     ~/.local/share/anfs/sources/me/anfs/packages/fnox/home/.config/fnox/secrets.toml: ANTHROPIC_API_KEY = { provider = \"$(test_prov roteoh rj-dev)\", value = \"$(test_ref rj-dev Anthropic)\", env = \"exec\" }"* ]]
-  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add packages/fnox/home/.config/fnox/secrets.toml && git -C ~/.local/share/anfs/sources/me/anfs commit"* ]]
+  commit_said packages/fnox/home/.config/fnox/secrets.toml
   [[ "$output" != *"ppm install"* && "$output" != *"no installed package"* ]]
   [ "$(cat "$VALUES")" = "# my secrets: header kept
 [secrets]
@@ -120,7 +120,7 @@ EOF
   run "$VSM" secret add GH_TOKEN --item github --field token -y
   [ "$status" -eq 0 ]
   [[ "$output" == *"CREATE  ~/.local/share/anfs/sources/me/anfs/packages/fnox/package.yml"* ]]
-  [[ "$output" == *"add packages/fnox/package.yml packages/fnox/home/.config/fnox/secrets.toml"* ]]
+  commit_said packages/fnox/package.yml packages/fnox/home/.config/fnox/secrets.toml
   [[ "$output" == *"Then link it: ppm install me/fnox"* ]]
   [ "$(cat "$SRC/packages/fnox/package.yml")" = "version: 0.1.0
 author: me" ]
@@ -128,6 +128,19 @@ author: me" ]
   head -1 "$VALUES" | grep -q '^# secrets.toml: '
   # ppm was not run
   not grep -q '^ppm' "$STUBLOG"
+}
+
+@test "secret add --commit: the values file and the layer's package.yml committed in the source, nothing else" {
+  [[ -f "$ANFS_LIB_REAL/commit.sh" ]] || skip "core before --commit (lib/anfs/commit.sh)"
+  echo y > "$SRC/other"
+  GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+    run "$VSM" secret add GH_TOKEN --item github --field token -y --commit
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == *"committed $(git -C "$SRC" rev-parse --short HEAD) in ~/.local/share/anfs/sources/me/anfs"* ]]
+  [ "$(git -C "$SRC" log -1 --format=%s)" = "vsm secret add GH_TOKEN" ]
+  [ "$(git -C "$SRC" show --name-only --format= HEAD | sort | tr '\n' ' ')" = \
+    "packages/fnox/home/.config/fnox/secrets.toml packages/fnox/package.yml " ]
+  [ "$(git -C "$SRC" status --porcelain -- other)" = "?? other" ]
 }
 
 @test "secret add: a name declared already in your files is 73; a project's is another scope" {

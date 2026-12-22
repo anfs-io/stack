@@ -276,7 +276,7 @@ PLAIN = { provider = \"plain\", value = \"plain-SECRET4\" }" ]
   # still links: the source's file was written, not ~/.config's link replaced
   [ -L "$XDG_CONFIG_HOME/fnox/pi.toml" ]
   [[ "$output" == *"Rewrote ~/.local/share/anfs/sources/me/anfs/packages/pi/home/.config/fnox/pi.toml"* ]]
-  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add packages/nvim/home/.config/fnox/nvim.toml packages/pi/home/.config/fnox/pi.toml"* ]]
+  commit_said packages/nvim/home/.config/fnox/nvim.toml packages/pi/home/.config/fnox/pi.toml
   [[ "$output" == *"rewrite by hand: opencode.toml: ANTHROPIC_API_KEY  $(test_change rj-dev rj-ops Anthropic)"* ]]
   [[ "$output" == *"fnox daemon clear"* ]]
   grep -qF "$(test_ref rj-dev Anthropic)" "$XDG_DATA_HOME/anfs/sources/anfs/extensions/packages/opencode/home/.config/fnox/opencode.toml"

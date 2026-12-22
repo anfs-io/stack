@@ -26,8 +26,10 @@ vsm status
 
 Two files, `~/.config/vsm/accounts.yml` and `vaults.yml`, linked from your source's layer of this
 package (`<source>/packages/vsm/home/.config/vsm/`). vsm follows the link and writes the file in
-your source's checkout, keeping its comments and order; it never writes `~/.config` and never
-commits. Every write says which file changed and what to commit, and `vsm status` lists what is
+your source's checkout, keeping its comments and order; it never writes `~/.config`. Every write
+says which file changed; `--commit` (core's, on every command that writes: init, vault add,
+create and record, item mv, secret add; `ANFS_COMMIT=auto` makes it the default) commits those
+files there and nothing else, else it says where to commit them, and `vsm status` lists what is
 not committed. A missing file is empty.
 
 A third file is fnox's, not vsm's: your values file, `~/.config/fnox/secrets.toml`, shipped by

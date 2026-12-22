@@ -74,6 +74,10 @@ CLI_DESCRIPTION="vaults and secrets for fnox, on any backend, a plugin per backe
 CLI_COMMON="status secret item vault"
 
 _vsm_act=(--opt "-n --dry-run: Say what would change, change nothing" --opt "-y --yes: Do not ask")
+# The commands that write into your source: --commit commits what they wrote there (core's
+# lib/anfs/commit.sh, cli_cmd --writes-source); a core without it leaves them as they were
+_vsm_src=()
+! declare -p CLI_WRITES_SOURCE >/dev/null 2>&1 || _vsm_src=(--writes-source)
 
 cli_cmd init "Your accounts, from the backends: accounts.yml, fnox's providers
 
@@ -94,7 +98,7 @@ Without a terminal: vsm init -y --add roteoh,personal=<id|url|email> --default r
   --opt "--add NAMES...: The accounts to add, by short name (NAME=<id|url|email> names one; comma-separated, or repeated)" \
   --opt "--default ACCOUNT: The default account" \
   --opt "--all: Offer the accounts declined before too" \
-  "${_vsm_act[@]}"
+  "${_vsm_act[@]}" "${_vsm_src[@]}"
 cli_group account "The backend accounts vsm knows (accounts.yml)"
 cli_cmd "account list" "The accounts: their type, address, and whether signed in
 
@@ -115,7 +119,7 @@ list them). A stamp is what the backend shows of the vault's kind and purpose
   --table "VAULT:vault STATUS:status ACCOUNT:account TYPE:type KIND:kind PURPOSE:purpose :description"
 cli_cmd "vault create" "Make a declared vault that is missing, stamped" \
   --opt "--account ACCOUNT: The account, when two declare the name" \
-  "${_vsm_act[@]}" --arg "vault"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault"
 cli_cmd "vault add" "Declare a vault in vaults.yml, then make it
 
 The entry goes in your source's vaults.yml (commit it); then the vault is made
@@ -126,13 +130,14 @@ says why and stops (-f adds it anyway)." \
   --opt "--kind KIND: user (spaces come later)" \
   --opt "--account ACCOUNT: The account (default: VSM_ACCOUNT, the only one, the default)" \
   --opt "-f --force: Add it to an account that cannot have remote identities" \
-  "${_vsm_act[@]}" --arg "vault"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault"
 cli_cmd "vault record" "Record a vault's own keys from the backend in vaults.yml
 
 For a backend whose fnox provider is per vault (Bitwarden: a collection's id),
-the keys the provider needs; vault add and vault create record them. Commit it." \
+the keys the provider needs; vault add and vault create record them.
+--commit commits it in your source." \
   --opt "--account ACCOUNT: The account, when two declare the name" \
-  "${_vsm_act[@]}" --arg "vault"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault"
 cli_cmd stamp "Stamp vaults the backend shows no stamp on (made by hand)" \
   --opt "--all: Every unstamped vault" \
   --opt "--account ACCOUNT: The account, when two declare the name" \
@@ -173,7 +178,7 @@ reference by id gets the new id. Both vaults are declared, of one account;
   --opt "--from VAULT: Where it is, when more than one declared vault has the title" \
   --opt "--account ACCOUNT: The account, when two declare the vault" \
   --opt "--dir DIR: Also list the references of the fnox.toml files that apply in DIR" \
-  "${_vsm_act[@]}" --arg "item"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "item"
 cli_group secret "The fnox secrets your commands get, each from an item in a vault"
 cli_cmd "secret add" "Declare a secret in your fnox values file, from an item (or a new one)
 
@@ -196,7 +201,7 @@ already is refused (73), and so is a vault working secrets must not be in (Priva
   --opt "--vault VAULT: The declared vault the item is in, or where the new one is made" \
   --opt "--field FIELD: The item's field (default: the backend's, 1Password credential)" \
   --opt "--account ACCOUNT: The account, when two declare the vault" \
-  "${_vsm_act[@]}" --arg "name"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "name"
 cli_cmd "secret list" "Your fnox secrets: the item each points at, the commands that get it
 
 One row per secret your fnox files declare whose value is a reference: SECRET,
@@ -252,7 +257,7 @@ anfs_config_changed() {
 cli_help_epilogue() {
   cat <<'EOF'
 Your files: ~/.config/vsm/accounts.yml and vaults.yml, linked from your source's
-packages/vsm/ (vsm init makes them). vsm writes them there and never commits.
+packages/vsm/ (vsm init makes them). vsm writes them there; --commit commits them.
 Plugins: ~/.local/lib/vsm.d/<package>/<type>.sh, one per backend
 (anfs/1password: 1password).
 EOF
@@ -344,11 +349,20 @@ _vsm_vault_account() {
   if (( a >= 0 )); then REPLY=${VSM_A_NAME[a]}; else REPLY=${VSM_V_ACCOUNT[$1]}; fi
 }
 
-# Say what was written and what to commit
+# Say what was written, and record it for --commit
 _vsm_wrote() {
   local f
   for f in "$@"; do anfs_info "Wrote $(anfs_display "$f")"; done
-  anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add packages/vsm && git -C $(anfs_display "$VSM_SRC_DIR") commit"
+  _vsm_commit "$@"
+}
+
+# What a command wrote into the source (absolute paths): recorded for --commit, which commits
+# them there or says where to (core's lib/anfs/commit.sh); a core without it, the git line to run
+_vsm_commit() {
+  if declare -F anfs_wrote >/dev/null; then anfs_wrote "$@"; return 0; fi
+  local f rel=""
+  for f in "$@"; do rel+=" ${f#"$VSM_SRC_DIR"/}"; done
+  anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add$rel && git -C $(anfs_display "$VSM_SRC_DIR") commit"
 }
 
 # A new file of the source's package, with its header, when it is not there
@@ -358,7 +372,7 @@ _vsm_new_file() {
   mkdir -p "${file%/*}"
   {
     printf '# %s: %s (vsm, anfs/vsm).\n' "${file##*/}" "$what"
-    printf "# vsm writes this file in your source and never commits it; anfs/vsm's README has the keys.\n"
+    printf "# vsm writes this file in your source (--commit commits it); anfs/vsm's README has the keys.\n"
     if [[ "${file##*/}" == accounts.yml ]]; then printf 'accounts: []\n'; else printf '[]\n'; fi
   } > "$file"
 }
@@ -748,7 +762,7 @@ _vsm_vault_record() {
       anfs_die "could not write $k into $(anfs_display "$vfile")"
     anfs_info "Recorded vault $name's $k in $(anfs_display "$vfile")"
   done <<< "$out"
-  anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add packages/vsm && git -C $(anfs_display "$VSM_SRC_DIR") commit"
+  _vsm_commit "$vfile"
   vsm_vaults_read
   vsm_providers_write
   [[ "$REPLY" != written ]] || anfs_info "Wrote $(anfs_display "$XDG_STATE_HOME/fnox/imports.d/vsm.toml"): the vault's fnox provider"
@@ -1078,7 +1092,7 @@ cmd_item_move() {
   done
   # Rewrite, each file once per reference string
   local -a wrote=() left=()
-  local f rel
+  local f
   for r in ${mine[@]+"${mine[@]}"}; do
     vsm_ref_writable "$r"; f=$REPLY
     if $vp; then
@@ -1094,11 +1108,7 @@ cmd_item_move() {
     fi
   done
   for f in ${wrote[@]+"${wrote[@]}"}; do anfs_info "Rewrote $(anfs_display "$f")"; done
-  if (( ${#wrote[@]} )); then
-    rel=""
-    for f in "${wrote[@]}"; do rel+=" ${f#"$VSM_SRC_DIR"/}"; done
-    anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add$rel && git -C $(anfs_display "$VSM_SRC_DIR") commit"
-  fi
+  (( ${#wrote[@]} == 0 )) || _vsm_commit "${wrote[@]}"
   for r in ${left[@]+"${left[@]}"} ${hand[@]+"${hand[@]}"}; do
     anfs_warn "rewrite by hand: ${VSM_R_SHOWN[r]}: ${shown[r]}"
   done
@@ -1113,7 +1123,7 @@ cmd_item_move() {
 _vsm_values_header() {
   printf '# secrets.toml: your secrets for fnox (vsm secret add writes it; anfs/fnox'"'"'s README, "Your\n'
   printf '# secrets"). References only, never values: each secret names its account (provider = "<account>",\n'
-  printf "# vsm's providers) and has env = \"exec\". vsm writes this file in your source and never commits it.\n"
+  printf "# vsm's providers) and has env = \"exec\". vsm writes this file in your source (--commit commits it).\n"
 }
 
 cmd_secret_add() {
@@ -1281,7 +1291,7 @@ cmd_secret_add() {
   fi
   wrote+=("$VSM_VALUES_SUFFIX")
   anfs_info "Wrote $(anfs_display "$vf"): $name"
-  anfs_info "Commit it: git -C $(anfs_display "$VSM_SRC_DIR") add ${wrote[*]} && git -C $(anfs_display "$VSM_SRC_DIR") commit"
+  _vsm_commit "${wrote[@]/#/$VSM_SRC_DIR/}"
   # What fnox reads: ~/.config/fnox/secrets.toml, the link to this file
   local link="$XDG_CONFIG_HOME/fnox/secrets.toml"
   if [[ ! -e "$link" && ! -L "$link" ]]; then

@@ -217,6 +217,16 @@ EOF
 # says so on stderr (a test that reads a command's whole output settles them first)
 providers_current() { "$VSM" account ls >/dev/null 2>&1 || true; }
 
+# What a command that wrote into the source says of committing it: core's (lib/anfs/commit.sh:
+# where, and that --commit does it), or, on a core before it, vsm's git line for <paths...>
+commit_said() {
+  if [[ -f "$ANFS_LIB_REAL/commit.sh" ]]; then
+    [[ "$output" == *"next: commit it in ~/.local/share/anfs/sources/me/anfs (--commit does it)"* ]]
+  else
+    [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add $*"* ]]
+  fi
+}
+
 # Commit the source's files
 src_commit() {
   git -C "$SRC" add -A

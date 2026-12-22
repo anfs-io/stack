@@ -26,7 +26,7 @@ setup() {
   [[ "$output" == *"CREATE  ~/.local/share/anfs/sources/me/anfs/packages/vsm/"* ]]
   [[ "$output" == *"ADD     account roteoh: $PT, roteoh.1password.com, $(test_remote business)"* ]]
   [[ "$output" == *"ADD     account personal: $PT, my.1password.com, $(test_remote individual)"* ]]
-  [[ "$output" == *"Commit it: git -C ~/.local/share/anfs/sources/me/anfs add packages/vsm"* ]]
+  commit_said packages/vsm
   grep -q '^version: 0.1.0$' "$SRC/packages/vsm/package.yml"
   grep -q '^description: ' "$SRC/packages/vsm/package.yml"
   [ "$(yq -r '.accounts[] | [.name, .type, .id, .url, .remote, (.default // "-")] | join(" ")' "$SRC_FILES/accounts.yml")" = \
