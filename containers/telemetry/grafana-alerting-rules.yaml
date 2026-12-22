@@ -1,17 +1,18 @@
 # The alert rules, over the spanmetrics the collector makes from every server span
-# (otel-collector-config.yaml): one series per service, path, method and status code.
+# (otel-collector-config.yaml): one series per service, route (http_route), method and status code.
 # Provisioned (grafana-alerts.true.yml), in the folder anfs, evaluated every 30 s.
 #
-#   Slow route     a path's p95 over the last 5 minutes above 1 s (1000 ms)
+#   Slow route     a route's p95 over the last 5 minutes above 1 s (1000 ms)
 #   Server error   any 5xx answer in the last 5 minutes
 #
-# increase, not rate: a path's first request makes its series, already at 1, which
+# increase, not rate: a route's first request makes its series, already at 1, which
 # VictoriaMetrics' increase counts and its rate does not. The threshold is in the query, only the series over it come back, and C fires on any. It is
 # not a setting: Grafana interpolates the environment in a contact point's settings, not in a
 # rule's query or a threshold's numbers. Change it here.
 # No data is OK (a quiet service is not an alert). Their labels (service_name, url_path,
 # http_response_status_code) are what the receiver puts in the event (service, route,
-# status_code).
+# status_code): url_path is the route's pattern (label_replace from http_route, anfs-l2ulj), the
+# label anfsd's receiver reads as the route.
 apiVersion: 1
 
 groups:
@@ -29,7 +30,7 @@ groups:
         labels:
           source: spanmetrics
         annotations:
-          summary: "A path's p95 over the last 5 minutes is above 1 s"
+          summary: "A route's p95 over the last 5 minutes is above 1 s"
         data:
           - refId: A
             relativeTimeRange: {from: 300, to: 0}
@@ -38,9 +39,9 @@ groups:
               refId: A
               instant: true
               expr: >-
-                histogram_quantile(0.95, sum by (le, service_name, url_path)
+                label_replace(histogram_quantile(0.95, sum by (le, service_name, http_route)
                 (increase(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[5m])))
-                > 1000
+                > 1000, "url_path", "$1", "http_route", "(.*)")
           - refId: C
             datasourceUid: __expr__
             model:
@@ -67,8 +68,9 @@ groups:
               refId: A
               instant: true
               expr: >-
-                sum by (service_name, url_path, http_response_status_code)
-                (increase(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER", http_response_status_code=~"5.."}[5m]))
+                label_replace(sum by (service_name, http_route, http_response_status_code)
+                (increase(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER", http_response_status_code=~"5.."}[5m])),
+                "url_path", "$1", "http_route", "(.*)")
           - refId: C
             datasourceUid: __expr__
             model:

@@ -1,9 +1,10 @@
 # OTLP in -> batch -> out: traces to Tempo, metrics to VictoriaMetrics, logs to VictoriaLogs.
 #
 # Traces also become metrics (the spanmetrics connector): each server span counted and timed by
-# service, path, method and status code, as traces_span_metrics_calls_total and
-# traces_span_metrics_duration_milliseconds_bucket, the series the alert rules read
-# (grafana-alerting-rules.yaml: a slow route, any 5xx).
+# service, route (http.route), method and status code, as traces_span_metrics_calls_total and
+# traces_span_metrics_duration_milliseconds_bucket, the series the alert rules
+# (grafana-alerting-rules.yaml: a slow route, any 5xx) and the anfs UI dashboard
+# (dashboards/anfs/anfs-ui.json) read.
 #
 # Metrics go by Prometheus remote write, which translates OTLP names the Prometheus way
 # (unit and _total suffixes: proxmox_vm_mem_bytes), the names Proxmox dashboards query.
@@ -30,10 +31,12 @@ connectors:
     histogram:
       explicit:
         buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 5s, 10s, 30s]
-    # url.path, not a route: Rack's spans carry no route. A path with an id in it is a series of
-    # its own, kept small by metrics_expiration (a path not seen for 5 minutes is dropped)
+    # The route's pattern (http.route: anfs-ui's GET /:org/items/:item_id), never url.path, whose
+    # ids made a series of every page (anfs-l2ulj): a bounded set. A span with no http.route (a
+    # public file, an app that sets none) is counted with the label empty. span.name is a
+    # dimension of its own (the ui names it by the route too)
     dimensions:
-      - name: url.path
+      - name: http.route
       - name: http.request.method
       - name: http.response.status_code
     metrics_flush_interval: 15s

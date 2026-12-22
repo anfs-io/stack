@@ -314,13 +314,18 @@ gem "opentelemetry-exporter-otlp"
 
 The collector turns every server span into request metrics (its spanmetrics connector):
 `traces_span_metrics_calls_total` and `traces_span_metrics_duration_milliseconds_bucket`, by
-`service_name`, `url_path`, `http_request_method` and `http_response_status_code`. Two Grafana
-alert rules read them (`grafana-alerting-rules.yaml`, folder anfs, every 30 s):
+`service_name`, `http_route` (the route's pattern, as the app sets `http.route`: the anfs ui's
+`GET /:org/items/:item_id`; never `url.path`, a series per page: anfs-l2ulj), `span_name`,
+`http_request_method` and `http_response_status_code`; a span with no `http.route` is counted
+with the label empty. The anfs UI dashboard (Dashboards) and two Grafana alert rules read them (`grafana-alerting-rules.yaml`, folder anfs, every 30 s):
 
 | Rule | Fires when |
 |---|---|
-| Slow route | a path's p95 over the last 5 minutes is above 1 s |
+| Slow route | a route's p95 over the last 5 minutes is above 1 s |
 | Server error | any 5xx answer in the last 5 minutes |
+
+An alert's `url_path` label is its route's pattern (`label_replace` from `http_route`): the label
+anfsd's receiver reads as the event's `route`.
 
 Every alert goes to one webhook contact point, `anfs` (`grafana-alerting-contact.yaml`), at
 `TELEMETRY_ALERT_WEBHOOK`: by default anfsd's receiver (`anfsd hooks url grafana`, when
@@ -359,6 +364,13 @@ Two Grafana file providers (`grafana-dashboards.yaml`):
   Folder **Telemetry**: VictoriaMetrics' and VictoriaLogs' own (`wNf0q_kZk`, `OqPIZTX4z`), from
   their repos at `VM_TAG` and `VL_TAG` (v1.158.0, v1.56.0; grafana.com 10229, 22084), Apache-2.0,
   on the stack's own scrape jobs.
+
+  Folder **anfs** (the alert rules' too): **anfs UI** (`anfs-ui`, ours, anfs-l2ulj), the anfs
+  ui's requests from the span metrics ("Alerts"): requests per second, p50/p95/p99 by route,
+  the 5xx rate, a table of the routes over the time range, and Tempo's slow recent traces
+  (TraceQL, over the `slow` variable: 500 ms), each opening its trace. Variables: `service`
+  (default `anfs-ui`; any service's spans), `route`. A series with no `http.route` shows as
+  `(none)`.
 
 - **dashboards**: a project's, any JSON (folders from the directory structure) in
   `GRAFANA_DASHBOARDS_DIR`, the seam for an app. It defaults to

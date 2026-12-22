@@ -2,8 +2,8 @@
 #
 # site: the dashboards this resource ships (dashboards/, mounted file by file under
 # /var/lib/grafana/anfs-dashboards/<folder>/), each folder a Grafana folder: Site (the RWS site's:
-# Site overview, Proxmox VE, TrueNAS, Node Exporter Full) and Telemetry (VictoriaMetrics' and
-# VictoriaLogs' own). Pinned (README.md, Dashboards): read-only in the UI, put back on every start.
+# Site overview, Proxmox VE, TrueNAS, Node Exporter Full), Telemetry (VictoriaMetrics' and
+# VictoriaLogs' own) and anfs (anfs UI: the ui's requests and slow traces). Pinned (README.md, Dashboards): read-only in the UI, put back on every start.
 #
 # dashboards: the coupling seam for a project's own dashboards, any JSON in the mounted
 # GRAFANA_DASHBOARDS_DIR (.env.schema; by default an empty dir under the pcm volumes).

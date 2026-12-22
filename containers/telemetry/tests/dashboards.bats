@@ -39,7 +39,7 @@ print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ "${lines[0]}" -eq 6 ]
+  [ "${lines[0]}" -eq 7 ]
 }
 
 @test "dashboards: every file is mounted for the site provider, and every mount is a file" {

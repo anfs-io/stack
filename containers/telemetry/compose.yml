@@ -167,6 +167,8 @@ services:
       - ./dashboards/site/node-exporter-full.json:/var/lib/grafana/anfs-dashboards/Site/node-exporter-full.json:ro
       - ./dashboards/telemetry/victoriametrics.json:/var/lib/grafana/anfs-dashboards/Telemetry/victoriametrics.json:ro
       - ./dashboards/telemetry/victorialogs.json:/var/lib/grafana/anfs-dashboards/Telemetry/victorialogs.json:ro
+      # Folder anfs: the anfs ui's requests (span metrics by route) and slow traces (anfs-l2ulj)
+      - ./dashboards/anfs/anfs-ui.json:/var/lib/grafana/anfs-dashboards/anfs/anfs-ui.json:ro
       # Installed plugins survive a recreate (no download on every up); :U for uid 472
       - ${PCM_VOLUMES_HOME}/telemetry/grafana-plugins:/var/lib/grafana/plugins:U
     # Its port (or socket) and its healthcheck: grafana-socket.${GRAFANA_SOCKET}.yml
