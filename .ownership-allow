@@ -3,4 +3,4 @@
 # <tool>'s that the file's code reads or writes (lib/anfs/ownership.sh says what a hit is). Only a
 # hit not listed here fails. Pay a debt, then delete its line (the check says which lines no longer
 # match). Never add a line without an item that says how it goes away: precedent is not permission.
-packages/rpi-imager/home/.local/bin/rpi-imager:pmm:images anfs-3l4nz # through the keeper's commands (psm, pmm, vrm, stm, agm)
+packages/rpi-imager/home/.local/bin/rpi-imager:pmm:images anfs-3l4nz # false positive: rpi-imager's own profile file, named image.yml as pmm's manifest; rename it profile.yml (needs the person, anfs-3l4nz log)
