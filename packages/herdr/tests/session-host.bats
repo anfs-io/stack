@@ -20,7 +20,7 @@ setup_file() {
   # the socket's path must be short (macOS: 103 bytes): in the run's temp directory
   export HC_SOCK="$BATS_RUN_TMPDIR/hc.sock"
   printf 'socket = "%s"\n' "$HC_SOCK" > "$XDG_CONFIG_HOME/herdr-core/config.toml"
-  export HC_SESSION="agmbats$$" HC="$HC_REAL"
+  export HC_SESSION="agmbats$$" AGM_HC_SESSION="agmbats$$" HC="$HC_REAL"
   # the stub agent: says what it sees, reports its state, logs each line it gets
   export STUB="$BATS_FILE_TMPDIR/stub-agent"
   cat > "$STUB" <<'EOF'
@@ -44,7 +44,8 @@ teardown_file() {
 
 setup() {
   [[ -n "${HC_REAL:-}" || "$BATS_TEST_DESCRIPTION" == *generation* ]] || skip "hc (herdr-core) is not installed"
-  ID="t$BATS_TEST_NUMBER/coordinator"
+  ID="sid$BATS_TEST_NUMBER-k3f9"
+  LB=(--label org=acme --label space=mkt --label harness=stub --label role=coordinator)
   export STUB_LOG="$BATS_TEST_TMPDIR/got"
   : > "$STUB_LOG"
   ENVF="$BATS_TEST_TMPDIR/session.env"
@@ -60,24 +61,49 @@ status_is() { [[ "$(sh status "$ID" | head -n 1)" == "$1" ]]; }
 got() { grep -qx "$1" "$STUB_LOG"; }
 screen_has() { sh logs "$ID" | grep -q "$1"; }
 
-@test "start: a labelled terminal in DIR, its name agm-<id>; list and status (idle, as the program says)" {
-  run sh start "$ID" --cwd "$BATS_TEST_TMPDIR" --env-file "$ENVF" -- "$STUB" </dev/null
+@test "start: a terminal named <name>, labelled, in DIR, outliving its parent; list and status (idle, as the program says)" {
+  run sh start "$ID" --cwd "$BATS_TEST_TMPDIR" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   [ "$status" -eq 0 ]
   [[ "$output" =~ ^t[0-9]+$ ]]
   run sh list
-  [[ "$output" == *"$ID"* ]]
+  [[ "$output" == "$ID"$'\t'*$'\t'[0-9]*$'\t'*org=acme*$'\t'*space=mkt* ]] || { echo "$output"; false; }
   wait_for status_is idle
-  run timeout 10 "$HC" get "agm-t1-coordinator" --json </dev/null
+  run timeout 10 "$HC" get "$ID" --json </dev/null
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"agm.id":"t1/coordinator"'* || "$output" == *'"agm.id": "t1/coordinator"'* ]]
+  [ "$(yq -p json -o json -I0 '[.labels.org, .labels.space, .labels.harness, .labels.role, .die_with_parent, .keep]' <<< "$output")" = '["acme","mkt","stub","coordinator",false,false]' ]
   wait_for screen_has "PWD=$BATS_TEST_TMPDIR"
-  # a second start while it runs is refused
-  run sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  # a second start while it runs is refused; a start without org, or with a name hc refuses, too
+  run sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   [ "$status" -eq 1 ]
+  run sh start other-1 -- "$STUB" </dev/null
+  [ "$status" -eq 64 ]
+  run sh start "Bad/Name" "${LB[@]}" -- "$STUB" </dev/null
+  [ "$status" -eq 64 ]
+}
+
+@test "a terminal of the same name that is not agm's (no org label) is not taken for agm's" {
+  timeout 10 "$HC" run --bg --name "$ID" -- sleep 20 </dev/null >/dev/null
+  run sh status "$ID"
+  [ "$status" -eq 1 ]
+  run sh list
+  [[ "$output" != *"$ID"* ]]
+  timeout 10 "$HC" kill "$ID" </dev/null >/dev/null
+}
+
+@test "no --env-file: the core's environment (an ad-hoc session); --keep: kept" {
+  sh start "$ID" "${LB[@]}" --keep -- /bin/sh -c 'echo "adhoc LEAKME=$LEAKME"; sleep 20' </dev/null
+  wait_for screen_has "adhoc LEAKME=core-only"
+  [ "$(timeout 10 "$HC" get "$ID" --json </dev/null | yq -p json -oy -r '.keep')" = true ]
+}
+
+@test "the calling terminal's core is never used: HC_TERMINAL_SOCKET is dropped, AGM_HC_SESSION's core is" {
+  HC_TERMINAL_SOCKET=/nonexistent/hc.sock HC_TERMINAL_ID=t99 sh start "$ID" "${LB[@]}" -- sleep 20 </dev/null
+  run timeout 10 "$HC" get "$ID" --json </dev/null
+  [ "$status" -eq 0 ]
 }
 
 @test "the environment is the file's: not the core's (LEAKME), the terminal's own TERM" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for screen_has "stub up"
   run sh logs "$ID"
   [[ "$output" == *"FOO=from-file AGM=/agent/dir LEAKME=none"* ]]
@@ -91,7 +117,7 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
 }
 
 @test "deliver: idle takes it (0); working and blocked do not (75), and nothing is typed" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for status_is idle
   run sh deliver "$ID" <<< "hello there"
   [ "$status" -eq 0 ]
@@ -115,7 +141,7 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
 }
 
 @test "a program that never reports its status: unknown, and sent to as it is" {
-  sh start "$ID" --env-file "$ENVF" -- /bin/sh -c 'while read -r l; do echo "plain: $l" >> "$STUB_LOG"; done' </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- /bin/sh -c 'while read -r l; do echo "plain: $l" >> "$STUB_LOG"; done' </dev/null
   run sh status "$ID"
   [ "$status" -eq 0 ]
   [ "$output" = unknown ]
@@ -125,7 +151,7 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
 }
 
 @test "events: the status as it changes, then exited" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for status_is idle
   timeout 20 "$SH_ADAPTER" events "$ID" > "$BATS_TEST_TMPDIR/events" </dev/null &
   sleep 1
@@ -140,7 +166,7 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
 }
 
 @test "stop: gone (status exited, 1), out of the list; a second stop is fine" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   sh stop "$ID"
   run sh status "$ID"
   [ "$status" -eq 1 ]
@@ -153,27 +179,15 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   [ "$status" -eq 1 ]
 }
 
-@test "a long id: a name hc takes (at most 32 of a-z 0-9 - _), the id still the label" {
-  ID="Some.Org/a-very-long-space-name-indeed/coordinator"
-  run sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
-  [ "$status" -eq 0 ]
-  addr="$output"
-  run sh list
-  [[ "$output" == *"$ID"* ]]
-  name=$(timeout 10 "$HC" get "$addr" --json </dev/null | yq -p json -oy -r '.name')
-  [ "${#name}" -le 32 ]
-  [[ "$name" =~ ^[a-z0-9_-]+$ ]]
-}
-
 @test "the core stopped and started: the session is exited, and starting it again works (agm's restart)" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for status_is idle
   timeout 30 "$HC" server stop </dev/null >/dev/null
   LEAKME=core-only timeout 30 "$HC" server start </dev/null >/dev/null
   run sh status "$ID"
   [ "$status" -eq 1 ]
   [ "$output" = exited ]
-  run sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  run sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   [ "$status" -eq 0 ]
   wait_for status_is idle
 }

@@ -32,7 +32,8 @@ teardown_file() {
 
 setup() {
   command -v tmux >/dev/null 2>&1 || skip "tmux is not installed"
-  ID="t$BATS_TEST_NUMBER/coordinator"
+  ID="sid$BATS_TEST_NUMBER-k3f9"
+  LB=(--label org=acme --label space=mkt --label harness=stub --label role=coordinator)
   export STUB_LOG="$BATS_TEST_TMPDIR/got"
   : > "$STUB_LOG"
   ENVF="$BATS_TEST_TMPDIR/session.env"
@@ -47,22 +48,43 @@ got() { grep -qx "$1" "$STUB_LOG"; }
 screen_has() { sh logs "$ID" | grep -q "$1"; }
 status_is() { [[ "$(sh status "$ID")" == "$1" ]]; }
 
-@test "start: a session on agm's own server, @agm_id its id, in DIR; list; status unknown while it runs" {
-  run sh start "$ID" --cwd "$BATS_TEST_TMPDIR" --env-file "$ENVF" -- "$STUB" </dev/null
+@test "start: a session on agm's own server named <name>, its labels @agm_<key> options, in DIR; list; status unknown while it runs" {
+  run sh start "$ID" --cwd "$BATS_TEST_TMPDIR" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   [ "$status" -eq 0 ]
-  [ "$output" = agm-t1-coordinator ]
-  run sh list
   [ "$output" = "$ID" ]
+  run sh list
+  [[ "$output" == "$ID"$'\t'unknown$'\t'[0-9]*000$'\t'* ]]
+  for l in org=acme space=mkt harness=stub role=coordinator; do [[ "$output" == *$'\t'"$l"* ]]; done
+  [ "$(timeout 10 tmux -L "$AGM_TMUX_SOCKET" show-options -v -t "=$ID:" @agm_space)" = mkt ]
+  # the host's filter: every label given
+  run sh list --label role=coordinator --label org=acme
+  [[ "$output" == "$ID"$'\t'* ]]
+  run sh list --label role=writer
+  [ -z "$output" ]
   run sh status "$ID"
   [ "$status" -eq 0 ]
   [ "$output" = unknown ]
   wait_for screen_has "PWD=$BATS_TEST_TMPDIR"
-  run sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  run sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   [ "$status" -eq 1 ]
+  # no org label, a name agm never gives: refused
+  run sh start other-1 -- "$STUB" </dev/null
+  [ "$status" -eq 64 ]
+  run sh start "Bad/Name" "${LB[@]}" -- "$STUB" </dev/null
+  [ "$status" -eq 64 ]
+}
+
+@test "a session of the same name that is not agm's (no @agm_org) is not taken for agm's; no --env-file: the server's environment" {
+  timeout 10 tmux -L "$AGM_TMUX_SOCKET" new-session -d -s "$ID" sleep 20 </dev/null
+  run sh status "$ID"
+  [ "$status" -eq 1 ]
+  timeout 10 tmux -L "$AGM_TMUX_SOCKET" kill-session -t "=$ID"
+  sh start "$ID" "${LB[@]}" -- /bin/sh -c 'echo "adhoc LEAKME=$LEAKME"; sleep 20' </dev/null
+  wait_for screen_has "adhoc LEAKME=server-only"
 }
 
 @test "the environment is the file's: not the server's (LEAKME), the terminal's own TERM" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for screen_has "stub up"
   run sh logs "$ID"
   [[ "$output" == *"FOO=from-file AGM=/agent/dir LEAKME=none"* ]]
@@ -72,7 +94,7 @@ status_is() { [[ "$(sh status "$ID")" == "$1" ]]; }
 }
 
 @test "deliver: pasted and entered (0); multi-line text arrives whole" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for screen_has "stub up"
   run sh deliver "$ID" <<< "hello there"
   [ "$status" -eq 0 ]
@@ -84,7 +106,7 @@ status_is() { [[ "$(sh status "$ID")" == "$1" ]]; }
 }
 
 @test "the program ends: status exited (1), deliver 1; start again works; stop and list" {
-  sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   wait_for screen_has "stub up"
   sh deliver "$ID" <<< "quit"
   wait_for not status_is unknown
@@ -93,7 +115,7 @@ status_is() { [[ "$(sh status "$ID")" == "$1" ]]; }
   [ "$output" = exited ]
   run sh deliver "$ID" <<< "x"
   [ "$status" -eq 1 ]
-  run sh start "$ID" --env-file "$ENVF" -- "$STUB" </dev/null
+  run sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
   [ "$status" -eq 0 ]
   wait_for status_is unknown
   sh stop "$ID"

@@ -2,17 +2,22 @@
 # agm's session host on tmux (anfs/tmux), the fallback to herdr-core: agm's contract (agm help
 # hosts) on a tmux server of agm's own, `tmux -L $AGM_TMUX_SOCKET` (default agm), apart from yours.
 #
-#   start <id> --cwd DIR --env-file FILE -- <argv...>
-#   list | status <id> | deliver <id> | attach <id> | logs <id> [--follow] [--lines N] | stop <id>
+#   start <name> [--cwd DIR] [--env-file FILE] [--label K=V]... [--keep] -- <argv...>
+#   list | status <name> | deliver <name> | attach <name> | logs <name> [--follow] [--lines N]
+#   stop <name>
 #   events: none (69); agm polls status
 #
-# Identity: <id> is agm's (<space>/<role>), kept in the session option @agm_id; every lookup goes
-# by it. The session's name is this adapter's: agm-<id>, a-z 0-9 - _ (tmux takes no . or :).
+# Identity: <name> is agm's (the space's id and a random suffix: agm help hosts), the session's
+# name. Its labels (org, space, harness, agent, role) are session options, @agm_<key> (@agm_org,
+# @agm_space, ...); agm's sessions are those with @agm_org, and every lookup is by name among them.
+# list [--label K=V]...: those carrying every label given, a line each: name, status word, created
+# (ms), then each label as K=V, tab-separated.
+# --keep means nothing here: a tmux server that ends takes its sessions with it.
 # Status: tmux cannot tell what the program is doing, so a live session is unknown; its program
 # ended (remain-on-exit keeps the pane) or no session is exited.
 # Deliver is blind: the text pasted (bracketed, when the program asked for it) and Enter. It cannot
 # say the program was busy or waiting on you: 0, or 1 when the session is gone.
-# Environment: FILE's KEY=value lines are the program's whole environment: given with -e, and a
+# Environment: without --env-file, the server's. FILE's KEY=value lines are the program's whole environment: given with -e, and a
 # fixed sh wrapper unsets every other variable (the server's) but the terminal's own (TERM,
 # TERM_PROGRAM*, COLORTERM, TMUX, TMUX_PANE) before exec.
 # Restart: a tmux server that ends takes its sessions with it; agm starts them again, and the
@@ -28,26 +33,14 @@ command -v "$TMUX_BIN" >/dev/null 2>&1 || RC=69 die "tmux is not on PATH: ppm in
 
 t() { "$TMUX_BIN" -L "$SOCK" "$@"; }
 
-# The session's name for <id>: agm-<id>, lower case, other characters as -; a long one ends in a
-# hash of the id
-name_of() {
-  local n h
-  n=$(printf 'agm-%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_\n-' '-')
-  if (( ${#n} > 64 )); then
-    h=$(printf '%s' "$1" | cksum | awk '{printf "%08x", $1}')
-    n="${n:0:55}-$h"
-  fi
-  printf '%s\n' "$n"
-}
-
-# The session holding <id>, into S (its name); 1: none
+# The session agm named <name>, into S; 1: none (or not agm's)
 S=""
 session_of() {
-  local name id
+  local name org
   S=""
-  while IFS=$'\t' read -r name id; do
-    [[ "$id" == "$1" ]] && { S="$name"; return 0; }
-  done < <(t list-sessions -F '#{session_name}	#{@agm_id}' 2>/dev/null || true)
+  while IFS=$'\t' read -r name org; do
+    [[ "$name" == "$1" && -n "$org" ]] && { S="$name"; return 0; }
+  done < <(t list-sessions -F '#{session_name}	#{@agm_org}' 2>/dev/null || true)
   return 1
 }
 
@@ -55,22 +48,30 @@ session_of() {
 dead() { [[ "$(t display-message -p -t "=$1:" '#{pane_dead}' 2>/dev/null)" == 1 ]]; }
 
 cmd_start() {
-  local id="$1" cwd="" envf="" k v keys="" line name
-  local -a envs=()
+  local name="$1" cwd="" envf="" k v keys="" line
+  local -a envs=() opts=()
   shift
+  [[ "$name" =~ ^[a-z0-9_-]{1,32}$ ]] || RC=64 die "start: '$name' is no name agm gives (1-32 of a-z 0-9 - _)"
   while (( $# )); do
     case "$1" in
       --cwd) cwd="$2"; shift 2 ;;
       --env-file) envf="$2"; shift 2 ;;
+      --label)
+        [[ "$2" =~ ^([a-z][a-z0-9_]*)=(.+)$ ]] || RC=64 die "start: --label $2 is not key=value"
+        opts+=(\; set-option "@agm_${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
+        shift 2 ;;
+      --keep) shift ;;
       --) shift; break ;;
       *) RC=64 die "start: unknown option $1" ;;
     esac
   done
   (( $# )) || RC=64 die "start: no command"
-  if session_of "$id"; then
-    dead "$S" || die "start: $id is running already ($S)"
+  [[ " ${opts[*]-} " == *" @agm_org "* ]] || RC=64 die "start: no --label org=<org> (agm's sessions carry it)"
+  if session_of "$name"; then
+    dead "$S" || die "start: $name is running already"
     t kill-session -t "=$S" 2>/dev/null || true
   fi
+  local -a run=("$@")
   if [[ -n "$envf" ]]; then
     [[ -r "$envf" ]] || die "start: $envf is not readable"
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -79,21 +80,39 @@ cmd_start() {
       case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | TMUX | TMUX_PANE) continue ;; esac
       envs+=(-e "$k=$v"); keys+=" $k"
     done < "$envf"
+    envs+=(-e "AGM_ENV_KEYS=$keys ")
+    local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in AGM_ENV_KEYS|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|TMUX|TMUX_PANE|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
+    run=(/bin/sh -c "$wrap" agm-session "$@")
   fi
-  envs+=(-e "AGM_ENV_KEYS=$keys ")
-  local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in AGM_ENV_KEYS|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|TMUX|TMUX_PANE|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
-  name=$(name_of "$id")
   # the options first (remain-on-exit before the program can end), then the program; the
   # commands after new-session act on the session it made
-  t new-session -d -s "$name" -c "${cwd:-$PWD}" "${envs[@]}" -x 200 -y 50 -- /bin/sh -c 'exec sleep 86400' \; \
-    set-option @agm_id "$id" \; set-option remain-on-exit on \; \
-    respawn-pane -k -c "${cwd:-$PWD}" -- /bin/sh -c "$wrap" agm-session "$@" </dev/null ||
-    die "start: tmux could not start $id"
+  t new-session -d -s "$name" -c "${cwd:-$PWD}" ${envs[@]+"${envs[@]}"} -x 200 -y 50 -- /bin/sh -c 'exec sleep 86400' \
+    "${opts[@]}" \; set-option remain-on-exit on \; \
+    respawn-pane -k -c "${cwd:-$PWD}" -- "${run[@]}" </dev/null ||
+    die "start: tmux could not start $name"
   printf '%s\n' "$name"
 }
 
 cmd_list() {
-  t list-sessions -F '#{@agm_id}' 2>/dev/null | sed '/^$/d' || true
+  local name created k v want=""
+  while (( $# )); do
+    case "$1" in
+      --label) [[ "${2:-}" =~ ^([a-z][a-z0-9_]*)=(.+)$ ]] || RC=64 die "list: --label ${2:-} is not key=value"; want+="${2}"$'\n'; shift 2 ;;
+      *) RC=64 die "list: unknown option $1" ;;
+    esac
+  done
+  while IFS=$'\t' read -r name created; do
+    [[ -n "$name" ]] || continue
+    session_of "$name" || continue
+    local w=unknown lab=""
+    ! dead "$name" || w=exited
+    lab=$(t show-options -t "=$name:" 2>/dev/null | sed -n 's/^@agm_\([a-z0-9_]*\) "\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' | paste -sd '\t' -) || lab=""
+    # only those carrying every label asked for
+    local ok=true l
+    while IFS= read -r l; do [[ -z "$l" ]] || [[ $'\t'"$lab"$'\t' == *$'\t'"$l"$'\t'* ]] || ok=false; done <<< "$want"
+    $ok || continue
+    printf '%s\t%s\t%s000%s\n' "$name" "$w" "$created" "${lab:+$'\t'$lab}"
+  done < <(t list-sessions -F '#{session_name}	#{session_created}' 2>/dev/null || true)
 }
 
 cmd_status() {
@@ -149,12 +168,12 @@ cmd_stop() {
 }
 
 cmd="${1:-}"
-[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop <id>"
+[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop <name>"
 shift
 case "$cmd" in
-  list) cmd_list ;;
+  list) cmd_list "$@" ;;
   start | status | deliver | attach | logs | stop)
-    [[ -n "${1:-}" ]] || RC=64 die "$cmd: no session id"
+    [[ -n "${1:-}" ]] || RC=64 die "$cmd: no session name"
     "cmd_$cmd" "$@" ;;
   *) RC=69 die "no command $cmd" ;;
 esac

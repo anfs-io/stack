@@ -15,7 +15,7 @@ and the facts in its log).
 | herdr-core, at least `HERDR_CORE_MIN` (install.sh) | `~/.local/bin/herdr-core`, `~/.local/bin/hc` | the vendor installer (`https://releases.herdr.dev/core/install.sh`), run by `post_install` with `HC_VERSION` |
 | macOS: `Herdr Core.app` (signed by Herdr, team 2W9652Q7QR) | `~/.local/share/herdr-core/` | the same installer; both links point into it |
 | `hca`, `hc` completion (bash, zsh) | `~/.config/sh/20-tools/herdr.sh` | linked |
-| config (optional: `shell`, `draft_wait`, templates) | `~/.config/herdr-core/` | yours; nothing is shipped |
+| the `claude` template (agm's ad-hoc Claude) | `~/.config/herdr-core/templates/claude.md` | linked; the rest of `~/.config/herdr-core/` (`shell`, `draft_wait`, your own templates) is yours |
 | state: terminals, screens, history, logs, the socket | `~/.local/state/herdr-core/<session>/` | the core's |
 
 The pin is a **minimum**. `ppm install herdr` runs the installer only when no core is installed or
@@ -80,21 +80,50 @@ terminal you can join, on a session host (`agm help hosts`). This package is one
 `meta.session_host` names it `herdr-core`, at priority 20 (tmux's is 10), so agm uses it when both
 are installed, unless `AGM_SESSION_HOST` says otherwise. Its adapter,
 `~/.local/lib/agm.d/herdr/session-host`, speaks the core's socket API (JSON-RPC, through
-`hc connect`):
+`hc connect`), always on one core: **`HC_SESSION=anfs`** for everything agm runs (`AGM_HC_SESSION`
+overrides it, for tests), never the calling terminal's (`HC_TERMINAL_SOCKET` is dropped).
+
+Names and labels (anfs-1msga): a terminal's **name** is for machines, agm's: the space's wsm id and a
+random suffix (`hw276xomqt-k3f9`). Its **labels** say what it is: `org`, `space` (the rest of the
+space's wsm path; none for an organisation's root space), `harness`, `agent`, `role`, `model`. agm
+finds its terminals by label through the core's own filter (`terminal.list` labels, as `hc ls
+--label`); a terminal without an `org` label is never taken for agm's.
 
 | agm | herdr-core |
 |---|---|
-| start `<id>` --cwd --env-file -- argv | `terminal.run` with the labels `agm.id`, `agm.space`, `agm.role` and the name `agm-<id>` (1-32 of a-z 0-9 - _; a long id is cut and ends in a hash). The file's variables go in `env`, and a fixed `sh` wrapper unsets every other one (the core's are the login shell's) but the terminal's identity (`TERM`, `TERM_PROGRAM*`, `COLORTERM`, `HC_*`). No `keep` |
-| list, status | `terminal.list` by the label. working is running, idle and done are idle, blocked and error are blocked (a second line says why: the program's kind, permission, question or auth, or error; anfsd's `agent.waiting`), never reported is unknown; finished is exited |
-| deliver | `terminal.send` with `if: idle`: the core holds it while you are typing a draft, and refuses a blocked program. 75 (agm tries again) when working or blocked. A program that never reports its status is sent to as it is |
+| start `<name>` [--cwd] [--env-file] [--label K=V]... [--keep] -- argv | `terminal.run` with that name and labels, `outlive_parent`, `keep` when asked. With a file, its variables go in `env` and a fixed `sh` wrapper unsets every other one (the core's are the login shell's) but the terminal's identity (`TERM`, `TERM_PROGRAM*`, `COLORTERM`, `HC_*`); without one (an ad-hoc session) the core's environment. A program with no `/` is started by its path: hc would take a bare `claude` for the template of that name |
+| list [--label K=V]... | `terminal.list` by those labels: name, status, created, labels |
+| status | working is running, idle and done are idle, blocked and error are blocked (a second line says why: the program's kind, permission, question or auth, or error; anfsd's `agent.waiting`), never reported is unknown; finished is exited |
+| deliver | `terminal.send` with `if: idle` when idle: the core holds it while you are typing a draft, and refuses a blocked program. 75 (agm tries again) when working or blocked. `done` (a turn ended, not yet seen) and a program that never reports are sent to as they are: hc's `--if idle` refuses `done` |
 | attach, logs | `hc attach`; `terminal.read` (`--follow`: `hc attach --observe` at a terminal, else read again every 2 s) |
 | stop | `terminal.kill`, then `terminal.rm` |
-| events | `events.subscribe` by the label: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
+| events | `events.subscribe` by the terminal's org, this one's by address: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
 
 The adapter checks the core's protocol generation (`hello`) and refuses one it does not know.
 After the core stops (`hc server stop`, a reboot) an agent's terminal is finished: agm starts it
-again, and its harness's adapter resumes the conversation. A core restart or update leaves it
-running.
+again, and its harness's adapter resumes the conversation (`claude --resume <id>`). A core restart
+or update leaves it running.
+
+## Claude in a space, by hand: the `claude` template
+
+`hc run claude`, from inside a space, starts Claude Code named and labelled as agm's are: the
+template runs `agm session new claude --keep`, which starts it in its own terminal on the `anfs`
+core (labelled org, space, harness; kept, so after a reboot it comes back as a shell in its folder,
+where `claude --continue` carries on) and prints its friendly name. Outside an organisation's spaces
+it refuses. A task given to the template (`hc run claude "fix x"`) is not passed on: send it
+after (`agm attach`, or `HC_SESSION=anfs hc send <name> "fix x"`).
+
+| To | Run |
+|---|---|
+| start one in this space | `hc run claude` (or `agm session new claude --keep`; `--model <m>`, `--role <r>`) |
+| list them, friendly name beside the raw one | `agm session ls` |
+| join one | `agm attach anfs/marketing/1` (a space's coordinator: `agm attach anfs/marketing`; a role: `agm attach anfs/marketing/writer`) |
+| pick one in hc's own picker | `HC_SESSION=anfs hc`, or `HC_SESSION=anfs hc attach <name>` |
+| leave it running | `C-\` detaches |
+
+Ad-hoc ones are numbered in their space by start order among the live ones (`anfs/marketing/1`,
+`/2`): when the first ends, the second becomes 1. Your own `hc` commands reach the `anfs` core only
+with `HC_SESSION=anfs`; your other terminals stay in yours.
 
 ## Security
 
