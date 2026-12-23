@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# pim: blueprints/ and targets/, the catalog kinds core knows and no core tool owns
-# (ANFS_CATALOG_KINDS, anfs_kind_marker). Core resolves them: <org>/<name> across an
+# pim: blueprints/ and targets/, the kinds pim declares to core's kinds register (package.yml
+# meta: kinds; anfs_kind_marker names each one's manifest). Core resolves them: <org>/<name> across an
 # organisation's sources, the higher organisation winning a bare name, a name two of one
 # organisation's sources define refused (resolve.sh). pim declares them to resource.sh.
 #
@@ -17,7 +17,7 @@ _PIM_KIND=""
 
 pim_kind() {
   [[ "$_PIM_KIND" != "$1" ]] || return 0
-  anfs_kind_marker "$1" || anfs_die "pim: $1 is not a catalog kind of this anfs (anfs/anfs too old?)"
+  anfs_kind_marker "$1" || anfs_die "pim: $1 is not a kind of this anfs (anfs catalog kinds; is anfs/pim installed?)"
   ANFS_RESOLVE_MARKER="$REPLY" ANFS_NAME_NEST=false
   anfs_sources "$1"
   _PIM_KIND="$1"

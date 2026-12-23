@@ -8,7 +8,8 @@ bats_require_minimum_version 1.5.0
 # values for test:// references; never a real secret, never a password manager.
 #
 # anfs's libraries: ANFS_TEST_LIB's (a core checkout's distro/lib/anfs), else ANFS_LIB's, else the
-# installed anfs's; it needs blueprints/ and targets/ as catalog kinds (anfs_kind_marker).
+# installed anfs's; it needs blueprints/ and targets/ as kinds (anfs_kind_marker): the kinds
+# register's (lib/anfs/kinds.sh), declared here as the installed package's are (its cache).
 #   ANFS_TEST_LIB=~/work/pim-kernel/distro/lib/anfs timeout 900 bats tests/pim.bats </dev/null
 
 unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
@@ -52,6 +53,9 @@ setup() {
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
   export XDG_RUNTIME_DIR="$T/run"
   export ANFS_LIB="$lib" ANFS_LOG=off ANFS_EVENT_LOG=off COLUMNS=80
+  mkdir -p "$XDG_STATE_HOME/anfs/kinds"
+  printf '%s\n' "blueprints resource blueprint pim blueprint.yml package=anfs/pim" \
+    "targets resource target pim target.yml package=anfs/pim" > "$XDG_STATE_HOME/anfs/kinds/declared"
   export PIM_LIB_DIR="$PKG/home/.local/lib/pim"
   [[ -z "${TEST_PIM_TOFU:-}" ]] || export PIM_TOFU="$TEST_PIM_TOFU"
   # the organisations: lgat (the fixtures' targets), lab (the tests' blueprints and target, a

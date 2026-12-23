@@ -6,8 +6,8 @@ pim provisions into it, and into clouds.
 
 | Noun | Is | Lives |
 | --- | --- | --- |
-| Blueprint | a contract (`blueprint.yml`) beside one implementation folder per provider | `blueprints/<name>/` in a source: a catalog kind, `<org>/<name>` |
-| Target | a place and how to reach it: provider, account, config, inputs, credential references | `targets/<name>/target.yml`: a catalog kind |
+| Blueprint | a contract (`blueprint.yml`) beside one implementation folder per provider | `blueprints/<name>/` in a source: a kind of the kinds register (package.yml meta: kinds), `<org>/<name>` |
+| Target | a place and how to reach it: provider, account, config, inputs, credential references | `targets/<name>/target.yml`: a kind of the kinds register (package.yml meta: kinds) |
 | Deployment | a blueprint applied to a target with values | `deployments/<name>.yml` in a space's repository (wsm), `<space>/<name>` |
 
 Writing a blueprint: the `pim-blueprints` skill (anfs/extensions' skills/).
