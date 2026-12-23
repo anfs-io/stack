@@ -1,4 +1,4 @@
 [tools]
-# Pinned to the major version: anfs/chorus's adapter targets OpenCode's plugin API, which changed
-# at 2.0 (chorus/02b). `chorus hook status` says untested when a minor is outside its tested range.
+# Pinned to the major version: agm's guard plugin (agm-guard.ts) targets OpenCode's plugin API,
+# which changed at 2.0.
 opencode = "2"
