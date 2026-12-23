@@ -10,6 +10,8 @@
 #     character that is not a letter or a digit a - (as Claude Code names them). A directory for
 #     <old> or below it (its name <old's> alone, or followed by -) is renamed to the same for
 #     <new>. One whose new name is taken stays (said on stderr): its transcripts are not merged.
+#     One that is a link is re-made the same way, pointing (relatively) at its target's new name;
+#     a link elsewhere whose target moved is pointed at the new name. Moving back restores both.
 #   - <config>/.claude.json (else ~/.claude.json): its projects' keys (a project's trust, its
 #     allowed tools), <old> or below it, renamed the same way; a key already there for the new path
 #     stays as it is. Claude Code rewrites the file while a session runs: move with none open.
@@ -27,19 +29,57 @@ json="$config/.claude.json"
 
 enc() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
 
-# The project directories
+# The project directories: the real ones first, then the links among them
 eo=$(enc "$old") en=$(enc "$new")
 if [[ -d "$projects" ]]; then
+  # Each name that moves, "<name>/<new name>" a line: what a link's target is mapped through
+  renamed=""
+  newname() { local l; while IFS= read -r l; do [[ "${l%%/*}" == "$1" ]] && { printf '%s' "${l#*/}"; return 0; }; done <<< "$renamed"; printf '%s' "$1"; }
   for d in "$projects/$eo" "$projects/$eo"-*; do
     [[ -d "$d" && ! -L "$d" ]] || continue
     name="${d##*/}"
     to="$projects/$en${name#"$eo"}"
-    if [[ -e "$to" ]]; then
+    if [[ -e "$to" || -L "$to" ]]; then
       echo "claude-anfs home: $to is there already: $d stays (its transcripts are not merged)" >&2
       continue
     fi
     if [[ "$verb" == move ]]; then mv -- "$d" "$to" || { echo "claude-anfs home: mv $d failed" >&2; continue; }; fi
+    renamed+="$name/${to##*/}"$'\n'
     printf '%s\t%s\n' "$d" "$to"
+  done
+  # A project directory that is a link (one project's memory shared with another's): one for <old>
+  # or below it is re-made under the new name; one whose target moved points at the new name. The
+  # target, if in projects, is named relatively (its name alone); one elsewhere is kept as it was.
+  links=()
+  for l in "$projects"/*; do [[ -L "$l" ]] && links+=("$l"); done
+  for l in ${links[@]+"${links[@]}"}; do
+    name="${l##*/}" to="$l"
+    [[ "$name" == "$eo" || "$name" == "$eo"-* ]] || continue
+    to="$projects/$en${name#"$eo"}"
+    if [[ -e "$to" || -L "$to" ]]; then
+      echo "claude-anfs home: $to is there already: $l stays (a link)" >&2
+      continue
+    fi
+    renamed+="$name/${to##*/}"$'\n'
+  done
+  real=$(cd -P "$projects" && pwd -P)
+  for l in ${links[@]+"${links[@]}"}; do
+    name="${l##*/}"
+    t=$(readlink -- "$l") || continue
+    [[ "$t" == /* ]] && p="$t" || p="$projects/$t"
+    tdir=$(cd -P -- "${p%/*}" 2>/dev/null && pwd -P) || tdir=""
+    if [[ "$tdir" == "$real" && "$p" != */ ]]; then val=$(newname "${p##*/}"); else val="$t"; fi
+    nname=$(newname "$name")
+    [[ "$nname" != "$name" || "$val" != "$t" ]] || continue
+    to="$projects/$nname"
+    if [[ "$verb" == move ]]; then
+      if [[ "$nname" == "$name" ]]; then
+        rm -f -- "$l" && ln -s -- "$val" "$to" || { echo "claude-anfs home: could not re-make the link $l" >&2; continue; }
+      else
+        ln -s -- "$val" "$to" && rm -f -- "$l" || { echo "claude-anfs home: could not re-make the link $l as $to" >&2; continue; }
+      fi
+    fi
+    printf '%s\t%s\n' "$l -> $t" "$to -> $val"
   done
 fi
 

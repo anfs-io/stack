@@ -45,3 +45,52 @@ setup() {
   [[ "$output" == *"there already"* ]]
   [ -d "$P/-u-me-spaces-anfs" ] && [ -d "$P/-u-me--local-share-anfs-spaces" ]
 }
+
+# anfs-dnde2: a project directory that is a link (a space renamed, its memory kept) was skipped and
+# left dangling once its target moved; now it is re-made under the new name, pointing (relatively)
+# at the target's new name, a link elsewhere into a moved one is re-pointed, and moving back
+# restores both. One link's target is absolute: it comes back relative.
+@test "a linked project directory follows its target, and comes back with it" {
+  rm -rf "$P/-u-me-spaces-anfs"
+  mkdir -p "$P/-u-me-spaces-anfs-dev/memory"
+  echo kept > "$P/-u-me-spaces-anfs-dev/memory/MEMORY.md"
+  ln -s -- -u-me-spaces-anfs-dev "$P/-u-me-spaces-anfs"
+  ln -s -- -u-me-spaces-anfs "$P/-u-me-spaces-chain"
+  ln -s -- "$P/-u-me-spaces-anfs-dev" "$P/-u-me-other"
+  ln -s -- -u-me-work-j1 "$P/-u-me-spaces-j1"
+  run "$HM" plan "$O" "$N"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$P/-u-me-spaces-anfs -> -u-me-spaces-anfs-dev	$P/-u-me--local-share-anfs-spaces-anfs -> -u-me--local-share-anfs-spaces-anfs-dev"* ]]
+  [ "$(readlink "$P/-u-me-spaces-anfs")" = -u-me-spaces-anfs-dev ] && [ -d "$P/-u-me-spaces-anfs-dev" ]
+
+  run "$HM" move "$O" "$N"
+  [ "$status" -eq 0 ]
+  A="$P/-u-me--local-share-anfs-spaces"
+  [ ! -e "$P/-u-me-spaces-anfs" ] && [ ! -L "$P/-u-me-spaces-anfs" ] && [ ! -L "$P/-u-me-spaces-chain" ] && [ ! -L "$P/-u-me-spaces-j1" ]
+  [ "$(readlink "$A-anfs")" = -u-me--local-share-anfs-spaces-anfs-dev ]
+  [ "$(readlink "$A-chain")" = -u-me--local-share-anfs-spaces-anfs ]
+  [ "$(readlink "$P/-u-me-other")" = -u-me--local-share-anfs-spaces-anfs-dev ]
+  [ "$(readlink "$A-j1")" = -u-me-work-j1 ]
+  [ "$(cat "$A-anfs/memory/MEMORY.md")" = kept ] && [ "$(cat "$A-chain/memory/MEMORY.md")" = kept ]
+  [ "$(cat "$P/-u-me-other/memory/MEMORY.md")" = kept ]
+
+  run "$HM" move "$N" "$O"
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$P/-u-me-spaces-anfs")" = -u-me-spaces-anfs-dev ]
+  [ "$(readlink "$P/-u-me-spaces-chain")" = -u-me-spaces-anfs ]
+  [ "$(readlink "$P/-u-me-other")" = -u-me-spaces-anfs-dev ]
+  [ "$(readlink "$P/-u-me-spaces-j1")" = -u-me-work-j1 ]
+  [ "$(cat "$P/-u-me-spaces-chain/memory/MEMORY.md")" = kept ]
+  [ -z "$(find "$P" -name '-u-me--local-share*')" ]
+}
+
+@test "a link whose new name is taken stays, said, and still points at its moved target" {
+  rm -rf "$P/-u-me-spaces-anfs"
+  mkdir -p "$P/-u-me-spaces-anfs-dev" "$P/-u-me--local-share-anfs-spaces-anfs"
+  ln -s -- -u-me-spaces-anfs-dev "$P/-u-me-spaces-anfs"
+  run "$HM" move "$O" "$N"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"there already: $P/-u-me-spaces-anfs stays (a link)"* ]]
+  [ "$(readlink "$P/-u-me-spaces-anfs")" = -u-me--local-share-anfs-spaces-anfs-dev ]
+  [ -d "$P/-u-me--local-share-anfs-spaces-anfs" ] && [ ! -L "$P/-u-me--local-share-anfs-spaces-anfs" ]
+}
