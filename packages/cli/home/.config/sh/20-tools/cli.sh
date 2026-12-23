@@ -77,7 +77,13 @@ _tsa_base() {
 }
 
 tsac() { _tsa_base "$XDG_CONFIG_HOME" "$@"; }
-tsap() { _tsa_base "$XDG_DATA_HOME/ppm" "$@"; }
+# a package's directory (ppm path <package>: ppm says where it is)
+tsap() {
+  local dir
+  dir=$(ppm path "${1:?usage: tsap <package> [subdir] [tree flags]}") || return
+  shift
+  _tsa_base "$dir" "$@"
+}
 
 # Print this machine's primary IPv4 address; any argument keeps the /CIDR suffix
 case "$(uname)" in
