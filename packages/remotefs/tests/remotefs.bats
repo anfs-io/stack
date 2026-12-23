@@ -73,27 +73,36 @@ stub() {
   [ "$status" -eq 64 ]
 }
 
-@test "add: the label is the host, the mountpoint is ~/mnt/<label>" {
+@test "add: the label is the host, the mountpoint is <label> in XDG data (remotefs/mnt)" {
   run "$RFS" add web1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Added web1: web1: at ~/mnt/web1"* ]]
+  [[ "$output" == *"Added web1: web1: at ~/.local/share/remotefs/mnt/web1"* ]]
   run "$RFS" list
-  [ "$output" = "web1"$'\t'"web1:"$'\t'"~/mnt/web1"$'\t'"unmounted" ]
+  [ "$output" = "web1"$'\t'"web1:"$'\t'"~/.local/share/remotefs/mnt/web1"$'\t'"unmounted" ]
   run env -u ANFS_TABLE "$RFS" ls --json
-  [ "$output" = "[{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"unmounted\"}]" ]
+  [ "$output" = "[{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/.local/share/remotefs/mnt/web1\",\"state\":\"unmounted\"}]" ]
 }
 
 @test "list takes the list flags: a pattern over LABEL, a filter, --columns" {
   "$RFS" add web1 >/dev/null
   "$RFS" add db1 db1:/srv >/dev/null
   run "$RFS" ls 'web*'
-  [ "$output" = "web1"$'\t'"web1:"$'\t'"~/mnt/web1"$'\t'"unmounted" ]
+  [ "$output" = "web1"$'\t'"web1:"$'\t'"~/.local/share/remotefs/mnt/web1"$'\t'"unmounted" ]
   run "$RFS" ls --remote='*:/srv' --columns=label,state
   [ "$output" = "db1"$'\t'"unmounted" ]
   run "$RFS" ls --state=mounted
   [ "$status" -eq 0 ] && [ -z "$output" ]
   run "$RFS" ls --sort=label --columns=label
   [ "$output" = $'db1\nweb1' ]
+}
+
+@test "~/mnt, the old default, while it is a directory and the XDG place is not there; else XDG" {
+  mkdir "$HOME/mnt"
+  run env -u ANFS_TABLE "$RFS" path
+  [ "$output" = "$HOME/mnt" ]
+  mkdir -p "$XDG_DATA_HOME/remotefs/mnt"
+  run env -u ANFS_TABLE "$RFS" path
+  [ "$output" = "$XDG_DATA_HOME/remotefs/mnt" ]
 }
 
 @test "REMOTEFS_MOUNT_HOME=~/remote in remotefs.local.env: the loader expands the ~" {
@@ -141,9 +150,9 @@ Options:
   "$RFS" add web1 admin@web1:/srv -o Port=2222 -o ro
   run "$RFS" mount web1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"web1: mounted admin@web1:/srv at ~/mnt/web1"* ]]
+  [[ "$output" == *"web1: mounted admin@web1:/srv at ~/.local/share/remotefs/mnt/web1"* ]]
   [ "$(sed -n 1p "$ARGV")" = "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o Port=2222 admin@web1 true" ]
-  [ "$(sed -n 2p "$ARGV")" = "sshfs admin@web1:/srv $HOME/mnt/web1 -o reconnect -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o Port=2222 -o ro" ]
+  [ "$(sed -n 2p "$ARGV")" = "sshfs admin@web1:/srv $HOME/.local/share/remotefs/mnt/web1 -o reconnect -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o Port=2222 -o ro" ]
   run "$RFS" list
   [[ "$output" == *$'\t'"mounted" ]]
   run "$RFS" up web1
@@ -157,7 +166,7 @@ Options:
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot log in to web1 over ssh: Permission denied"* ]]
   not grep -q '^sshfs' "$ARGV"
-  [ ! -d "$HOME/mnt/web1" ]
+  [ ! -d "$HOME/.local/share/remotefs/mnt/web1" ]
 }
 
 @test "mount: sshfs failing, or never returning, is an error and leaves no directory" {
@@ -168,7 +177,7 @@ Options:
   SSHFS_HANG=1 run "$RFS" mount web1
   [ "$status" -eq 1 ]
   [[ "$output" == *"did not finish mounting within 2s"* ]]
-  [ ! -d "$HOME/mnt/web1" ]
+  [ ! -d "$HOME/.local/share/remotefs/mnt/web1" ]
 }
 
 @test "mount --all: one that fails does not stop the rest" {
@@ -201,11 +210,11 @@ Options:
   "$RFS" mount web1
   UMOUNT_RC=1 run "$RFS" umount web1
   [ "$status" -eq 1 ]
-  [[ "$output" == *"could not unmount ~/mnt/web1: Resource busy (-f to force)"* ]]
+  [[ "$output" == *"could not unmount ~/.local/share/remotefs/mnt/web1: Resource busy (-f to force)"* ]]
   run "$RFS" down web1 -f
   [ "$status" -eq 0 ]
-  grep -q "fusermount3 -uz $HOME/mnt/web1" "$ARGV"
-  [ ! -d "$HOME/mnt/web1" ]
+  grep -q "fusermount3 -uz $HOME/.local/share/remotefs/mnt/web1" "$ARGV"
+  [ ! -d "$HOME/.local/share/remotefs/mnt/web1" ]
   run "$RFS" umount web1
   [ "$status" -eq 1 ]
   [[ "$output" == *"not mounted"* ]]
@@ -221,7 +230,7 @@ Options:
   [[ "$output" == *$'\t'"mounted" ]]
   run "$RFS" umount --all
   [ "$status" -eq 0 ]
-  grep -q "umount $HOME/mnt/web1" "$ARGV"
+  grep -q "umount $HOME/.local/share/remotefs/mnt/web1" "$ARGV"
 }
 
 @test "remove: refused while mounted, unless forced" {
@@ -241,26 +250,26 @@ Options:
   "$RFS" add web1
   "$RFS" add web1-logs web1:/var/log
   run "$RFS" path web1-logs
-  [ "$output" = "$HOME/mnt/web1-logs" ]
+  [ "$output" = "$HOME/.local/share/remotefs/mnt/web1-logs" ]
   run "$RFS" __complete mount ""
   [ "$output" = "web1"$'\n'"web1-logs" ]
 }
 
 @test "path with no label is where mounts go" {
   run "$RFS" path
-  [ "$output" = "$HOME/mnt" ]
+  [ "$output" = "$HOME/.local/share/remotefs/mnt" ]
 }
 
 @test "--json: what a command did, a result per label, and nothing else (JSON Lines)" {
   run env -u ANFS_TABLE "$RFS" add web1 --json
-  [ "$output" = "{\"result\":{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/mnt/web1\"}}" ]
+  [ "$output" = "{\"result\":{\"label\":\"web1\",\"remote\":\"web1:\",\"mountpoint\":\"$HOME/.local/share/remotefs/mnt/web1\"}}" ]
   "$RFS" add web2
   run "$RFS" mount --all --json
-  [ "${lines[0]}" = "{\"result\":{\"label\":\"web1\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"mounted\"}}" ]
-  [ "${lines[1]}" = "{\"result\":{\"label\":\"web2\",\"mountpoint\":\"$HOME/mnt/web2\",\"state\":\"mounted\"}}" ]
+  [ "${lines[0]}" = "{\"result\":{\"label\":\"web1\",\"mountpoint\":\"$HOME/.local/share/remotefs/mnt/web1\",\"state\":\"mounted\"}}" ]
+  [ "${lines[1]}" = "{\"result\":{\"label\":\"web2\",\"mountpoint\":\"$HOME/.local/share/remotefs/mnt/web2\",\"state\":\"mounted\"}}" ]
   [ "${#lines[@]}" -eq 2 ]
   run "$RFS" umount web1 --json
-  [ "$output" = "{\"result\":{\"label\":\"web1\",\"mountpoint\":\"$HOME/mnt/web1\",\"state\":\"unmounted\"}}" ]
+  [ "$output" = "{\"result\":{\"label\":\"web1\",\"mountpoint\":\"$HOME/.local/share/remotefs/mnt/web1\",\"state\":\"unmounted\"}}" ]
   run "$RFS" remove web2 -f --json
   [ "$output" = "{\"result\":{\"label\":\"web2\",\"removed\":true}}" ]
 }
@@ -274,9 +283,9 @@ Options:
   # The stubbed sshfs mounts nothing, so the mountpoint is the empty directory mount made
   run bash -c "anfs_complete() { :; }; source '$BATS_TEST_DIRNAME/../home/.config/sh/20-tools/remotefs.sh'; remotefs cd web1 && pwd; remotefs cd && pwd"
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "$HOME/mnt/web1" ]
-  [ "${lines[1]}" = "$HOME/mnt" ]
-  grep -qxF "$HOME/mnt/web1" "$MOUNTED"
+  [ "${lines[0]}" = "$HOME/.local/share/remotefs/mnt/web1" ]
+  [ "${lines[1]}" = "$HOME/.local/share/remotefs/mnt" ]
+  grep -qxF "$HOME/.local/share/remotefs/mnt/web1" "$MOUNTED"
 }
 
 @test "remotefs config: list, set and get on a temp home (core's lib/anfs/config.sh)" {

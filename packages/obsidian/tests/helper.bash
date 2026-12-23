@@ -2,7 +2,7 @@
 #
 # Every test runs the script straight out of the package, with HOME and the XDG dirs inside the
 # per-test temp directory, so nothing reaches the real ~/vaults or the real home. Vaults are in
-# ~/vaults (OVM_VAULTS_HOME's default) of that HOME. anfs's
+# ~/vaults of that HOME (the old place, used while it holds them: OVM_VAULTS_HOME). anfs's
 # libraries are ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the
 # installed ones (ovm lives in another source than they do), linked into the test HOME. wsm is a stub that answers `wsm ls --json`, which is how ovm reads it, from a file the
 # test writes with `level`.

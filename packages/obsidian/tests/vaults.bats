@@ -78,19 +78,19 @@ setup() { ovm_setup; }
   [ ! -e big/vaults/inner/vault.yml ]
 }
 
-@test "new creates ~/vaults/NAME and inits it; an existing entry, a path or no name is refused" {
+@test "new creates NAME in the vaults home (no ~/vaults: XDG data's) and inits it; an existing entry, a path or no name is refused" {
   run ovm new fresh
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "initialized vault fresh ("*") at ~/vaults/fresh" ]]
-  [ -f vaults/fresh/vault.yml ]
+  [[ "${lines[0]}" == "initialized vault fresh ("*") at ~/.local/share/ovm/vaults/fresh" ]]
+  [ -f "$XDG_DATA_HOME/ovm/vaults/fresh/vault.yml" ] && [ ! -e vaults ]
   run ovm new fresh
   [ "$status" -eq 73 ]
-  ln -s nowhere vaults/dangling
+  ln -s nowhere "$XDG_DATA_HOME/ovm/vaults/dangling"
   run ovm new dangling
   [ "$status" -eq 73 ]
   run ovm new some/path
   [ "$status" -eq 64 ]
-  [ ! -e vaults/some ]
+  [ ! -e "$XDG_DATA_HOME/ovm/vaults/some" ]
   run ovm new .hidden
   [ "$status" -eq 64 ]
   run ovm new
@@ -202,13 +202,13 @@ setup() { ovm_setup; }
   [ "$output" = "$HOME/icloud/apex/a.md" ]
 }
 
-@test "a vault.yml outside ~/vaults: commands in it say to link it there" {
+@test "a vault.yml outside the vaults home: commands in it say to link it there" {
   mkdir loose
   printf 'id: eeeeeeeeee\n' > loose/vault.yml
   cd loose
   run ovm path
   [ "$status" -eq 1 ]
-  [[ "$output" == *"~/loose is not in ~/vaults: link it there"* ]]
+  [[ "$output" == *"~/loose is not in ~/.local/share/ovm/vaults: link it there"* ]]
   run ovm validate
   [ "$status" -eq 1 ]
   run ovm docs
@@ -265,7 +265,7 @@ YML
   [[ "$output" == *"-d, --debug"* && "$output" == *"ovm help vaults"* ]]
   run ovm help vaults
   [[ "$output" == *"~/.config/ovm/links.yml"* ]]
-  [[ "$output" == *"~/vaults (OVM_VAULTS_HOME)"* ]]
+  [[ "$output" == *"~/.local/share/ovm/vaults (OVM_VAULTS_HOME)"* ]]
   [[ "$output" != *scan* && "$output" != *prune* && "$output" != *egistry* ]]
   run ovm nope
   [ "$status" -eq 64 ]
@@ -275,7 +275,7 @@ YML
   vault a
   ln -s nowhere vaults/gone
   run ovm __complete ""
-  [[ "$output" == *"list"$'\t'"The entries of ~/vaults: the vaults (alias: ls)"* ]]
+  [[ "$output" == *"list"$'\t'"The entries of the vaults home: the vaults (alias: ls)"* ]]
   not grep -qE '^(ls|rm)	' <<< "$output"
   run ovm __complete path ""
   [ "$output" = "a"$'\t'"~/vaults/a"$'\n'"gone"$'\t'"~/vaults/gone" ]

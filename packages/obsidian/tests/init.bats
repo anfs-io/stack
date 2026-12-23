@@ -6,7 +6,7 @@
 # the package's real vault/ skeleton.
 
 load helper
-setup() { ovm_setup; }
+setup() { ovm_setup; VAULTS="$XDG_DATA_HOME/ovm/vaults"; }  # no ~/vaults: the default, XDG data's
 
 PINS=(templater-obsidian obsidian-shellcommands obsidian-meta-bind-plugin)
 SKELETON=(
@@ -32,7 +32,7 @@ curl_calls() { grep -c . "$CURL_LOG" || true; }
 @test "new places the skeleton, the three plugins and enables them, and says the two clicks and the warning" {
   run ovm new notes
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "initialized vault notes ("*") at ~/vaults/notes" ]]
+  [[ "${lines[0]}" == "initialized vault notes ("*") at ~/.local/share/ovm/vaults/notes" ]]
   local v="$VAULTS/notes" f id a
   [ -f "$v/vault.yml" ]
   for f in "${SKELETON[@]}"; do cmp "$SHIPPED/$f" "$v/$f"; done
@@ -255,7 +255,7 @@ curl_calls() { grep -c . "$CURL_LOG" || true; }
   rm "$HOME/.local/lib/ovm"
   mkdir -p "$BATS_TEST_TMPDIR/alone"
   cp "$OVM" "$BATS_TEST_TMPDIR/alone/ovm"
-  mkdir "$VAULTS" "$VAULTS/notes"
+  mkdir -p "$VAULTS/notes"
   run "$BATS_TEST_TMPDIR/alone/ovm" init "$VAULTS/notes"
   [ "$status" -eq 69 ]
   [[ "$output" == *"ovm's files are missing: ppm install -f anfs/obsidian"* ]]
