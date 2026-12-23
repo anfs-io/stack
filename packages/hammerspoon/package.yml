@@ -4,3 +4,6 @@ description: Hammerspoon, for macOS hotkeys and automation
 categories: [utils]
 platforms: [macos]
 cask: [hammerspoon]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

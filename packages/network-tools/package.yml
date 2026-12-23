@@ -3,3 +3,6 @@ author: rjayroach
 description: Network diagnostics (iperf3, nmap, bandwhich)
 categories: [utils]
 brew: [iperf3, nmap, bandwhich]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

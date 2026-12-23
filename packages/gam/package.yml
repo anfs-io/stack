@@ -6,3 +6,6 @@ depends:
   # its tools are installed by mise (its .config/mise toml): the package that brings mise
   - mise
   - python
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

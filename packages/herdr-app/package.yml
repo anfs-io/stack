@@ -5,3 +5,6 @@ categories: [ai]
 # macOS only for now (the app has Linux builds too, for later). Apple silicon: no Intel build.
 platforms: [macos]
 depends: [herdr]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: anfs-extensions

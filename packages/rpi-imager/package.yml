@@ -18,3 +18,6 @@ system:
   debian: [xz-utils, util-linux, parted, rpi-eeprom]
 # ~/.local/lib/rpi-imager is one link: a library added upstream is there after a pull
 links: [.local/lib/rpi-imager/]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

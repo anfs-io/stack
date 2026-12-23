@@ -4,3 +4,6 @@ description: The Ghostty terminal (macOS), with per-host colors over ssh
 categories: [pde]
 platforms: [macos]
 cask: [ghostty]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

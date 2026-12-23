@@ -35,3 +35,6 @@ onboard:
           none: Neither (or not now)
           check: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
           installs: true
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: fleet-extensions

@@ -11,5 +11,7 @@ system:
 # `latest` is the newest release). Split out of anfs/solana 0.2 (anfs-l80q): a Solana project
 # deploys with anchor or surfpool's runbooks, and txtx's EVM add-on wants Foundry to build.
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person
   txtx:
     version: 0.5.2

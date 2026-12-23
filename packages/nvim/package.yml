@@ -10,6 +10,8 @@ system:
   fedora: [gcc, make]
 # avante's key (its scoped name, read before ANTHROPIC_API_KEY); anfs/fnox wraps nvim with it
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common
   fnox:
     wrap:
       nvim: [AVANTE_ANTHROPIC_API_KEY]

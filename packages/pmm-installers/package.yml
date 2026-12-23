@@ -8,3 +8,6 @@ depends: [pmm, python]
 # ~/.config/pmm/installers/<kind> is where pmm looks for a kind (each kind a file, stowed);
 # ~/.local/lib/pmm.d/pmm-installers is one link: what the kinds run
 links: [.local/lib/pmm.d/pmm-installers/]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

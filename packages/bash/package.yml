@@ -12,3 +12,6 @@ system:
   linux: [bash-completion]
 brew:
   macos: [bash-completion@2]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

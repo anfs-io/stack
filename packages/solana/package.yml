@@ -16,6 +16,8 @@ system:
 # so avm's `anchor` runs with no [toolchain] solana_version in a project; sbf is the
 # anza-xyz/cargo-build-sbf release for that Agave line. Changing one is a new version of this package.
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person
   solana:
     agave: 4.1.2
     sbf: 4.1.0

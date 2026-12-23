@@ -10,3 +10,6 @@ replaces: [anfs/ppm]
 brew:
   macos: [mise]
   linux: [mise]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

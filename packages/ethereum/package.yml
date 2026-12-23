@@ -4,3 +4,6 @@ description: Foundry for Ethereum work, with Solidity and Hardhat support in nvi
 categories: [pdt]
 # its tools are installed by mise (its .config/mise toml): the package that brings mise
 depends: [mise]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

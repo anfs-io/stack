@@ -7,3 +7,6 @@ depends: [zsh]
 # minimal Fedora images lack hostname, which p10k.zsh's custom_context segment runs
 system:
   fedora: [hostname]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

@@ -12,3 +12,6 @@ cask:
 depends:
   # A label is an ssh host alias: the connection is whatever ~/.ssh/config says
   - ssh
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

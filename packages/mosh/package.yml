@@ -3,3 +3,6 @@ author: rjayroach
 description: mosh, for remote shells that survive roaming and sleep
 categories: [utils]
 brew: [mosh]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

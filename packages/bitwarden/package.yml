@@ -17,6 +17,8 @@ links:
   - .local/lib/bitwarden/
 # A vsm backend: vsm's onboarding offers the packages that declare one (ppm list --meta vsm.backend)
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: fleet-extensions
   vsm:
     backend: bitwarden
   # The oldest fnox that works with it: a provider with a collection (vsm's provider per vault)

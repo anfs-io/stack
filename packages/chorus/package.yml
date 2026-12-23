@@ -14,5 +14,7 @@ links: [.local/lib/chorus/]
 # rpc: true lets the API run chorus (the tool this package ships), its reads being its cli_cmd
 # --grant read declarations (the records verbs among them exec dsm, kept for a while)
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: anfs-extensions
   ui: {plugin: ui}
   rpc: true

@@ -9,3 +9,6 @@ brew:
   macos: [openssl]
 system:
   debian: [build-essential, autoconf, m4, libncurses-dev, libssl-dev]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

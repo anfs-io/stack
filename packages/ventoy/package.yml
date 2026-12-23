@@ -6,3 +6,6 @@ categories: [utils]
 depends: [iso]
 # ~/.local/lib/ventoy is one link: pins.yml, the Ventoy release the disk commands fetch
 links: [.local/lib/ventoy/]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

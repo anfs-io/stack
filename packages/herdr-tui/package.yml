@@ -3,3 +3,6 @@ author: rjayroach
 description: herdr's TUI, the terminal workspace with its own server (optional, untried)
 categories: [ai]
 brew: [herdr]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: anfs-extensions

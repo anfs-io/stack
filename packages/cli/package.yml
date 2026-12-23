@@ -5,3 +5,6 @@ categories: [pde]
 # The command-line toolset every shell gets: anfs/bash and anfs/zsh depend on this package, so the
 # tools and their config are the same whichever shell is installed
 brew: [bat, fzf, htop, tree]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

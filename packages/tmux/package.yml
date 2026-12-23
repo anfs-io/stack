@@ -3,3 +3,6 @@ author: rjayroach
 description: tmux, with its config and nvim pane navigation
 categories: [pde]
 brew: [tmux, entr]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

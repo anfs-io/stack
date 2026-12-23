@@ -19,6 +19,8 @@ links: [.local/lib/cim/]
 # The oldest anfs/anfs cim runs on: 0.45.0 has anfs_run_masked (lib/anfs/mask.sh), which keeps
 # the API token out of tofu's output (cim_tofu_run). A reader asks `ppm list --meta anfs.min`
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common
   anfs:
     min: 0.45.0
   fnox:

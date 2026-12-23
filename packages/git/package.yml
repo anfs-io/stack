@@ -9,6 +9,8 @@ depends:
   - ssh
 # gh reads GH_TOKEN; anfs/fnox wraps it (its README, "Giving a tool its secret")
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person
   fnox:
     wrap:
       gh: [GH_TOKEN]

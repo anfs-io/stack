@@ -39,3 +39,6 @@ onboard:
           help: Asked only when you are logged in over SSH; the keys are the ones you came with.
           flag: In an ssh session, an agent key (or all) to add to this machine's authorized_keys
           collect: false
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

@@ -5,3 +5,6 @@ categories: [utils]
 depends:
   # Everything goes over ssh; the target is an ssh alias or user@host
   - ssh
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

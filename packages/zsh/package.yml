@@ -8,3 +8,6 @@ depends: [cli]
 # zsh itself comes from the distro so the login shell is a path listed in /etc/shells
 system:
   linux: [zsh]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person

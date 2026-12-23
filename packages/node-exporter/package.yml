@@ -7,3 +7,6 @@ categories: [utils]
 # The local telemetry scrapes it when TELEMETRY_SCRAPE_HOST=true (stack/containers/telemetry).
 platforms: [macos]
 brew: [node_exporter]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: fleet-extensions

@@ -3,6 +3,8 @@ author: rjayroach
 description: Antigravity, Google's agent IDE, and its CLI (macOS)
 categories: [ai]
 meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: anfs-extensions
   agent:
     - antigravity
     - antigravity-cli

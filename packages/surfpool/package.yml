@@ -5,3 +5,6 @@ categories: [pdt]
 # linux-arm64 has no release binary: post_install builds it with cargo (anfs/rust), which needs these
 system:
   debian: [pkg-config, libssl-dev, libclang-dev]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person
