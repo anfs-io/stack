@@ -38,7 +38,7 @@ gets them from `git pull`. Nothing is registered per machine. `chorus project` i
 0.26.0): `chorus store`.
 
 ```yaml
-# ~/spaces/anfs/space.yml (the space's, in its source)
+# <spaces>/anfs/space.yml (the space's, in its source; wsm cd anfs)
 repositories:
   - {url: git@github.com:anfs-io/docs}                  # its name: docs (the URL's last part)
   - {url: git@github.com:anfs-io/runtime}
@@ -90,7 +90,7 @@ prefix: anfs                                            # its items' ids, and it
   level) and `repos:` (in place of the tree, when the space has no `stores:`); a repo anfs knows
   whose `chorus.yml` has `name:` and that no space calls its docs is still a project (SPACE `-`).
 - A repo is matched by its **git common directory**, so every worktree of a governed clone,
-  wherever it is (`~/work/<job>/kernel`), is governed too.
+  wherever it is (`<work>/<job>/kernel`, `agm work cd <job> kernel`), is governed too.
 - A `chorus.yml`'s `report.repos` (chorus's reports' before rsm) is read by nothing now: a
   `chorus lint` warning says to take it out (rsm's reports read `space.yml`'s `reports:`, an
   entry's `repos:`).
@@ -134,7 +134,7 @@ on for a governed path (the slow test holds it under 50).
 ## brief
 
 For a directory in a governed repo, in a project's source (or a worktree of it), one that holds
-a project's source or a governed repo directly (a wsm space's directory: `~/spaces/anfs`, which
+a project's source or a governed repo directly (a wsm space's directory: `wsm path anfs`, which
 holds `docs/`), or else any directory of an installed space (the store its docs resolve to: a
 department with no docs or repos of its own is its parent's; `list`, `show` and `search` read it
 there too, chorus 0.29.1): about ten lines for an agent's context. The project and its level; its source;

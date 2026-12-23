@@ -12,12 +12,12 @@
 
 post_install() {
   anfs_callback_register wsm "$PPM_CURRENT_PACKAGE" "ovm space apply --callback"
-  user_message "Vaults are the entries of ~/vaults: ovm new <name>, or link a directory there and ovm init it\n" \
+  user_message "Vaults are the entries of the vaults home (~/.local/share/ovm/vaults): ovm new <name>, or link a directory there and ovm init it (ovm config get OVM_VAULTS_HOME says where)\n" \
                "Link a vault space into a wsm space: ovm space link <vault>/<space> <source>/<ws>/<space>"
 }
 
 post_remove() {
   anfs_callback_unregister wsm "$PPM_CURRENT_PACKAGE"
-  user_message "Left in place: ~/vaults, your vaults' vault.yml, ~/.config/ovm/links.yml and the links in your spaces.\n" \
+  user_message "Left in place: the vaults home (OVM_VAULTS_HOME), your vaults' vault.yml, ~/.config/ovm/links.yml and the links in your spaces.\n" \
                "The record of those links is in \$XDG_STATE_HOME/ovm."
 }

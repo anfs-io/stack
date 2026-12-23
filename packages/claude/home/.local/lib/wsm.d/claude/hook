@@ -22,12 +22,12 @@
 #                                     `space: <space path> role: none`; outside: nothing. Run often (each
 #                                     assistant message, 300 ms debounced): one read of the lease, no
 #                                     process walk, no wsm, no yq, no event; WSM_SPACES_HOME unset
-#                                     prints nothing (no wsm config get either); stdout is the line
+#                                     prints nothing (no wsm home path either); stdout is the line
 #
 # Outside the spaces it costs one bash start: before any library is sourced, it exits 0 unless the
 # directory it runs in is WSM_SPACES_HOME or below it. That is wsm's setting, exported by wsm's
 # shell integration (sh/20-tools/wsm.sh, once per shell) and so inherited from Claude Code; unset (Claude
-# Code started outside such a shell: a GUI app), this one call asks wsm config get (the slow path).
+# Code started outside such a shell: a GUI app), this one call asks wsm home path (the slow path).
 # Then it exits 0 unless the directory is in an installed space with an id (the status line: in a
 # space), and, in every entry, when anfs does not act there (agents/06's anfs-key): core's
 # anfs_space_enabled, the space's anfs: as wsm install recorded it, else the machine's
@@ -45,8 +45,8 @@
 # claimed (run by hand, or under another tool). Its life is the lease's life.
 #
 # Only a session started AT the space's root is a candidate for its coordinator: cwd is the
-# directory of the deepest space at or above it (~/spaces/lgat for lgat, ~/spaces/lgat/next for
-# lgat/next). One started below the root (~/spaces/lgat/core) never claims, takes over or listens;
+# directory of the deepest space at or above it (<spaces>/lgat for lgat, <spaces>/lgat/next for
+# lgat/next). One started below the root (<spaces>/lgat/core) never claims, takes over or listens;
 # its session-start says who holds the role, its prompt carries the inbox line. A holder whose cwd
 # later moves below the root stays the holder (Stop re-arms it, SessionEnd releases it).
 #
@@ -78,7 +78,10 @@ if [ -z "$HOOK_ROOT" ]; then
   [ "${1:-}" != statusline ] || exit 0
   _hook_wsm="$HOME/.local/bin/wsm"
   [ -x "$_hook_wsm" ] || _hook_wsm=$(command -v wsm) || exit 0
-  HOOK_ROOT=$("$_hook_wsm" config get WSM_SPACES_HOME < /dev/null 2>/dev/null) || exit 0
+  # the spaces' home (wsm home path: its setting, else its XDG default); a wsm before it had one,
+  # its setting
+  HOOK_ROOT=$("$_hook_wsm" home path spaces < /dev/null 2>/dev/null) ||
+    HOOK_ROOT=$("$_hook_wsm" config get WSM_SPACES_HOME < /dev/null 2>/dev/null) || exit 0
 fi
 case "$HOOK_ROOT" in
   "~"|"~/"*) HOOK_ROOT="$HOME${HOOK_ROOT#\~}" ;;

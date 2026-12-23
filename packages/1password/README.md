@@ -116,7 +116,7 @@ OPM_SHARED_VAULT=shared
 ```bash
 
 opm create lgat          # vault + service account + token item
-cd ~/spaces/lgat
+wsm cd lgat
 opm link lgat            # writes ./fnox.toml
 ssh vm1                           # token forwarded from here
 ```

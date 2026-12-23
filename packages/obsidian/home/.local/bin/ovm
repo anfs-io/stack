@@ -3,9 +3,9 @@
 #
 # A vault is a directory of markdown documents with a vault.yml at its root: an Obsidian vault, or
 # any directory of markdown, Obsidian's or not (a plain tree, a git repo of docs). "Obsidian" is
-# the name, not a restriction. Vaults are the entries of ~/vaults ($OVM_VAULTS_HOME), as spaces
-# are ~/spaces': a directory there, or a link to one (a vault stored on iCloud is a link, declared
-# by a package's links: entry), with a vault.yml, which carries the vault's id. `ls ~/vaults` is
+# the name, not a restriction. Vaults are the entries of the vaults home ($OVM_VAULTS_HOME), as spaces
+# are the spaces home's: a directory there, or a link to one (a vault stored on iCloud is a link, declared
+# by a package's links: entry), with a vault.yml, which carries the vault's id. `ovm ls` is
 # the list; a vault is named by its entry. A vault space is any folder under the vault's
 # spaces_path (vault.yml, default spaces; . is the vault's root), named by its path there:
 # <vault>/<path> (apex/anfs/product). A document's space is the deepest linked one holding it.
@@ -69,7 +69,13 @@ if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
 source "$ANFS_LIB_DIR/link.sh"
 
 anfs_tool_paths ovm
-OVM_VAULTS_HOME="${OVM_VAULTS_HOME:-$HOME/vaults}"
+# Where vaults are: ovm's DATA (anfs-46eb9: nothing in home outside XDG), or ~/vaults, the old
+# default, while a machine's vaults are still there (a directory, no link, and none at the default):
+# move them (mv ~/vaults "$OVM_DATA_HOME/vaults"), or set OVM_VAULTS_HOME=~/vaults to keep them
+if [[ -z "${OVM_VAULTS_HOME:-}" ]]; then
+  OVM_VAULTS_HOME="$OVM_DATA_HOME/vaults"
+  if [[ ! -e "$OVM_VAULTS_HOME" && -d "$HOME/vaults" && ! -L "$HOME/vaults" ]]; then OVM_VAULTS_HOME="$HOME/vaults"; fi
+fi
 OVM_VAULTS_HOME="${OVM_VAULTS_HOME%/}"
 OVM_LOCK="$OVM_STATE_HOME/links.lock"
 # The symlinks ovm made: what `space.removed` events and `space list`'s orphans work from
@@ -100,15 +106,15 @@ US="$ANFS_US"
 RS=$'\x1e'
 
 CLI_VERSION="$OVM_VERSION"
-cli_cmd init "Make an entry of ~/vaults (default .) a vault: vault.yml; in a fresh one (no .obsidian/) our plugin settings and templates; then what sync does" \
+cli_cmd init "Make an entry of the vaults home (default .) a vault: vault.yml; in a fresh one (no .obsidian/) our plugin settings and templates; then what sync does" \
   --opt "--no-plugins: vault.yml, the settings and the templates only (nothing downloaded)" --arg "[dir]"
-cli_cmd new "Create ~/vaults/NAME and init it" \
+cli_cmd new "Create NAME in the vaults home and init it" \
   --opt "--no-plugins: vault.yml, the settings and the templates only (nothing downloaded)" --arg "name"
 cli_cmd sync "Place the pinned plugins a vault is missing and enable them; nothing there is touched (every vault if none given)" \
   --arg "[vault...]"
 cli_cmd update "Bring the plugins in a vault to the pinned versions; nothing else (every vault if none given)" \
   --arg "[vault...]"
-cli_cmd list "The entries of ~/vaults: the vaults" --alias ls \
+cli_cmd list "The entries of the vaults home: the vaults" --alias ls \
   --table "VAULT:name ID:id STATUS:status PATH:path"
 cli_cmd cd "Change to a vault (default: the one you are in) or a document's directory (requires the ovm shell function)" \
   --arg "[vault-or-doc]"
@@ -889,7 +895,7 @@ cmd_init() {
     id=$(_new_id)
     cat > "$file" <<CFG
 # An ovm vault (ovm help). The id is this vault's identity: do not change it. The vault's name is
-# its entry in ~/vaults (OVM_VAULTS_HOME).
+# its entry in the vaults home (OVM_VAULTS_HOME).
 id: $id
 spaces_path: spaces              # the folder whose folders are the vault spaces (. the root; ovm space add PATH)
 exclude: [_templates]            # what docs and validate skip: path patterns (.obsidian/, .trash/ always)
@@ -949,7 +955,7 @@ cmd_new() {
 }
 
 # The vaults sync and update work on: those named (each must be usable), else every vault in
-# ~/vaults that answers. Into WV_ROOT, WV_NAME, WV_ID.
+# the vaults home that answers. Into WV_ROOT, WV_NAME, WV_ID.
 WV_ROOT=() WV_NAME=() WV_ID=()
 _work_vaults() {
   local q
@@ -1512,7 +1518,7 @@ _links_add() {
     cat > "$f" <<'EOF'
 # Which vault spaces ovm links into which wsm spaces (ovm help). Written by ovm space link, unlink
 # and remove; ovm space apply makes what is missing on a machine.
-#- vault: apex                 # an entry of ~/vaults
+#- vault: apex                 # an entry of the vaults home
 #  space: anfs/product         # a folder under that vault's spaces_path, by its path
 #  to: [anfs, lgat/tech]   # wsm space ids (wsm ls)
 #  as: apex                    # optional: the link's name in each wsm space (default: product)
@@ -1687,7 +1693,7 @@ _link_drop() {
 # product is anfs/product in apex), or a one-part <space> in the vault you are in. Sets
 # SP_VAULT (the entry's name), SP_SPACE (its path), and when the vault is usable SP_ROOT, SP_VID, SP_REL (the
 # folder, relative to the root) and SP_DIR. <need>: vault (it must be usable), folder (and the
-# folder there), or nothing (a vault no longer in ~/vaults is still named).
+# folder there), or nothing (a vault no longer in the vaults home is still named).
 SP_VAULT="" SP_SPACE="" SP_ROOT="" SP_VID="" SP_REL="" SP_DIR=""
 _space_arg() {
   local arg="$1" need="${2:-}" rc=0
@@ -1943,7 +1949,7 @@ cmd_space_apply() {
     _live_vaults
     for i in "${!K_VAULT[@]}"; do
       [[ ${#want[@]} -eq 0 || -n "${want[${K_TO[$i]}]:-}" ]] || continue
-      # Only what can be here: the vault in ~/vaults, its folder there (space list shows the rest)
+      # Only what can be here: the vault in the vaults home, its folder there (space list shows the rest)
       [[ -n "${LIVE_IX[${K_VAULT[$i]}]+x}" ]] || continue
       v=${LIVE_IX[${K_VAULT[$i]}]}
       _vault_cfg "${LIVE[$v]}"
@@ -2325,7 +2331,7 @@ cmd_validate() {
 #
 # What cli.sh asks for on a tab press (complete_<kind>): one candidate per line, quickly. No yq.
 
-# The entries of ~/vaults, without looking inside them (a hung iCloud must not hang a tab press)
+# The entries of the vaults home, without looking inside them (a hung iCloud must not hang a tab press)
 complete_vault() {
   local name
   while IFS= read -r name; do
@@ -2377,7 +2383,7 @@ _complete_linked() {
   done | LC_ALL=C sort -u
 }
 # A vault space: the top-level ones of the vault you are in, then <vault>/<space> for every entry
-# of ~/vaults that answers (directory listings, and one line of its vault.yml), then the deeper
+# of the vaults home that answers (directory listings, and one line of its vault.yml), then the deeper
 # ones links.yml links
 complete_space() {
   local name root

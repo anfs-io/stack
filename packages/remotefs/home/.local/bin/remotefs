@@ -4,7 +4,7 @@
 # A mount is a label in $REMOTEFS_CONFIG. By convention the label is the ssh host alias, so
 # everything about the connection stays in ~/.ssh/config and an entry needs nothing else:
 #
-#   remotefs add web1                      web1:          at ~/mnt/web1
+#   remotefs add web1                      web1:          at <mounts>/web1
 #   remotefs add web1-logs web1:/var/log   a second path: <host>-<what>
 #
 # sshfs is the real one: the distro's on Linux (FUSE), FUSE-T's on macOS (no kernel extension;
@@ -48,9 +48,13 @@ if [[ -f "$ANFS_LIB_DIR/config.sh" ]]; then source "$ANFS_LIB_DIR/config.sh"; fi
 
 anfs_tool_paths remotefs
 : "${REMOTEFS_CONFIG:=$REMOTEFS_CONFIG_HOME/mounts.yml}"
-# Where a mount goes when its entry names no mountpoint: <here>/<label>. In the home directory
-# because that needs no root on either platform, and is the same path on every machine
-: "${REMOTEFS_MOUNT_HOME:=$HOME/mnt}"
+# Where a mount goes when its entry names no mountpoint: <here>/<label>. remotefs's DATA (anfs-46eb9:
+# nothing in home outside XDG): no root on either platform, the same path on every machine; ~/mnt,
+# the old default, while a machine's mounts are still there (a directory, no link, none at the default)
+if [[ -z "${REMOTEFS_MOUNT_HOME:-}" ]]; then
+  REMOTEFS_MOUNT_HOME="$REMOTEFS_DATA_HOME/mnt"
+  if [[ ! -e "$REMOTEFS_MOUNT_HOME" && -d "$HOME/mnt" && ! -L "$HOME/mnt" ]]; then REMOTEFS_MOUNT_HOME="$HOME/mnt"; fi
+fi
 # What every mount gets unless its entry says `defaults: false`: a dropped connection comes back
 # by itself, and a dead one is noticed in under a minute
 : "${REMOTEFS_DEFAULT_OPTIONS:=reconnect ServerAliveInterval=15 ServerAliveCountMax=3}"
@@ -99,7 +103,7 @@ further path on the same host <host>-<what> (web1-logs).
 Definitions: $REMOTEFS_CONFIG (~/.config/remotefs/mounts.yml)
   web1:
     remote: web1:              [user@]host:[path], as sshfs takes it
-    mountpoint: ~/mnt/web1     optional; this is the default
+    mountpoint: <dir>          optional; default <mounts>/<label>
     options: [ro, Port=2222]   optional; sshfs and ssh options
     defaults: false            optional; leave out the reconnect options
 
@@ -108,7 +112,7 @@ back by itself when the host does, or `remotefs umount` clears it).
 
 Settings (~/.config/remotefs/remotefs.env documents them; this machine's in remotefs.local.env; the
 environment wins):
-  REMOTEFS_MOUNT_HOME       Where mounts go by default (~/mnt)
+  REMOTEFS_MOUNT_HOME       Where mounts go by default (<mounts>: ~/.local/share/remotefs/mnt)
   REMOTEFS_DEFAULT_OPTIONS  What every mount gets (reconnect ServerAliveInterval=15 ServerAliveCountMax=3)
   REMOTEFS_SSHFS            The sshfs to run (sshfs)
 EOF

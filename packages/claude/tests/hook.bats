@@ -415,7 +415,7 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
 
 # --- outside the spaces ----------------------------------------------------------------------
 
-@test "outside WSM_SPACES_HOME the hook exits 0 before sourcing a library; unset, it asks wsm config get" {
+@test "outside WSM_SPACES_HOME the hook exits 0 before sourcing a library; unset, it asks wsm home path" {
   # a copy of the hook, and core's library named by ANFS_LIB (the one way every tool finds it,
   # wsm too): a copy whose bash.sh, sourced by the hook, only leaves a mark
   local lib_was="$ANFS_LIB"
@@ -437,7 +437,7 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   local tilde='~'
   ( cd "$SP" && WSM_SPACES_HOME="$tilde/spaces/" "$h" prompt < "$T/in" )
   [ "$(cat "$T/mark")" = $'sourced\nsourced' ]
-  # unset: wsm config get says where (the shipped default, ~/spaces), once per call
+  # unset: wsm home path says where (the spaces wsm installed at ~/spaces, the old default), once per call
   mkdir -p "$WSM_CONFIG_HOME"
   ln -s "$CORE/packages/wsm/home/.config/wsm/wsm.env" "$WSM_CONFIG_HOME/wsm.env"
   rm "$T/mark"
@@ -558,7 +558,7 @@ statusline() {
   [ "$SOUT" = "space: acme role: none" ]
   statusline z "$SP/sub/dir"
   [ "$SOUT" = "space: acme role: none" ]
-  # outside the spaces, in a run, without WSM_SPACES_HOME (no wsm config get), no input
+  # outside the spaces, in a run, without WSM_SPACES_HOME (no wsm home path), no input
   SOUT=$(cd "$HOME/elsewhere" && "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]
   statusline a "$HOME/elsewhere"

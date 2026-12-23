@@ -59,8 +59,8 @@ cli_help_epilogue() {
 Config: $RUBY_LOCAL_GEMS_CONFIG (~/.config/ruby/local-gems), one repo path per
 line; blank lines and # comments are ignored, a leading ~ is expanded
 
-  ~/spaces/rjayroach/gems
-  ~/spaces/cnfs-io/gems
+  ~/.local/share/anfs/spaces/rjayroach/gems
+  ~/.local/share/anfs/spaces/cnfs-io/gems
 
 `build`:
   - searches each repo, at any depth, for dirs holding a *.gemspec

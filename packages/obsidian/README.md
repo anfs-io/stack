@@ -8,19 +8,19 @@ package now (`anfs/chorus`).
 
 A vault is a directory of markdown documents with a `vault.yml` at its root: an Obsidian vault, a
 plain tree, a git repo of docs. "Obsidian" is the name, not a restriction. Vaults are the entries
-of `~/vaults` (`OVM_VAULTS_HOME`), as spaces are `~/spaces`': a directory there, or a link to one,
-with a `vault.yml` (which carries the vault's id). `ls ~/vaults` is the list, and a vault is named
+of the vaults home, `~/.local/share/ovm/vaults` (`OVM_VAULTS_HOME`; `~/vaults` while a machine's vaults are still at that old default), as spaces are the spaces home's: a directory there, or a link to one,
+with a `vault.yml` (which carries the vault's id). `ovm ls` is the list, and a vault is named
 by its entry. There is no registry and nothing to scan: removing a vault from ovm is removing its
-entry. A command run in a directory with a `vault.yml` that is not in `~/vaults` says to link it
+entry. A command run in a directory with a `vault.yml` that is not in the vaults home says to link it
 there.
 
-A vault stored elsewhere (iCloud) is a link in `~/vaults`, declared in your repository's layer of
+A vault stored elsewhere (iCloud) is a link in the vaults home, declared in your repository's layer of
 this package (`<your repo>/packages/obsidian/package.yml`), so `ppm install obsidian` makes it:
 
 ```yaml
 links:
   - src: ~/Library/Mobile Documents/iCloud~md~obsidian/Documents/apex
-    dest: vaults/apex
+    dest: .local/share/ovm/vaults/apex
     platforms: [macos]
 ```
 
@@ -31,8 +31,8 @@ target is gone is `unreachable` in `ovm list`, as is a vault that does not answe
 (`ovm config set OVM_VAULTS_HOME=~/notes`).
 
 ```bash
-ovm new <name> [--no-plugins]         # create ~/vaults/<name> and init it
-ovm init [dir] [--no-plugins]         # make an entry of ~/vaults a vault: vault.yml, a new id; in a
+ovm new <name> [--no-plugins]         # create <name> in the vaults home and init it
+ovm init [dir] [--no-plugins]         # make an entry of the vaults home a vault: vault.yml, a new id; in a
                                       # fresh vault our plugin settings and templates; then sync
 ovm sync [vault...]                   # place the pinned plugins that are missing, enable them
 ovm update [vault...]                 # bring the plugins there to the pinned versions
@@ -55,7 +55,7 @@ no argument the vault you are in (outside one it fails and you stay put). It com
 
 `ovm init` (and so `ovm new`) does more than write `vault.yml`. The commands follow psm's
 convention: `sync` installs what is declared and missing, `update` refreshes what is there; with no
-vault named, both work on every vault in `~/vaults`. Never over anything that is there:
+vault named, both work on every vault in the vaults home. Never over anything that is there:
 
 - **The plugins** (`ovm sync`, and `init` does it too), at the versions `~/.local/lib/ovm/plugins.yml` pins: Templater
   (`templater-obsidian`), Shell commands (`obsidian-shellcommands`) and Meta Bind
@@ -156,7 +156,7 @@ ship it; one machine's additions go in `links.local.yml` beside it (it adds link
 one away).
 
 ```yaml
-- vault: apex                 # an entry of ~/vaults
+- vault: apex                 # an entry of the vaults home
   space: anfs/product         # a folder under that vault's spaces_path, by its path
   to: [anfs, lgat/tech]   # wsm space ids (wsm ls)
   as: apex                    # optional: the link's name in each wsm space (default: product)
@@ -184,7 +184,7 @@ ovm space apply                       # make every declared link that is missing
 STATUS is `ok`, `pending` (the wsm space is not installed), `unlinked` (a folder no entry
 names), `missing`, `conflict` (something else is at the link's path), `unknown` (no such wsm
 space), `no folder`, `dangling` (the folder is gone, ovm's link is not), `no vault` (an entry
-naming a vault not in `~/vaults`) or `orphan` (a link ovm made that no entry declares any more).
+naming a vault not in the vaults home) or `orphan` (a link ovm made that no entry declares any more).
 
 wsm tells ovm when a space is installed or removed: this package's `install.sh` registers
 `ovm space apply --callback` as a wsm listener (`anfs callback list wsm` lists it under
@@ -207,7 +207,7 @@ exactly these keys, sorted by vault, file and line:
 
 | Key | Value |
 | --- | --- |
-| `vault_id`, `vault` | the vault's id and its entry in `~/vaults` |
+| `vault_id`, `vault` | the vault's id and its entry in the vaults home |
 | `file`, `line` | the path from the vault's root, and the line (a string) |
 | `doc` | the file's frontmatter `id`, or null (always null for `index.md` and `log.md`) |
 | `space` | the vault space, `<vault>/<space>`, or null |

@@ -24,7 +24,7 @@ agent-harness hooks. `lavish-axi` (optional HTML presentation boards) is left ou
 
 ```sh
 firstmate doctor                      # tools, herdr, Claude auth
-firstmate project add ~/spaces/x/repo # or a wsm space name; registered local-only
+firstmate project add "$(wsm path x)/repo" # or a wsm space name; local-only
 firstmate up                          # herdr session "firstmate", first mate in workspace "captain"
 firstmate note docs/spec.md           # hand it a document
 firstmate prompt "status?"            # or just type in the captain pane

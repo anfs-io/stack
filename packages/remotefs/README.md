@@ -1,9 +1,9 @@
 # remotefs
 
-Mounts a remote directory over ssh (sshfs) under a name, at `~/mnt/<label>`:
+Mounts a remote directory over ssh (sshfs) under a name, at `~/.local/share/remotefs/mnt/<label>` (`REMOTEFS_MOUNT_HOME`; `~/mnt` while a machine's mounts are still at that old default):
 
 ```bash
-remotefs add web1                      # web1: (your home there) at ~/mnt/web1
+remotefs add web1                      # web1: (your home there) at <mounts>/web1
 remotefs add web1-logs web1:/var/log   # a second path on the same host
 remotefs mount web1                    # or: remotefs up web1, remotefs mount --all
 remotefs list 'web*' --state=mounted   # MOUNT REMOTE MOUNTPOINT STATE
@@ -13,7 +13,7 @@ remotefs umount web1                   # -f when it is busy or not answering
 
 **The label is the ssh host alias**, so user, port and key stay in `~/.ssh/config` and an entry
 needs nothing else. A further path on the same host is `<host>-<what>`. Labels are lowercase
-letters, digits, `.`, `_` and `-`: a label is the config key, the directory under `~/mnt` and,
+letters, digits, `.`, `_` and `-`: a label is the config key, the directory under the mounts home and,
 on macOS, the volume's name in Finder.
 
 Settings (`REMOTEFS_MOUNT_HOME`, the default options, `REMOTEFS_SSHFS`, the three timeouts) are
@@ -25,7 +25,7 @@ Definitions are in `~/.config/remotefs/mounts.yml` (`remotefs edit`):
 ```yaml
 web1-logs:
   remote: web1:/var/log
-  mountpoint: ~/logs          # optional; default ~/mnt/<label> (REMOTEFS_MOUNT_HOME)
+  mountpoint: <dir>           # optional; default <mounts>/<label> (REMOTEFS_MOUNT_HOME)
   options: [ro, Port=2222]    # optional; sshfs and ssh options
   defaults: false             # optional; leave out the reconnect options
 ```
