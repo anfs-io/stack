@@ -1,43 +1,42 @@
-# nvim — Neovim and its plugin config
+# nvim — Neovim, lazy.nvim and the drop-in folders
 
-Neovim with a lazy.nvim plugin config. `home/` is linked into `$HOME` file by file, so a new file
+A framework package (anfs-k0ski): Neovim, lazy.nvim and the folders other packages fill, with no
+opinions. A person's options, keys, theme and plugin choices are their own package's (the example:
+rjayroach/nvim, in rjayroach's source), written only into these folders; never add one here. `home/` is linked into `$HOME` file by file, so a new file
 here needs the package installed again (`ppm install -f nvim`) before nvim sees it.
 
 ## Layout
 
 ```
-package.yml                      brew deps (neovim, ripgrep, tree-sitter-cli), depends: rust (avante's build), meta.fnox.wrap (avante's key); bump version: on change
+package.yml                      brew deps (neovim, ripgrep, tree-sitter-cli); bump version: on change
 install.sh                       post_install: Lazy! sync, then TSInstallWait (parsers built)
-README.md                        for the person using the editor (see "The README")
+README.md                        the folders, for a person or a package filling them
 home/.config/nvim/
-  init.lua                       bootstraps lazy, loads options and lua/filetypes/*.lua
-  nvim.env                       every setting the config reads, #NAME=default (anfs convention)
+  init.lua                       bootstraps lazy; requires lua/config/*.lua, lazy's plugins, lua/filetypes/*.lua
+  nvim.env                       every setting the config reads, #NAME=default (anfs convention): none of its own
   lua/env.lua                    env.get(NAME, default): environment > nvim.local.env > nvim.env
-  lua/options.lua                editor options and the global keys
+  lua/config/*.lua               (other packages') options and keys, before the plugins
   lua/plugins/*.lua              one lazy spec per file, loaded automatically
   lua/plugins/lsp/*.lua          { server = opts } tables, merged and enabled by plugins/lsp.lua
   lua/plugins/treesitter/*.lua   { ensure_installed = {...} }, merged by plugins/treesitter.lua
 ```
 
-avante's key reaches nvim through anfs/fnox (ADR anfs-001): `package.yml` declares
-`meta.fnox.wrap: {nvim: [AVANTE_ANTHROPIC_API_KEY]}`, and the `nvim` function anfs/fnox makes from
-it resolves the key from the user's fnox files for that process only. Never read a key from a file
-or put one in `nvim.env`; a new variable the config reads goes into that list (and the version is
-bumped).
+A key a plugin reads (avante's) is declared by the package that ships the plugin
+(`meta.fnox.wrap` in its package.yml: rjayroach/nvim's), never here.
 
 **Other packages extend this config** by linking their own files into those same directories:
-ruby, go, rust, elixir, ... add `plugins/lsp/<lang>.lua` and `plugins/treesitter/<lang>.lua`; git
-adds `plugins/git.lua` (gitsigns, fugitive); rails `plugins/rails.lua`; tmux
-`plugins/vim-tmux-navigator.lua`; obsidian its plugin. Change a language's server or parsers in that language's package, not here. `ls -l
+ruby, go, rust, elixir, ... add `plugins/lsp/<lang>.lua` and `plugins/treesitter/<lang>.lua`;
+rails `plugins/rails.lua`; obsidian its plugin; a person's package (rjayroach/nvim, rjayroach/git,
+rjayroach/tmux) its options in `config/20-<organisation>.lua` and its plugins. Change a language's server or parsers in that language's package, not here. `ls -l
 ~/.config/nvim/lua/plugins/` shows which package each file comes from.
 
 ## Editing
 
 - A lazy spec with its own `config` function must call `setup(opts)` itself (`config = function(_,
   opts) require("x").setup(opts) ... end`), or its `opts` are ignored.
-- Per-person values (avante's model) are settings: add a `#NAME=default` line to `nvim.env`
-  (prefixed `NVIM_`) and read it with `require("env").get(NAME, default)`. Never hard-code what
-  people choose differently.
+- No opinions here: an option, a key, a theme or a plugin a person chooses is their package's. A
+  package's per-machine values are settings it reads with `require("env").get(NAME, default)`
+  (prefixed `NVIM_`) and lists in its README.
 - Keep the config current: no comments about old versions or deprecations, no compatibility code.
   History goes in the commit message.
 - A tool the config needs goes in `package.yml`'s `brew:`; never install it by hand.
@@ -61,6 +60,5 @@ Then open a file of the kind you changed, and run `:checkhealth <plugin>` where 
 
 ## The README
 
-For someone who rarely uses nvim: a walkthrough by task (opening files, the tree, editing code,
-AI), each with the keys that do it, as they are in the config. Only this package's keys; other
-packages' keys go in their own READMEs. Update it in the same change as a key.
+The folders and the two extension points (lsp, treesitter), for a person or a package filling
+them. The walkthrough of keys is the content package's README (rjayroach/nvim's).

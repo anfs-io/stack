@@ -1,9 +1,10 @@
-version: 0.3.1
+version: 0.4.0
 author: rjayroach
 description: "zsh, plain and complete: completion, history, options, keys, a prompt, aliases"
 categories: [pde]
 # The command-line tools (bat, fzf, ...) and their config come from anfs/cli, shared with anfs/bash.
-# A framework (oh-my-zsh, with powerlevel10k) is a package of its own, anfs/oh-my-zsh.
+# A framework (oh-my-zsh, with powerlevel10k) is a package of its own, anfs/oh-my-zsh. A person's
+# keys and helpers are their own package's, in a band (anfs-k0ski; the example: rjayroach/zsh).
 depends: [cli]
 # zsh itself comes from the distro so the login shell is a path listed in /etc/shells
 system:

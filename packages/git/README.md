@@ -1,8 +1,29 @@
 # git
 
 git, gh and git-filter-repo, `git account`, the setup steps (your identity, GitHub, your git
-config in your repo) and a global ignore file. A person's own aliases and editor plugins layer
-over it from their own package (the person's: anfs/rjayroach-git).
+config in your repo), a global ignore file and `~/.config/git/config.d/` for your settings. A
+framework package (anfs-k0ski): your settings, aliases and editor plugins come from a package of
+your own (or the example one, `rjayroach/git`).
+
+## Where your settings go
+
+`~/.config/git/config` is yours: `git config --global` writes there (your identity, `git account`'s
+accounts, gh's credential helper). git includes no folder, so the install puts one include first in
+that file, of `~/.config/git/config.d.index`, which this package writes: an include of each
+`~/.config/git/config.d/*.conf`, in name order, written again after every ppm run, so a package's
+file (`config.d/20-<organisation>.conf`) comes and goes with the package. Being first, a line of
+your own in `config` wins over a package's.
+
+```ini
+# ~/.config/git/config.d/20-me.conf
+[pull]
+	rebase = true
+```
+
+A file you add by hand is included after the next ppm run. Removing the package takes back only
+what the install added: the include (when it was not there already), the file when the install
+made it and nothing else is in it now (what it found is recorded in `~/.local/state/git/include`),
+the index, and `config.d/` when it is empty.
 
 ## gh's token
 

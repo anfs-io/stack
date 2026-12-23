@@ -218,21 +218,22 @@ nosuch: none" ] || { echo "under $sh: $output"; false; }
   done
 }
 
-@test "stack's packages: gh, nvim, pi and opencode are declared, as the plan's table says" {
+@test "stack's packages: gh, pi and opencode are declared, as the plan's table says" {
   decl() { yq -r ".meta.fnox.wrap.$2 // [] | join(\" \")" "$STACK/packages/$1/package.yml"; }
   [ "$(decl git gh)" = GH_TOKEN ]
-  [ "$(decl nvim nvim)" = AVANTE_ANTHROPIC_API_KEY ]
+  # avante's key is the package's that ships avante (rjayroach/nvim, anfs-k0ski): anfs/nvim has no plugin
+  [ "$(decl nvim nvim)" = "" ]
   for v in ANTHROPIC_API_KEY NVIDIA_API_KEY OPENAI_API_KEY; do
     [[ " $(decl pi pi) " == *" $v "* ]]
     [[ " $(decl opencode opencode) " == *" $v "* ]]
   done
   # And they pass the rebuild's checks: no warning
-  for p in git nvim pi opencode; do
+  for p in git pi opencode; do
     pkg "anfs/$p" "$(yq '{"meta": {"fnox": .meta.fnox}}' "$STACK/packages/$p/package.yml")"
   done
   run in_install fnox_wraps_build
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  [ "$(sed 1d "$WRAPS" | cut -d' ' -f1 | tr '\n' ' ')" = "gh nvim opencode pi " ]
+  [ "$(sed 1d "$WRAPS" | cut -d' ' -f1 | tr '\n' ' ')" = "gh opencode pi " ]
 }
 
 @test "stack's packages: no *-secrets.sh, and nothing outside fnox calls fnox_wrap on fnox.loaded" {

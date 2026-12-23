@@ -1,8 +1,5 @@
 # zsh.zsh — keys and interactive aliases (anfs/zsh)
 
-# vim keybindings
-bindkey -v
-
 # Keys, in vi insert and command mode and emacs mode alike, as a framework would bind them. Each
 # key is bound both as terminals send it by default and as terminfo names it.
 () {
@@ -51,31 +48,3 @@ alias -g .....='../../../..'
 alias -- -='cd -'
 alias md='mkdir -p'
 alias rd=rmdir
-
-# case-insensitive list of defined aliases
-ag() {
-  if [[ -z "$1" ]]; then
-    echo "Usage: ag <pattern>"
-    echo "Search for aliases matching the given pattern"
-    return 1
-  fi
-
-  echo "Aliases matching '$1':"
-  alias | grep --color=auto -i "$1" | sort
-}
-
-
-zconf() {
-  local dir=$XDG_CONFIG_HOME/zsh file="10-lib/aliases.zsh" ext="zsh"
-  if [[ $# == 1 && "$1" == ".zshrc" ]]; then
-    ext=""
-  fi
-  load_conf "$@"
-}
-
-# cd to the directory containing the real file behind a symlink
-lcd() {
-  [[ -z "$1" ]] && { echo "Usage: lcd <symlink>"; return 1; }
-  [[ ! -L "$1" ]] && return
-  cd "$(dirname "$(realpath "$1")")"
-}

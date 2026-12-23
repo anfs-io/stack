@@ -1,5 +1,103 @@
 # git
 
+# --- config.d: your settings, a package's or yours (anfs-k0ski) -----------------------------------
+# git reads one global file, ~/.config/git/config, where `git config --global` writes (your
+# identity, git account's accounts, gh's helper), and includes no folder. So this package puts one
+# include first in that file, of config.d.index, and writes that index itself: an include of each
+# ~/.config/git/config.d/*.conf, in name order, rebuilt after every ppm run (it listens to ppm), so
+# a package's file (config.d/20-<organisation>.conf) comes and goes with the package. First, so a
+# line of your own in the file wins over a package's. What the install found is recorded
+# ($XDG_STATE_HOME/git/include: `created`, `added`), and the remove takes back only what it added,
+# as anfs/ssh does its Include.
+_GIT_INDEX=config.d.index
+
+_git_conf_dir() { printf '%s/git\n' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
+_git_include_record() { printf '%s/git/include\n' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
+_git_has_include() {
+  [[ -f "$1" ]] && git config --file "$1" --get-all include.path 2>/dev/null | grep -qxF "$_GIT_INDEX"
+}
+
+# The index: one include per file of config.d/, in name order. Also ppm's callback (git_ppm_changed)
+git_config_d_index() {
+  local dir index f
+  dir=$(_git_conf_dir)
+  index="$dir/$_GIT_INDEX"
+  mkdir -p "$dir/config.d"
+  {
+    printf '# Written by anfs/git (its install, and after every ppm run): one include per file of\n'
+    printf '# config.d/, in name order. Never edit it: a file in config.d/ is how to add to it.\n'
+    printf '[include]\n'
+    for f in "$dir"/config.d/*.conf; do
+      [[ -e "$f" ]] || continue
+      printf '\tpath = config.d/%s\n' "${f##*/}"
+    done
+  } > "$index.tmp" && mv -f "$index.tmp" "$index"
+}
+
+git_ppm_changed() { git_config_d_index; }
+
+# The include, first in your file; written back in place, so the file keeps its mode (and a link its
+# target). A link to nothing is never written through: the line would make a file where it points
+_git_include_add() {
+  local config record tmp
+  config="$(_git_conf_dir)/config"
+  record=$(_git_include_record)
+  if [[ -L "$config" && ! -e "$config" ]]; then
+    user_message "~/.config/git/config is a link to nothing ($(readlink "$config")): config.d is not included; remove the link and install anfs/git again"
+    return 0
+  fi
+  if [[ ! -f "$record" ]]; then
+    mkdir -p "${record%/*}"
+    {
+      [[ -e "$config" ]] || echo created
+      _git_has_include "$config" || echo added
+    } > "$record"
+  fi
+  _git_has_include "$config" && return 0
+  mkdir -p "${config%/*}"
+  tmp=$(mktemp)
+  { printf '[include]\n\tpath = %s\n' "$_GIT_INDEX"; [[ ! -f "$config" ]] || cat "$config"; } > "$tmp"
+  cat "$tmp" > "$config"
+  rm -f "$tmp"
+}
+
+# No record (installed before there was one): the line may be yours, so it stays
+_git_include_remove() {
+  local config record
+  config="$(_git_conf_dir)/config"
+  record=$(_git_include_record)
+  [[ -f "$record" ]] || return 0
+  if grep -qx added "$record" && _git_has_include "$config"; then
+    if [[ "$(head -n 2 "$config")" == "$(printf '[include]\n\tpath = %s' "$_GIT_INDEX")" ]]; then
+      tail -n +3 "$config" > "$record.config" && cat "$record.config" > "$config"
+      rm -f "$record.config"
+    else
+      git config --file "$config" --fixed-value --unset-all include.path "$_GIT_INDEX" || true
+    fi
+    if grep -qx created "$record" && [[ ! -L "$config" && ! -s "$config" ]]; then
+      rm -f "$config"
+    fi
+  fi
+  rm -f "$record"
+  rmdir "${record%/*}" 2>/dev/null || true
+}
+
+post_install() {
+  ! declare -F anfs_callback_register >/dev/null ||
+    anfs_callback_register ppm "$PPM_CURRENT_PACKAGE" git_ppm_changed
+  git_config_d_index
+  _git_include_add
+}
+
+# ppm drops this package's registration itself. The index goes, and config.d/ when nothing is in it
+post_remove() {
+  local dir
+  dir=$(_git_conf_dir)
+  _git_include_remove
+  rm -f "$dir/$_GIT_INDEX"
+  rmdir "$dir/config.d" 2>/dev/null || true
+}
+
 # --- anfs setup (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   identity   your git name and email
 #   github     sign in with gh, and put your ssh key (the key step's, when there is one) on your account
@@ -51,8 +149,9 @@ _git_next() {
 
 onboard_identity_detect() {
   local name email want_name want_email
-  name=$(git config --global user.name 2>/dev/null || true)
-  email=$(git config --global user.email 2>/dev/null || true)
+  # --includes: your identity may be a package's (config.d), which --global alone does not read
+  name=$(git config --global --includes user.name 2>/dev/null || true)
+  email=$(git config --global --includes user.email 2>/dev/null || true)
   want_name=$(onboard_opt name) want_email=$(onboard_opt email)
   if [[ -n "$name" && -n "$email" && "${want_name:-$name}" == "$name" && "${want_email:-$email}" == "$email" ]]; then
     onboard_set name "$name"
@@ -68,9 +167,9 @@ onboard_identity_detect() {
 onboard_identity() {
   local name email config="$XDG_CONFIG_HOME/git/config"
   ! onboard_identity_detect || return 0
-  onboard_ask name "Your name, for git commits" "$(git config --global user.name 2>/dev/null || true)"
+  onboard_ask name "Your name, for git commits" "$(git config --global --includes user.name 2>/dev/null || true)"
   name="$REPLY"
-  onboard_ask email "Your email, for git commits" "$(git config --global user.email 2>/dev/null || true)"
+  onboard_ask email "Your email, for git commits" "$(git config --global --includes user.email 2>/dev/null || true)"
   email="$REPLY"
   # git writes ~/.gitconfig unless this file exists. Here a package can own it (the publish step).
   if [[ ! -e "$HOME/.gitconfig" && ! -e "$config" ]]; then

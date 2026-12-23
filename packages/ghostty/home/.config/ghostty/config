@@ -1,4 +1,7 @@
-# ghostty
+# ghostty — anfs/ghostty: Ghostty, and nothing else but the ssh integration anfs/ssh's wrapper
+# chains to: stock Ghostty otherwise (anfs-k0ski). Your settings go in
+# ~/.config/ghostty/config.d/*.conf: Ghostty reads no folder, so this package writes
+# config.d.index, one optional config-file per file there in name order, after every ppm run.
 
 # --- SSH: auto-install terminfo on remotes and forward TERM/COLORTERM ---
 # ssh-terminfo wraps `ssh` to run `ghostty +ssh`, which installs xterm-ghostty
@@ -6,20 +9,4 @@
 # COLORTERM/TERM_PROGRAM and falls back to TERM=xterm-256color when needed.
 shell-integration-features = ssh-terminfo,ssh-env
 
-# --- Keyboard: make Option behave as Alt/Meta (nvim, tmux, readline) ---
-macos-option-as-alt = true
-
-# --- Selection / clipboard ---
-copy-on-select = clipboard
-clipboard-paste-protection = true
-
-# --- UX ---
-mouse-hide-while-typing = true
-window-save-state = always
-confirm-close-surface = false
-scrollback-limit = 100000000
-
-# --- Appearance (uncomment and adjust to taste) ---
-# theme = dark:GruvboxDark,light:GruvboxLight   # auto-switch with macOS appearance
-# font-family = "JetBrainsMono Nerd Font"
-# font-size = 14
+config-file = ?config.d.index

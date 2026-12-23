@@ -1,5 +1,7 @@
--- https://github.com/nvim-treesitter/nvim-treesitter
--- Main loader for nvim-treesitter - loads configurations from lua/plugins/treesitter/*.lua
+-- treesitter.lua — anfs/nvim: nvim-treesitter (https://github.com/nvim-treesitter/nvim-treesitter),
+-- for the packages that add a language: each ships lua/plugins/treesitter/<name>.lua,
+-- { ensure_installed = {...} }, and every parser named there is built. Highlighting by
+-- tree-sitter wherever a parser exists. Which parsers are yours or a language package's.
 
 -- Load treesitter-specific configurations from other packages
 local function load_treesitter_configs()

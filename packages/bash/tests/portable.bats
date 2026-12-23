@@ -95,6 +95,9 @@ alias cc'
   link_pkg "$STACK/packages/bash" 3>/dev/null
   link_pkg "$CORE/packages/core" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>>"$T/conflicts"
+  # gacp is the person's (rjayroach/git's sh/20-tools/rjayroach-git.sh, anfs-k0ski)
+  [ -f "$RJAYROACH/packages/git/home/.config/sh/20-tools/rjayroach-git.sh" ] || skip "no rjayroach/git with gacp at $RJAYROACH"
+  link_pkg "$RJAYROACH/packages/git" 3>>"$T/conflicts"
   cat > "$STUB/git" <<'SH'
 #!/bin/sh
 echo "git $*" >> "$GIT_LOG"

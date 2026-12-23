@@ -123,8 +123,21 @@ whence -w add-zsh-hook'
   [ "${lines[0]}" = opts ]
   [ "${lines[1]}" = '"^[[A" up-line-or-beginning-search' ]
   [ "${lines[2]}" = '"^[[B" down-line-or-beginning-search' ]
-  [ "${lines[3]}" = 'bindkey -A viins main' ]
+  # stock zsh's keymap: vi keys are a person's choice, in a package of theirs (anfs-k0ski)
+  [ "${lines[3]}" = 'bindkey -A emacs main' ]
   [ "${lines[4]}" = 'add-zsh-hook: function' ]
+}
+
+@test "a person's band file changes the shell (vi keys); gone, the shell is anfs/zsh's again" {
+  mkdir -p "$T/pkg"
+  printf 'bindkey -v\n' > "$T/pkg/rjayroach.zsh"
+  ln -s "$T/pkg/rjayroach.zsh" "$ZDOTDIR/30-ui/rjayroach.zsh"
+  zrun 'bindkey -lL main'
+  [ "$status" -eq 0 ]
+  [ "$output" = 'bindkey -A viins main' ]
+  rm "$ZDOTDIR/30-ui/rjayroach.zsh"
+  zrun 'bindkey -lL main'
+  [ "$output" = 'bindkey -A emacs main' ]
 }
 
 @test "the plain prompt is set: directory, and the git branch in a repository" {

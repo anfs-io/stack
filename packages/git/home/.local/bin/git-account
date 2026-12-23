@@ -66,14 +66,14 @@ cli_standard
 # host<TAB>user, one per recorded account
 _accounts() {
   local key user
-  git config --global --get-regexp '^account\..*\.user$' 2>/dev/null |
+  git config --global --includes --get-regexp '^account\..*\.user$' 2>/dev/null |
     while read -r key user; do
       key="${key#account.}"
       printf '%s\t%s\n' "${key%.user}" "$user"
     done || true
 }
 
-_account_user() { git config --global "account.$1.user" 2>/dev/null || true; }
+_account_user() { git config --global --includes "account.$1.user" 2>/dev/null || true; }
 
 # The host when none is given: the only one recorded, else github.com
 _default_host() {

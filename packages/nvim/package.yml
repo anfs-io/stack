@@ -1,17 +1,10 @@
-version: 0.1.10
+version: 0.2.0
 author: rjayroach
-description: Neovim, with ripgrep, the tree-sitter CLI (builds parsers) and its plugin config
+description: Neovim and lazy.nvim, with drop-in folders for your settings and plugins
 categories: [pde]
+# ripgrep for any search plugin; the tree-sitter CLI builds the parsers lua/plugins/treesitter/ names
 brew: [neovim, ripgrep, tree-sitter-cli]
-# avante's native libraries are built with cargo and make (lazy spec build = "make")
-depends: [rust]
-system:
-  debian: [build-essential]
-  fedora: [gcc, make]
-# avante's key (its scoped name, read before ANTHROPIC_API_KEY); anfs/fnox wraps nvim with it
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski): the program, its plugin manager and the drop-in folders, no opinions
   layer: common
-  fnox:
-    wrap:
-      nvim: [AVANTE_ANTHROPIC_API_KEY]

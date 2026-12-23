@@ -1,8 +1,9 @@
-version: 0.4.0
+version: 0.5.0
 author: rjayroach
-description: tmux, with its config and nvim pane navigation
+description: tmux and its plugin manager (tpm), with a drop-in folder for your settings
 categories: [pde]
-brew: [tmux, entr]
+brew: [tmux]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski): the program, its plugin manager and conf.d/, no opinions
   layer: common

@@ -1,7 +1,7 @@
-version: 0.5.0
+version: 0.6.0
 author: rjayroach
 title: Git and GitHub
-description: "git and gh, your git identity and GitHub account (git-account)"
+description: "git and gh, your identity and GitHub account (git-account), config.d for your settings"
 categories: [pde]
 brew: [git, gh, git-filter-repo]
 depends:
@@ -10,8 +10,9 @@ depends:
 # gh reads GH_TOKEN; anfs/fnox wraps it (its README, "Giving a tool its secret")
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  # common (anfs-k61py): git, gh, git-account and the setup steps are for anyone; a person's own
-  # aliases and editor plugins layer over it (anfs/rjayroach-git, the person's)
+  # common (anfs-k61py): git, gh, git-account and the setup steps are for anyone. A framework
+  # package (anfs-k0ski): a person's settings, aliases and editor plugins are their own package's,
+  # in config.d/ (the example: rjayroach/git)
   layer: common
   fnox:
     wrap:

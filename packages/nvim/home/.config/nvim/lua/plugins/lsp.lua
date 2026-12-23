@@ -1,3 +1,7 @@
+-- lsp.lua — anfs/nvim: language servers, for the packages that add a language (anfs/ruby, anfs/go,
+-- ...): each ships lua/plugins/lsp/<lang>.lua, a table of server = opts, and Mason installs and
+-- enables every one. No keys: those are yours (lua/config/), or a package's of yours.
+
 -- Every server the files in lua/plugins/lsp/ declare (each returns a table of server = opts),
 -- merged into one table: a later file's server replaces an earlier one's
 local function lsp_servers()
@@ -38,13 +42,13 @@ return {
   {
     'neovim/nvim-lspconfig',
     dependencies = {
-      'hrsh7th/cmp-nvim-lsp',
-      'hrsh7th/nvim-cmp',
       'williamboman/mason-lspconfig.nvim',
     },
     lazy = false,
     config = function()
-      local capabilities = require('cmp_nvim_lsp').default_capabilities()
+      -- A completion plugin's capabilities, when one is installed (cmp-nvim-lsp), else the stock ones
+      local ok, cmp_lsp = pcall(require, 'cmp_nvim_lsp')
+      local capabilities = ok and cmp_lsp.default_capabilities() or nil
 
       local servers = lsp_servers()
 
@@ -54,19 +58,6 @@ return {
       end
 
       vim.lsp.enable(vim.tbl_keys(servers))
-
-      -- Keymaps
-      vim.keymap.set('n', 'K', vim.lsp.buf.hover, {})
-      vim.keymap.set('n', '<leader>ca', vim.lsp.buf.code_action, {})
-
-      -- Jump to definition, but reuse the window/buffer if it's already open
-      vim.keymap.set('n', '<leader>gd', function()
-        vim.lsp.buf.definition({ reuse_win = true })
-      end, { desc = "LSP Definition (Reuse open buffer)" })
-
-      vim.keymap.set('n', '<leader>gf', vim.lsp.buf.format, {})
-      vim.keymap.set('n', '<leader>gr', vim.lsp.buf.references, {})
-      vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename, {})
     end,
   },
 }
