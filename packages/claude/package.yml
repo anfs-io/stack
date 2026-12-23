@@ -1,8 +1,13 @@
-version: 0.6.1
+version: 0.6.2
 author: rjayroach
 description: Claude Code (mise), anfs's coordinator hooks, agm's lifecycle hooks and a space's MCP servers
 categories: [ai]
+# its tools are installed by mise (its .config/mise toml): the package that brings mise
+depends: [mise]
 meta:
+  # The services' PATH (core's anfs_service_path; anfs-k61py): mise installs it, so anfsd and the
+  # runs it starts find it through mise's shims, never the installing shell's PATH
+  service_path: [~/.local/share/mise/shims]
   agent: claude-code
   # Where Claude Code reads skills (<folder>/<name>/SKILL.md): psm links a source's skills into the
   # user folder, wsm into a space's project folder, beside .agents/skills (plan resources/03-skills)

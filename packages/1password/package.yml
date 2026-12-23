@@ -1,4 +1,4 @@
-version: 0.8.1
+version: 0.8.2
 author: rjayroach
 title: 1Password
 description: "1Password plumbing: the CLI, vsm's plugin, the ssh agent and token forwarding"
@@ -8,6 +8,8 @@ categories: [pde]
 # which never touch the desktop app. Desktop-app integration on Linux would need op in
 # /usr/local/bin, group onepassword-cli, setgid, which only 1Password's apt/dnf packages set up.
 depends:
+  # its tools are installed by mise (its .config/mise toml): the package that brings mise
+  - mise
   # ssh provides the ssh wrapper whose ssh.connecting event this package's token handler is
   # for, and the `Include config.d/*.conf` line that 99-op.conf needs.
   - ssh

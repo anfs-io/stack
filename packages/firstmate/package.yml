@@ -1,13 +1,16 @@
-version: 0.1.6
+version: 0.1.7
 author: rjayroach
 description: Firstmate, a coding agent that runs and supervises crewmates, on herdr
 categories: [ai]
-depends: [herdr-tui, claude, node, git, python]
+depends: [mise, herdr-tui, claude, node, git, python]
 brew: [jq]
 system:
   debian: [perl]
   fedora: [perl-Digest-SHA]
 meta:
+  # The services' PATH (core's anfs_service_path; anfs-k61py): mise installs it, so anfsd and the
+  # runs it starts find it through mise's shims, never the installing shell's PATH
+  service_path: [~/.local/share/mise/shims]
   firstmate:
     repo: https://github.com/kunchenguid/firstmate
     ref: 42dd906d02f672652606057a193a6386b956c3f3   # 2026-10-04, the commit evaluated in core/chorus/orchestrators-eval.md

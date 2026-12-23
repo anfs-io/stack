@@ -1,8 +1,13 @@
-version: 0.4.0
+version: 0.4.1
 author: rjayroach
 description: pi, the coding agent, installed by mise
 categories: [ai]
+# its tools are installed by mise (its .config/mise toml): the package that brings mise
+depends: [mise]
 meta:
+  # The services' PATH (core's anfs_service_path; anfs-k61py): mise installs it, so anfsd and the
+  # runs it starts find it through mise's shims, never the installing shell's PATH
+  service_path: [~/.local/share/mise/shims]
   agent: pi
   # pi reads ~/.agents/skills and .agents/skills (cwd up to the repository root) itself, following
   # linked skill directories (pi's docs/skills.md): no link of its own

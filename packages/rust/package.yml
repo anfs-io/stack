@@ -1,4 +1,6 @@
-version: 0.1.3
+version: 0.1.4
 author: rjayroach
 description: Rust, installed by mise, and rust-analyzer for nvim
 categories: [pdt]
+# its tools are installed by mise (its .config/mise toml): the package that brings mise
+depends: [mise]

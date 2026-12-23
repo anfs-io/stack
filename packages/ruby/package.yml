@@ -1,7 +1,9 @@
-version: 0.4.1
+version: 0.4.2
 author: rjayroach
 description: Ruby with its build deps, and gem, pry, RuboCop and LSP config
 categories: [pde]
+# its tools are installed by mise (its .config/mise toml): the package that brings mise
+depends: [mise]
 # install_gem, for other packages' hooks: ppm's extension, one link (core AGENTS.md, "Linking")
 links: [.local/lib/ppm.d/ruby/]
 brew:

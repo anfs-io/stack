@@ -1,4 +1,6 @@
-version: 0.4.9
+version: 0.4.10
 author: rjayroach
 description: fnox, for secrets resolved per directory (1Password and others)
 categories: [pde]
+# its tools are installed by mise (its .config/mise toml): the package that brings mise
+depends: [mise]

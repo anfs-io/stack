@@ -1,0 +1,12 @@
+version: 0.1.0
+author: rjayroach
+description: "mise, its activation in either shell, its aliases and completion"
+categories: [pde]
+# mise moved out of core's anfs/ppm (anfs-k61py: core and anfs need no mise): a package whose
+# tools mise installs (a .config/mise toml) depends on this one; ppm says so when mise is absent
+# mise's shell files moved here from anfs/ppm: a host with anfs/ppm's links has them taken over and
+# off anfs/ppm's tracker (those paths only)
+replaces: [anfs/ppm]
+brew:
+  macos: [mise]
+  linux: [mise]
