@@ -32,6 +32,9 @@ setup() {
 case "\$*" in
   "ls --all --json") cat "$BATS_TEST_TMPDIR/fx/ls.json" ;;
   "repo ls --all --json") cat "$BATS_TEST_TMPDIR/fx/repos.json" ;;
+  # wsm enter (anfs-7lsa5): where it ran, and with what stdin; what it says, the fixture's
+  enter) { echo "\$PWD"; [ -t 0 ] && echo terminal || echo none; } > "$BATS_TEST_TMPDIR/fx/enter.ran"
+         cat "$BATS_TEST_TMPDIR/fx/enter.txt" 2>/dev/null || true ;;
   *) echo '[]' ;;
 esac
 STUB
@@ -94,6 +97,20 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   # an agent's skip, in that shell, is refused
   run bash -c 'source "$1"; cd "$2" && ANFS_TEST_TERMINAL=1 "$3" skip "please" </dev/null' _ "$CLAUDE_ENV_FILE" "$SP" "$AGM"
   [ "$status" -eq 77 ]
+}
+
+@test "start: wsm enter in the session's directory with no terminal; what it said first in the context" {
+  hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/fx/enter.ran")" = "$SP"$'\nnone' ]
+  printf 'wsm: acme: linked 1 file\nwsm: acme: not done (on_enter ask, no terminal): clone "app"; wsm install acme does it\n' > "$BATS_TEST_TMPDIR/fx/enter.txt"
+  hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
+  [ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" = $'wsm: acme: linked 1 file\nwsm: acme: not done (on_enter ask, no terminal): clone "app"; wsm install acme does it' ] || { echo "$output"; false; }
+  # with the start hook's own text: wsm's first, then a blank line
+  printf 'agents: {hooks: {start: {read: [NOTES.md]}, before-edit: {guard: block}}}\n' > "$SP/space.yml"
+  printf 'the notes\n' > "$SP/NOTES.md"
+  hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
+  [ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" = $'wsm: acme: linked 1 file\nwsm: acme: not done (on_enter ask, no terminal): clone "app"; wsm install acme does it\n\nthe notes' ] || { echo "$output"; false; }
 }
 
 @test "the settings: the guard's handlers beside another owner's; each kept by the other; the adapter's guard check" {

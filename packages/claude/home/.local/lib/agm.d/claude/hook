@@ -9,8 +9,11 @@
 #   hook start         SessionStart, sync: writes `export AGM_AGENT=claude-code` and
 #                      `export DSM_AGENT=claude-code` into CLAUDE_ENV_FILE (an agent's agm skip is
 #                      refused, and dsm verify), and `export DSM_SESSION=<the session's id>`; then
-#                      `agm hook run start --json --dir <cwd>`: its text as the session's
-#                      additionalContext (the space's context: cxm's CONTEXT.md, by default)
+#                      `wsm enter` in <cwd>, with no terminal (anfs-7lsa5: entering the space
+#                      completes it as its wsm.on_enter says; ask, the default, makes the links and
+#                      names the rest), and `agm hook run start --json --dir <cwd>`: what wsm said,
+#                      then the runner's text, as the session's additionalContext (the space's
+#                      context: cxm's CONTEXT.md, by default)
 #   hook before-edit   PreToolUse (Edit|Write|MultiEdit|NotebookEdit), sync: tool_input's
 #                      file_path (or notebook_path) to `agm hook run before-edit --json`. decision
 #                      deny: the permission decision deny, the runner's text its reason; note: no
@@ -40,6 +43,7 @@ case "$HOOK_ENTRY" in start|before-edit) ;; *) exit 0 ;; esac
 [ ! -t 0 ] || exit 0
 
 HOOK_AGM=$(command -v agm 2>/dev/null) || HOOK_AGM="$HOME/.local/bin/agm"
+HOOK_WSM=$(command -v wsm 2>/dev/null) || HOOK_WSM="$HOME/.local/bin/wsm"
 HOOK_CACHE="${AGM_CACHE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/agm}/guard.tsv"
 
 # Whether agm's guard may cover something here: its cache lists a repository, or there is no
@@ -101,16 +105,30 @@ _hook_env() {
   fi
 }
 
+# <text> as a JSON string, into REPLY
+_hook_json() {
+  local t="$1"
+  t="${t//\\/\\\\}" t="${t//\"/\\\"}" t="${t//$'\t'/\\t}" t="${t//$'\r'/\\r}" t="${t//$'\n'/\\n}"
+  REPLY="\"$t\""
+}
+
 _hook_start() {
-  local dir out text
+  local dir out text='""' said=""
   _hook_env
-  [ -x "$HOOK_AGM" ] || return 0
   _hook_str cwd || REPLY="$PWD"
   dir="$REPLY"
-  out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run start --json --dir "$dir" < /dev/null 2>/dev/null) || true
-  case "$out" in '{"event":"start"'*'}') ;; *) return 0 ;; esac
-  _hook_raw text "$out" || return 0
-  text="$REPLY"
+  # entering the space completes it (wsm help enter): what it did and left goes first
+  if [ -x "$HOOK_WSM" ]; then
+    said=$(cd "$dir" 2>/dev/null && AGM_AGENT=claude-code "$HOOK_WSM" enter < /dev/null 2>/dev/null) || true
+  fi
+  if [ -x "$HOOK_AGM" ]; then
+    out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run start --json --dir "$dir" < /dev/null 2>/dev/null) || true
+    case "$out" in '{"event":"start"'*'}') ! _hook_raw text "$out" || text="$REPLY" ;; esac
+  fi
+  if [ -n "$said" ]; then
+    _hook_json "$said"
+    if [ "$text" = '""' ]; then text="$REPLY"; else text="${REPLY%\"}\\n\\n${text#\"}"; fi
+  fi
   [ "$text" != '""' ] || return 0
   printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}\n' "$text"
 }
