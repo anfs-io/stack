@@ -34,8 +34,12 @@
 # bash that `env bash` finds, macOS's 3.2 too: nothing here needs bash 5 (chorus, which it runs,
 # re-execs itself). Bash commands are not inspected: a shell `git commit` on main is not checked.
 #
-# Every entry exits 0 whatever happens (a hook must not break the session).
+# Every entry exits 0 whatever happens (a hook must not break the session): an EXIT trap turns any
+# other status into 0. It fails open: a deny is sent only on chorus's deliberate verdict (block,
+# with check's exit 1 and its whole JSON object); a missing or broken chorus, a bad config, a crash
+# or output that is not check's is nothing (anfs-k61py, task 0).
 
+trap 'exit 0' EXIT
 HOOK_ENTRY="${1:-}"
 case "$HOOK_ENTRY" in session-start|pre-edit) ;; *) exit 0 ;; esac
 [ ! -t 0 ] || exit 0
@@ -144,9 +148,14 @@ _hook_pre_edit() {
   esac
   _hook_projects || return 0
   _hook_in_git "$path" || return 0
-  out=$(CHORUS_AGENT=claude-code "$HOOK_CHORUS" --json check -- "$path" < /dev/null 2>/dev/null) || true
+  local rc=0
+  out=$(CHORUS_AGENT=claude-code "$HOOK_CHORUS" --json check -- "$path" < /dev/null 2>/dev/null) || rc=$?
+  # check's whole object, or nothing: a crash's partial output decides nothing
+  case "$out" in '{"path":'*'}') ;; *) return 0 ;; esac
   _hook_field verdict "$out" || return 0
   verdict="$REPLY"
+  # its exit agrees with its verdict (1 for block, 0 otherwise), else it is an internal error
+  case "$verdict:$rc" in block:1|warn:0|allowed:0) ;; *) return 0 ;; esac
   _hook_field reason "$out" || true
   reason="$REPLY"
   _hook_field brief "$out" || true

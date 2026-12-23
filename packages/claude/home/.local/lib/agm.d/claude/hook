@@ -29,8 +29,12 @@
 # tree (a walk up for .git, no fork). No agm on PATH: nothing. The input is read with bash patterns
 # (no jq), under the bash `env bash` finds, macOS's 3.2 too. Bash commands are not inspected.
 #
-# Every entry exits 0 whatever happens (a hook must not break the session).
+# Every entry exits 0 whatever happens (a hook must not break the session): an EXIT trap turns any
+# other status into 0. It fails open: a deny is sent only on agm's deliberate decision (deny, with
+# the runner's exit 1 and its whole JSON object); a missing or broken agm, a bad config, a crash or
+# output that is not the runner's is nothing (anfs-k61py, task 0).
 
+trap 'exit 0' EXIT
 HOOK_ENTRY="${1:-}"
 case "$HOOK_ENTRY" in start|before-edit) ;; *) exit 0 ;; esac
 [ ! -t 0 ] || exit 0
@@ -104,6 +108,7 @@ _hook_start() {
   _hook_str cwd || REPLY="$PWD"
   dir="$REPLY"
   out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run start --json --dir "$dir" < /dev/null 2>/dev/null) || true
+  case "$out" in '{"event":"start"'*'}') ;; *) return 0 ;; esac
   _hook_raw text "$out" || return 0
   text="$REPLY"
   [ "$text" != '""' ] || return 0
@@ -122,9 +127,14 @@ _hook_before_edit() {
   esac
   _hook_guarded || return 0
   _hook_in_git "$path" || return 0
-  out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run before-edit --json -- "$path" < /dev/null 2>/dev/null) || true
+  local rc=0
+  out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run before-edit --json -- "$path" < /dev/null 2>/dev/null) || rc=$?
+  # the runner's whole object, or nothing: a crash's partial output decides nothing
+  case "$out" in '{"event":"before-edit"'*'}') ;; *) return 0 ;; esac
   _hook_str decision "$out" || return 0
   decision="$REPLY"
+  # its exit agrees with its decision (1 for deny, 0 otherwise), else it is an internal error
+  case "$decision:$rc" in deny:1|note:0|none:0) ;; *) return 0 ;; esac
   _hook_raw text "$out" || return 0
   text="$REPLY"
   case "$decision" in

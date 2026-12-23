@@ -290,6 +290,22 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   [ ! -s "$T/s-a/l2.err" ]
 }
 
+@test "listen fails open: wsm wait's 2 (a batch) wakes; its crash or a missing wsm is 0 (anfs-k61py)" {
+  session a
+  hook a session-start SessionStart source=startup
+  rm -f "$HOME/.local/bin/wsm"
+  printf '#!/bin/bash\necho "the batch" >&2\nexit 2\n' > "$HOME/.local/bin/wsm"
+  chmod +x "$HOME/.local/bin/wsm"
+  hook a "listen --max 60" Stop
+  [ "$HRC" -eq 2 ] && [ "$HERR" = "the batch" ]
+  printf '#!/bin/bash\necho "wsm: crashed" >&2\nexit 70\n' > "$HOME/.local/bin/wsm"
+  hook a "listen --max 60" Stop
+  [ "$HRC" -eq 0 ]
+  printf '#!/bin/bash\nexit 1\n' > "$HOME/.local/bin/wsm"
+  hook a "listen --max 60" Stop
+  [ "$HRC" -eq 0 ]
+}
+
 # bats test_tags=timing
 @test "a waiting listen hook is idle: under 0.2 s of CPU in 5 s, with its listener" {
   session a

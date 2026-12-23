@@ -62,7 +62,14 @@
 # (the last line) and .lease (the space and claim it held), removed at SessionEnd, pruned after
 # a week.
 #
-# Every entry exits 0 whatever happens (a hook must not break the session), except listen's 2.
+# Every entry exits 0 whatever happens (a hook must not break the session), except listen's 2: an
+# EXIT trap turns any status but the one the hook chose (HOOK_EXIT, listen's 2 when wsm wait has
+# a batch) into 0, so a missing tool, a library that fails to load (bash.sh's 69 without bash 5),
+# a bad config or a crash never blocks a prompt (UserPromptSubmit's 2) or wakes Claude with an
+# error (anfs-k61py, task 0). It never denies anything: it has no decision to make.
+
+HOOK_EXIT=0
+trap '[ "$?" -eq "$HOOK_EXIT" ] || exit 0' EXIT
 
 # The spaces root first: nothing else is done outside it
 HOOK_ROOT="${WSM_SPACES_HOME:-}"
@@ -365,9 +372,9 @@ _hook_listen() {
   wait "$child" || rc=$?
   trap - TERM HUP INT
   case "$rc" in
-    2) exit 2 ;;
+    2) HOOK_EXIT=2; exit 2 ;;
     3) printf 'anfs: no events for %s/%s in %ss; still listening (this turn'\''s end listens again).\n' "$HOOK_SPATH" "$HOOK_ROLE" "$max" >&2
-       exit 2 ;;
+       HOOK_EXIT=2; exit 2 ;;
   esac
   return 0
 }
