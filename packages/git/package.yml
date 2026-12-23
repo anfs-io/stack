@@ -1,16 +1,18 @@
-version: 0.4.5
+version: 0.5.0
 author: rjayroach
 title: Git and GitHub
 description: "git and gh, your git identity and GitHub account (git-account)"
 categories: [pde]
-brew: [gh, git-filter-repo]
+brew: [git, gh, git-filter-repo]
 depends:
   # git account uses ssh-key
   - ssh
 # gh reads GH_TOKEN; anfs/fnox wraps it (its README, "Giving a tool its secret")
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # common (anfs-k61py): git, gh, git-account and the setup steps are for anyone; a person's own
+  # aliases and editor plugins layer over it (anfs/rjayroach-git, the person's)
+  layer: common
   fnox:
     wrap:
       gh: [GH_TOKEN]

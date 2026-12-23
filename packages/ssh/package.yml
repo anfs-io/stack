@@ -1,4 +1,4 @@
-version: 0.3.3
+version: 0.3.4
 author: rjayroach
 title: SSH keys
 description: "ssh keys (ssh-key), per-host config in ~/.ssh/config.d, and ssh events"
@@ -41,4 +41,6 @@ onboard:
           collect: false
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # common (anfs-k61py): ssh-key, config.d and the ssh hooks are for anyone (1password, cim, pikvm
+  # depend on it); ssh itself is the system's client. A person's keys and hosts layer over it
+  layer: common

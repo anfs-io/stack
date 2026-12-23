@@ -1,9 +1,10 @@
-version: 0.6.2
+version: 0.6.3
 author: rjayroach
 description: Claude Code (mise), anfs's coordinator hooks, agm's lifecycle hooks and a space's MCP servers
 categories: [ai]
-# its tools are installed by mise (its .config/mise toml): the package that brings mise
-depends: [mise]
+# its tools are installed by mise (its .config/mise toml): the package that brings mise; its
+# adapter (~/.local/lib/agm.d/claude) is agm's, so agm too (anfs-k61py: an anfs extension names its tool)
+depends: [mise, agm]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
   layer: anfs-extensions

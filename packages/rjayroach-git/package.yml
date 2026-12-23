@@ -1,0 +1,12 @@
+version: 0.1.0
+author: rjayroach
+title: The person's git helpers
+description: "The person's git aliases and helpers, and nvim's git plugins, over anfs/git"
+categories: [pde]
+# Split out of anfs/git (anfs-k61py): anfs/git is common, this is the person's own. It moves to his
+# own extensions repo when that exists
+depends:
+  - git
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: person
