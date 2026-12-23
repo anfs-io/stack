@@ -1,5 +1,5 @@
 # guard.bats's setup (the same file in anfs/opencode and anfs/pi): a temp HOME, a git work tree at
-# ~/r, and a stub agm on PATH that answers `guard check --json` by the path (main/: block, warn/:
+# ~/r, and a stub agm on PATH that answers `hook run before-edit --json` by the path (main/: block, warn/:
 # warn, skip/: a skip, else not governed) and records AGM_AGENT and its arguments in calls.
 
 guard_setup() {
@@ -14,12 +14,13 @@ guard_setup() {
   cat > "$BATS_TEST_TMPDIR/bin/agm" <<STUB
 #!/bin/sh
 echo "\$AGM_AGENT \$*" >> "$BATS_TEST_TMPDIR/calls"
-p=\$5
+p=\$6
+r="on the default branch (main) of acme/app"
 case "\$p" in
-  */main/*) echo '{"path":"'"\$p"'","verdict":"block","reason":"on the default branch (main) of acme/app: work on a branch","skip":null}'; exit 1 ;;
-  */warn/*) echo '{"path":"'"\$p"'","verdict":"warn","reason":"on the default branch (main) of acme/app","skip":null}' ;;
-  */skip/*) echo '{"path":"'"\$p"'","verdict":"allowed","reason":"under a skip","skip":{"space":"acme"}}' ;;
-  *) echo '{"path":"'"\$p"'","verdict":"not governed","reason":"","skip":null}' ;;
+  */main/*) echo '{"event":"before-edit","decision":"deny","text":"agm guard: this change is blocked: '"\$p"' is '"\$r"': work on a branch (or a job'"'"'s worktree). Do not ask for a skip: tell the person, who decides."}'; exit 1 ;;
+  */warn/*) echo '{"event":"before-edit","decision":"note","text":"agm guard: warning: '"\$p"' is '"\$r"'."}' ;;
+  */skip/*) echo '{"event":"before-edit","decision":"note","text":"agm guard: '"\$p"' is under a skip. This is the person'"'"'s exception, not the space'"'"'s way of working."}' ;;
+  *) echo '{"event":"before-edit","decision":"none","text":""}' ;;
 esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/agm"

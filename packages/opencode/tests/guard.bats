@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # agm's guard in OpenCode (anfs-1cmao): agm-guard.ts loaded by guard.mjs (node, its types
-# stripped) with a fake plugin API, against a stub agm that answers `guard check --json` by the
+# stripped) with a fake plugin API, against a stub agm that answers `hook run before-edit --json` by the
 # path (main/: block, warn/: warn, skip/: a skip, else not governed) and records AGM_AGENT; and
 # the adapter's hooks check|sync|remove and guard check in a temp HOME. No real opencode runs.
 # Run: timeout 120 bats packages/opencode/tests/guard.bats </dev/null
@@ -19,7 +19,7 @@ g() { run node --experimental-strip-types --no-warnings "$PKG/tests/guard.mjs" o
   [[ "$(jf "$output" .blocked)" == "agm guard: this change is blocked: $HOME/r/main/a.rb is on the default branch (main) of acme/app"*"Do not ask for a skip"* ]]
   [ "$(jf "$output" .id)" = agm-guard ]
   [ "$(jf "$output" '.hooks | join(",")')" = "shell.create.before,tool.execute.after,tool.execute.before" ]
-  grep -qx "opencode guard check --json -- $HOME/r/main/a.rb" "$BATS_TEST_TMPDIR/calls"
+  grep -qx "opencode hook run before-edit --json -- $HOME/r/main/a.rb" "$BATS_TEST_TMPDIR/calls"
   g edit patch '{"patchText":"*** Begin Patch\n*** Update File: ok.rb\n*** Add File: main/b.rb\n*** End Patch"}'
   [[ "$(jf "$output" .blocked)" == *"$HOME/r/main/b.rb"* ]]
   g edit edit '{"path":"warn/a.rb"}'
@@ -43,7 +43,7 @@ g() { run node --experimental-strip-types --no-warnings "$PKG/tests/guard.mjs" o
   printf '#!/bin/sh\nexit 3\n' > "$BATS_TEST_TMPDIR/bin/agm"
   g edit write '{"path":"main/a.rb"}'
   [ "$(jf "$output" .blocked)" = null ]
-  [[ "$(jf "$output" .after)" == *"agm guard: could not check $HOME/r/main/a.rb (agm guard check failed: exit 3)"* ]]
+  [[ "$(jf "$output" .after)" == *"agm guard: could not check $HOME/r/main/a.rb (agm hook run before-edit failed: exit 3)"* ]]
   rm "$BATS_TEST_TMPDIR/bin/agm"
   g edit write '{"path":"main/a.rb"}'
   [[ "$(jf "$output" .after)" == *"agm is not installed"* ]]

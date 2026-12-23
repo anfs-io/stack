@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# anfs/claude: agm's lifecycle hooks in Claude Code (anfs-1msga, "Lifecycle hooks, declared in
+# space.yml"; agm help hooks). It only translates Claude Code's hook events into agm's runner,
+# `agm hook run <event>`; what runs is the space's agents.hooks, in its cascade. Run by Claude Code
+# from the handlers anfs/claude's settings writer (~/.local/lib/wsm.d/claude/settings, which agm
+# sync runs through this package's adapter: hooks sync) merges into ~/.claude/settings.json (exec
+# form: this absolute path and an entry, no shell), so in every session on the machine.
+#
+#   hook start         SessionStart, sync: writes `export AGM_AGENT=claude-code` and
+#                      `export DSM_AGENT=claude-code` into CLAUDE_ENV_FILE (an agent's agm skip is
+#                      refused, and dsm verify), and `export DSM_SESSION=<the session's id>`; then
+#                      `agm hook run start --json --dir <cwd>`: its text as the session's
+#                      additionalContext (the space's context: cxm's CONTEXT.md, by default)
+#   hook before-edit   PreToolUse (Edit|Write|MultiEdit|NotebookEdit), sync: tool_input's
+#                      file_path (or notebook_path) to `agm hook run before-edit --json`. decision
+#                      deny: the permission decision deny, the runner's text its reason; note: no
+#                      decision (the person's permission rules still apply), the text as
+#                      additionalContext; none: nothing
+#
+# The events this adapter runs (start, before-edit) are its package's meta.harness.hooks.events:
+# agm check reports a space's other events as ones Claude Code's adapter cannot run.
+#
+# Output, as Claude Code's hooks documentation has it (https://code.claude.com/docs/en/hooks):
+# hookSpecificOutput with hookEventName; PreToolUse's permissionDecision deny and its reason on
+# exit 0; additionalContext beside it. "allow" would skip the permission prompt: never sent.
+#
+# Cheap where it does nothing: no library is sourced; before-edit exits 0 before running agm
+# unless agm's guard cache lists a repository (or there is none yet) and the path is in a git work
+# tree (a walk up for .git, no fork). No agm on PATH: nothing. The input is read with bash patterns
+# (no jq), under the bash `env bash` finds, macOS's 3.2 too. Bash commands are not inspected.
+#
+# Every entry exits 0 whatever happens (a hook must not break the session).
+
+HOOK_ENTRY="${1:-}"
+case "$HOOK_ENTRY" in start|before-edit) ;; *) exit 0 ;; esac
+[ ! -t 0 ] || exit 0
+
+HOOK_AGM=$(command -v agm 2>/dev/null) || HOOK_AGM="$HOME/.local/bin/agm"
+HOOK_CACHE="${AGM_CACHE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/agm}/guard.tsv"
+
+# Whether agm's guard may cover something here: its cache lists a repository, or there is no
+# cache yet (agm finds them, and writes it). Read, no fork
+_hook_guarded() {
+  local line
+  [ -f "$HOOK_CACHE" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in "#"*|"") ;; *) return 0 ;; esac
+  done < "$HOOK_CACHE"
+  return 1
+}
+
+HOOK_IN=""
+IFS= read -r -d '' HOOK_IN || true
+[ -n "$HOOK_IN" ] || exit 0
+
+_hook_unq() {
+  local v="$1"
+  v="${v//\\\\/$'\001'}"
+  v="${v//\\\"/\"}"
+  v="${v//\\\//\/}"
+  v="${v//\\n/$'\n'}"
+  v="${v//\\t/$'\t'}"
+  REPLY="${v//$'\001'/\\}"
+}
+# A string field of <json> (default: the input) into REPLY, its escapes undone; 1 when none
+_hook_str() {
+  local re='"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+  REPLY=""
+  [[ "${2-$HOOK_IN}" =~ $re ]] || return 1
+  _hook_unq "${BASH_REMATCH[1]}"
+}
+# The same, its JSON text kept (for a field passed on as it is)
+_hook_raw() {
+  local re='"'"$1"'":("([^"\\]|\\.)*")'
+  REPLY=""
+  [[ "$2" =~ $re ]] || return 1
+  REPLY="${BASH_REMATCH[1]}"
+}
+# True when <path>, or the nearest directory above it that exists, is in a git work tree
+_hook_in_git() {
+  local d="$1"
+  while [ ! -d "$d" ]; do d="${d%/*}"; [ -n "$d" ] || d=/; done
+  while :; do
+    [ ! -e "$d/.git" ] || return 0
+    [ "$d" != / ] && [ -n "$d" ] || return 1
+    d="${d%/*}"; [ -n "$d" ] || d=/
+  done
+}
+
+_hook_env() {
+  local f="${CLAUDE_ENV_FILE:-}"
+  [ -n "$f" ] || return 0
+  grep -qx 'export AGM_AGENT=claude-code' "$f" 2>/dev/null || printf '%s\n' 'export AGM_AGENT=claude-code' >> "$f" 2>/dev/null || true
+  grep -qx 'export DSM_AGENT=claude-code' "$f" 2>/dev/null || printf '%s\n' 'export DSM_AGENT=claude-code' >> "$f" 2>/dev/null || true
+  if _hook_str session_id && [ -n "$REPLY" ] && [ -z "${REPLY//[A-Za-z0-9._-]/}" ]; then
+    grep -q '^export DSM_SESSION=' "$f" 2>/dev/null || printf 'export DSM_SESSION=%s\n' "$REPLY" >> "$f" 2>/dev/null || true
+  fi
+}
+
+_hook_start() {
+  local dir out text
+  _hook_env
+  [ -x "$HOOK_AGM" ] || return 0
+  _hook_str cwd || REPLY="$PWD"
+  dir="$REPLY"
+  out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run start --json --dir "$dir" < /dev/null 2>/dev/null) || true
+  _hook_raw text "$out" || return 0
+  text="$REPLY"
+  [ "$text" != '""' ] || return 0
+  printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}\n' "$text"
+}
+
+_hook_before_edit() {
+  local path out decision text
+  [ -x "$HOOK_AGM" ] || return 0
+  _hook_str file_path || _hook_str notebook_path || return 0
+  path="$REPLY"
+  [ -n "$path" ] || return 0
+  case "$path" in
+    /*) ;;
+    *) _hook_str cwd || REPLY="$PWD"; path="${REPLY%/}/$path" ;;
+  esac
+  _hook_guarded || return 0
+  _hook_in_git "$path" || return 0
+  out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run before-edit --json -- "$path" < /dev/null 2>/dev/null) || true
+  _hook_str decision "$out" || return 0
+  decision="$REPLY"
+  _hook_raw text "$out" || return 0
+  text="$REPLY"
+  case "$decision" in
+    deny) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$text" ;;
+    note) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$text" ;;
+  esac
+}
+
+case "$HOOK_ENTRY" in
+  start)       _hook_start ;;
+  before-edit) _hook_before_edit ;;
+esac
+exit 0

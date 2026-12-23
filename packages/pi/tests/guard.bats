@@ -20,7 +20,7 @@ e() { g edit "$1" "$2" "$HOME/r"; }
   [[ "$(jf "$output" .call.reason)" == "agm guard: this change is blocked: $HOME/r/main/a.rb is on the default branch (main) of acme/app"*"Do not ask for a skip"* ]]
   [ "$(jf "$output" '.notified[0][0]')" = error ]
   [ "$(jf "$output" '.handlers | join(",")')" = "tool_call,tool_result" ]
-  grep -qx "pi guard check --json -- $HOME/r/main/a.rb" "$BATS_TEST_TMPDIR/calls"
+  grep -qx "pi hook run before-edit --json -- $HOME/r/main/a.rb" "$BATS_TEST_TMPDIR/calls"
   e edit @main/b.rb
   [[ "$(jf "$output" .call.reason)" == *"$HOME/r/main/b.rb"* ]]
   e edit warn/a.rb
@@ -41,7 +41,7 @@ e() { g edit "$1" "$2" "$HOME/r"; }
   printf '#!/bin/sh\nexit 3\n' > "$BATS_TEST_TMPDIR/bin/agm"
   e write main/a.rb
   [ "$(jf "$output" .call)" = null ]
-  [[ "$(jf "$output" '.result.content[-1].text')" == *"agm guard: could not check $HOME/r/main/a.rb (agm guard check failed: exit 3)"* ]]
+  [[ "$(jf "$output" '.result.content[-1].text')" == *"agm guard: could not check $HOME/r/main/a.rb (agm hook run before-edit failed: exit 3)"* ]]
   rm "$BATS_TEST_TMPDIR/bin/agm"
   e write main/a.rb
   [[ "$(jf "$output" '.result.content[-1].text')" == *"agm is not installed"* ]]

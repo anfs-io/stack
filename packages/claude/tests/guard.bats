@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# lib/agm.d/claude/guard: agm's guard in Claude Code (anfs-1cmao). The hook as Claude Code runs it
+# lib/agm.d/claude/hook: agm's lifecycle hooks in Claude Code (anfs-1msga): start and before-edit
+# (the guard, anfs-1cmao). The hook as Claude Code runs it
 # (the event's JSON on stdin), against the core checkout's real agm with a stub wsm naming a space
 # whose repository is a real git repo in the test's temp dir; the settings writer putting its
 # handlers in beside chorus's (which keep guarding until the cutover), each writer keeping the
@@ -17,13 +18,13 @@ setup() {
   ln -s "$AGM" "$HOME/.local/bin/agm"
   ln -s "$CORE/packages/agm/home/.local/lib/agm" "$HOME/.local/lib/agm"
   ln -s "$CORE/packages/agm/home/.config/agm/agm.env" "$HOME/.config/agm/agm.env"
-  GUARD="$HOME/.local/lib/agm.d/claude/guard"
+  GUARD="$HOME/.local/lib/agm.d/claude/hook"
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig" GIT_CONFIG_NOSYSTEM=1
   printf '[user]\n  name = t\n  email = t@t\n[init]\n  defaultBranch = main\n' > "$GIT_CONFIG_GLOBAL"
   SP="$HOME/spaces/acme"
   mkdir -p "$SP/app" "$BATS_TEST_TMPDIR/fx"
   git -C "$SP/app" init -q && git -C "$SP/app" commit -q --allow-empty -m one
-  printf 'guard: {level: block}\n' > "$SP/space.yml"
+  printf 'agents: {hooks: {before-edit: {guard: block}}}\n' > "$SP/space.yml"
   printf '[{"space":"acme","dir":"%s","file":"%s/space.yml"}]\n' "$SP" "$SP" > "$BATS_TEST_TMPDIR/fx/ls.json"
   printf '[{"repository":"acme/app","space":"acme","name":"app","dir":"%s/app"}]\n' "$SP" > "$BATS_TEST_TMPDIR/fx/repos.json"
   # agm reads the spaces from wsm: a stub on PATH, ahead of the real one (~/.local/bin is not on it)
@@ -42,9 +43,9 @@ STUB
 
 # The hook's entry <entry> with the event <json> on stdin
 hook() { run bash -c '"$1" "$2" <<< "$3"' _ "$GUARD" "$1" "$2"; }
-edit() { hook pre-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit","tool_input":{"file_path":"'"$1"'"}}'; }
+edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit","tool_input":{"file_path":"'"$1"'"}}'; }
 
-@test "pre-edit: a governed repo's default branch is denied, agm's reason with it" {
+@test "before-edit: a governed repo's default branch is denied, agm's reason with it" {
   edit "$SP/app/README.md"
   [ "$status" -eq 0 ]
   [ "$(jq -r .hookSpecificOutput.permissionDecision <<< "$output")" = deny ]
@@ -54,22 +55,22 @@ edit() { hook pre-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit","t
   edit "app/new.rb"
   [ "$(jq -r .hookSpecificOutput.permissionDecision <<< "$output")" = deny ]
   # NotebookEdit's notebook_path
-  hook pre-edit '{"cwd":"'"$SP"'","tool_input":{"notebook_path":"'"$SP"'/app/n.ipynb"}}'
+  hook before-edit '{"cwd":"'"$SP"'","tool_input":{"notebook_path":"'"$SP"'/app/n.ipynb"}}'
   [ "$(jq -r .hookSpecificOutput.permissionDecision <<< "$output")" = deny ]
 }
 
-@test "pre-edit: nothing on a branch, outside every repo, with no agm; warn and a skip are context" {
+@test "before-edit: nothing on a branch, outside every repo, with no agm; warn and a skip are context" {
   git -C "$SP/app" switch -q -c work
   edit "$SP/app/README.md"
   [ "$status" -eq 0 ] && [ -z "$output" ]
   git -C "$SP/app" switch -q main
   edit "$BATS_TEST_TMPDIR/elsewhere.txt"
   [ -z "$output" ]
-  printf 'guard: {level: warn}\n' > "$SP/space.yml"
+  printf 'agents: {hooks: {before-edit: {guard: warn}}}\n' > "$SP/space.yml"
   edit "$SP/app/README.md"
   [ "$(jq -r '.hookSpecificOutput | has("permissionDecision")' <<< "$output")" = false ]
   [[ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" == "agm guard: warning: "* ]]
-  printf 'guard: {level: block}\n' > "$SP/space.yml"
+  printf 'agents: {hooks: {before-edit: {guard: block}}}\n' > "$SP/space.yml"
   ( cd "$SP" && ANFS_TEST_TERMINAL=1 "$AGM" skip "a release" </dev/null >/dev/null )
   edit "$SP/app/README.md"
   [[ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" == *"the person's exception"* ]]
@@ -79,11 +80,17 @@ edit() { hook pre-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit","t
   [ "$status" -eq 0 ] && [ -z "$output" ]
 }
 
-@test "session-start: AGM_AGENT, DSM_AGENT and DSM_SESSION into CLAUDE_ENV_FILE, once; prints nothing" {
+@test "start: AGM_AGENT, DSM_AGENT and DSM_SESSION into CLAUDE_ENV_FILE, once; the start hook's text as context" {
   export CLAUDE_ENV_FILE="$BATS_TEST_TMPDIR/env"
-  hook session-start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
+  hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  hook session-start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
+  # a start hook: its text is the session's context
+  printf 'agents: {hooks: {start: {read: [NOTES.md]}, before-edit: {guard: block}}}\n' > "$SP/space.yml"
+  printf 'the notes\n"quoted"\n' > "$SP/NOTES.md"
+  hook start '{"session_id":"abc-1","cwd":"'"$SP"'/app"}'
+  [ "$(jq -r .hookSpecificOutput.hookEventName <<< "$output")" = SessionStart ]
+  [ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" = $'the notes\n"quoted"' ]
+  hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
   [ "$(cat "$CLAUDE_ENV_FILE")" = $'export AGM_AGENT=claude-code\nexport DSM_AGENT=claude-code\nexport DSM_SESSION=abc-1' ]
   # an agent's skip, in that shell, is refused
   run bash -c 'source "$1"; cd "$2" && ANFS_TEST_TERMINAL=1 "$3" skip "please" </dev/null' _ "$CLAUDE_ENV_FILE" "$SP" "$AGM"
@@ -103,12 +110,12 @@ edit() { hook pre-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit","t
   [[ "$output" == *"not in ~/.claude/settings.json (agm sync)"* ]]
   "$SET" install >/dev/null
   pre() { jq -r '[.hooks.PreToolUse[] | .hooks[] | (.command | sub(".*/\\.local/lib/"; "")) + " " + ((.args // []) | join(" "))] | join(",")' "$S"; }
-  [ "$(pre)" = "chorus/claude/hook pre-edit,agm.d/claude/guard pre-edit" ]
+  [ "$(pre)" = "chorus/claude/hook pre-edit,agm.d/claude/hook before-edit" ]
   run "$HOME/.local/lib/agm.d/claude/adapter" guard check
-  [ "$status" -eq 0 ] && [[ "$output" == "the guard's pre-edit hook is in ~/.claude/settings.json" ]]
+  [ "$status" -eq 0 ] && [[ "$output" == "the guard's before-edit hook is in ~/.claude/settings.json" ]]
   # chorus's writer again (a chorus reinstall): ours stay
   "$chorus" install >/dev/null
-  [ "$(pre)" = "agm.d/claude/guard pre-edit,chorus/claude/hook pre-edit" ]
+  [ "$(pre)" = "agm.d/claude/hook before-edit,chorus/claude/hook pre-edit" ]
   # ours out: chorus's stay (the live guard)
   "$SET" remove >/dev/null
   [ "$(pre)" = "chorus/claude/hook pre-edit" ]

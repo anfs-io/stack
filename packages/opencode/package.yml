@@ -1,4 +1,4 @@
-version: 0.4.0
+version: 0.5.0
 author: rjayroach
 description: opencode, the coding agent, installed by mise
 categories: [ai]
@@ -16,6 +16,8 @@ meta:
     name: opencode
     title: opencode
     command: opencode
+    # the lifecycle events its adapter runs through agm hook run (agm help hooks): agm-guard.ts
+    hooks: {events: [before-edit]}
     instructions: {user: ~/.config/opencode/AGENTS.md, project: AGENTS.md}
     mcp: {project: opencode.json}
   # Provider keys opencode reads from the environment (its catalog, models.dev's `env` per provider):

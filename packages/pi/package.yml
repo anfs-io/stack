@@ -1,4 +1,4 @@
-version: 0.3.0
+version: 0.4.0
 author: rjayroach
 description: pi, the coding agent, installed by mise
 categories: [ai]
@@ -16,6 +16,8 @@ meta:
     name: pi
     title: pi
     command: pi
+    # the lifecycle events its adapter runs through agm hook run (agm help hooks): agm-guard.ts
+    hooks: {events: [before-edit]}
     instructions: {user: ~/.pi/agent/AGENTS.md, project: AGENTS.md}
   # Every provider key pi reads from the environment: the table in pi's docs/providers.md (pi 1.9),
   # providers with one key. anfs/fnox wraps pi with them; one no fnox file declares costs nothing.

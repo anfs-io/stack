@@ -15,7 +15,7 @@ load helper
 setup() {
   claude_setup
   H="$HOOK"
-  G="$HOME/.local/lib/agm.d/claude/guard"
+  G="$HOME/.local/lib/agm.d/claude/hook"
   S="$HOME/.claude/settings.json"
   export H G
 }
@@ -34,13 +34,13 @@ handlers() {
 @test "install: the five entries, the absolute path, exec form, asyncRewake with a day's timeout" {
   run settings install
   [ "$status" -eq 0 ]
-  [[ "$output" == "claude settings: written (~/.claude/settings.json: the coordinator's hooks, agm's guard and the status line)" ]] || { echo "$output"; false; }
+  [[ "$output" == "claude settings: written (~/.claude/settings.json: the coordinator's hooks, agm's hooks and the status line)" ]] || { echo "$output"; false; }
   [[ "$H" == /* && "$H" == "$HOME/.local/lib/wsm.d/claude/hook" ]]
-  [ "$(handlers SessionStart)" = $'H|session-start|sync|10\nH|listen --max 86340|rewake|86400\nG|session-start|sync|5' ]
-  [ "$(handlers PreToolUse)" = "G|pre-edit|sync|5" ]
+  [ "$(handlers SessionStart)" = $'H|session-start|sync|10\nH|listen --max 86340|rewake|86400\nG|start|sync|15' ]
+  [ "$(handlers PreToolUse)" = "G|before-edit|sync|5" ]
   [ "$(jq -r '.hooks.PreToolUse[0].matcher' "$S")" = "Edit|Write|MultiEdit|NotebookEdit" ]
   run settings guard
-  [ "$status" -eq 0 ] && [[ "$output" == "the guard's pre-edit hook is in ~/.claude/settings.json" ]]
+  [ "$status" -eq 0 ] && [[ "$output" == "the guard's before-edit hook is in ~/.claude/settings.json" ]]
   [ "$(handlers Stop)" = "H|listen --max 86340|rewake|86400" ]
   [ "$(handlers UserPromptSubmit)" = "H|prompt|sync|5" ]
   [ "$(handlers SessionEnd)" = "H|session-end|sync|3" ]
@@ -75,7 +75,7 @@ EOF
   settings install >/dev/null
   [ "$(jq -c .permissions "$S")" = '{"allow":["Bash(ls:*)"],"deny":[]}' ]
   [ "$(jq -r .env.FOO "$S")" = bar ] && [ "$(jq -r .model "$S")" = opus ]
-  [ "$(handlers PreToolUse)" = $'/usr/local/bin/guard|x|sync|null\nG|pre-edit|sync|5' ]
+  [ "$(handlers PreToolUse)" = $'/usr/local/bin/guard|x|sync|null\nG|before-edit|sync|5' ]
   [ "$(handlers Stop)" = $'/opt/herdr/hook||sync|7\nH|listen --max 86340|rewake|86400' ]
   [ "$(cat "$HOME/.claude/settings.local.json")" = "$before_local" ]
   # an older entry of ours (another path to the hook) is outdated, then replaced
@@ -196,7 +196,7 @@ sl() { jq -c '.statusLine // empty' "$S"; }
   run settings install
   [ "$status" -eq 0 ]
   [[ "$output" == *"claude settings: statusLine is yours (~/.claude/sl.sh): kept; for the coordinator's line, have it also run '$H' statusline with the same stdin and print what that prints"* ]] || { echo "$output"; false; }
-  [[ "$output" == *"written (~/.claude/settings.json: the coordinator's hooks, agm's guard)" ]]
+  [[ "$output" == *"written (~/.claude/settings.json: the coordinator's hooks, agm's hooks)" ]]
   [ "$(sl)" = "$mine" ]
   settings remove >/dev/null
   [ "$(jq -c . "$S")" = '{"statusLine":'"$mine"',"model":"opus"}' ]

@@ -1,12 +1,12 @@
 /**
  * anfs/pi: agm's guard in Pi (anfs-1cmao; agm help guard). It only translates Pi's extension
- * events into `agm guard check`; the rules are agm's. The package's agm adapter (hooks sync: agm
+ * events into `agm hook run before-edit` (agm's runner: its guard); the rules are agm's. The package's agm adapter (hooks sync: agm
  * sync runs it) links it as ~/.pi/agent/extensions/agm-guard.ts (Pi loads every .ts there, through
  * jiti), so it is in every Pi session on the machine. Moved from chorus's adapter (chorus.ts)
  * without its brief, which stays chorus's until cxm's CONTEXT.md (anfs-rcld0).
  *
  *   tool_call     write and edit (input.path, relative to ctx.cwd, `@` and `~` as Pi reads them)
- *                 to `agm guard check --json`. block: {block: true, reason}; warn, or a change a
+ *                 to `agm hook run before-edit --json`. block: {block: true, reason}; warn, or a change a
  *                 skip lets through: the call goes on and the message is added to its result
  *                 (tool_result), and shown to the person when Pi has a UI; else nothing. A
  *                 codemode script's tool calls reach tool_call too.
@@ -107,7 +107,7 @@ function agm(args: string[]): string {
 	if (!r.error && !r.signal && (r.status === 0 || (r.status === 1 && out.trim()))) return out;
 	const why = r.signal ? `killed (${r.signal}, after ${TIMEOUT_MS / 1000} s?)` : r.error ? r.error.message : `exit ${r.status}`;
 	const err = typeof r.stderr === "string" ? r.stderr.trim().split("\n")[0] : "";
-	throw new Error(`agm guard check failed: ${why}${err ? `: ${err}` : ""}`);
+	throw new Error(`agm hook run before-edit failed: ${why}${err ? `: ${err}` : ""}`);
 }
 
 // A path as Pi's write and edit read it: a leading @ dropped, ~ the home, relative to <cwd>
@@ -123,7 +123,7 @@ function check(abs: string): Verdict {
 	if (!guarded() || !inGit(abs)) return { kind: "none" };
 	let out: string;
 	try {
-		out = agm(["guard", "check", "--json", "--", abs]);
+		out = agm(["hook", "run", "before-edit", "--json", "--", abs]);
 	} catch (e: any) {
 		return { kind: "note", text: couldNot(abs, e) };
 	}
@@ -131,28 +131,13 @@ function check(abs: string): Verdict {
 	try {
 		r = JSON.parse(out);
 	} catch {
-		return { kind: "note", text: couldNot(abs, new Error("agm guard check --json gave no JSON")) };
+		return { kind: "note", text: couldNot(abs, new Error("agm hook run before-edit --json gave no JSON")) };
 	}
-	switch (r.verdict) {
-		case "block":
-			return {
-				kind: "block",
-				text: `agm guard: this change is blocked: ${abs} is ${r.reason} (or a job's worktree). Do not ask for a skip: tell the person, who decides.`,
-			};
-		case "warn":
-			return {
-				kind: "note",
-				text: `agm guard: warning: ${abs} is ${r.reason}. The space's level is warn: the change is not stopped, but it is against how the space works; say so to the person.`,
-			};
-		case "allowed":
-			if (!r.skip) return { kind: "none" };
-			return {
-				kind: "note",
-				text: `agm guard: ${abs} is ${r.reason}. This is the person's exception, not the space's way of working.`,
-			};
-		default:
-			return { kind: "none" };
-	}
+	const text = typeof r.text === "string" ? r.text : "";
+	if (r.decision === "deny") return { kind: "block", text: text || `agm guard: this change is blocked: ${abs}` };
+	if (r.decision === "note" && text) return { kind: "note", text };
+	return { kind: "none" };
+
 }
 
 function couldNot(abs: string, e: any): string {
