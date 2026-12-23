@@ -45,3 +45,10 @@ setup() {
   f="$AGENTS/coordinator/agent.yml"
   [ "$(yq -r '[.role, .run, .session, .budget_usd] | join(" ")' "$f")" = "coordinator always interactive 5" ]
 }
+
+@test "anfs/context-keeper: one headless turn per changed context, writing through cxm summary set only" {
+  f="$AGENTS/context-keeper/agent.yml"
+  [ "$(yq -r '[.role, .run, .session, .budget_usd, (.wake | join(","))] | join(" ")' "$f")" = "context event headless 0.5 context.gathered" ]
+  [ "$(yq -r '.tools[] | select(test("^Bash")) | select(test("^Bash\\((cxm (show|history|path|summary show|summary set)|dsm (show|list)|git log):\\*\\)$") | not)' "$f")" = "" ]
+  [ "$(yq -r '.skills | join(" ")' "$f")" = "anfs/cxm anfs/dsm" ]
+}
