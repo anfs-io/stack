@@ -45,7 +45,7 @@ tools:
   - "Bash(agm work env:*)"
   - "Bash(agm work run:*)"
   - "Bash(agm work rm:*)"
-  - "Bash(agm work merge:*)"
+  # not "Bash(agm work merge:*)" until agm work merge reads approvals: (anfs-iwpr3): the prompt is the person's approval (anfs-591ku)
   - "Bash(git status:*)"
   - "Bash(git log:*)"
   - "Bash(git diff:*)"
