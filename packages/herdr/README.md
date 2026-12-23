@@ -30,7 +30,9 @@ aarch64. Linux builds are static. On Linux the package declares `curl` and `tar`
 - macOS: as a one-shot launchd job, so quitting the app doesn't end it. Nothing goes in
   `~/Library/LaunchAgents`.
 - Linux: as `systemd-run --user` units (`hc-serve-*`, `hc-hold-*`), which systemd ends with your
-  user manager at your last logout unless you linger. hc turns linger on itself when it starts a
+  user manager at your last logout unless you linger. anfs/linger, which this package depends on,
+  turns linger on at install (shown in the plan; its remove turns it off when anfs did, anfs-fdl9a).
+  hc also turns linger on itself when it starts a
   core (`loginctl enable-linger`, where polkit lets you: Debian 13 does) and says so; where it
   cannot, a core that should outlive your SSH logins needs `sudo loginctl enable-linger -- <user>`,
   once. `ppm install` says when linger is off, and `agm check` has a row for it (the session host's

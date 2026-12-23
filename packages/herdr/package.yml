@@ -8,6 +8,9 @@ categories: [ai]
 # needs curl, tar and a sha256 tool, which macOS has (Debian: coreutils' sha256sum).
 system:
   linux: [curl, tar]
+# systemd's linger (Linux), so a core and its agents outlive your last logout: anfs/linger's
+# install turns it on, shown in the plan, and its remove turns it off again (anfs-fdl9a)
+depends: [linger]
 # agm's session host (agm help hosts): its adapter, ~/.local/lib/agm.d/herdr/session-host, drives
 # herdr-core through its socket API (hc connect): agm's only session host
 meta:
