@@ -4,7 +4,7 @@ description: "Telemetry beside the uis: Grafana (traces, metrics, logs) and Glit
 # it. anfs/telemetry (the package) brings pcm; the containers run (glitchtip on the shared postgres
 # and valkey, which pcm starts with it). `stm remove telemetry` stops them; the toolkit stays.
 # No stacks: (anfs/system is kernel's, a higher-priority source, which stm refuses a stack here to
-# depend on: chorus's and cim-lab's fail so; anfs-k61py task 7). Its packages bring what it needs.
+# depend on: cim-lab's fails so; anfs-k61py task 7). Its packages bring what it needs.
 # anfs/pcm named itself: stm learns the containers kind from the packages a stack names, not from
 # their dependencies (a fresh machine has no pcm until this stack brings it; anfs-k61py task 7)
 packages: [anfs/pcm, anfs/telemetry]

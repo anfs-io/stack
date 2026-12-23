@@ -376,7 +376,7 @@ Two Grafana file providers (`grafana-dashboards.yaml`):
   `GRAFANA_DASHBOARDS_DIR`, the seam for an app. It defaults to
   `$PCM_VOLUMES_HOME/telemetry/dashboards`, which pcm creates empty. To load a project's, set it
   to that project's store as an absolute path in `local.env`, e.g.
-  `GRAFANA_DASHBOARDS_DIR=/Users/you/spikes/chorus/storage/telemetry/dashboards`. The directory
+  `GRAFANA_DASHBOARDS_DIR=/Users/you/telemetry/dashboards`. The directory
   must exist before `pcm up` (pcm only creates dirs under its own volumes); it is in
   `x-pcm.allow_mounts`.
 

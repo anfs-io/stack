@@ -13,8 +13,7 @@ stacks/<name>/       anfs (stack.yml: resources installed together)
 ```
 
 **Scaling up** from the base install (more than one machine, or agents run for you) is core's
-`bus` stack (`stm install bus`: the bus, anfsd and agm) and its `ui` stack (the dashboard);
-chorus's stack, which was here, is those two now.
+`bus` stack (`stm install bus`: the bus, anfsd and agm) and its `ui` stack (the dashboard).
 
 Packages are grouped by the `categories:` they declare in their package.yml. A category is only
 metadata: `ppm install git` finds `packages/git`, and your own repo's `git` package still layers

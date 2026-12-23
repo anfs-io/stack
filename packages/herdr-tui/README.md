@@ -17,6 +17,6 @@ herdr mobile see. For agents you want to watch from the app or the phone, use **
 Pi reports only to the TUI's socket (`HERDR_*`), and does nothing under herdr-core. Making the
 integrations follow the installed harnesses automatically is the optional unit
 `units/herdr-tui.md` in the anfs docs. The facts behind it (what each integration writes, and that
-it keeps anfs/claude's and chorus's hooks) are in `units/remote-agents/01-herdr-laptop/log.md`.
+it keeps anfs/claude's hooks) are in `units/remote-agents/01-herdr-laptop/log.md`.
 
 anfs/firstmate runs on this TUI (its sessions and workspaces), so it depends on herdr-tui.

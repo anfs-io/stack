@@ -42,8 +42,7 @@ A package whose command reads secrets (API keys, tokens) declares the variables 
 
 ## Stacks
 
-Scaling up is core's `bus` and `ui` stacks (anfs-1cmao: chorus's stack, which was here,
-renamed and moved; its resources are all core's).
+Scaling up is core's `bus` and `ui` stacks; their resources are all core's.
 
 `stacks/cim-lab` is a lab host's software (anfs-j0v8 G9): `stacks: [anfs/system]`, anfs/pmm, anfs/qemu, anfs/pmm-network, anfs/pmm-installers, anfs/cloud-infrastructure-manager, anfs/fnox and the anfs/pmm-images skill.
 
@@ -130,7 +129,5 @@ agm (core's agent manager) has two contracts packages adapt, both under `~/.loca
 - **A session host**: `meta.session_host: {name, title, priority}` and the adapter `agm.d/<package>/session-host` (`start`, `list`, `status`, `deliver`, `attach`, `logs`, `stop`, optional `events`). anfs/herdr (herdr-core) is agm's only session host (the person, 2026-12-23, anfs-k61py); its tests run the adapter against a real core in a scratch `HC_SESSION` and a temp HOME, stopped at the end.
 
 `agents/coordinator` is the organisation's default coordinator (`agent: anfs/coordinator` in a space's `agents:`); `agents/tests/agents.bats` checks every definition against agm's schema.
-
-`anfs/chorus` 1.0.0 is empty (anfs-1cmao, anfs-ov2uo): its guard, skips and brief are agm's lifecycle hooks. Its install.sh is its remove: `ppm remove anfs/chorus` undoes what 0.x did (Claude Code's handlers whose command ends `/chorus/claude/hook`, OpenCode's and Pi's `chorus.ts`, its links, `~/.config/chorus`, its cache), and its pre_remove refuses until agm guards in its place (agm check; no space with the old top-level `guard:`). Its README says the way out; the name is reserved.
 
 `anfs/claude` is Claude Code's: the adapter `~/.local/lib/wsm.d/claude/hook <entry>` (session-start, listen, prompt, session-end, statusline) and the writer of its hooks and status line into `~/.claude/settings.json`, `~/.local/lib/wsm.d/claude/settings install|remove|status` (`post_install` and `post_remove` run the package's own copy; on cli.sh as the tool `claude-anfs`, with no settings). An adapter has no on/off setting of its own: whether anfs acts in a space is the space's `anfs: enabled|none`, else the machine's `WSM_ANFS` (wsm's setting: `wsm config set WSM_ANFS=none`), and every adapter asks core's `anfs_space_enabled <space id>` (lib/anfs/lease.sh) before anything else in every entry, so a second harness gets the same answer without copying the logic. The package's README has the hooks, the merge's ownership rule (the handlers whose command ends `/wsm.d/claude/hook`), the status line and the tests (`bats packages/claude/tests </dev/null`, against the core checkout beside this one or `ANFS_TEST_LIB`'s).

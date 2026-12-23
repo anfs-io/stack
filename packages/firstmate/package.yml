@@ -15,4 +15,4 @@ meta:
   service_path: [~/.local/share/mise/shims]
   firstmate:
     repo: https://github.com/kunchenguid/firstmate
-    ref: 42dd906d02f672652606057a193a6386b956c3f3   # 2026-10-04, the commit evaluated in core/chorus/orchestrators-eval.md
+    ref: 42dd906d02f672652606057a193a6386b956c3f3   # 2026-10-04, the commit evaluated in the docs store's notes/orchestrators-eval.md

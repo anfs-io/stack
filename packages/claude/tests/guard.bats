@@ -37,7 +37,7 @@ esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/wsm"
   ln -s "$AGM" "$BATS_TEST_TMPDIR/bin/agm"
-  unset AGM_AGENT DSM_AGENT DSM_SESSION CHORUS_AGENT
+  unset AGM_AGENT DSM_AGENT DSM_SESSION
 }
 
 # The hook's entry <entry> with the event <json> on stdin
@@ -98,7 +98,7 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
 
 @test "the settings: the guard's handlers beside another owner's; each kept by the other; the adapter's guard check" {
   S="$HOME/.claude/settings.json"
-  # someone else's pre-edit handler (chorus 0.x's was, until the cutover) is there first
+  # someone else's pre-edit handler is there first
   mkdir -p "$HOME/.claude"
   printf '{"hooks":{"PreToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"%s/.local/lib/other/hook","args":["pre-edit"]}]}]}}\n' "$HOME" > "$S"
   run "$HOME/.local/lib/agm.d/claude/adapter" guard check

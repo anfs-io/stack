@@ -43,7 +43,7 @@ dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**`
 2. **Our side first, from the project's own docs**, before comparing (do not answer from memory):
    - `dsm store show --space <space>` (or its `CONTEXT.md`, cxm's) names
      the space and its docs store; read the store's README, its root docs
-     (for anfs: CHORUS.md, AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
+     (for anfs: AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
      AGENTS.md;
    - the units: `dsm unit list` (or `ls units/`) and their objectives; for each area X touches,
      `dsm list --unit <unit>` and `dsm show <id>` of the items that matter; feature

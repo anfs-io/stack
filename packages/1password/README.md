@@ -317,7 +317,7 @@ tests check that no value reaches op's argv or the plugin's output.
 
 The shell functions this package used to ship — `_op_env`, lazy `gh`/`aws`
 wrappers, `zssh`, macOS Keychain token caching — are gone. They derived the vault
-name from `$OP_SPACE`/`$CHORUS_SPACE`, which nothing in the shipped system ever
+name from `$OP_SPACE`, which nothing in the shipped system ever
 set, so they could not succeed. See ADR-001 in [anfs-io/docs](https://github.com/anfs-io/docs)
 (`adr/op-001-remote-credential-forwarding.md`)
 for the original decision and the revision that replaced its implementation.
