@@ -161,7 +161,7 @@ guard:, chorus.yml). Exit 0 clean, 1 an error, 2 warnings only (0 with
   --opt "--warn-ok: Warnings alone exit 0" \
   --opt "--repo id: The source as a wsm repository id (anfs/docs: wsm repo list)" \
   --opt "--space id: The source: the docs store of this wsm space" \
-  --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message"
+  --table "FILE:file LINE:line RULE:rule SEVERITY:severity MESSAGE:message" --grant read
 
 # The records verbs: dsm's (anfs/dsm). chorus <verb> execs dsm <verb> (_chorus_to_dsm, above);
 # declared here for chorus's help only
@@ -210,7 +210,7 @@ Prints one line per finding (nothing when it is not governed, or allowed); --jso
 {path, project, store, repo, branch, default, verdict, level, reason, brief, skip}
 (project: the store, its old name). verdict is
 \"not governed\", \"allowed\", \"warn\" or \"block\". Exit 1 for block; 0 otherwise. A path
-that does not exist yet is checked by where it will go." --arg "path" --detail text
+that does not exist yet is checked by where it will go." --arg "path" --detail text --grant read
 cli_cmd brief "What an agent should know on starting in <dir> (default .)
 
 The project, its source and level, the repo and branch and what check would say, what the
