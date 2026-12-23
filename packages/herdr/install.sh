@@ -62,6 +62,20 @@ _herdr_run_installer() {
   fi
 }
 
+# Linux: a line for the install's message when linger is off for this user (loginctl's Linger):
+# the core is systemd-run --user units, which end with the user's manager at the last logout. hc
+# turns linger on itself when it starts a core, where polkit lets the user (Debian 13 does); a
+# server where it cannot takes the administrator, once. Nothing on macOS (launchd), nor when
+# loginctl cannot say. agm check says the same (the session host's check)
+_herdr_linger_note() {
+  local user linger
+  [[ "$(uname -s)" == Linux ]] || return 0
+  user=$(id -un)
+  linger=$(loginctl show-user "$user" -p Linger --value 2>/dev/null) || return 0
+  [[ "$linger" == no ]] || return 0
+  printf '\n%s' "Linger is off for $user, so the core and its agents end at your last logout. hc turns it on when it starts a core, where the system lets it; else, once: sudo loginctl enable-linger -- $user"
+}
+
 post_install() {
   local have
   have=$(_herdr_installed_version)
@@ -73,7 +87,7 @@ post_install() {
   fi
   user_message "herdr-core ${have:-?} (hc). It starts when hc or the Herdr app needs it; no service.
 Start an agent through your shell, so its keys (fnox) apply: hca pi, hca --bg --name fix claude.
-The app: ppm install herdr-app. More: the README (ppm show herdr)."
+The app: ppm install herdr-app. More: the README (ppm show herdr).$(_herdr_linger_note)"
 }
 
 # The newest release's version (x.y.z), read from the release server; 1 when it cannot be read

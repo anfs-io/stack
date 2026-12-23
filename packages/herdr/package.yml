@@ -1,11 +1,11 @@
-version: 0.6.1
+version: 0.7.0
 author: rjayroach
 description: herdr-core (hc), terminals for coding agents that stay alive
 categories: [ai]
 
 # herdr-core has no brew formula, no mise registry entry and no GitHub release assets: install.sh
 # runs its vendor installer (releases.herdr.dev), at least the version it pins. The installer
-# needs curl, tar and a sha256 tool, which macOS has.
+# needs curl, tar and a sha256 tool, which macOS has (Debian: coreutils' sha256sum).
 system:
   linux: [curl, tar]
 # agm's session host (agm help hosts): its adapter, ~/.local/lib/agm.d/herdr/session-host, drives

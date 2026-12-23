@@ -43,7 +43,7 @@ teardown_file() {
 }
 
 setup() {
-  [[ -n "${HC_REAL:-}" || "$BATS_TEST_DESCRIPTION" == *generation* ]] || skip "hc (herdr-core) is not installed"
+  [[ -n "${HC_REAL:-}" || "$BATS_TEST_DESCRIPTION" == *generation* || "$BATS_TEST_DESCRIPTION" == check:* ]] || skip "hc (herdr-core) is not installed"
   ID="sid$BATS_TEST_NUMBER-k3f9"
   LB=(--label org=acme --label space=mkt --label harness=stub --label role=coordinator)
   export STUB_LOG="$BATS_TEST_TMPDIR/got"
@@ -203,6 +203,37 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   [ "$status" -eq 69 ]
   run env HC=/nonexistent/hc "$SH_ADAPTER" list
   [ "$status" -eq 69 ]
+}
+
+# check's system, stubbed: uname says $1, systemctl --user answers unless $2 is none, loginctl
+# says Linger=$2
+check_on() {
+  local d="$BATS_TEST_TMPDIR/sys"
+  mkdir -p "$d"
+  printf '#!/bin/sh\necho %s\n' "$1" > "$d/uname"
+  if [[ "$2" == none ]]; then printf '#!/bin/sh\nexit 1\n' > "$d/systemctl"; else printf '#!/bin/sh\necho PATH=/bin\n' > "$d/systemctl"; fi
+  printf '#!/bin/sh\necho "$*" >> "%s/asked"\necho %s\n' "$d" "$2" > "$d/loginctl"
+  printf '#!/bin/sh\necho "connect $*" >> "%s/asked"\n' "$d" > "$d/hc"
+  chmod +x "$d"/*
+  CHECK_PATH="$d:$PATH" CHECK_ASKED="$d/asked"
+}
+
+@test "check: linger on or off (Linux), a systemd user manager missing, macOS; never the core" {
+  check_on Linux yes
+  run env PATH="$CHECK_PATH" HC=hc "$SH_ADAPTER" check
+  [ "$status" -eq 0 ] && [[ "$output" == "linger on ($(id -un))"* ]]
+  grep -qx "show-user $(id -un) -p Linger --value" "$CHECK_ASKED"
+  check_on Linux no
+  run env PATH="$CHECK_PATH" HC=hc "$SH_ADAPTER" check
+  [ "$status" -eq 1 ] && [[ "$output" == "linger off"*"sudo loginctl enable-linger -- $(id -un)"* ]]
+  check_on Linux none
+  run env PATH="$CHECK_PATH" HC=hc "$SH_ADAPTER" check
+  [ "$status" -eq 1 ] && [[ "$output" == "no systemd user manager"* ]]
+  check_on Darwin yes
+  run env PATH="$CHECK_PATH" HC=hc "$SH_ADAPTER" check
+  [ "$status" -eq 0 ] && [[ "$output" == launchd:* ]]
+  # nothing asked the core (hc connect starts one)
+  not grep -q '^connect' "$CHECK_ASKED"
 }
 
 @test "wait: until it stops working (hc's wait), its word; deliver --wait: until the turn ends" {

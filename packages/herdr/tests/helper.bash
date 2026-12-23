@@ -5,6 +5,7 @@
 #   curl     -o <file>: writes the stub vendor installer there (CURL_FAIL=1: fails); .../latest.json
 #            prints the release manifest with $STATE/latest's version
 #   pgrep    succeeds while $STATE/running exists (a running core)
+#   uname    prints $STATE/uname (Darwin); loginctl prints $STATE/linger (yes), as --value does
 #   the stub installer, run by install.sh, writes $HOME/.local/bin/herdr-core (with an hc link, as
 #   the real one does) and logs its HC_VERSION and HC_INSTALL_DIR; that herdr-core answers
 #   --version from $STATE/version and `server stop` by logging it and ending "the core".
@@ -56,7 +57,19 @@ STUB
 echo "pgrep $*" >> "$STATE/log"
 [ -e "$STATE/running" ]
 STUB
-  chmod +x "$STUBS/curl" "$STUBS/pgrep"
+  # the system: uname says $STATE/uname (Darwin), loginctl's Linger is $STATE/linger (yes)
+  echo Darwin > "$STATE/uname"
+  echo yes > "$STATE/linger"
+  cat > "$STUBS/uname" <<'STUB'
+#!/bin/sh
+cat "$STATE/uname"
+STUB
+  cat > "$STUBS/loginctl" <<'STUB'
+#!/bin/sh
+echo "loginctl $*" >> "$STATE/log"
+cat "$STATE/linger"
+STUB
+  chmod +x "$STUBS/curl" "$STUBS/pgrep" "$STUBS/uname" "$STUBS/loginctl"
   export PATH="$STUBS:/usr/bin:/bin"
 }
 

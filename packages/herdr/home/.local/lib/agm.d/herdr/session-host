@@ -7,6 +7,7 @@
 #   stop <name> | events <name> | wait <name> [--timeout S] | watch [--label K=V]...
 #   deliver <name> [--wait]: until the turn it started ends, then the status word
 #   watch: waits for the core while it is not running (never starts it), and ends when it stops
+#   check: whether this machine keeps the core and its agents running after you log out (agm check)
 #
 # Identity: <name> is agm's (the space's id and a random suffix, hw276xomqt-k3f9: agm help hosts),
 # the terminal's name; the labels agm gives (org, space, harness, agent, role) are the terminal's
@@ -173,6 +174,27 @@ cmd_start() {
 
 # agm's live terminals (those carrying every --label K=V given: hc's own filter), a line each: name,
 # status word, created (ms), its labels as K=V, tab-separated
+# check: whether the core outlives the person's logins, a line why; 0 yes, 1 no. Read from the
+# system, never from the core (hc connect would start one). macOS: launchd's one-shot job, always.
+# Linux: the core is systemd-run --user units, which systemd ends with the user's manager at the last
+# logout unless the user lingers (loginctl enable-linger). hc turns linger on itself when it starts
+# a core, where polkit lets the user (Debian 13 does); where it cannot, it takes the administrator.
+cmd_check() {
+  local user linger
+  [[ "$(uname -s)" == Linux ]] || { echo "launchd: the core outlives your logins"; return 0; }
+  user=$(id -un)
+  if ! systemctl --user show-environment >/dev/null 2>&1; then
+    echo "no systemd user manager here: the core ends with whatever started it"
+    return 1
+  fi
+  linger=$(loginctl show-user "$user" -p Linger --value 2>/dev/null) || linger=""
+  case "$linger" in
+    yes) echo "linger on ($user): the core outlives your logins" ;;
+    no) echo "linger off: the core and its agents end at your last logout (hc turns it on at its next start where polkit lets it; else sudo loginctl enable-linger -- $user)"; return 1 ;;
+    *) echo "linger unknown (loginctl show-user $user): the core may end at your last logout"; return 1 ;;
+  esac
+}
+
 cmd_list() {
   local t labels='{}'
   while (( $# )); do
@@ -381,11 +403,12 @@ cmd_events() {
 }
 
 cmd="${1:-}"
-[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop|events|wait <name>, watch"
+[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop|events|wait <name>, watch, check"
 shift
 case "$cmd" in
   list) cmd_list "$@" ;;
   watch) cmd_watch "$@" ;;
+  check) cmd_check ;;
   start | status | deliver | attach | logs | stop | events | wait)
     [[ -n "${1:-}" ]] || RC=64 die "$cmd: no session name"
     "cmd_$cmd" "$@" ;;

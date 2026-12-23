@@ -37,6 +37,23 @@ pin() { sed -n 's/^HERDR_CORE_MIN=//p' "$PKG/install.sh"; }
   [[ "$output" == *"herdr-core 9.0.0 (hc)"* ]]
 }
 
+@test "Linux, linger off: the message says the core ends at the last logout, and how to keep it" {
+  installed_core "$(pin)"
+  echo Linux > "$STATE/uname"
+  echo no > "$STATE/linger"
+  run hook post_install
+  [ "$status" -eq 0 ]
+  grep -qx "loginctl show-user $(id -un) -p Linger --value" "$STATE/log"
+  [[ "$output" == *"Linger is off for $(id -un)"*"sudo loginctl enable-linger -- $(id -un)"* ]]
+  # linger on, or macOS: no word of it
+  echo yes > "$STATE/linger"
+  run hook post_install
+  [[ "$output" != *Linger* ]]
+  echo Darwin > "$STATE/uname"; echo no > "$STATE/linger"
+  run hook post_install
+  [[ "$output" != *Linger* ]]
+}
+
 @test "an older core is brought up to the pin (the installer updates it in place)" {
   installed_core 0.1.9
   run hook post_install
