@@ -1,0 +1,12 @@
+version: 0.1.0
+author: rjayroach
+description: "Telemetry for the uis: Grafana with traces, metrics and logs, and GlitchTip for errors (pcm containers)"
+# Optional, its own package beside the uis (anfs-k61py task 6, the person 2026-12-23): either ui
+# sends its traces, request log and errors here when its settings name it (ANFS_UI_OTLP_ENDPOINT,
+# ANFS_UI_SENTRY_DSN: the ui's README, "Telemetry"). It brings pcm (podman, varlock); the
+# containers are anfs/telemetry and anfs/glitchtip (on the shared postgres and valkey), run by the
+# telemetry stack: `stm install telemetry`.
+depends: [pcm]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: common

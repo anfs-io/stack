@@ -1,0 +1,10 @@
+version: 0.1.0
+description: "Telemetry beside the uis: Grafana (traces, metrics, logs) and GlitchTip (errors)"
+# The telemetry stack (anfs-k61py task 6): its own, beside the ui stacks, so either ui runs without
+# it. anfs/telemetry (the package) brings pcm; the containers run (glitchtip on the shared postgres
+# and valkey, which pcm starts with it). `stm remove telemetry` stops them; the toolkit stays.
+stacks: [anfs/system]
+packages: [anfs/telemetry]
+containers:
+  - anfs/telemetry: { status: running }
+  - anfs/glitchtip: { status: running }
