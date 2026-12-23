@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # The declared wraps (secrets/02): install.sh builds $XDG_STATE_HOME/fnox/wraps from every installed
 # package's meta.fnox.wrap (fake ppm trackers, fake organisations in machine.yml found by
-# anfs's resolver as ppm has it loaded: ANFS_TEST_LIB's, else the installed one; no ppm run), ppm's callback
+# anfs's resolver and ppm's library as ppm has them loaded: ANFS_TEST_LIB's, else the installed
+# one; no ppm run), ppm's callback
 # rebuilds it, and fnox.sh wraps each line at shell start, in bash 5.2+ and zsh. The last cases
 # check stack's packages: their declarations, and no *-secrets.sh left.
 # A temp HOME with every XDG_* inside; no fnox is run (a stub), no secret store is touched.
@@ -14,6 +15,7 @@ setup() {
   T="$BATS_TEST_TMPDIR/t"
   LIB="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
   [[ -f "$LIB/resolve.sh" && -f "$LIB/sources.sh" ]] || skip "anfs's libraries are not installed at $LIB"
+  [[ -f "$LIB/../ppm/installed.sh" ]] || skip "ppm's library (lib/ppm/installed.sh) is not beside $LIB"
   SRC="$T/data/anfs/sources"
   TRACK="$T/state/ppm/installed"
   WRAPS="$T/state/fnox/wraps"
@@ -37,13 +39,14 @@ pkg() {
   printf 'version: 0.1.0\n%s\n' "${2-}" > "$SRC/${1%%/*}/anfs/packages/${1#*/}/package.yml"
 }
 
-# in_install <code>: bash with install.sh sourced, ppm's functions stubbed and anfs's resolver
-# loaded as ppm has it, the temp HOME
+# in_install <code>: bash with install.sh sourced, ppm's functions stubbed and anfs's resolver and
+# ppm's library (lib/ppm/installed.sh) loaded as ppm has them, the temp HOME
 in_install() {
   env -i PATH="$PATH" HOME="$T/home" XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" \
     XDG_DATA_HOME="$T/data" XDG_CACHE_HOME="$T/cache" ANFS_MACHINE_DEFAULT= ANFS_LOG=off ANFS_EVENT_LOG=off \
     PPM_CURRENT_PACKAGE=anfs/fnox bash -c '
       source "$3/paths.sh"; source "$3/log.sh"; source "$3/sources.sh"; source "$3/resolve.sh"
+      source "$3/../ppm/installed.sh"
       anfs_gitsrc_env
       anfs_callback_register() { echo "register: $*"; }
       ppm_fail() { echo "fail: $*"; return 1; }
@@ -79,14 +82,14 @@ pi ANTHROPIC_API_KEY NVIDIA_API_KEY OPENAI_API_KEY" ]
   [ "$(sed 1d "$WRAPS")" = "pi ANTHROPIC_API_KEY" ]
 }
 
-@test "rebuild: no declaration anywhere gives the header alone; a package.yml yq cannot read is named" {
+@test "rebuild: no declaration anywhere gives the header alone; a package whose package.yml yq cannot read is named" {
   pkg anfs/tmux ''
   run in_install fnox_wraps_build
   [ "$status" -eq 0 ] && [ "$(wc -l < "$WRAPS")" -eq 1 ]
   pkg anfs/git 'meta: {fnox: {wrap: {gh: [GH_TOKEN]}}}'
   pkg anfs/broken 'meta: [unclosed'
   run in_install fnox_wraps_build
-  [[ "$output" == *"skipping $SRC/anfs/anfs/packages/broken/package.yml"* ]]
+  [[ "$output" == *"anfs/broken: its package.yml does not read"* ]]
   [ "$(sed 1d "$WRAPS")" = "gh GH_TOKEN" ]
 }
 
