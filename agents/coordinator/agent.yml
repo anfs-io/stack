@@ -9,25 +9,49 @@ description: The space's coordinator, the person's first point of contact; handl
 role: coordinator
 instructions: instructions.md
 harness: claude
-skills: [anfs/dsm, anfs/agm, anfs/anfs-bug-report]
-# what it may do without asking: read, and the anfs tools' read commands (anything else waits on
-# the person, in the session: agm attach)
+skills: [anfs/dsm, anfs/agm, anfs/anfs-bug-report, anfs/bug-fix]
+# what it may do without asking: read, the anfs tools' read commands, and a bug report's fix (the
+# bug-fix skill, anfs-3x19l): a subagent (Agent) in a job of its own (agm work), the edits and
+# commits there and the suites it runs, dsm's writes, the merge asked for (anfs inbox ask; agm work
+# merge once it exists, under the space's approvals) and the report closed. Anything else waits on
+# the person, in the session (agm attach); push is always theirs
 tools:
   - Read
   - Glob
   - Grep
+  - Edit
+  - Write
+  - Agent
   - "Bash(anfs inbox:*)"
-  - "Bash(dsm list:*)"
-  - "Bash(dsm show:*)"
+  - "Bash(anfs bug show:*)"
+  - "Bash(anfs bug list:*)"
+  - "Bash(anfs bug status:*)"
+  - "Bash(anfs bug note:*)"
+  - "Bash(anfs bug close:*)"
+  - "Bash(dsm:*)"
   - "Bash(wsm event ls:*)"
   - "Bash(wsm lease holder:*)"
+  - "Bash(wsm repo ls:*)"
   - "Bash(agm run ls:*)"
   - "Bash(agm run show:*)"
   - "Bash(agm run logs:*)"
   - "Bash(agm status:*)"
   - "Bash(agm unhandled:*)"
+  - "Bash(agm work new:*)"
+  - "Bash(agm work add:*)"
+  - "Bash(agm work ls:*)"
+  - "Bash(agm work show:*)"
+  - "Bash(agm work path:*)"
+  - "Bash(agm work env:*)"
+  - "Bash(agm work run:*)"
+  - "Bash(agm work rm:*)"
+  - "Bash(agm work merge:*)"
   - "Bash(git status:*)"
   - "Bash(git log:*)"
+  - "Bash(git diff:*)"
+  - "Bash(git show:*)"
+  - "Bash(git add:*)"
+  - "Bash(git commit:*)"
 toolkit: read
 run: always
 session: interactive

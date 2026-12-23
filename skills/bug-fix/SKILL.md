@@ -1,0 +1,101 @@
+---
+name: bug-fix
+description: Fix a bug report as a space's coordinator - read it, decide whether it is yours, start a job (agm work), brief a subagent to reproduce it minimally in a temp HOME and fix it with a test and the suite, check its verdict, record the work in the docs store (dsm), ask for the merge and close the report. Holds the subagent's brief. Use when a bug report arrived (a report.created event woke you, a report id such as r-20261224-1 is handed to you), or when asked to "fix this report", "fix r-<id>", "take this bug report", "handle the report". Not for filing a report, nor for a bug you meet in your own work.
+---
+
+# bug-fix: a bug report, fixed through a subagent
+
+A report reaches you, the space's coordinator, as an event (`report.created`: its subject is the
+report's id; its data `package`, `source`, `title`, `summary`, and `item` when it is a docs store's
+item). You do not fix it in your own context: you start a job, brief a subagent with Part 2, check
+what it brings back, record it, land it through the tools, and close the report.
+
+Load the `dsm` and `agm` skills first. **An organisation's specifics are not in this skill**: its
+suites, how to run them, its docs and its rules are in the space's AGENTS.md and each repository's
+AGENTS.md. Read them; where they and this skill differ, they win.
+
+## Part 1: what you do
+
+1. **Read the report**: `anfs bug show <id>`; when it is an item of the docs store, `dsm show
+   <item>` too. Look for work already written on it (`dsm search <words of its title>`): an open
+   item for the same bug is noted, and closed with the report at the end.
+2. **Decide whether it is yours**, in one line to the person either way:
+   - not a repository of this space (`wsm repo ls`): the person's (they route it);
+   - a duplicate of an open report: the person's, naming both;
+   - the fix is a choice that is theirs (a design, a policy, a change of behaviour someone relies
+     on): ask it beside the item (`dsm ask <item> ...`), or say it;
+   - otherwise yours: `<id>: fixing it in job fix-<id>`.
+3. **Start the job**: `agm work new fix-<id> <repo>...`, the repositories that hold the package (the
+   event's `source`); `agm work path fix-<id> <repo>` is each worktree. Read each repo's AGENTS.md
+   for the suite a fix runs, and the command that runs it, so the brief names it.
+4. **Brief one subagent** with Part 2, every `<...>` filled in, through your harness's subagent tool
+   (Claude Code: the Agent tool), and wait for its answer. It works with your permissions, in the
+   job only; it never merges, installs, pushes or closes.
+5. **Check its answer.** The verdict is its last line; trust the evidence over the line.
+   - `fixed`: the commits are on the branch (`agm work run fix-<id> <repo> -- git log --oneline
+     main..fix-<id>`: `agm work run` runs in the repo's worktree), each naming the report; run the
+     suite yourself in the job (`agm work run fix-<id> <repo> -- <the suite> </dev/null`). It
+     passes: record and land (6, 7). It fails: one more subagent in the same job with the
+     failure's last lines and the same brief; failing again, it is the person's (as
+     needs-decision, with the failure).
+   - `already-fixed`: the commit it names is on main (`agm work run fix-<id> <repo> -- git
+     merge-base --is-ancestor <sha> main`): close with it, `anfs bug close <id> --commit <sha>
+     --source <source> --reason "<its line>"`.
+   - `not-a-bug`: `anfs bug close <id> --reason "<its line>"`.
+   - `needs-decision`: the question goes to the person (`dsm ask <item> --question "<it>" --type
+     text`, or one line to them when the report has no item); the job and the report stay open.
+   - No verdict, or one its commits contradict (commits with anything but fixed; fixed with
+     none): the person's, saying what you saw.
+   After already-fixed and not-a-bug, `agm work rm fix-<id>`.
+6. **Record it** in the docs store: the report's item (or the item it belongs to) gets a line in
+   its `## Log`: the verdict, the job, the commits, the suite's last line, who and when; committed
+   with only that path (`git commit --only -m ... -- <path>`) and `Dsm-Item: <item>`.
+7. **Land it**: ask for the merge from the space's directory, `anfs inbox ask merge --job fix-<id>`
+   (`agm work merge fix-<id>` replaces it once agm has it); when the repo's AGENTS.md says a change
+   to the package needs an install (hooks, a built binary), `anfs inbox ask install --job fix-<id>`
+   too. The answer is the person's unless the space's approvals give the step to you (`auto`): never
+   answer your own request. Its `approval.*` events wake you. Push stays the person's.
+8. **Close it** once the merge is done (`agm work show fix-<id>` says `merged`; the request's
+   answer printed the range): `anfs bug close <id> --commit <head> --source <source>`. Then
+   `agm work rm fix-<id>`, and an older item for the same bug `dsm state <item> done --note
+   "fixed by <id>, <sha>"`.
+9. **Tell the person**, one line: `<id>: fixed in <source> <sha>, merged, closed`, or what waits on
+   them and where (the inbox request, the question's link).
+
+You never merge or push by hand, never resume dispatch, never start a resident agent, and never
+spend for the person beyond the subagent. One report, one job, one subagent at a time.
+
+## Part 2: the subagent's brief
+
+Give it this, filled in (a clause with nothing to fill, such as the trailer of a report with no
+item, is left out):
+
+```text
+You fix bug report <id>: "<title>" (package <package>, source <source>). Read it with
+`anfs bug show <id>`. Your job is <job>: <repo> at <worktree>, on the branch <job>. Read the
+AGENTS.md of each repo in the job and follow it.
+
+1. Reproduce it minimally, through `agm work run <job> <repo> -- ...`, with a temp HOME and every
+   XDG path (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR) and
+   any other state-path variable the tool reads pointed into the job's TMPDIR: nothing you run may
+   read or write this machine's real state. Run commands with `timeout` and `</dev/null`.
+2. If it does not reproduce, say so and stop: commit nothing. A commit on main fixed it:
+   already-fixed, with its sha. It works as designed or documented: not-a-bug. Otherwise:
+   needs-decision.
+3. If it reproduces, fix it with a test: one that fails before the fix and passes after, written
+   as the repo's tests are. Run that test file, then once the suite: <suite>.
+4. Commit on the branch <job> in the worktree (`agm work run <job> <repo> -- git ...` runs git
+   there), only your paths, the message naming <id>, with the
+   trailer `Dsm-Item: <item>`. You never merge, push, install or close the report.
+5. Answer with: the cause; the commits (sha and subject); every test run with how long it took,
+   the suite's last line quoted verbatim; what the person should look at. Your answer's last line
+   is the verdict, one of:
+   VERDICT: fixed: <one line>
+   VERDICT: already-fixed: <the commit that fixed it, its sha, and one line>
+   VERDICT: not-a-bug: <why, one line>
+   VERDICT: needs-decision: <the question for the person, one line>
+```
+
+`<suite>` is the command the repo's AGENTS.md gives for a change (a changed-files set, or the
+package's own tests); when it names none, say so in the brief and tell the person: it belongs in
+that AGENTS.md.
