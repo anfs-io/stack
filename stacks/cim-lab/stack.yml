@@ -7,7 +7,7 @@ description: "A cim lab host: a site's metal as pmm machines (Proxmox nodes, Tru
 # cim (the layers, from network to services) and fnox (the site's secrets, from the vault). The
 # host needs KVM and nested virtualization for Proxmox nodes (pmm's `nested: true` says when it
 # has not). The pmm-images skill is for the agent that writes or changes the lab's images.
-# `anfs remove cim-lab` removes them again; the toolkit stays.
+# `stm remove cim-lab` removes them again; the toolkit stays.
 stacks: [anfs/system]
 packages:
   - anfs/pmm

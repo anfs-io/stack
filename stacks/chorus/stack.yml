@@ -7,7 +7,7 @@ description: "Scale up to several machines and agents: the bus, anfsd, the dashb
 # (anfs/chorus) manages your agent harnesses (anfsd tells you of the events a space's rules: turn
 # on, through core's anfs notify). Every tool records its events in the per-space log
 # files whether this is installed or not; installed later, anfsd ships the history already on disk.
-# `anfs remove chorus` stops and removes them again; the toolkit stays.
+# `stm remove chorus` stops and removes them again; the toolkit stays.
 stacks: [anfs/system]
 packages: [anfs/nats, anfs/anfsd, anfs/chorus]
 # chorus's skill, linked from this source (live), not a copy, and core's dsm, the records it works
