@@ -9,7 +9,7 @@
 #   attach <agent.json>        the command that joins a headless agent's conversation
 #   mcp list <dir>             the servers claude has for a space's directory (its .mcp.json)
 #   hooks check|sync           anfs's hooks in ~/.claude/settings.json (wsm.d/claude/settings)
-#   guard check                whether agm's guard is among them (its pre-edit hook: agm.d/claude/guard)
+#   guard check                whether agm's guard is among them (its before-edit hook: agm.d/claude/hook)
 #   statusline                 (claude runs it) the session's spend into spend.jsonl
 #
 # What claude is given: --model, the instructions (--append-system-prompt-file), tools and
