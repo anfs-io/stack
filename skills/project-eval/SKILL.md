@@ -12,7 +12,7 @@ numbered recommendations they can answer "yes to all". Be honest when our assump
 
 Load the `dsm` skill first: the result is an item in the current space's docs store, written with
 dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**` marker). The
-`chorus` skill applies too when chorus manages the space (the guard, the brief).
+`agm` skill applies too where the space has a guard (its hooks).
 
 ## Inputs
 
@@ -41,7 +41,7 @@ dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**`
    - Nothing is installed or run unless the person asked; reading a scratch clone is fine (a new
      empty directory in the scratchpad).
 2. **Our side first, from the project's own docs**, before comparing (do not answer from memory):
-   - `dsm store show --space <space>` (or `chorus brief`, where chorus manages the space) names
+   - `dsm store show --space <space>` (or its `CONTEXT.md`, cxm's) names
      the space and its docs store; read the store's README, its root docs
      (for anfs: CHORUS.md, AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
      AGENTS.md;

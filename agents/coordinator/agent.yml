@@ -9,7 +9,7 @@ description: The space's coordinator, the person's first point of contact; handl
 role: coordinator
 instructions: instructions.md
 harness: claude
-skills: [anfs/dsm, anfs/chorus, anfs/anfs-bug-report]
+skills: [anfs/dsm, anfs/agm, anfs/anfs-bug-report]
 # what it may do without asking: read, and the anfs tools' read commands (anything else waits on
 # the person, in the session: agm attach)
 tools:

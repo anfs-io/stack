@@ -37,10 +37,6 @@ cd ~/spaces/lgat && opm link lgat
 ssh vm1                           # credentials follow you to the remote
 ```
 
-### Chorus
-
-Installs the latest neovim and adds many common plugins along with a sensible configuration
-
 ### Claude
 
 Installs the latest claude code via mise. claude code depends on Node

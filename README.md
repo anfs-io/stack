@@ -12,13 +12,9 @@ skills/<name>/       psm
 stacks/<name>/       anfs (stack.yml: resources installed together)
 ```
 
-**The `chorus` stack** (`stacks/chorus`) is how you scale up from the base install: when you want
-more than one machine, or agents run for you. `stm install chorus` adds the bus (NATS and anfsd,
-as services of yours, carrying every space's events), the dashboard running at
-http://localhost:9292 and chorus (it manages your agent harnesses), with chorus's skill and core's
-`anfs-ui-page` (how to build a page of that dashboard); `stm remove chorus` takes them
-away and leaves the toolkit. Your events are in the log files with or without it; installed later,
-the bus picks up their history.
+**Scaling up** from the base install (more than one machine, or agents run for you) is core's
+`agents` stack (`stm install agents`: the bus, anfsd and agm) and its `ui` stack (the dashboard);
+chorus's stack, which was here, is those two now.
 
 Packages are grouped by the `categories:` they declare in their package.yml. A category is only
 metadata: `ppm install git` finds `packages/git`, and your own repo's `git` package still layers

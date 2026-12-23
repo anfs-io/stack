@@ -80,7 +80,7 @@ a repository of the space's tree (`wsm repo list`, `anfs source ls`). Read both 
    glossary, and the commit of that file alone with the item's trailer:
    - builders': `git commit --only -m "glossary: <term>" --trailer "Dsm-Item: <id>" -- GLOSSARY.md`
      in the docs store (`git add` it first when new);
-   - consumers': in the product repo's branch (a guarded default branch: the `chorus` skill), with
+   - consumers': in the product repo's branch (a guarded default branch: the `agm` skill), with
      the docs change that uses the word, in the same commit (kernel AGENTS.md's rule).
    A rename carries through: every open item, unit, standard, guide and docs page that uses the old
    word (`dsm lint`'s `vocabulary` findings list them), the old word into `Avoid` (and `Old names`

@@ -3,8 +3,7 @@
 # (the guard, anfs-1cmao). The hook as Claude Code runs it
 # (the event's JSON on stdin), against the core checkout's real agm with a stub wsm naming a space
 # whose repository is a real git repo in the test's temp dir; the settings writer putting its
-# handlers in beside chorus's (which keep guarding until the cutover), each writer keeping the
-# other's; and the adapter's guard check. No real claude runs.
+# handlers in beside another owner's, keeping them; and the adapter's guard check. No real claude runs.
 # Run: timeout 300 bats packages/claude/tests/guard.bats </dev/null
 
 load helper
@@ -97,26 +96,20 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   [ "$status" -eq 77 ]
 }
 
-@test "the settings: the guard's handlers beside chorus's; each writer keeps the other's; the adapter's guard check" {
-  local chorus="$PKG/../chorus/home/.local/lib/chorus/claude/settings"
-  [[ -x "$chorus" ]] || skip "no chorus package beside this one"
-  mkdir -p "$HOME/.local/lib/chorus"
-  ln -s "$PKG/../chorus/home/.local/lib/chorus/claude" "$HOME/.local/lib/chorus/claude"
+@test "the settings: the guard's handlers beside another owner's; each kept by the other; the adapter's guard check" {
   S="$HOME/.claude/settings.json"
-  # the live order: chorus's handlers are there first
-  "$chorus" install >/dev/null
+  # someone else's pre-edit handler (chorus 0.x's was, until the cutover) is there first
+  mkdir -p "$HOME/.claude"
+  printf '{"hooks":{"PreToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"%s/.local/lib/other/hook","args":["pre-edit"]}]}]}}\n' "$HOME" > "$S"
   run "$HOME/.local/lib/agm.d/claude/adapter" guard check
   [ "$status" -eq 1 ]
   [[ "$output" == *"not in ~/.claude/settings.json (agm sync)"* ]]
   "$SET" install >/dev/null
   pre() { jq -r '[.hooks.PreToolUse[] | .hooks[] | (.command | sub(".*/\\.local/lib/"; "")) + " " + ((.args // []) | join(" "))] | join(",")' "$S"; }
-  [ "$(pre)" = "chorus/claude/hook pre-edit,agm.d/claude/hook before-edit" ]
+  [ "$(pre)" = "other/hook pre-edit,agm.d/claude/hook before-edit" ]
   run "$HOME/.local/lib/agm.d/claude/adapter" guard check
   [ "$status" -eq 0 ] && [[ "$output" == "the guard's before-edit hook is in ~/.claude/settings.json" ]]
-  # chorus's writer again (a chorus reinstall): ours stay
-  "$chorus" install >/dev/null
-  [ "$(pre)" = "agm.d/claude/hook before-edit,chorus/claude/hook pre-edit" ]
-  # ours out: chorus's stay (the live guard)
+  # ours out: the other's stay
   "$SET" remove >/dev/null
-  [ "$(pre)" = "chorus/claude/hook pre-edit" ]
+  [ "$(pre)" = "other/hook pre-edit" ]
 }

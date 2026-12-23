@@ -1,8 +1,8 @@
 # obsidian
 
 Obsidian for the terminal and the editor: the nvim plugin config (`oconf`), the `ob` and `cdi`
-aliases on macOS, and `ovm`, the Obsidian Vault Manager. `chorus`, which was here, is its own
-package now (`anfs/chorus`).
+aliases on macOS, and `ovm`, the Obsidian Vault Manager. `chorus`, which was here, became its own
+package (`anfs/chorus`), now emptied: agm's.
 
 ## ovm
 

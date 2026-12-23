@@ -1,20 +1,14 @@
-version: 0.37.4
+version: 1.0.0
 author: rjayroach
-description: "chorus, the workflow over dsm's docs stores: guard, brief, skips, hooks"
+description: "chorus, emptied: its guard, skips and brief are agm's lifecycle hooks; remove it (ppm remove anfs/chorus) to clean up after 0.x"
 categories: [ai]
-# dsm (anfs/dsm): the stores and their records, which chorus reads in process (its library) and
-# runs (its records verbs exec dsm, for a while); its sqlite3 is dsm's
+# chorus 1.0.0 (anfs-1cmao, anfs-ov2uo): nothing but install.sh. The guard is agm's before-edit
+# hook, skips are `agm skip`, the brief is agm's start hook (agm guard show, cxm's CONTEXT.md), the
+# records are dsm's and the reports rsm's. Its remove undoes what 0.x did to the machine (its
+# hooks in each harness, its links, ~/.config/chorus and its cache), once agm guards in its place.
+# The name is reserved.
 depends:
-  - anfs/dsm
-# ~/.local/lib/chorus is one link: the harness adapters (claude/hook, claude/settings,
-# opencode/chorus.ts, pi/chorus.ts) and the guard (project/guard.sh)
-links: [.local/lib/chorus/]
-# The ui's Guard on a space's page (anfs-hgiui; the records pages are anfs/dsm's plugin): ui/ is the
-# plugin pcm mounts into anfs/ui (container.yml plugins: ui.plugin); its read goes through anfs rpc:
-# rpc: true lets the API run chorus (the tool this package ships), its reads being its cli_cmd
-# --grant read declarations (the records verbs among them exec dsm, kept for a while)
+  - anfs/agm
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
   layer: agents-extensions
-  ui: {plugin: ui}
-  rpc: true

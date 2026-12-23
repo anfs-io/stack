@@ -10,7 +10,7 @@ harness's or a stack tool's side of anything is an adapter here, behind a contra
 ## Documentation
 
 How anfs works, for consumers (the people who use it), is core's `docs/` (core AGENTS.md,
-"Documentation"); stack's own pieces (cim, the lab, chorus, the containers) are reached through its
+"Documentation"); stack's own pieces (cim, the lab, the containers) are reached through its
 guides, which link to their READMEs here. How to build or extend anfs (conventions, standards,
 internals) is for builders, in anfs-io/docs. A package's README stays its reference: a change that alters how something works
 updates the README, and core's `docs/` when a guide or page there describes it, or says why not.
@@ -25,7 +25,7 @@ machines/sizes.yml   pmm: the standard machine sizes (small, medium, large, xlar
 images/<name>/       pmm: VM images (app-host, rails-dev, router, solana-dev), a kind of its own
 skills/<name>/       psm
 isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
-stacks/<name>/       anfs: stack.yml (chorus: the bus, the dashboard running and anfs/chorus)
+stacks/<name>/       anfs: stack.yml (cim-lab: a lab host)
 agents/<name>/       agm: agent.yml and its instructions (coordinator: the organisation's default)
 docs/<category>.md   what each category holds
 ```
@@ -42,13 +42,8 @@ A package whose command reads secrets (API keys, tokens) declares the variables 
 
 ## Stacks
 
-`stacks/chorus` is **scaling up** (anfs-io/docs `units/chorus.md` decision 20): `stacks:
-[anfs/system]`, `anfs/nats` and `anfs/anfsd` (the bus, user services), `anfs/ui` (`status:
-running`) and `anfs/chorus`. It lives here because core's base stack (`anfs/system`, no background
-process) can name nothing of this source (the layering rule); its `description:` is written for a
-person deciding to scale up. core's `packages/core/tests/system.bats` checks it from the checkout
-beside core. The chorus *package* (`anfs/chorus`, the tool, its guard and adapters) installs on
-its own and needs no bus; the chorus *stack* is the bus.
+Scaling up is core's `bus` and `ui` stacks (anfs-1cmao: chorus's stack, which was here,
+renamed and moved; its resources are all core's).
 
 `stacks/cim-lab` is a lab host's software (anfs-j0v8 G9): `stacks: [anfs/system]`, anfs/pmm, anfs/qemu, anfs/pmm-network, anfs/pmm-installers, anfs/cloud-infrastructure-manager, anfs/fnox and the anfs/pmm-images skill.
 
@@ -84,7 +79,7 @@ and what a pmm machine names in `media:`. The entries and the store have one com
 functions, not its commands. Its keys are in core's table.
 
 On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikvm`, `ssh-key`
-(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `chorus` (chorus), `vsm` (vsm) and `bitwarden` (bitwarden). Not yet:
+(ssh), `git-account` (git: run as `git account`), `ovm` (obsidian), `vsm` (vsm) and `bitwarden` (bitwarden). Not yet:
 `rpi-imager`, `firstmate`.
 
 | Command | Keys |
@@ -116,11 +111,6 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikv
 | `ovm tasks` | `vault_id`, `vault`, `file`, `line`, `doc`, `space` (`<vault>/<path>`: the document's space, as `ovm docs` says it), `section`, `parent`, `tags` (a list), `text`: exactly user/pjm's ten (its source contract; no key added without pjm) |
 | `ovm validate` | `path`, `finding` |
 | `ovm sync`, `ovm update` | `vault`, `id`, `path`, `placed`, `updated`, `kept`, `steps_left` (each a list of plugin ids or steps), one per vault |
-| `chorus store list` | `store` (its label: the prefix), `space` (the space it is the docs of; `-`: a project of chorus 0.25), `level` (`block`, `warn`, `off`), `source` (the store's path), `repos` (a list: the governed clones' paths), then `--json` only: `id` (`.anfs/id`; null: none), `source_type` (`chorus`), `file` (its space.yml, a project's chorus.yml), `source_id`, `prefix`, `ids` (the governed repos' ids), `deprecated` (the old chorus.yml keys it is read from), `project` (a boolean: a chorus 0.25 project). Settings that cannot be read are a warning and the store is left out |
-| `chorus check <path> --json` | one object: `path`, `project`, `repo` (the work tree), `branch` (null: detached), `default` (the repo's default branch), `verdict` (`not governed`, `allowed`, `warn`, `block`), `level`, `reason`, `brief` (null: not governed), `skip` (a live skip's end; null) |
-| `chorus skip list` | `project`, `status` (`live`, `ended`, `expired`), `until`, `reason`, `by` (the user, or `agent`), `at` (`--json` only) |
-| `chorus hook status` | `harness` (`claude-code`, `opencode`, `pi`), `status` (the adapter's: `ok`, `untested` (the harness's version outside `tested`), `failed` (`--probe`: the harness does not load it), `missing`, `outdated`, `invalid`, `refused`; `not installed`: no package declares the harness and nothing of ours is there), `package` (the installed packages that declare the harness's `meta.agent`; null: none), `version` (the harness's `--version`; null: unknown), `tested` (the versions the adapter was tested with; null: none declared), `adapter` (the adapter's file: Claude Code's settings writer, the others' `chorus.ts`), `target` (where it is written: `~/.claude/settings.json`, or the link in the harness's plugin or extension directory), `loaded`, `error` (`--probe`: `active` or `failed`, and the harness's reason; the last four `--json` only) |
-| `chorus list` | `id`, `kind`, `state`, `progress` (`active`, `merged`; null: nothing in the code repos), `unit`, `title`, then `--json` only: `path`, `needs`, `needs_line`, `after`, `blocks`, `aka`, `created`, `closed`, `priority` (a number), `assignee`, `tags`, `repos`, `merged`, `unmerged` (numbers), `branches`, `commits`, `tasks_done`, `tasks_total` (the lists arrays); the table is ID KIND STATE PROGRESS UNIT TITLE. `chorus show --json` adds `commit_log` (`[{sha, repo, subject, merged}]`), `items`, `files`, `body`, `sections` (by heading), `fields`; `chorus state`, `promote`, `set --json` give `{"result":{id, path, field, from, to, commit, units}}` (the package's README) |
 | `opm list` | `scope`, `shared`, `service_account`, `token_item`, `token_vault`, `provisioned` |
 | `vsm account list` | `account` (the short name: `--account`'s, the fnox provider's), `status` (`signed in`: the backend sees it; `not signed in`; `no plugin`: no package ships one for its type; `unreachable`: the plugin could not list its accounts), `type`, `url`, `remote` (`true`: it can have remote identities), `default`, `id` (what the backend calls it; `--json` only) |
 | `vsm vault list` | `vault`, `status` (`ok`, `missing`: not in the backend, `unstamped`: the stamp absent or another, where the type stamps, `unknown account`, `no plugin`, `unreachable`), `account`, `type`, `kind` (`user`, `space`), `purpose` (`dev`, `ops`), `description` (the backend's; `--json` only) |
@@ -141,6 +131,6 @@ agm (core's agent manager) has two contracts packages adapt, both under `~/.loca
 
 `agents/coordinator` is the organisation's default coordinator (`agent: anfs/coordinator` in a space's `agents:`); `agents/tests/agents.bats` checks every definition against agm's schema.
 
-`anfs/chorus` has adapters of its own, for chorus rather than core: `~/.local/lib/chorus/<harness>/` (chorus's own lib directory, one link): `claude/{hook,settings}`, Claude Code's; `opencode/chorus.ts` and `pi/chorus.ts`, OpenCode's plugin and Pi's extension, each one link into the harness's global place (`~/.config/opencode/plugins/chorus.ts`, `~/.pi/agent/extensions/chorus.ts`), never its config file. They merge into the same `~/.claude/settings.json` the same way (the handlers whose command ends `/chorus/claude/hook` are chorus's; anfs/claude's and the person's are kept), and are written only where the harness is installed (a package that declares its `meta.agent`): `chorus hook install|remove|status`, run by anfs/chorus's install.sh. The package's README has the detail.
+`anfs/chorus` 1.0.0 is empty (anfs-1cmao, anfs-ov2uo): its guard, skips and brief are agm's lifecycle hooks. Its install.sh is its remove: `ppm remove anfs/chorus` undoes what 0.x did (Claude Code's handlers whose command ends `/chorus/claude/hook`, OpenCode's and Pi's `chorus.ts`, its links, `~/.config/chorus`, its cache), and its pre_remove refuses until agm guards in its place (agm check; no space with the old top-level `guard:`). Its README says the way out; the name is reserved.
 
 `anfs/claude` is Claude Code's: the adapter `~/.local/lib/wsm.d/claude/hook <entry>` (session-start, listen, prompt, session-end, statusline) and the writer of its hooks and status line into `~/.claude/settings.json`, `~/.local/lib/wsm.d/claude/settings install|remove|status` (`post_install` and `post_remove` run the package's own copy; on cli.sh as the tool `claude-anfs`, with no settings). An adapter has no on/off setting of its own: whether anfs acts in a space is the space's `anfs: enabled|none`, else the machine's `WSM_ANFS` (wsm's setting: `wsm config set WSM_ANFS=none`), and every adapter asks core's `anfs_space_enabled <space id>` (lib/anfs/lease.sh) before anything else in every entry, so a second harness gets the same answer without copying the logic. The package's README has the hooks, the merge's ownership rule (the handlers whose command ends `/wsm.d/claude/hook`), the status line and the tests (`bats packages/claude/tests </dev/null`, against the core checkout beside this one or `ANFS_TEST_LIB`'s).
