@@ -14,5 +14,5 @@ meta:
   # The kinds pim owns (core's kinds register, lib/anfs/kinds): blueprints/<name>/blueprint.yml,
   # what is made outside this machine (OpenTofu); targets/<name>/target.yml, a place to make it
   kinds:
-    - {name: blueprints, noun: blueprint, summary: "Infrastructure: blueprints, targets, plan and apply"}
+    - {name: blueprints, noun: blueprint, summary: "Infrastructure: blueprints and targets"}
     - {name: targets, noun: target}
