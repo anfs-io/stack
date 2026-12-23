@@ -77,8 +77,7 @@ Claude Code do so themselves, so nothing is written into their config for herdr-
 
 agm (the kernel's agent manager) runs a space's long-running agents interactively, each in a
 terminal you can join, on a session host (`agm help hosts`). This package is one:
-`meta.session_host` names it `herdr-core`, at priority 20 (tmux's is 10), so agm uses it when both
-are installed, unless `AGM_SESSION_HOST` says otherwise. Its adapter,
+`meta.session_host` names it `herdr-core`: agm's only session host. Its adapter,
 `~/.local/lib/agm.d/herdr/session-host`, speaks the core's socket API (JSON-RPC, through
 `hc connect`), always on one core: **`HC_SESSION=anfs`** for everything agm runs (`AGM_HC_SESSION`
 overrides it, for tests), never the calling terminal's (`HC_TERMINAL_SOCKET` is dropped).
