@@ -55,6 +55,9 @@ _chorus_old_notify() {
   user_message "Removed the chorus-notify service: notifications are anfs notify's now, and a space turns on the events it wants in its space.yml (rules: - {on: report.created, notify: person}); anfs bus test-notify tries it"
 }
 
+# Whether this HOME may unload the user's <tool> (launchctl, systemctl) <label or unit>
+_chorus_unit_ok() { ! declare -F anfs_unit_home_ok >/dev/null || anfs_unit_home_ok "$@"; }
+
 # The daily reports' timer of chorus before rsm (chorus timer install), unloaded and deleted
 _chorus_old_timer() {
   local label=io.anfs.chorus-report unit=chorus-report f n=0
@@ -62,14 +65,17 @@ _chorus_old_timer() {
   local -a files=("$HOME/Library/LaunchAgents/$label.plist" "$ud/$unit.service" "$ud/$unit.timer")
   for f in "${files[@]}"; do [[ ! -e "$f" ]] || n=$(( n + 1 )); done
   [[ $n -gt 0 ]] || return 0
-  if [[ -e "${files[0]}" ]] && command -v launchctl >/dev/null 2>&1; then
+  # never from a HOME other than the user's own with the system's launchctl or systemctl (core's
+  # anfs_unit_home_ok, when the library has it): the labels are the user's, not a HOME's
+  if [[ -e "${files[0]}" ]] && command -v launchctl >/dev/null 2>&1 && _chorus_unit_ok launchctl "$label"; then
     launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
   fi
-  if [[ -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1; then
+  if [[ -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1 && _chorus_unit_ok systemctl "$unit.timer"; then
     systemctl --user disable --now "$unit.timer" >/dev/null 2>&1 || true
   fi
   rm -f -- "${files[@]}" "${XDG_STATE_HOME:-$HOME/.local/state}/chorus/timer.log"
-  [[ ! -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload >/dev/null 2>&1 || true
+  [[ ! -e "${files[2]}" ]] && command -v systemctl >/dev/null 2>&1 && _chorus_unit_ok systemctl "$unit.timer" 2>/dev/null &&
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
   user_message "Removed chorus's daily reports' timer: reports are rsm's now (anfs/rsm: rsm run <entry>; a space's reports: in its space.yml)"
 }
 
