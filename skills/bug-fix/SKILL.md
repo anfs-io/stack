@@ -48,8 +48,9 @@ AGENTS.md. Read them; where they and this skill differ, they win.
      none): the person's, saying what you saw.
    After already-fixed and not-a-bug, `agm work rm fix-<id>`.
 6. **Record it** in the docs store: the report's item (or the item it belongs to) gets a line in
-   its `## Log`: the verdict, the job, the commits, the suite's last line, who and when; committed
-   with only that path (`git commit --only -m ... -- <path>`) and `Dsm-Item: <item>`.
+   its `## Log`, `dsm log <item> "<verdict>: job fix-<id>, <commits>" --more -` with the suite's
+   last line, who and when on stdin: one commit of its own, `Dsm-Item: <item>` (never the file by
+   hand: its fields and log are dsm's).
 7. **Land it** with `agm work merge fix-<id>`: it checks every repo before it merges any (the
    worktree committed, the clone on main and clean, a fast-forward) and fast-forwards each repo's
    main, with `source.updated`. The merge is the person's unless the space's approvals give it to

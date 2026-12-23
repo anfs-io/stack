@@ -45,10 +45,10 @@ dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**`
      the space and its docs store; read the store's README, its root docs
      (for anfs: AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
      AGENTS.md;
-   - the units: `dsm unit list` (or `ls units/`) and their objectives; for each area X touches,
+   - the units: `dsm unit list` and their objectives; for each area X touches,
      `dsm list --unit <unit>` and `dsm show <id>` of the items that matter; feature
      catalogs where kept (`dsm feature <unit>`);
-   - earlier evaluations: `grep -ril '<X>\|<its category>' items/ notes/` (the category in a
+   - earlier evaluations: `dsm search '<X>'` and `dsm search '<its category>'` (the category in a
      few words: "orchestrat", "front end", "message bus") - an evaluation of X or its peers, or a
      contract written for its kind (anfs: `notes/orchestrators-eval.md`), is the baseline; say
      what changed since, and score X against that contract.
