@@ -24,7 +24,7 @@ meta:
   # warns on an older one; a reader asks `ppm list --meta fnox.min --json`
   fnox:
     min: 1.53.0
-# anfs onboard's step (install.sh): only declared, so `anfs onboard --collect` asks it; applying it
+# anfs setup's step (install.sh): only declared, so `anfs setup --collect` asks it; applying it
 # is still a stub (out of vsm/05's scope: bitwarden login, apikey set and unlock do it by hand).
 # What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text")
 onboard:

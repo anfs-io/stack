@@ -2,5 +2,7 @@ version: 0.6.1
 author: rjayroach
 description: Ventoy USB sticks of bootable ISOs, copied from the ISO store (ventoy)
 categories: [utils]
+# the iso command over the ISO store its sticks are copied from (anfs/iso: iso pull; anfs-x11ls)
+depends: [iso]
 # ~/.local/lib/ventoy is one link: pins.yml, the Ventoy release the disk commands fetch
 links: [.local/lib/ventoy/]

@@ -98,7 +98,7 @@ ppm upgrade fnox`.
 
 ## Onboarding
 
-`anfs onboard --collect` asks the step's questions (email; unattended, then the API key's id and
+`anfs setup --collect` asks the step's questions (email; unattended, then the API key's id and
 secret, hidden and never written to the answers file; the shared folder). Applying the step is
 still a stub (not in vsm/05): `bitwarden login`, `bitwarden apikey set` and `bitwarden unlock`
 do it by hand.

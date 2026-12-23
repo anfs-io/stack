@@ -10,7 +10,7 @@ depends:
 # ~/.local/lib/vsm is one link: vsm's libraries. Backends' plugins are their packages',
 # ~/.local/lib/vsm.d/<package>/ (anfs/1password's 1password)
 links: [.local/lib/vsm/]
-# anfs onboard's step (install.sh): backends, picked from the packages the sources offer that
+# anfs setup's step (install.sh): backends, picked from the packages the sources offer that
 # declare meta.vsm.backend (anfs/1password: 1password, anfs/bitwarden), and installed; their own
 # steps then join the walk (anfs/bitwarden's); vsm init then reads the accounts
 # What a question says is for a newcomer (core's skills/anfs-tool, "Onboarding text"): a

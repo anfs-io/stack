@@ -1,10 +1,10 @@
 # git
 
-# --- anfs onboard (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
+# --- anfs setup (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   identity   your git name and email
 #   github     sign in with gh, and put your ssh key (the key step's, when there is one) on your account
 #              (--github yes|no). The sign-in needs a browser: with no terminal it is skipped and
-#              says what to run (a next: line), so `anfs onboard -y` unattended goes on past it.
+#              says what to run (a next: line), so `anfs setup -y` unattended goes on past it.
 #   publish    your git config into your own repo, and that repo onto GitHub when asked (--repo new)
 #              (--publish yes|no)
 
@@ -119,7 +119,7 @@ onboard_github() {
     # walk's end), and the row and a next: line say how to finish it
     if [[ ! -t 0 ]]; then
       onboard_set github_browser 1
-      _git_next "gh auth login --web --git-protocol ssh --scopes admin:public_key (or set GH_TOKEN), then anfs onboard github"
+      _git_next "gh auth login --web --git-protocol ssh --scopes admin:public_key (or set GH_TOKEN), then anfs setup github"
       onboard_github_detect
       return 1
     fi
@@ -181,7 +181,7 @@ onboard_publish() {
   dir=$(onboard_user_repo)
   # Your organisation: the one whose default source is your repo (ppm_user_repo: <org>/anfs, the
   # machine's highest-priority organisation of its own)
-  org=$(ppm_user_repo) || anfs_die "no repo of your own to publish (anfs onboard repo)"
+  org=$(ppm_user_repo) || anfs_die "no repo of your own to publish (anfs setup repo)"
   org="${org%%/*}"
 
   if _git_config_loose "$dir" && _git_yes publish "Keep your git config in your repo (${dir/#$HOME/~}/packages/git)"; then
@@ -214,9 +214,9 @@ onboard_publish() {
     [[ -f "$dir/$GITSRC_DECL" ]] || printf 'sources: {}\n' > "$dir/$GITSRC_DECL"
     N="$org" yq -i '{"name": strenv(N)} + (del(.name)) | .sources = ({"anfs": {"origin": ".anfs"}} + ((.sources // {}) | del(.anfs))) | .sources.anfs style="flow"' "$dir/$GITSRC_DECL" ||
       ppm_fail "could not write ${dir/#$HOME/~}/$GITSRC_DECL; give it name: $org and sources: {anfs: {origin: .anfs}}"
-    onboard_commit "$dir" "anfs onboard: $org, your own organisation ($GITSRC_DECL)"
+    onboard_commit "$dir" "anfs setup: $org, your own organisation ($GITSRC_DECL)"
     gh repo create "$login/$name" --private --source "$dir" --remote origin --push ||
-      anfs_die "gh could not create $login/$name. If it exists already: anfs organization remove $org, move ${dir/#$HOME/~} away, and anfs onboard repo --repo $url"
+      anfs_die "gh could not create $login/$name. If it exists already: anfs organization remove $org, move ${dir/#$HOME/~} away, and anfs setup repo --repo $url"
     # Listed by its GitHub URL from here on, its owner the organisation's origin: anfs's own
     # commands, in the machine's list
     { [[ "$login" == "$org" ]] || "$ANFS_DISTRO_BIN/anfs" organization set "$org" origin "$login"; } >/dev/null &&

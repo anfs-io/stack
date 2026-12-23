@@ -40,9 +40,9 @@ post_remove() {
   bitwarden_fnox_import_remove
 }
 
-# --- anfs onboard (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
+# --- anfs setup (the contract: anfs/ppm's lib/ppm/onboard.sh) ---------------------------------
 #   bitwarden   your login (email; unattended: the API key) and the shared folder vsm uses as its
-#               vault. Declared, so `anfs onboard --collect` asks it; applying it is still a stub
+#               vault. Declared, so `anfs setup --collect` asks it; applying it is still a stub
 #               (vsm/05 left it out: bitwarden login, bitwarden apikey set and bitwarden unlock do
 #               it by hand). It runs no bw and writes nothing.
 

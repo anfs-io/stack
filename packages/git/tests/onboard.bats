@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# The steps anfs/git and anfs/ssh bring to `anfs onboard`: one walk through both, since each
+# The steps anfs/git and anfs/ssh bring to `anfs setup`: one walk through both, since each
 # reads what the other found (the key, who you are on GitHub). anfs/1password brings none (removed in
 # secrets/03: secrets setup is vsm's). The real anfs and ppm commands run in a temp $HOME with
 # this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
@@ -135,7 +135,7 @@ pubkey() {
   cat "$ST/key-$1.pub"
 }
 
-onboard() { run "$ANFS" onboard "$@" </dev/null; }
+onboard() { run "$ANFS" setup --steps "$@" </dev/null; }
 col() { awk -F'\t' -v s="$1" -v c="$2" '$1 == s { print $c }' <<< "$output"; }
 state() { col "$1" 3; }
 order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf "%s ", $1 }' <<< "$output"; }
@@ -264,8 +264,8 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ "$(git config --global user.email)" = ada@example.com ]
 }
 
-@test "the questions are anfs onboard's options: --name, --email, --key, --authorize" {
-  run "$ANFS" onboard --help
+@test "the questions are anfs setup's options: --name, --email, --key, --authorize" {
+  run "$ANFS" setup --steps --help
   [[ "$output" == *"--name <NAME>"*"--email <EMAIL>"* ]]
   [[ "$output" == *"--key <KIND>"*"(local, existing,"*"agent, skip)"* ]]
   [[ "$output" == *"--authorize <FINGERPRINT>"* ]]
@@ -327,7 +327,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "vsm: its backends are the packages the sources declare (meta.vsm.backend), installed when picked" {
   installed vsm
-  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard backend <<< '1'
+  ANFS_TEST_TERMINAL=1 run "$ANFS" setup --steps backend <<< '1'
   # by their titles: a newcomer knows 1Password and Bitwarden, not their packages
   [[ "$output" == *"Which password managers do you use?"*"1) 1Password"*"2) Bitwarden"*"3) Neither (or not now)"* ]]
   [[ "$output" != *"1) anfs/"* ]]
@@ -350,7 +350,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 @test "vsm: --collect offers both backends (any of them); a pick's steps (bitwarden) are asked, nothing installed, the secret not written" {
   installed vsm
   # Passwords first here (your repo, anfs's own, comes last): both, then Bitwarden's; the repo: skip
-  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect <<< $'1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n\n4\n'
+  ANFS_TEST_TERMINAL=1 run "$ANFS" setup --steps --collect <<< $'1 2\nada@example.com\ny\nuser.ab12-cd\ns3cr3t\n\n4\n'
   [ "$status" -eq 0 ]
   local f="$HOME/.config/anfs/answers.yml"
   [ "$(yq -r '.answers.backend | join(" ")' "$f")" = "anfs/1password anfs/bitwarden" ]
@@ -375,7 +375,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
 
 @test "github and publish are confirm questions: --github and --publish, no skips the step" {
   installed git ssh
-  run "$ANFS" onboard --help
+  run "$ANFS" setup --steps --help
   [[ "$output" == *"--github <YES|NO>"* && "$output" == *"--publish <YES|NO>"* ]]
   onboard "${ME[@]}" --key local --repo new --github no --publish no
   [ "$status" -eq 0 ]
@@ -394,7 +394,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ "$status" -eq 0 ]
   [ "$(state github)" = skip ]
   [[ "$(col github 4)" == *"needs a browser"* ]]
-  [[ "$output" == *"next: gh auth login --web"*"then anfs onboard github"* ]]
+  [[ "$output" == *"next: gh auth login --web"*"then anfs setup github"* ]]
   not grep -q "^auth login" "$GHLOG"
   [ "$(state repo)" = ok ]
   [ "$(state publish)" = ok ]
@@ -435,7 +435,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   # gh: signed in to nothing, so GitHub is asked
   printf '#!/bin/bash\necho "$*" >> "%s"\nexit 1\n' "$GHLOG" > "$STUBS/gh"
   # name, email; key: Enter; GitHub: n; repo: Enter; publish: Enter; password managers: Neither
-  ANFS_TEST_TERMINAL=1 run "$ANFS" onboard --collect -o "$ST/a.yml" <<< $'Ada L\nada@example.com\n\nn\n\n\n3\n'
+  ANFS_TEST_TERMINAL=1 run "$ANFS" setup --steps --collect -o "$ST/a.yml" <<< $'Ada L\nada@example.com\n\nn\n\n\n3\n'
   [ "$status" -eq 0 ]
   echo "$output" > "$ST/out"
   [[ "$output" == *"About you (1 of 4)"*"What is your full name?"*"Your keys and GitHub (2 of 4)"*"Which SSH key"*"Connect this computer to your GitHub account?"* ]]

@@ -194,7 +194,7 @@ generate: a project's own, `opm link`'s `opm`) it may be in any account of the t
 A backend's package ships `home/.local/lib/vsm.d/<package>/<type>.sh`, linked as one directory
 (`links: [.local/lib/vsm.d/<package>/]`), and declares itself in its package.yml as
 `meta: {vsm: {backend: <type>}}` (anfs/1password: `1password`). That is how vsm's onboarding step
-(`anfs onboard`'s `backend`, `install.sh`) finds the backends before any is installed: its
+(`anfs setup`'s `backend`, `install.sh`) finds the backends before any is installed: its
 question's choices are `ppm list --all --meta vsm.backend`, and the pick is installed. vsm sources every `~/.local/lib/vsm.d/*/*.sh`, by
 package then file, when a command needs the backends (not for help or completion). A file
 registers its type as it loads:

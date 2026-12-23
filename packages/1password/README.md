@@ -26,7 +26,7 @@ directory declares what that directory needs; fnox resolves it through this same
 makes each a fnox provider, `vsm vault add` declares and makes the vaults your working secrets
 live in, and `vsm secret add` writes a secret into your values file (`~/.config/fnox/secrets.toml`,
 anfs/fnox's README) from an item there, or makes the item first (its value never in argv). This package no longer has
-`anfs onboard` steps; onboarding is being redesigned (anfs-dev's `units/onboarding.md`).
+`anfs setup` steps; onboarding is being redesigned (anfs-dev's `units/onboarding.md`).
 
 ## How it works
 
