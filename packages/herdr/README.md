@@ -98,7 +98,7 @@ finds its terminals by label through the core's own filter (`terminal.list` labe
 | attach, logs | `hc attach`; `terminal.read` (`--follow`: `hc attach --observe` at a terminal, else read again every 2 s) |
 | stop | `terminal.kill`, then `terminal.rm` |
 | wait | `terminal.wait`: until it stops working, then its word (`deliver --wait`: `terminal.send` with `wait`) |
-| watch [--label K=V]... | one `events.subscribe` by those labels: each change of agm's terminals, name, word, directory (`agm session watch`); terminals on other machines (`hc machine`) included |
+| watch [--label K=V]... | one `events.subscribe` by those labels: each change of agm's terminals, name, word, directory (`agm session watch`, which anfsd keeps running); terminals on other machines (`hc machine`) included. It never starts the core (every other hc call does): while the core is stopped it waits (`AGM_HC_POLL`, 2 s), and it ends when the core stops |
 | events | `events.subscribe` by the terminal's org, this one's by address: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
 
 Every program gets `AGM_SESSION_NAME` (its terminal's name: who `agm send` says a message is from).

@@ -246,3 +246,10 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   [[ "$output" == *"$ID"$'\t'blocked* && "$output" == *"$ID"$'\t'exited* ]]
   [[ "$output" != *other-k3f9* ]]
 }
+
+@test "watch: never starts a stopped core; waits for it" {
+  local other="agmbatsoff$$"
+  AGM_HC_SESSION="$other" AGM_HC_POLL=0.2 timeout 2 "$SH_ADAPTER" watch </dev/null || [ "$?" -eq 124 ]
+  [ ! -e "$XDG_STATE_HOME/herdr-core/$other/core.lock" ]
+  [ ! -e "$XDG_STATE_HOME/herdr-core/$other" ] || [ -z "$(ls -A "$XDG_STATE_HOME/herdr-core/$other")" ]
+}

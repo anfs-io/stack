@@ -6,6 +6,7 @@
 #   list | status <name> | deliver <name> | attach <name> | logs <name> [--follow] [--lines N]
 #   stop <name> | events <name> | wait <name> [--timeout S] | watch [--label K=V]...
 #   deliver <name> [--wait]: until the turn it started ends, then the status word
+#   watch: waits for the core while it is not running (never starts it), and ends when it stops
 #
 # Identity: <name> is agm's (the space's id and a random suffix, hw276xomqt-k3f9: agm help hosts),
 # the terminal's name; the labels agm gives (org, space, harness, agent, role) are the terminal's
@@ -284,6 +285,16 @@ cmd_wait() {
 # watch [--label K=V]...: every change of agm's terminals carrying those labels (one subscription,
 # the core's own filter), a line each, tab-separated: name, status word, its directory; the
 # snapshot's first, "resync" after a gap. The connection lost: 1
+# core_live: the core of SESSION is running (never starts it: hc connect, hc server status and every
+# other command start a stopped core). The core writes its socket's path into core.lock as it
+# starts and removes the socket as it stops
+core_live() {
+  local sock="${AGM_HC_SOCKET:-}" lock="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-core/$SESSION/core.lock"
+  # core.lock has no newline at its end: read fails at EOF, the path read all the same
+  [[ -n "$sock" || ! -f "$lock" ]] || IFS= read -r sock < "$lock" || true
+  [[ -S "$sock" ]]
+}
+
 cmd_watch() {
   local labels='{}' line kind addr word nm
   while (( $# )); do
@@ -295,6 +306,9 @@ cmd_watch() {
       *) RC=64 die "watch: unknown option $1" ;;
     esac
   done
+  # a watch never starts the core (anfsd keeps one running: hc server stop must stay stopped); it
+  # waits for it, every AGM_HC_POLL seconds (2), and ends with it
+  until core_live; do sleep "${AGM_HC_POLL:-2}"; done
   declare -A NAME=() DIR=() LAST=()
   coproc HCC { hcx connect 2>/dev/null; }
   trap 'kill "$HCC_PID" 2>/dev/null || true' EXIT
