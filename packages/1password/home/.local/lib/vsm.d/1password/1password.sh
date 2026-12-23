@@ -27,7 +27,7 @@ _vsm_1password_op() {
 
 _vsm_1password_need() {
   command -v op >/dev/null 2>&1 || { echo "1password: op is not installed (ppm install 1password)" >&2; return 69; }
-  command -v yq >/dev/null 2>&1 || { echo "1password: yq is needed to read op's JSON (anfs/anfs installs it)" >&2; return 69; }
+  command -v yq >/dev/null 2>&1 || { echo "1password: yq is needed to read op's JSON (anfs/core installs it)" >&2; return 69; }
 }
 
 # op's JSON on stdin, as one array: op prints an array, or a stream of objects (`op vault get -`,

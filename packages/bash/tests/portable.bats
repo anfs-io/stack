@@ -90,10 +90,10 @@ alias cc'
 }
 
 @test "git: gacp reads the message when none is given, in both shells" {
-  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE"
+  [ -d "$CORE/packages/core" ] || skip "no core checkout at $CORE"
   link_pkg "$STACK/packages/zsh" 3>/dev/null
   link_pkg "$STACK/packages/bash" 3>/dev/null
-  link_pkg "$CORE/packages/anfs" 3>/dev/null
+  link_pkg "$CORE/packages/core" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>>"$T/conflicts"
   cat > "$STUB/git" <<'SH'
 #!/bin/sh

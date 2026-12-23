@@ -9,7 +9,7 @@ system:
   fedora: [perl-Digest-SHA]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: anfs-extensions
+  layer: agents-extensions
   # The services' PATH (core's anfs_service_path; anfs-k61py): mise installs it, so anfsd and the
   # runs it starts find it through mise's shims, never the installing shell's PATH
   service_path: [~/.local/share/mise/shims]

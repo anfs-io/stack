@@ -127,6 +127,6 @@ elif _anfs_init=${ANFS_LIB:-} && { [ -n "$_anfs_init" ] || { _anfs_init=$(comman
      [ -r "$_anfs_init/shell.sh" ]; then
   . "$_anfs_init/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" bash
 else
-  case $- in *i*) echo "~/.bashrc: no shell loader (anfs's lib/anfs/shell.sh): no snippets loaded; install anfs (brew install anfs-io/tap/anfs)" >&2 ;; esac
+  case $- in *i*) echo "~/.bashrc: no shell loader (anfs's lib/anfs/shell.sh): no snippets loaded; install anfs (brew install anfs-io/tap/anfs-agents)" >&2 ;; esac
 fi
 unset _anfs_init

@@ -2,7 +2,7 @@
 #
 # The XDG/BIN_DIR exports, Homebrew on PATH, ensure_path and ANFS_SHELL are .zshrc's, which sets
 # them before it sources any snippet. The helpers every snippet may call as it loads
-# (anfs_complete, os, load_conf) are anfs/anfs's ~/.config/sh/10-lib/anfs-shell.sh, in both shells;
+# (anfs_complete, os, load_conf) are anfs/core's ~/.config/sh/10-lib/anfs-shell.sh, in both shells;
 # xt is anfs/cli's. $PPM_FPATH, where anfs_complete writes in zsh, is set and put on fpath in
 # 00-env/zsh.zsh.
 

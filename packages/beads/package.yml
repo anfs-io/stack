@@ -6,4 +6,4 @@ description: bd — dependency-graph issue tracker for coding agents (gastownhal
 brew: [beads]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: anfs-extensions
+  layer: agents-extensions

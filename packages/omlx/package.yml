@@ -6,4 +6,4 @@ platforms: [macos]
 # omlx needs its own tap and a build option, so install.sh keeps the brew commands
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: anfs-extensions
+  layer: agents-extensions

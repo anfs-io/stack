@@ -27,7 +27,7 @@ home/.config/mise/conf.d/op.toml   installs op on Linux (Linux only: links: in p
 install.sh                         sshd AcceptEnv drop-in (no onboarding steps: invariant 8)
 ```
 
-`op-ssh.sh` adds `_op_ssh_hook` with `anfs_hook_add ssh.connecting` (anfs/anfs's in-shell
+`op-ssh.sh` adds `_op_ssh_hook` with `anfs_hook_add ssh.connecting` (anfs/core's in-shell
 hooks, ADR anfs-001). anfs/ssh's `ssh` wrapper runs the hook with ssh's arguments; the
 handler appends to the wrapper's locals `ssh_env` (the token, for the ssh process only) and
 `ssh_opts` (`-o SendEnv=OP_SERVICE_ACCOUNT_TOKEN`). Load order does not matter and the

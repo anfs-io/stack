@@ -363,7 +363,7 @@ cmd_site_use() {
   cim_site_name_ok "$name" || cli_usage_err "'$name' is not a site name (lowercase letters, digits and -)"
   [[ -f "$CIM_SITES_DIR/$name/$CIM_SITE_FILE" ]] \
     || cli_usage_err "no site $name in $(anfs_display "$CIM_SITES_DIR"); the sites: $(complete_site | paste -sd' ' | sed 's/^$/none/')"
-  declare -F cmd_config_set >/dev/null || anfs_fail 69 "core has no config.sh (cim config): install anfs/anfs again"
+  declare -F cmd_config_set >/dev/null || anfs_fail 69 "core has no config.sh (cim config): install anfs/core again"
   cli_run "config set" "CIM_SITE=$name" >/dev/null
   file="$(anfs_conf_files cim | sed -n 1p)"
   if anfs_json_on; then anfs_result site "$name" file "$file" action used; return 0; fi

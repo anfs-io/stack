@@ -15,6 +15,6 @@ links: [.local/lib/chorus/]
 # --grant read declarations (the records verbs among them exec dsm, kept for a while)
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: anfs-extensions
+  layer: agents-extensions
   ui: {plugin: ui}
   rpc: true

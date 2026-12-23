@@ -48,11 +48,11 @@ Z
 }
 
 @test "an alias oh-my-zsh also defines is ours: sh/20-tools/ loads after zsh/10-lib/ (band-major)" {
-  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
+  [ -d "$CORE/packages/core" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
   stub_omz
   # oh-my-zsh's git plugin has its own gmv and gpl; anfs/git's sh/20-tools/git.sh defines both
   printf "alias gmv='git mv -v'\nalias gpl='git pull --rebase'\n" >> "$XDG_DATA_HOME/omz/oh-my-zsh.sh"
-  link_pkg "$CORE/packages/anfs" 3>/dev/null
+  link_pkg "$CORE/packages/core" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>/dev/null
   # and anfs/rails frees oh-my-zsh's rails plugin's rp and rs
   printf "alias rp='rails plugin'\nalias rs='rails server'\n" >> "$XDG_DATA_HOME/omz/oh-my-zsh.sh"

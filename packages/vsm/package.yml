@@ -5,7 +5,7 @@ description: "Your vaults and secrets for fnox, on any backend, a plugin per bac
 categories: [pde]
 # fnox reads the providers vsm generates ($XDG_STATE_HOME/fnox/imports.d/vsm.toml)
 depends:
-  - anfs
+  - core
   - fnox
 # ~/.local/lib/vsm is one link: vsm's libraries. Backends' plugins are their packages',
 # ~/.local/lib/vsm.d/<package>/ (anfs/1password's 1password)

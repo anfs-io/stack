@@ -8,13 +8,13 @@
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   FNOX_SH="$PKG/home/.config/sh/20-tools/fnox.sh"
-  # anfs/anfs's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  # anfs/core's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   HOOKS="$HOME/.config/sh/10-lib/anfs-hooks.sh"
-  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
-  [ -f "$HOOKS" ] || skip "anfs/anfs's anfs-hooks.sh is not at $HOOKS"
-  # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
+  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/core/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$HOOKS" ] || skip "anfs/core's anfs-hooks.sh is not at $HOOKS"
+  # anfs/core's anfs-shell.sh beside it (anfs_complete, which the rc's 10-lib/ band defines)
   SHELL_LIB="${HOOKS%/*}/anfs-shell.sh"
-  [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
+  [ -f "$SHELL_LIB" ] || skip "anfs/core's anfs-shell.sh is not at $SHELL_LIB"
   S="$BATS_TEST_TMPDIR/script"
   E="$BATS_TEST_TMPDIR/expected"
   STUB="$BATS_TEST_TMPDIR/bin"

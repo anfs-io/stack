@@ -24,7 +24,7 @@ source "${BASH_SOURCE[0]%/*}/../../bitwarden/session.sh"
 
 _vsm_bitwarden_need() {
   bitwarden_need_bw || return
-  command -v yq >/dev/null 2>&1 || { echo "bitwarden: yq is needed to read bw's JSON (anfs/anfs installs it)" >&2; return 69; }
+  command -v yq >/dev/null 2>&1 || { echo "bitwarden: yq is needed to read bw's JSON (anfs/core installs it)" >&2; return 69; }
 }
 
 # bw for an account, unlocked: its session in bw's environment. Usage: _vsm_bitwarden_bw <id> <args>

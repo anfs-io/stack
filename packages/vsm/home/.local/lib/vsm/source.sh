@@ -80,7 +80,7 @@ vsm_source_from_links() {
 _VSM_SRC_JSON=""
 _vsm_src_json() {
   [[ -n "$_VSM_SRC_JSON" ]] || _VSM_SRC_JSON=$(anfs source list --json 2>/dev/null) ||
-    anfs_fail 69 "anfs source list failed: is anfs/anfs installed?"
+    anfs_fail 69 "anfs source list failed: is anfs/core installed?"
   REPLY=$_VSM_SRC_JSON
 }
 

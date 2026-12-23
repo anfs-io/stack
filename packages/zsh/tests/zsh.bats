@@ -34,8 +34,8 @@ setup() {
 }
 
 @test "anfs_complete (core) writes into the completions directory and the command completes in the same shell" {
-  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
-  link_pkg "$CORE/packages/anfs" 3>/dev/null
+  [ -d "$CORE/packages/core" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
+  link_pkg "$CORE/packages/core" 3>/dev/null
   cat > "$STUB/mycmd" <<'SH'
 #!/bin/sh
 [ "$1 $2" = "completion zsh" ] || exit 1

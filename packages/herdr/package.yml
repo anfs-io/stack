@@ -15,6 +15,6 @@ depends: [linger]
 # herdr-core through its socket API (hc connect): agm's only session host
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: anfs
+  layer: agents
   session_host: {name: herdr-core, title: herdr-core (hc), priority: 20}
 links: [.local/lib/agm.d/herdr/]

@@ -17,7 +17,7 @@ anfs/pmm's `05-pmm.conf`, which only includes pmm's state file of running machin
 Several packages extend `ssh`. Competing `ssh` functions silently clobber each other depending
 on load order, and a differently named command (the old `sshg`) works only when you remember to
 type it. So `ssh` is wrapped exactly once, in `~/.config/sh/20-tools/ssh.sh` (bash 5.2 and zsh),
-and it runs two of anfs/anfs's in-shell hooks (`anfs_hook_run`, ADR anfs-001). A package adds its
+and it runs two of anfs/core's in-shell hooks (`anfs_hook_run`, ADR anfs-001). A package adds its
 handlers from its own `20-tools/` snippet; load order does not matter, and without this package the
 hooks never run, so adding needs no guard:
 

@@ -96,7 +96,7 @@ if (( $+commands[anfs] )) && _anfs_init=$(anfs shell init zsh) && [[ -n $_anfs_i
 elif _anfs_init=${ANFS_LIB:-${${commands[anfs]:-}:+${commands[anfs]:A:h:h}/lib/anfs}} && [[ -r $_anfs_init/shell.sh ]]; then
   source "$_anfs_init/shell.sh" && anfs_shell_load "$XDG_CONFIG_HOME" zsh
 else
-  print -u2 "~/.config/zsh/.zshrc: no shell loader (anfs's lib/anfs/shell.sh): no snippets loaded; install anfs (brew install anfs-io/tap/anfs)"
+  print -u2 "~/.config/zsh/.zshrc: no shell loader (anfs's lib/anfs/shell.sh): no snippets loaded; install anfs (brew install anfs-io/tap/anfs-agents)"
 fi
 unset _anfs_init
 

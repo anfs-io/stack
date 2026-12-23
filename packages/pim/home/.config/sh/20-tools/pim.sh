@@ -1,9 +1,9 @@
-# pim.sh — pim's shell integration, in either shell: its completion (anfs/anfs's
+# pim.sh — pim's shell integration, in either shell: its completion (anfs/core's
 # anfs_complete asks `pim __complete`, so nothing here goes stale)
 
 anfs_complete pim
 
-# `pim blueprint cd <blueprint>` and `pim target cd <target>`: through _anfs_cd (anfs/anfs's
+# `pim blueprint cd <blueprint>` and `pim target cd <target>`: through _anfs_cd (anfs/core's
 # sh/10-lib/anfs.sh), which asks `pim <group> path`
 command -v pim >/dev/null 2>&1 || return 0
 pim() {

@@ -9,13 +9,13 @@ setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   SSH_SH="$REPO/packages/ssh/home/.config/sh/20-tools/ssh.sh"
   THEME="$REPO/packages/ghostty/home/.config/sh/20-tools/ghostty-ssh.sh"
-  # anfs/anfs's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
+  # anfs/core's hooks: ANFS_TEST_LIB's checkout (its lib/anfs), else the installed one
   HOOKS="$HOME/.config/sh/10-lib/anfs-hooks.sh"
-  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
-  [ -f "$HOOKS" ] || skip "anfs/anfs's anfs-hooks.sh is not at $HOOKS"
-  # anfs/anfs's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
+  [ -z "${ANFS_TEST_LIB:-}" ] || HOOKS="$ANFS_TEST_LIB/../../../packages/core/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$HOOKS" ] || skip "anfs/core's anfs-hooks.sh is not at $HOOKS"
+  # anfs/core's anfs-shell.sh beside it (anfs_complete, which ssh.sh calls)
   SHELL_LIB="${HOOKS%/*}/anfs-shell.sh"
-  [ -f "$SHELL_LIB" ] || skip "anfs/anfs's anfs-shell.sh is not at $SHELL_LIB"
+  [ -f "$SHELL_LIB" ] || skip "anfs/core's anfs-shell.sh is not at $SHELL_LIB"
   export GHOSTTY_SSHG_PROFILES="$BATS_TEST_TMPDIR/profiles.conf"
   cat > "$GHOSTTY_SSHG_PROFILES" <<'EOF'
 # a comment

@@ -150,7 +150,7 @@ cim_tofu_run() {
   shift 3
   cim_tofu_cmd
   declare -F anfs_run_masked >/dev/null ||
-    anfs_die_next "anfs source update anfs/kernel" "cim needs anfs/anfs 0.45.0 or newer (anfs_run_masked, to keep the API token out of tofu's output)"
+    anfs_die_next "anfs source update anfs/kernel" "cim needs anfs/core 0.45.0 or newer (anfs_run_masked, to keep the API token out of tofu's output)"
   [[ "${PROXMOX_VE_API_TOKEN:-}" != *=* ]] || PROXMOX_VE_API_SECRET="${PROXMOX_VE_API_TOKEN#*=}"
   log="$(cim_log_new "$layer-$name-$run")"
   LAST_LOG="$log"

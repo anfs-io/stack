@@ -1,7 +1,7 @@
 # ssh.sh — `ssh` wrapped once, here, so packages extend it through hooks (anfs/ssh, ADR
 # anfs-001) instead of each defining a competing `ssh` function. Portable: bash 5.2 and zsh.
 #
-# Hooks (anfs/anfs's anfs_hook_run; a handler is called with ssh's arguments, --no-op removed):
+# Hooks (anfs/core's anfs_hook_run; a handler is called with ssh's arguments, --no-op removed):
 #
 #   ssh.connecting    before ssh runs. A handler may change these locals of _ssh_connect (dynamic
 #                     scope, which bash and zsh share):
@@ -48,7 +48,7 @@ _ssh_connect() {
     esac
   done
   [ ${#args[@]} -gt 0 ] || hooks=''
-  command -v anfs_hook_run >/dev/null 2>&1 || hooks=''   # anfs/anfs's hooks
+  command -v anfs_hook_run >/dev/null 2>&1 || hooks=''   # anfs/core's hooks
 
   if [ -n "$hooks" ]; then
     anfs_hook_run ssh.connecting "${args[@]}" || ret=$?

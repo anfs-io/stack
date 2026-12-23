@@ -46,7 +46,7 @@ A package whose command reads secrets (API keys, tokens) declares the variables 
 [anfs/system]`, `anfs/nats` and `anfs/anfsd` (the bus, user services), `anfs/ui` (`status:
 running`) and `anfs/chorus`. It lives here because core's base stack (`anfs/system`, no background
 process) can name nothing of this source (the layering rule); its `description:` is written for a
-person deciding to scale up. core's `packages/anfs/tests/system.bats` checks it from the checkout
+person deciding to scale up. core's `packages/core/tests/system.bats` checks it from the checkout
 beside core. The chorus *package* (`anfs/chorus`, the tool, its guard and adapters) installs on
 its own and needs no bus; the chorus *stack* is the bus.
 
@@ -79,7 +79,7 @@ is the one here.
 `isos/isos.yml` holds this source's ISO entries (core's `lib/anfs/iso.sh`; most entries are products that find their releases, `iso catalog update`): what `iso pull <id>`
 downloads into the shared store (`~/.cache/anfs/isos`), what `ventoy cp store:<id> disk:` puts on a Ventoy disk
 and what a pmm machine names in `media:`. The entries and the store have one command, core's
-`iso` (anfs/anfs's `bin/iso`, the only caller of `anfs_iso_cli`: `ls`, `pull`, `rm`, `path`,
+`iso` (anfs/iso's `bin/iso`, the only caller of `anfs_iso_cli`: `ls`, `pull`, `rm`, `path`,
 `prune`, `catalog ls|show|add|rm|update`, `src ls|path|cd`); `ventoy` calls `lib/anfs/iso.sh`'s
 functions, not its commands. Its keys are in core's table.
 

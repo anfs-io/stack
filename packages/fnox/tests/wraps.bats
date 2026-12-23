@@ -167,8 +167,8 @@ pi ANTHROPIC_API_KEY" ]
 # shell <bash|zsh> <code>: fnox.sh sourced in that shell (no rc), the temp HOME, stubs first on PATH
 shell() {
   local hooks="$HOME/.config/sh/10-lib/anfs-hooks.sh" sh
-  [ -z "${ANFS_TEST_LIB:-}" ] || hooks="$ANFS_TEST_LIB/../../../packages/anfs/home/.config/sh/10-lib/anfs-hooks.sh"
-  [ -f "$hooks" ] || skip "anfs/anfs's anfs-hooks.sh is not at $hooks"
+  [ -z "${ANFS_TEST_LIB:-}" ] || hooks="$ANFS_TEST_LIB/../../../packages/core/home/.config/sh/10-lib/anfs-hooks.sh"
+  [ -f "$hooks" ] || skip "anfs/core's anfs-hooks.sh is not at $hooks"
   if [ "$1" = bash ]; then
     sh=bash
     [ -x "${HOMEBREW_PREFIX:-/nonexistent}/bin/bash" ] && sh="$HOMEBREW_PREFIX/bin/bash"

@@ -153,7 +153,7 @@ cli_cmd remove "Delete ISOs from the disk or the store
   ventoy rm store:arch
   ventoy rm 'disk:*'      every ISO on the disk" \
   --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..."
-# The catalog and the store are anfs's, and so is their command: iso (anfs/anfs, lib/anfs/iso.sh)
+# The catalog and the store are anfs's, and so is their command: iso (anfs/iso, lib/anfs/iso.sh)
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -196,7 +196,7 @@ TOPIC
 
 topic_store() {
   cat <<'TOPIC'
-The catalog and the store are the iso command's (anfs/anfs): iso pull <id>
+The catalog and the store are the iso command's (anfs/iso): iso pull <id>
 fills the store (~/.cache/anfs/isos), iso catalog ls lists what it could hold.
 VENTOY_ARCH is what ventoy means by an id (default amd64: store:alpine is its
 x86_64 release, whatever this machine is); iso has its own ISO_ARCH (amd64

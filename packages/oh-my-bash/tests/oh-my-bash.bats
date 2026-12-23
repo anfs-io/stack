@@ -100,9 +100,9 @@ prompt='for _c in "${PROMPT_COMMAND[@]}"; do eval "$_c"; done'
 }
 
 @test "a tool's own completion still completes (anfs_complete, after oh-my-bash)" {
-  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
+  [ -d "$CORE/packages/core" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
   stub_omb
-  link_pkg "$CORE/packages/anfs" 3>/dev/null
+  link_pkg "$CORE/packages/core" 3>/dev/null
   printf '#!/bin/sh\n[ "$*" = "completion bash" ] && echo "complete -W \\"alpha beta\\" mytool"\n' > "$STUB/mytool"
   chmod +x "$STUB/mytool"
   tier_snippet sh 20-tools mytool.sh <<<'anfs_complete mytool'
@@ -130,12 +130,12 @@ prompt='for _c in "${PROMPT_COMMAND[@]}"; do eval "$_c"; done'
 }
 
 @test "an alias oh-my-bash also defines is ours: sh/20-tools/ loads after bash/10-lib/ (band-major)" {
-  [ -d "$CORE/packages/anfs" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
+  [ -d "$CORE/packages/core" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
   stub_omb
   # anfs/git's sh/20-tools/git.sh defines both; and oh-my-bash's git plugin has gam, which
   # anfs/gam's function takes back
   printf "alias gmv='git mv -v'\nalias gpl='git pull --rebase'\nalias gam='command git am'\n" >> "$XDG_DATA_HOME/omb/oh-my-bash.sh"
-  link_pkg "$CORE/packages/anfs" 3>/dev/null
+  link_pkg "$CORE/packages/core" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>/dev/null
   link_pkg "$STACK/packages/gam" 3>/dev/null
   brun 'alias gmv gpl gst; type -t gam'
