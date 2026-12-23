@@ -10,6 +10,8 @@ links: [.local/lib/pim/]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
   layer: common
+  # keeps: what only it reads and writes (core AGENTS.md, "One tool keeps each kind")
+  keeps: {state: [pim]}
   anfs:
     # 0.51.0-dev.7: blueprints/ and targets/ are catalog kinds (anfs_kind_marker)
     min: 0.51.0-dev.7
