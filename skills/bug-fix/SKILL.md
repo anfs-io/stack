@@ -1,6 +1,6 @@
 ---
 name: bug-fix
-description: Fix a bug report as a space's coordinator - read it, decide whether it is yours, start a job (agm work), brief a subagent to reproduce it minimally in a temp HOME and fix it with a test and the suite, check its verdict, record the work in the docs store (dsm), ask for the merge and close the report. Holds the subagent's brief. Use when a bug report arrived (a report.created event woke you, a report id such as r-20261224-1 is handed to you), or when asked to "fix this report", "fix r-<id>", "take this bug report", "handle the report". Not for filing a report, nor for a bug you meet in your own work.
+description: Fix a bug report as a space's coordinator - read it, decide whether it is yours, start a job (agm work), brief a subagent to reproduce it minimally in a temp HOME and fix it with a test and the suite, check its verdict, record the work in the docs store (dsm), land it (agm work merge) and close the report. Holds the subagent's brief. Use when a bug report arrived (a report.created event woke you, a report id such as r-20261224-1 is handed to you), or when asked to "fix this report", "fix r-<id>", "take this bug report", "handle the report". Not for filing a report, nor for a bug you meet in your own work.
 ---
 
 # bug-fix: a bug report, fixed through a subagent
@@ -50,20 +50,27 @@ AGENTS.md. Read them; where they and this skill differ, they win.
 6. **Record it** in the docs store: the report's item (or the item it belongs to) gets a line in
    its `## Log`: the verdict, the job, the commits, the suite's last line, who and when; committed
    with only that path (`git commit --only -m ... -- <path>`) and `Dsm-Item: <item>`.
-7. **Land it**: ask for the merge from the space's directory, `anfs inbox ask merge --job fix-<id>`
-   (`agm work merge fix-<id>` replaces it once agm has it); when the repo's AGENTS.md says a change
-   to the package needs an install (hooks, a built binary), `anfs inbox ask install --job fix-<id>`
-   too. The answer is the person's unless the space's approvals give the step to you (`auto`): never
-   answer your own request. Its `approval.*` events wake you. Push stays the person's.
-8. **Close it** once the merge is done (`agm work show fix-<id>` says `merged`; the request's
-   answer printed the range): `anfs bug close <id> --commit <head> --source <source>`. Then
+7. **Land it** with `agm work merge fix-<id>`: it checks every repo before it merges any (the
+   worktree committed, the clone on main and clean, a fast-forward) and fast-forwards each repo's
+   main, with `source.updated`. The merge is the person's unless the space's approvals give it to
+   you (`merge: auto` in its `space.yml`, accepted by the person): then run it yourself; else tell
+   them the line and wait for it (`agm work show fix-<id>` says `merged`). A refusal says why; for
+   `main moved on`, rebase in the job (`agm work run fix-<id> <repo> -- git rebase main`), run the
+   suite again, and land again. When the repo's AGENTS.md says a change to the package needs an
+   install (hooks, a built binary), `ppm changed <repo> <base>..<head>` (the merge's `--json`
+   gives both, its `source.updated` event's `from` and `to` too) says which installed packages it changed; their `ppm install <org>/<name> -y` is
+   the person's too, unless the approvals give `install` to you, and one it marks by hand always
+   is. Push stays the person's.
+8. **Close it** once the merge is done (`agm work merge` printed each repo's `FROM` and `TO`;
+   `--json`'s `head` is the whole commit): `anfs bug close <id> --commit <head> --source <source>`. Then
    `agm work rm fix-<id>`, and an older item for the same bug `dsm state <item> done --note
    "fixed by <id>, <sha>"`.
 9. **Tell the person**, one line: `<id>: fixed in <source> <sha>, merged, closed`, or what waits on
-   them and where (the inbox request, the question's link).
+   them and where (the merge to run, the question's link).
 
-You never merge or push by hand, never resume dispatch, never start a resident agent, and never
-spend for the person beyond the subagent. One report, one job, one subagent at a time.
+You never merge but through `agm work merge`, never push, never resume dispatch, never start a
+resident agent, and never spend for the person beyond the subagent. One report, one job, one
+subagent at a time.
 
 ## Part 2: the subagent's brief
 

@@ -12,8 +12,8 @@ harness: claude
 skills: [anfs/dsm, anfs/agm, anfs/anfs-bug-report, anfs/bug-fix]
 # what it may do without asking: read, the anfs tools' read commands, and a bug report's fix (the
 # bug-fix skill, anfs-3x19l): a subagent (Agent) in a job of its own (agm work), the edits and
-# commits there and the suites it runs, dsm's writes, the merge asked for (anfs inbox ask; agm work
-# merge once it exists, under the space's approvals) and the report closed. Anything else waits on
+# commits there and the suites it runs, dsm's writes, the merge (agm work merge, when the space's
+# approvals give it to the coordinator; else the person's) and the report closed. Anything else waits on
 # the person, in the session (agm attach); push is always theirs
 tools:
   - Read
