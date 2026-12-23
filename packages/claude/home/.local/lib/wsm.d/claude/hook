@@ -56,8 +56,8 @@
 # inbox line is left; ANFS_INBOX_HINT=off turns that off. Neither variable is a setting: each is
 # one session's environment.
 #
-# The inbox line comes from anfsd's ~/.local/state/anfsd/inbox/summary.json (runtime's
-# internal/land, one compact line), printed when it changed since this session last printed it
+# The inbox line comes from `anfs inbox summary --json` (anfs/anfsd's: its summary.json, runtime's
+# internal/land, one compact line; about 40 ms), printed when it changed since this session last printed it
 # or every 30 minutes while items wait. Per session: $ANFS_STATE_HOME/claude/<session id>.inbox
 # (the last line) and .lease (the space and claim it held), removed at SessionEnd, pruned after
 # a week.
@@ -266,8 +266,10 @@ _hook_free_line() {
 # The inbox line, when the person has items and it is news to this session
 _hook_inbox() {
   [[ "${ANFS_INBOX_HINT:-on}" != off ]] || return 0
-  local f="${ANFSD_STATE_HOME:-$XDG_STATE_HOME/anfsd}/inbox/summary.json" line total here=0 else items="" n=0 s
-  { IFS= read -r line < "$f"; } 2>/dev/null || return 0
+  local line total here=0 else items="" n=0 s
+  # anfsd's summary of the inbox, one compact line (anfs inbox summary --json: anfs/anfsd's)
+  [[ -x "$ANFS_BIN_DIR/anfs-inbox" ]] || return 0
+  line=$("$ANFS_BIN_DIR/anfs-inbox" summary --json </dev/null 2>/dev/null) || return 0
   [[ "$line" =~ ^\{\"v\":1,\"total\":([0-9]+), ]] || return 0
   total="${BASH_REMATCH[1]}"
   if (( total == 0 )); then _hook_session_drop inbox; return 0; fi

@@ -4,7 +4,6 @@
 # hit not listed here fails. Pay a debt, then delete its line (the check says which lines no longer
 # match). Never add a line without an item that says how it goes away: precedent is not permission.
 images/solana-dev/test.sh:ppm:packages anfs-y7xwg # ppm list --json or --meta, not its tracker or a package.yml
-packages/claude/home/.local/lib/wsm.d/claude/hook:anfsd:state anfs-72pd1 # anfsd's, nats's and the event log's files through their commands
 packages/cli/home/.config/sh/20-tools/cli.sh:ppm:state anfs-y7xwg # ppm list --json or --meta, not its tracker or a package.yml
 packages/fnox/install.sh:ppm:state anfs-y7xwg # ppm list --json or --meta, not its tracker or a package.yml
 packages/rpi-imager/home/.local/bin/rpi-imager:pmm:images anfs-3l4nz # through the keeper's commands (psm, pmm, vrm, stm, agm)

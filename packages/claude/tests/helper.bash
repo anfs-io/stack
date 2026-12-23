@@ -80,6 +80,10 @@ claude_setup() {
   export ANFS_LIB="$(cd -P "$HOME/.local/lib/anfs" && pwd)"
   ln -s "$PKG/home/.local/lib/wsm.d/claude" "$HOME/.local/lib/wsm.d/claude"
   ln -s "$WSM" "$HOME/.local/bin/wsm"
+  # anfs inbox (anfs/anfsd's, the inbox line's summary) and the bus definitions it loads (anfs/nats's)
+  mkdir -p "$HOME/.local/lib/anfs.d"
+  ln -s "$CORE/packages/anfsd/home/.local/bin/anfs-inbox" "$HOME/.local/bin/anfs-inbox"
+  ln -s "$CORE/packages/nats/home/.local/lib/anfs.d/nats" "$HOME/.local/lib/anfs.d/nats"
   HOOK="$HOME/.local/lib/wsm.d/claude/hook"
   export HOOK
   PATH="$BATS_TEST_TMPDIR/bin:$(dirname "$(command -v bash)"):$(dirname "$(command -v yq)"):$(dirname "$(command -v jq)"):/usr/bin:/bin:/usr/sbin:/sbin"
