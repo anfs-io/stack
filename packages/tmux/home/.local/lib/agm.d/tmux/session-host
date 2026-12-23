@@ -5,7 +5,8 @@
 #   start <name> [--cwd DIR] [--env-file FILE] [--label K=V]... [--keep] -- <argv...>
 #   list | status <name> | deliver <name> | attach <name> | logs <name> [--follow] [--lines N]
 #   stop <name>
-#   events: none (69); agm polls status
+#   events, wait, watch: none (69); agm polls status
+# Every program gets AGM_SESSION_NAME, its session's name.
 #
 # Identity: <name> is agm's (the space's id and a random suffix: agm help hosts), the session's
 # name. Its labels (org, space, harness, agent, role) are session options, @agm_<key> (@agm_org,
@@ -72,12 +73,14 @@ cmd_start() {
     t kill-session -t "=$S" 2>/dev/null || true
   fi
   local -a run=("$@")
+  # the program knows its session's name (agm send's sender)
+  envs+=(-e "AGM_SESSION_NAME=$name"); keys=" AGM_SESSION_NAME"
   if [[ -n "$envf" ]]; then
     [[ -r "$envf" ]] || die "start: $envf is not readable"
     while IFS= read -r line || [[ -n "$line" ]]; do
       [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
       k="${BASH_REMATCH[1]}" v="${BASH_REMATCH[2]}"
-      case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | TMUX | TMUX_PANE) continue ;; esac
+      case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | TMUX | TMUX_PANE | AGM_SESSION_NAME) continue ;; esac
       envs+=(-e "$k=$v"); keys+=" $k"
     done < "$envf"
     envs+=(-e "AGM_ENV_KEYS=$keys ")

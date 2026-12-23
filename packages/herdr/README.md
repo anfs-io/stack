@@ -97,7 +97,12 @@ finds its terminals by label through the core's own filter (`terminal.list` labe
 | deliver | `terminal.send` with `if: idle` when idle: the core holds it while you are typing a draft, and refuses a blocked program. 75 (agm tries again) when working or blocked. `done` (a turn ended, not yet seen) and a program that never reports are sent to as they are: hc's `--if idle` refuses `done` |
 | attach, logs | `hc attach`; `terminal.read` (`--follow`: `hc attach --observe` at a terminal, else read again every 2 s) |
 | stop | `terminal.kill`, then `terminal.rm` |
+| wait | `terminal.wait`: until it stops working, then its word (`deliver --wait`: `terminal.send` with `wait`) |
+| watch [--label K=V]... | one `events.subscribe` by those labels: each change of agm's terminals, name, word, directory (`agm session watch`); terminals on other machines (`hc machine`) included |
 | events | `events.subscribe` by the terminal's org, this one's by address: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
+
+Every program gets `AGM_SESSION_NAME` (its terminal's name: who `agm send` says a message is from).
+`AGM_HC_SOCKET` points the adapter at a core with a socket of its own (a scratch core).
 
 The adapter checks the core's protocol generation (`hello`) and refuses one it does not know.
 After the core stops (`hc server stop`, a reboot) an agent's terminal is finished: agm starts it

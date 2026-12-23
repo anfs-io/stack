@@ -21,7 +21,7 @@ harness, agent, role, model) are session options, `@agm_<key>`.
 | deliver | blind: pasted (`paste-buffer -p`, bracketed when the program asked) and Enter. It cannot say the program was busy or waiting on you (0; 1 when the session is gone) |
 | attach, logs | `attach-session`; `capture-pane` (`--follow`: `attach-session -r` at a terminal, else read again every 2 s) |
 | stop | `kill-session` |
-| events | none (69): agm polls status |
+| events, wait, watch | none (69): agm polls status; `agm session watch` and `wait` need herdr-core |
 
 A tmux server that ends takes its sessions with it: agm starts them again, and the harness's
 adapter resumes the conversation.

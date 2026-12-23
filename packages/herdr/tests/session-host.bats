@@ -204,3 +204,45 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   run env HC=/nonexistent/hc "$SH_ADAPTER" list
   [ "$status" -eq 69 ]
 }
+
+@test "wait: until it stops working (hc's wait), its word; deliver --wait: until the turn ends" {
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
+  wait_for status_is idle
+  sh deliver "$ID" <<< "slow one"
+  wait_for status_is running
+  run sh wait "$ID" --timeout 20
+  [ "$status" -eq 0 ]
+  [ "$output" = idle ]
+  run sh deliver "$ID" --wait <<< "slow two"
+  [ "$status" -eq 0 ]
+  [ "$output" = idle ]
+  got "slow two"
+}
+
+@test "AGM_SESSION_NAME: the program knows its name, with an env file and without" {
+  sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- /bin/sh -c 'echo "me=$AGM_SESSION_NAME"; sleep 20' </dev/null
+  wait_for screen_has "me=$ID"
+  sh stop "$ID"
+  sh start "$ID" "${LB[@]}" -- /bin/sh -c 'echo "me2=$AGM_SESSION_NAME"; sleep 20' </dev/null
+  wait_for screen_has "me2=$ID"
+}
+
+@test "watch: every change of agm's terminals by the labels given, name, word and directory" {
+  timeout 20 "$SH_ADAPTER" watch --label org=acme > "$BATS_TEST_TMPDIR/watch" </dev/null &
+  sleep 1
+  sh start "$ID" --cwd "$BATS_TEST_TMPDIR" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null
+  wait_for status_is idle
+  sh deliver "$ID" <<< "block"
+  wait_for status_is blocked
+  # another org's is not seen
+  sh start other-k3f9 --label org=zzz -- sleep 20 </dev/null
+  sh stop "$ID"
+  sh stop other-k3f9
+  sleep 1
+  kill %1 2>/dev/null || true
+  wait || true
+  run cat "$BATS_TEST_TMPDIR/watch"
+  [[ "$output" == *"$ID"$'\t'idle$'\t'"$BATS_TEST_TMPDIR"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"$ID"$'\t'blocked* && "$output" == *"$ID"$'\t'exited* ]]
+  [[ "$output" != *other-k3f9* ]]
+}

@@ -4,7 +4,8 @@
 #
 #   start <name> [--cwd DIR] [--env-file FILE] [--label K=V]... [--keep] -- <argv...>
 #   list | status <name> | deliver <name> | attach <name> | logs <name> [--follow] [--lines N]
-#   stop <name> | events <name>
+#   stop <name> | events <name> | wait <name> [--timeout S] | watch [--label K=V]...
+#   deliver <name> [--wait]: until the turn it started ends, then the status word
 #
 # Identity: <name> is agm's (the space's id and a random suffix, hw276xomqt-k3f9: agm help hosts),
 # the terminal's name; the labels agm gives (org, space, harness, agent, role) are the terminal's
@@ -26,7 +27,7 @@
 # Environment: FILE's KEY=value lines are the program's whole environment. terminal.run's env sets
 # them over the core's (which is the login shell's), and a fixed sh wrapper unsets every other
 # variable but the terminal's identity (TERM, TERM_PROGRAM*, COLORTERM, HC_*) before exec.
-# Without --env-file the program has the core's environment (the login shell's): an ad-hoc session.
+# Either way the program gets AGM_SESSION_NAME, its name. Without --env-file the program has the core's environment (the login shell's): an ad-hoc session.
 # Restart: without --keep (agm's long-running agents) the terminal is finished after the core stops
 # (hc server stop, a reboot): status exited, and agm starts it again; its harness's adapter resumes
 # the session. With --keep (an ad-hoc session) it comes back as a shell in its folder. A core
@@ -43,7 +44,14 @@ die() { printf 'herdr session-host: %s\n' "$*" >&2; exit "${RC:-1}"; }
 command -v "$HC" >/dev/null 2>&1 || RC=69 die "hc (herdr-core) is not on PATH: ppm install anfs/herdr"
 
 # hc on agm's core, never the calling terminal's
-hcx() { env -u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE HC_SESSION="$SESSION" "$HC" "$@"; }
+# (AGM_HC_SOCKET: that core's socket, for a core at a path of its own: tests, a scratch core)
+hcx() {
+  if [[ -n "${AGM_HC_SOCKET:-}" ]]; then
+    env -u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE HC_SESSION="$SESSION" HC_SOCKET="$AGM_HC_SOCKET" "$HC" "$@"
+  else
+    env -u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE HC_SESSION="$SESSION" "$HC" "$@"
+  fi
+}
 
 # rpc <method> <params json>: the reply's result (compact JSON) in REPLY; on an error, its kind
 # in RPC_KIND, its message in RPC_ERR, and 2. The handshake's generation is checked first.
@@ -129,21 +137,25 @@ cmd_start() {
   params=$(N="$name" C="${cwd:-$PWD}" L="$labels" K="$keep" \
     yq -n -o json -I0 '.name = strenv(N) | .cwd = strenv(C) | .labels = (strenv(L) | from_json) |
       .keep = (strenv(K) == "true") | .outlive_parent = true | .argv = []')
+  # the program knows its session's name (agm send's sender): AGM_SESSION_NAME
+  envj=$(N="$name" yq -n -o json -I0 '{"AGM_SESSION_NAME": strenv(N)}')
+  keys=" AGM_SESSION_NAME"
   if [[ -n "$envf" ]]; then
     # the environment: the file's lines, never the terminal's identity (hc sets those)
     [[ -r "$envf" ]] || die "start: $envf is not readable"
     while IFS= read -r line || [[ -n "$line" ]]; do
       [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
       k="${BASH_REMATCH[1]}" v="${BASH_REMATCH[2]}"
-      case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | HC_*) continue ;; esac
+      case "$k" in TERM | TERM_PROGRAM | TERM_PROGRAM_VERSION | COLORTERM | HC_* | AGM_SESSION_NAME) continue ;; esac
       envj=$(K="$k" V="$v" yq -o json -I0 '.[strenv(K)] = strenv(V)' <<< "$envj")
       keys+=" $k"
     done < "$envf"
     envj=$(K="$keys " yq -o json -I0 '.AGM_ENV_KEYS = strenv(K)' <<< "$envj")
     # the wrapper: every variable the file did not name goes (the terminal's identity stays)
     local wrap='for k in $(env | sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p"); do case " $AGM_ENV_KEYS " in *" $k "*) ;; *) case $k in AGM_ENV_KEYS|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLORTERM|HC_*|PWD) ;; *) unset "$k" 2>/dev/null || true ;; esac ;; esac; done; unset AGM_ENV_KEYS; exec "$@"'
-    params=$(E="$envj" W="$wrap" yq -o json -I0 '.env = (strenv(E) | from_json) | .argv = ["/bin/sh", "-c", strenv(W), "agm-session"]' <<< "$params")
+    params=$(W="$wrap" yq -o json -I0 '.argv = ["/bin/sh", "-c", strenv(W), "agm-session"]' <<< "$params")
   fi
+  params=$(E="$envj" yq -o json -I0 '.env = (strenv(E) | from_json)' <<< "$params")
   # the program by its path: hc takes a bare argv[0] that names a template for the template
   local prog="$1"
   if [[ -z "$envf" && "$prog" != */* ]]; then
@@ -188,7 +200,8 @@ cmd_status() {
 }
 
 cmd_deliver() {
-  local id="$1" t text addr st params
+  local id="$1" t text addr st params wait=false
+  [[ "${2:-}" != --wait ]] || wait=true
   text=$(cat)
   terminal_of "$id" && t="$T" || return 1
   [[ "$(field .state "$t")" == live ]] || return 1
@@ -199,7 +212,12 @@ cmd_deliver() {
     working | blocked | error) return 75 ;;
     *) ;;   # done (a turn ended, unseen) or never reported: send as it is
   esac
-  rpc terminal.send "$params" >/dev/null && return 0
+  # --wait: until the turn it started ends (hc's own wait), then its status word
+  ! $wait || params=$(yq -o json -I0 '.wait = true | .timeout = 600' <<< "$params")
+  if rpc terminal.send "$params"; then
+    if $wait; then terminal_of "$id" && word_of "$T" || echo exited; fi
+    return 0
+  fi
   case "$RPC_KIND" in
     blocked | status_mismatch) return 75 ;;
     *) printf 'herdr session-host: deliver: %s\n' "$RPC_ERR" >&2; return 1 ;;
@@ -210,7 +228,7 @@ cmd_attach() {
   local t
   terminal_of "$1" && t="$T" || die "attach: no session $1"
   [[ "$(field .state "$t")" == live ]] || die "attach: $1 has ended (agm run logs $1)"
-  exec env -u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE HC_SESSION="$SESSION" "$HC" attach "$(field .address "$t")"
+  hcx attach "$(field .address "$t")"; exit
 }
 
 cmd_logs() {
@@ -227,7 +245,7 @@ cmd_logs() {
   addr=$(field .address "$t")
   # followed at a terminal: watch it (never typing); else its screen and history, read again
   # every 2 s, what is new after what was printed
-  if $follow && [[ -t 1 ]] && [[ "$(field .state "$t")" == live ]]; then exec env -u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE HC_SESSION="$SESSION" "$HC" attach --observe "$addr"; fi
+  if $follow && [[ -t 1 ]] && [[ "$(field .state "$t")" == live ]]; then hcx attach --observe "$addr"; exit; fi
   while :; do
     rpc terminal.read "{\"terminal\":\"$addr\",\"lines\":$lines}" || die "logs: $RPC_ERR"
     r="$REPLY"
@@ -249,6 +267,68 @@ cmd_stop() {
   addr=$(field .address "$t")
   [[ "$(field .state "$t")" != live ]] || rpc terminal.kill "{\"terminal\":\"$addr\"}" >/dev/null || die "stop: $RPC_ERR"
   rpc terminal.rm "{\"terminal\":\"$addr\"}" >/dev/null || true
+}
+
+# wait <name> [--timeout S]: until the program is not working (hc's terminal.wait), then its status
+# word; 1 when gone
+cmd_wait() {
+  local id="$1" to=600
+  [[ "${2:-}" != --timeout ]] || to="${3:-600}"
+  [[ "$to" =~ ^[0-9]+$ ]] || RC=64 die "wait: --timeout takes seconds"
+  terminal_of "$id" || { echo exited; return 1; }
+  [[ "$(field .state "$T")" == live ]] || { echo exited; return 1; }
+  rpc terminal.wait "{\"terminal\":\"$(field .address "$T")\",\"timeout\":$to}" || die "wait: $RPC_ERR"
+  terminal_of "$id" && word_of "$T" || { echo exited; return 1; }
+}
+
+# watch [--label K=V]...: every change of agm's terminals carrying those labels (one subscription,
+# the core's own filter), a line each, tab-separated: name, status word, its directory; the
+# snapshot's first, "resync" after a gap. The connection lost: 1
+cmd_watch() {
+  local labels='{}' line kind addr word nm
+  while (( $# )); do
+    case "$1" in
+      --label)
+        [[ "${2:-}" =~ ^([a-z][a-z0-9_.-]*)=(.+)$ ]] || RC=64 die "watch: --label ${2:-} is not key=value"
+        labels=$(K="${BASH_REMATCH[1]}" V="${BASH_REMATCH[2]}" yq -o json -I0 '.[strenv(K)] = strenv(V)' <<< "$labels")
+        shift 2 ;;
+      *) RC=64 die "watch: unknown option $1" ;;
+    esac
+  done
+  declare -A NAME=() DIR=() LAST=()
+  coproc HCC { hcx connect 2>/dev/null; }
+  trap 'kill "$HCC_PID" 2>/dev/null || true' EXIT
+  printf '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":%d}}\n' "$GENERATION" >&"${HCC[1]}"
+  printf '{"jsonrpc":"2.0","id":2,"method":"events.subscribe","params":{"labels":%s}}\n' "$labels" >&"${HCC[1]}"
+  say() { [[ -n "${NAME[$1]:-}" && "${LAST[$1]:-}" != "$2" ]] || return 0; LAST[$1]="$2"; printf '%s\t%s\t%s\n' "${NAME[$1]}" "$2" "${DIR[$1]:-}"; }
+  learn() {   # a terminal's JSON: its name and directory, if agm's
+    local t="$1" a n
+    a=$(field '.address // ""' "$t") n=$(field '.name // ""' "$t")
+    [[ -n "$a" && -n "$n" && "$(field '.labels.org // ""' "$t")" != "" ]] || return 1
+    NAME[$a]="$n" DIR[$a]=$(field '.cwd // ""' "$t")
+  }
+  while IFS= read -r line <&"${HCC[0]}"; do
+    kind=$(yq -p json -oy -r 'if .id == 1 then "hello" elif .id == 2 then "snapshot" else (.params.type // .method // "") end' <<< "$line" 2>/dev/null) || continue
+    addr=$(yq -p json -oy -r '.params.terminal // ""' <<< "$line" 2>/dev/null) || addr=""
+    case "$kind" in
+      snapshot | missed)
+        [[ "$kind" == snapshot ]] || echo resync
+        while IFS= read -r t; do
+          [[ -n "$t" ]] && learn "$t" || continue
+          a=$(field .address "$t"); LAST[$a]=""; say "$a" "$(word_of "$t")"
+        done < <(yq -p json -o json -I0 '(.result.terminals // .params.data.terminals // .params.terminals // [])[]' <<< "$line") ;;
+      created) learn "$(yq -p json -o json -I0 '.params.data' <<< "$line")" && say "$addr" unknown || true ;;
+      status)
+        case "$(yq -p json -oy -r '.params.data.status.state // ""' <<< "$line")" in
+          working) word=running ;; idle | done) word=idle ;; blocked | error) word=blocked ;; *) word=unknown ;;
+        esac
+        say "$addr" "$word" ;;
+      finished | removed | lost) say "$addr" exited ;;
+      restarted) echo resync ;;
+      *) continue ;;
+    esac
+  done
+  return 1
 }
 
 # events <name>: a status word a line as it changes, from the core's subscription (a snapshot, then
@@ -287,11 +367,12 @@ cmd_events() {
 }
 
 cmd="${1:-}"
-[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop|events <name>"
+[[ -n "$cmd" ]] || RC=64 die "usage: session-host start|list|status|deliver|attach|logs|stop|events|wait <name>, watch"
 shift
 case "$cmd" in
   list) cmd_list "$@" ;;
-  start | status | deliver | attach | logs | stop | events)
+  watch) cmd_watch "$@" ;;
+  start | status | deliver | attach | logs | stop | events | wait)
     [[ -n "${1:-}" ]] || RC=64 die "$cmd: no session name"
     "cmd_$cmd" "$@" ;;
   *) RC=69 die "no command $cmd" ;;
