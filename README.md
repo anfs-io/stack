@@ -13,7 +13,7 @@ stacks/<name>/       anfs (stack.yml: resources installed together)
 ```
 
 **Scaling up** from the base install (more than one machine, or agents run for you) is core's
-`agents` stack (`stm install agents`: the bus, anfsd and agm) and its `ui` stack (the dashboard);
+`bus` stack (`stm install bus`: the bus, anfsd and agm) and its `ui` stack (the dashboard);
 chorus's stack, which was here, is those two now.
 
 Packages are grouped by the `categories:` they declare in their package.yml. A category is only

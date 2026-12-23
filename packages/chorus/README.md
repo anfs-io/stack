@@ -15,7 +15,7 @@ skips, a brief at a session's start, its harness adapters. Each is somewhere els
 | the harness adapters | anfs/claude, anfs/opencode, anfs/pi, written by `agm sync` |
 | the space page's Guard section | agm's ui plugin |
 | the `chorus` skill | the `agm` and `dsm` skills; `chorus-hello` is gone |
-| the `chorus` stack | core's `agents` and `ui` stacks |
+| the `chorus` stack | core's `bus` and `ui` stacks |
 
 ## Removing it
 
