@@ -565,6 +565,20 @@ kvm_stubs() {
   [ -z "$(find "$pkg" -name '*cm*' -o -name '*chm*' -o -name '*csm*' | grep -v '/.terraform/' | grep -v cim)" ]
 }
 
+# yq 4.48+ warns on every call that reads a file with -p and no -o ("default output is now
+# 'auto'"): cim names the output on each (anfs-dre3), as router's verify.sh does
+@test "every yq call cim makes with -p names its output (-oy or -o=json): no 'default output is now auto'" {
+  local bad
+  bad="$(grep -rnE '\byq\b' "$CIM_LIB" "$CIM" \
+    | grep -E -- '\byq\b[^|]*(-p[= ]?(json|j|yaml|y|xml|props|csv|tsv|toml)\b|--input-format)' \
+    | grep -vE -- '\byq\b[^|]*(-o[= ]?(json|j|yaml|y|xml|props|csv|tsv|toml)\b|--output-format)' || true)"
+  [ -z "$bad" ] || { echo "$bad"; false; }
+  # with -oy, yq reading a .json file says nothing on stderr
+  printf '{"a": 1}\n' > "$BATS_TEST_TMPDIR/x.json"
+  [ "$(yq -p=json -oy -r .a "$BATS_TEST_TMPDIR/x.json" 2>"$BATS_TEST_TMPDIR/err")" = 1 ]
+  [ ! -s "$BATS_TEST_TMPDIR/err" ] || { cat "$BATS_TEST_TMPDIR/err"; false; }
+}
+
 @test "config: the settings, from cim.env (core's lib/anfs/config.sh); the secrets are named, never settings" {
   [[ -f "$HOME/.local/lib/anfs/config.sh" ]] || skip "core has no config.sh"
   mkdir -p "$XDG_CONFIG_HOME/cim"

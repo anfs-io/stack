@@ -193,10 +193,10 @@ cim_cluster_plan_file() {
       -) PLAN_DESTROY=$((PLAN_DESTROY + 1)) ;;
       *) PLAN_CHANGE=$((PLAN_CHANGE + 1)) ;;
     esac
-  done < <(yq -p=json -r '(.lines // [])[] | .[0] + "\t" + .[1]' "$f")
+  done < <(yq -p=json -oy -r '(.lines // [])[] | .[0] + "\t" + .[1]' "$f")
   while IFS= read -r what; do
     [[ -z "$what" ]] || PLAN_NOTES+=("$what")
-  done < <(yq -p=json -r '(.notes // [])[]' "$f")
+  done < <(yq -p=json -oy -r '(.notes // [])[]' "$f")
 }
 
 # The plan from what runs (cim_cluster_observed_file): PLAN_LINES and the counts, as
@@ -207,10 +207,10 @@ cim_cluster_plan_observed() {
   local f state name via m d joins
   f="$(cim_cluster_observed_file)"
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
-  state="$(yq -p=json -r '.state // ""' "$f")"
-  name="$(yq -p=json -r '.name // ""' "$f")"
-  via="$(yq -p=json -r '.via // ""' "$f")"
-  joins="$(yq -p=json -r '(.join // [])[]' "$f" | paste -sd, - | sed 's/,/, /g')"
+  state="$(yq -p=json -oy -r '.state // ""' "$f")"
+  name="$(yq -p=json -oy -r '.name // ""' "$f")"
+  via="$(yq -p=json -oy -r '.via // ""' "$f")"
+  joins="$(yq -p=json -oy -r '(.join // [])[]' "$f" | paste -sd, - | sed 's/,/, /g')"
   case "$state" in
     none)
       PLAN_LINES+=("+ cluster cluster create $name on $via${joins:+, then join $joins}")
@@ -220,13 +220,13 @@ cim_cluster_plan_observed() {
         [[ -n "$m" ]] || continue
         PLAN_LINES+=("~ cluster cluster join $m to $name (through $via)")
         PLAN_CHANGE=$((PLAN_CHANGE + 1))
-      done < <(yq -p=json -r '(.join // [])[]' "$f") ;;
+      done < <(yq -p=json -oy -r '(.join // [])[]' "$f") ;;
     differs)
       while IFS= read -r d; do
         [[ -n "$d" ]] || continue
         PLAN_LINES+=("~ cluster cluster differs: $d")
         PLAN_CHANGE=$((PLAN_CHANGE + 1))
-      done < <(yq -p=json -r '(.differences // [])[]' "$f")
+      done < <(yq -p=json -oy -r '(.differences // [])[]' "$f")
       PLAN_NOTES+=("the cluster that runs differs from cluster.yml: apply refuses it, and cim never re-creates, renames or takes a member out of a cluster by itself; make cluster.yml say what runs, or change the cluster by hand (pvecm)") ;;
     matches)
       cim_record_get cluster cluster applied

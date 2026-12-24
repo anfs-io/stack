@@ -310,9 +310,9 @@ cim_apply_members() {
     allowed="$(comm -23 <(sed '/^$/d' <<< "$allowed" | LC_ALL=C sort) <(sed '/^$/d' <<< "$mine" | LC_ALL=C sort))"
     [[ -n "$m" ]] || continue
     out="$(cim_tofu_outputs)"
-    ip="$(M="$m" yq -p=json -r '.members[strenv(M)].address // ""' <<< "$out" 2>/dev/null || true)"
+    ip="$(M="$m" yq -p=json -oy -r '.members[strenv(M)].address // ""' <<< "$out" 2>/dev/null || true)"
     if [[ -n "$ip" ]] && ! cim_tofu_wait_ssh "$ip"; then
-      cim_apply_stop "$layer" "$name" "$m ($ip) does not answer on ssh after its rebuild; the members after it are untouched (its console: VM $(M="$m" yq -p=json -r '.members[strenv(M)].vm_id' <<< "$out") in the Proxmox UI)"
+      cim_apply_stop "$layer" "$name" "$m ($ip) does not answer on ssh after its rebuild; the members after it are untouched (its console: VM $(M="$m" yq -p=json -oy -r '.members[strenv(M)].vm_id' <<< "$out") in the Proxmox UI)"
     fi
     anfs_item "$m" applied "${ip:+at $ip}"
   done

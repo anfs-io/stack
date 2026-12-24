@@ -66,7 +66,7 @@ cim_telemetry_host_fp() {
   local os
   os="$(H="$1" cim_yq '.all.hosts[strenv(H)].os' "$SITE_INV/hosts.yml")"
   if [[ "$os" == debian || "$os" == proxmox ]]; then
-    cim_telemetry_json | yq -p=json -r '[.kind // "-", .address // "-", .vl_http_port // "-"] | join(" ")'
+    cim_telemetry_json | yq -p=json -oy -r '[.kind // "-", .address // "-", .vl_http_port // "-"] | join(" ")'
   else
     echo -
   fi
@@ -75,7 +75,7 @@ cim_telemetry_host_fp() {
 # What of the telemetry the cluster's apply converges it to: the metric server's and the
 # webhook's target, the site and its environment
 cim_telemetry_cluster_fp() {
-  cim_telemetry_json | yq -p=json -r '[.kind // "-", .address // "-", .otlp_http_port // "-", .vl_http_port // "-", .site // "-", .environment // "-"] | join(" ")'
+  cim_telemetry_json | yq -p=json -oy -r '[.kind // "-", .address // "-", .otlp_http_port // "-", .vl_http_port // "-", .site // "-", .environment // "-"] | join(" ")'
 }
 
 # Write the telemetry for a play ({"cim_telemetry": ...}, ansible-playbook -e @<file>) and print
@@ -99,5 +99,5 @@ cim_next_telemetry_scrape() {
   read -r kind tname <<< "$(cim_telemetry_entry)"
   [[ "$kind" == pcm-telemetry && -n "$tname" ]] || return 0
   anfs_next "$(cim_layer_cmd services apply "$tname")  # its scrape of the agents on the LAN changed: $(
-    yq -p=json -r '[.[] | .name + " " + .address + ":" + (.port | tostring)] | join(", ") | select(. != "") // "none"' <<< "$now")"
+    yq -p=json -oy -r '[.[] | .name + " " + .address + ":" + (.port | tostring)] | join(", ") | select(. != "") // "none"' <<< "$now")"
 }

@@ -134,10 +134,10 @@ cim_play_plan_lines() {
       *) sign="~" PLAN_CHANGE=$((PLAN_CHANGE + 1)) ;;
     esac
     PLAN_LINES+=("$sign $layer $name $what")
-  done < <(yq -p=json -r '(.lines // [])[] | .[0] + "\t" + .[1]' "$WD/plan.json")
+  done < <(yq -p=json -oy -r '(.lines // [])[] | .[0] + "\t" + .[1]' "$WD/plan.json")
   while IFS= read -r what; do
     [[ -z "$what" ]] || PLAN_NOTES+=("$(cim_entry_label "$layer" "$name"): $what")
-  done < <(yq -p=json -r '(.notes // [])[]' "$WD/plan.json")
+  done < <(yq -p=json -oy -r '(.notes // [])[]' "$WD/plan.json")
 }
 
 # An entry's plan: its playbook's check run, what it would do from plan.json. Exact as far as the

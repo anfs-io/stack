@@ -277,7 +277,7 @@ cim_tofu_changes() {
   local json
   cim_tofu_cmd
   json="$(TF_IN_AUTOMATION=1 "${TOFU[@]}" -chdir="$WD" show -json "$1" 2>/dev/null)" || return 1
-  yq -p=json -r '(.resource_changes // [])[] | select((.change.actions | join(",")) as $a | $a != "no-op" and $a != "read")
+  yq -p=json -oy -r '(.resource_changes // [])[] | select((.change.actions | join(",")) as $a | $a != "no-op" and $a != "read")
     | (.change.actions | join(",")) + " " + .address' <<< "$json" | LC_ALL=C sort
 }
 
