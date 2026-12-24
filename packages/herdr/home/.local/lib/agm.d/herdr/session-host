@@ -7,7 +7,8 @@
 #   stop <name> | events <name> | wait <name> [--timeout S] | watch [--label K=V]...
 #   deliver <name> [--wait]: until the turn it started ends, then the status word
 #   watch: waits for the core while it is not running (never starts it), and ends when it stops
-#   check: whether this machine keeps the core and its agents running after you log out (agm check)
+#   check: whether this machine keeps the core and its agents running after you log out (agm
+#          validate installed)
 #
 # Identity: <name> is agm's (the space's id and a random suffix, hw276xomqt-k3f9: agm help hosts),
 # the terminal's name; the labels agm gives (org, space, harness, agent, role) are the terminal's

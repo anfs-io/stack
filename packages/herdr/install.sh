@@ -66,7 +66,7 @@ _herdr_run_installer() {
 # the core is systemd-run --user units, which end with the user's manager at the last logout. hc
 # turns linger on itself when it starts a core, where polkit lets the user (Debian 13 does); a
 # server where it cannot takes the administrator, once. Nothing on macOS (launchd), nor when
-# loginctl cannot say. agm check says the same (the session host's check)
+# loginctl cannot say. agm validate installed says the same (the session host's check)
 _herdr_linger_note() {
   local user linger
   [[ "$(uname -s)" == Linux ]] || return 0

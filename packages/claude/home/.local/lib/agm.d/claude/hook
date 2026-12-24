@@ -21,7 +21,8 @@
 #                      additionalContext; none: nothing
 #
 # The events this adapter runs (start, before-edit) are its package's meta.harness.hooks.events:
-# agm check reports a space's other events as ones Claude Code's adapter cannot run.
+# agm validate installed warns of a space's other events as ones Claude Code's adapter cannot
+# run.
 #
 # Output, as Claude Code's hooks documentation has it (https://code.claude.com/docs/en/hooks):
 # hookSpecificOutput with hookEventName; PreToolUse's permissionDecision deny and its reason on

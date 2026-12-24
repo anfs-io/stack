@@ -35,8 +35,8 @@ aarch64. Linux builds are static. On Linux the package declares `curl` and `tar`
   hc also turns linger on itself when it starts a
   core (`loginctl enable-linger`, where polkit lets you: Debian 13 does) and says so; where it
   cannot, a core that should outlive your SSH logins needs `sudo loginctl enable-linger -- <user>`,
-  once. `ppm install` says when linger is off, and `agm check` has a row for it (the session host's
-  `check`). Tested on Debian 13 (arm64, a pmm VM, 2026-12-23): with linger on, agents ran on
+  once. `ppm install` says when linger is off, and `agm validate installed` has a row for it (the
+  session host's `check`). Tested on Debian 13 (arm64, a pmm VM, 2026-12-23): with linger on, agents ran on
   through a logout of every SSH session; with it off, the core and every terminal ended with the
   last one.
 
@@ -107,7 +107,7 @@ finds its terminals by label through the core's own filter (`terminal.list` labe
 | wait | `terminal.wait`: until it stops working, then its word (`deliver --wait`: `terminal.send` with `wait`) |
 | watch [--label K=V]... | one `events.subscribe` by those labels: each change of agm's terminals, name, word, directory (`agm session watch`, which anfsd keeps running); terminals on other machines (`hc machine`) included. It never starts the core (every other hc call does): while the core is stopped it waits (`AGM_HC_POLL`, 2 s), and it ends when the core stops |
 | events | `events.subscribe` by the terminal's org, this one's by address: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
-| check | not the core's (`hc connect` would start one): macOS ok (launchd); Linux, `loginctl`'s Linger for you, ok when on, 1 when off or there is no systemd user manager (`agm check`'s host row) |
+| check | not the core's (`hc connect` would start one): macOS ok (launchd); Linux, `loginctl`'s Linger for you, ok when on, 1 when off or there is no systemd user manager (`agm validate installed`'s host row) |
 
 Every program gets `AGM_SESSION_NAME` (its terminal's name: who `agm send` says a message is from).
 `AGM_HC_SOCKET` points the adapter at a core with a socket of its own (a scratch core).
