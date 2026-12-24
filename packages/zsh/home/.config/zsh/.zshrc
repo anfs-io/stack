@@ -15,8 +15,10 @@
 
 # The base environment, then the snippets (.base.zsh): after the early hook, which runs before
 # any snippet can print or read. In an interactive login shell too: .zprofile leaves it to this
-# file, so it runs once, after macOS's path_helper (/etc/zprofile).
-source "${ZDOTDIR:-$HOME/.config/zsh}/.base.zsh"
+# file, so it runs once, after macOS's path_helper (/etc/zprofile). The one beside this file's
+# real path (%x:A, through ppm's link): a source updated before its package is installed again
+# has it there, never a .zshrc whose .base.zsh is not linked yet.
+source "${${(%):-%x}:A:h}/.base.zsh"
 
 # compinit, once, after every snippet: the 20-tools/ files' anfs_complete calls have written their
 # completions into $PPM_FPATH by now, so a tool installed since the last shell completes in this

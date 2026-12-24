@@ -186,15 +186,19 @@ login_run() {
 }
 
 # anfs at ~/.local/bin, as core's prints its shell init (the loader from ANFS_LIB); brew at
-# $T/brew (.base.zsh copied with its prefixes pointed there); a file in 00-env and in 20-tools
+# $T/brew (the rcs copied, .base.zsh's prefixes pointed there); a file in 00-env and in 20-tools
 login_home() {
   mkdir -p "$HOME/.local/bin" "$T/brew/bin"
   printf '#!/bin/sh\n[ "$1 $2" = "shell init" ] || exit 1\necho ". \\"\\$ANFS_LIB/shell.sh\\" && anfs_shell_load \\"\\$XDG_CONFIG_HOME\\" $3"\n' > "$HOME/.local/bin/anfs"
   printf '#!/bin/sh\necho yq\n' > "$T/brew/bin/yq"
   printf '#!/bin/sh\necho "export HOMEBREW_PREFIX=%s; export PATH=%s/bin:\\$PATH"\n' "$T/brew" "$T/brew" > "$T/brew/bin/brew"
   chmod +x "$HOME/.local/bin/anfs" "$T/brew/bin/yq" "$T/brew/bin/brew"
-  sed "s|/opt/homebrew /home/linuxbrew/.linuxbrew|$T/brew|" "$STACK/packages/zsh/home/.config/zsh/.base.zsh" > "$T/base"
-  rm "$ZDOTDIR/.base.zsh" && cp "$T/base" "$ZDOTDIR/.base.zsh"
+  # copies, not links: the rcs source the .base.zsh beside their real path
+  local f
+  for f in .zshrc .zprofile .base.zsh; do
+    sed "s|/opt/homebrew /home/linuxbrew/.linuxbrew|$T/brew|" "$STACK/packages/zsh/home/.config/zsh/$f" > "$T/$f"
+    rm "$ZDOTDIR/$f" && cp "$T/$f" "$ZDOTDIR/$f"
+  done
   tier_snippet sh 00-env e.sh <<<'export T_ENV=env; print -r -- "env $$" >> "$HOME/env.log"'
   tier_snippet sh 20-tools t.sh <<<'export T_TOOLS=tools'
 }
@@ -225,6 +229,14 @@ login_home() {
   [ "${lines[2]}" = "$HOME/.local/bin" ]
   [ "$(wc -l < "$HOME/env.log" | tr -d ' ')" = 1 ]
   [ "$(compinit_runs)" = 1 ]
+}
+
+@test "a .zshrc whose .base.zsh is not linked yet (a source updated before the reinstall) still loads it" {
+  rm "$ZDOTDIR/.base.zsh"
+  zrun 'print -r -- "$XDG_STATE_HOME"'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$output" = "$HOME/.local/state" ]
 }
 
 @test "anfs/zsh's code names no framework (comments may)" {
