@@ -1,6 +1,6 @@
 version: 0.2.0
 author: rjayroach
-description: "oh-my-bash on anfs/bash, with its own theme, plugins and aliases unless you choose others"
+description: "oh-my-bash on anfs/bash, with its own theme, plugins and aliases"
 categories: [pde]
 # Plain bash is the base: this package adds to it, and removing it leaves anfs/bash's shell.
 # It is for an interactive bash only: the login shell stays anfs/zsh's choice. A framework package
