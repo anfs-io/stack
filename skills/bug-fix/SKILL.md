@@ -1,6 +1,6 @@
 ---
 name: bug-fix
-description: Fix a bug report as a space's coordinator - read it, decide whether it is yours, start a job (agm work), brief a subagent to reproduce it minimally in a temp HOME and fix it with a test and the suite, check its verdict, record the work in the docs store (dsm), land it (agm work merge) and answer the report. Holds the subagent's brief. Use when a bug report arrived (a message of `agm message` brought it, or one is handed to you), or when asked to "fix this report", "take this bug report", "handle the report". Not for filing a report, nor for a bug you meet in your own work.
+description: Fix a bug report as a space's coordinator - read it, decide whether it is yours, start a job (agm job), brief a subagent to reproduce it minimally in a temp HOME and fix it with a test and the suite, check its verdict, record the work in the docs store (dsm), land it (agm job merge) and answer the report. Holds the subagent's brief. Use when a bug report arrived (a message of `agm message` brought it, or one is handed to you), or when asked to "fix this report", "take this bug report", "handle the report". Not for filing a report, nor for a bug you meet in your own work.
 ---
 
 # bug-fix: a bug report, fixed through a subagent
@@ -26,52 +26,52 @@ AGENTS.md. Read them; where they and this skill differ, they win.
    - the fix is a choice that is theirs (a design, a policy, a change of behaviour someone relies
      on): ask it beside the item (`dsm ask <item> ...`), or say it;
    - otherwise yours: `<id>: fixing it in job fix-<id>`.
-3. **Start the job**: `agm work new fix-<id> <repo>...`, the repositories that hold the package (the
-   event's `source`); `agm work path fix-<id> <repo>` is each worktree. Read each repo's AGENTS.md
+3. **Start the job**: `agm job new fix-<id> <repo>...`, the repositories that hold the package (the
+   event's `source`); `agm job path fix-<id> <repo>` is each worktree. Read each repo's AGENTS.md
    for the suite a fix runs, and the command that runs it, so the brief names it.
 4. **Brief one subagent** with Part 2, every `<...>` filled in, through your harness's subagent tool
    (Claude Code: the Agent tool), and wait for its answer. It works with your permissions, in the
    job only; it never merges, installs, pushes or answers.
 5. **Check its answer.** The verdict is its last line; trust the evidence over the line.
-   - `fixed`: the commits are on the branch (`agm work run fix-<id> <repo> -- git log --oneline
-     main..fix-<id>`: `agm work run` runs in the repo's worktree), each naming the report; run the
-     suite yourself in the job (`agm work run fix-<id> <repo> -- <the suite> </dev/null`). It
+   - `fixed`: the commits are on the branch (`agm job run fix-<id> <repo> -- git log --oneline
+     main..fix-<id>`: `agm job run` runs in the repo's worktree), each naming the report; run the
+     suite yourself in the job (`agm job run fix-<id> <repo> -- <the suite> </dev/null`). It
      passes: record and land (6, 7). It fails: one more subagent in the same job with the
      failure's last lines and the same brief; failing again, it is the person's (as
      needs-decision, with the failure).
-   - `already-fixed`: the commit it names is on main (`agm work run fix-<id> <repo> -- git
+   - `already-fixed`: the commit it names is on main (`agm job run fix-<id> <repo> -- git
      merge-base --is-ancestor <sha> main`): answer the report with it (`<source> <sha>`, its line).
    - `not-a-bug`: answer the report with its line.
    - `needs-decision`: the question goes to the person (`dsm ask <item> --question "<it>" --type
      text`, or one line to them when the report has no item); the job stays and the report waits.
    - No verdict, or one its commits contradict (commits with anything but fixed; fixed with
      none): the person's, saying what you saw.
-   After already-fixed and not-a-bug, `agm work rm fix-<id>`.
+   After already-fixed and not-a-bug, `agm job rm fix-<id>`.
 6. **Record it** in the docs store, when the report has an item (step 1): it gets a line in
    its `## Log`, `dsm log create <item> "<verdict>: job fix-<id>, <commits>" --more -` with the suite's
    last line, who and when on stdin: one commit of its own, `Dsm-Item: <item>` (never the file by
    hand: its fields and log are dsm's).
-7. **Land it** with `agm work merge fix-<id>`: it checks every repo before it merges any (the
+7. **Land it** with `agm job merge fix-<id>`: it checks every repo before it merges any (the
    worktree committed, the clone on main and clean, a fast-forward) and fast-forwards each repo's
    main, with `source.updated`. The merge is the person's unless the space's approvals give it to
    you (`anfsd.approvals.merge: auto` in its `space.yml`, accepted by the person): then run it yourself; else tell
-   them the line and wait for it (`agm work show fix-<id>` says `merged`). A refusal says why; for
-   `main moved on`, rebase in the job (`agm work run fix-<id> <repo> -- git rebase main`), run the
+   them the line and wait for it (`agm job show fix-<id>` says `merged`). A refusal says why; for
+   `main moved on`, rebase in the job (`agm job run fix-<id> <repo> -- git rebase main`), run the
    suite again, and land again. When the repo's AGENTS.md says a change to the package needs an
    install (hooks, a built binary), `ppm git diff --repo <repo> <base>..<head>` (the merge's `--json`
    gives both, its `source.updated` event's `from` and `to` too) says which installed packages it changed; their `ppm install <org>/<name> -y` is
    the person's too, unless the approvals give `install` to you, and one it marks by hand always
    is. Push stays the person's.
-8. **Answer the report** once the merge is done (`agm work merge` printed each repo's `FROM` and `TO`;
+8. **Answer the report** once the merge is done (`agm job merge` printed each repo's `FROM` and `TO`;
    `--json`'s `head` is the whole commit): `agm message answer <id> done --reason "fixed in
    <source> <head>"` (already-fixed and not-a-bug: `--reason` its line). When the sender's space
    should hear more, a note back: `agm message send --to <its space> "<text>"`. Then
-   `agm work rm fix-<id>`, and an older item for the same bug `dsm set <item> state=done --note
+   `agm job rm fix-<id>`, and an older item for the same bug `dsm set <item> state=done --note
    "fixed by <id>, <sha>"`.
 9. **Tell the person**, one line: `<id>: fixed in <source> <sha>, merged`, or what waits on
    them and where (the merge to run, the question's link).
 
-You never merge but through `agm work merge`, never push, never resume dispatch, never start a
+You never merge but through `agm job merge`, never push, never resume dispatch, never start a
 resident agent, and never spend for the person beyond the subagent. One report, one job, one
 subagent at a time.
 
@@ -85,7 +85,7 @@ You fix bug report <id>: "<title>" (package <package>, source <source>):
 <the report as it arrived>. Your job is <job>: <repo> at <worktree>, on the branch <job>. Read the
 AGENTS.md of each repo in the job and follow it.
 
-1. Reproduce it minimally, through `agm work run <job> <repo> -- ...`, with a temp HOME and every
+1. Reproduce it minimally, through `agm job run <job> <repo> -- ...`, with a temp HOME and every
    XDG path (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME, XDG_RUNTIME_DIR) and
    any other state-path variable the tool reads pointed into the job's TMPDIR: nothing you run may
    read or write this machine's real state. Run commands with `timeout` and `</dev/null`.
@@ -94,7 +94,7 @@ AGENTS.md of each repo in the job and follow it.
    needs-decision.
 3. If it reproduces, fix it with a test: one that fails before the fix and passes after, written
    as the repo's tests are. Run that test file, then once the suite: <suite>.
-4. Commit on the branch <job> in the worktree (`agm work run <job> <repo> -- git ...` runs git
+4. Commit on the branch <job> in the worktree (`agm job run <job> <repo> -- git ...` runs git
    there), only your paths, the message naming <id>, with the
    trailer `Dsm-Item: <item>`. You never merge, push, install or answer the report.
 5. Answer with: the cause; the commits (sha and subject); every test run with how long it took,

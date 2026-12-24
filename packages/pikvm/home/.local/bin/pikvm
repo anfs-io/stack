@@ -15,8 +15,8 @@ if [ -z "$_anfs_lib" ] && _anfs_lib=$(command -v anfs); then
   done
   _anfs_lib=${_anfs_lib%/*/*}/lib/anfs
 fi
-# A job's copy of this tool runs instead when ANFS_WORK names one (lib/anfs/work.sh)
-[ -z "${ANFS_WORK:-}" ] || [ ! -f "$_anfs_lib/work.sh" ] || . "$_anfs_lib/work.sh"
+# A job's copy of this tool runs instead when ANFS_JOB names one (lib/anfs/job.sh)
+[ -z "${ANFS_JOB:-}" ] || [ ! -f "$_anfs_lib/job.sh" ] || . "$_anfs_lib/job.sh"
 
 # Messages, the log and the command line come from anfs
 if [[ ! -f "$_anfs_lib/paths.sh" ]]; then

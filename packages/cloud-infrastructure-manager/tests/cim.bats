@@ -8,7 +8,7 @@
 
 bats_require_minimum_version 1.5.0
 load helper
-unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
+unset ANFS_JOB ANFS_JOB_SAID  # a person's ANFS_JOB never reaches a test (lib/anfs/job.sh)
 
 setup() {
   CIM="$BATS_TEST_DIRNAME/../home/.local/bin/cim"

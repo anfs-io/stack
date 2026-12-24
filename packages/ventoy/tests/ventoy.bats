@@ -5,7 +5,7 @@
 #
 #   bats packages/ventoy/tests/ventoy.bats
 
-unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
+unset ANFS_JOB ANFS_JOB_SAID  # a person's ANFS_JOB never reaches a test (lib/anfs/job.sh)
 
 # a check that something did not happen (a bare `! cmd` counts only as the last line)
 not() { ! "$@"; }

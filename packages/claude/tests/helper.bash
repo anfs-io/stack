@@ -63,7 +63,7 @@ claude_setup() {
   WSM_CACHE_HOME="$XDG_CACHE_HOME/wsm" WSM_STATE_HOME="$XDG_STATE_HOME/wsm"
   # anfsd's STATE: the summary of what waits the hook reads (agm message count)
   ANFSD_STATE_HOME="$XDG_STATE_HOME/anfsd" ANFSD_CONFIG_HOME="$XDG_CONFIG_HOME/anfsd"
-  unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
+  unset ANFS_JOB ANFS_JOB_SAID  # a person's ANFS_JOB never reaches a test (lib/anfs/job.sh)
   # Nothing of the session running the tests: no run's spool, no run, no claimed actor (ANFS_ACTOR),
   # no Claude Code (CLAUDE*), no machine default for agent sessions (WSM_ANFS)
   unset ANFS_EVENT_SPOOL ANFS_RUN ANFS_ACTOR ANFS_SPACE AI_AGENT ANFS_TEST ANFS_LEASE_NOW "${!CLAUDE@}"

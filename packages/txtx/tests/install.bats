@@ -5,7 +5,7 @@
 #
 #   bats packages/txtx/tests/install.bats </dev/null
 
-unset ANFS_WORK ANFS_WORK_SAID TXTX_VERSION
+unset ANFS_JOB ANFS_JOB_SAID TXTX_VERSION
 
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"

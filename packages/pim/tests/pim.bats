@@ -12,7 +12,7 @@ bats_require_minimum_version 1.5.0
 # register's (lib/anfs/kinds.sh), declared here as the installed package's are (its cache).
 #   ANFS_TEST_LIB=~/work/pim-kernel/distro/lib/anfs timeout 900 bats tests/pim.bats </dev/null
 
-unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
+unset ANFS_JOB ANFS_JOB_SAID  # a person's ANFS_JOB never reaches a test (lib/anfs/job.sh)
 
 setup_file() {
   # OpenTofu, found once before HOME moves (mise's installs are the person's): its binary

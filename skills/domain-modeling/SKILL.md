@@ -62,7 +62,7 @@ a repository of the space's tree (`wsm repo list`, `anfs source ls`). Read both 
    once: "The glossary defines *source* as one repository of an organisation; you seem to mean the
    catalog. Which is it?"
 2. **Sharpen fuzzy language.** A vague or overloaded word gets one canonical term proposed: "You
-   say *job*: the `agm work` workspace, or the dashboard's streaming call? Those are different."
+   say *job*: the `agm job` workspace, or the dashboard's streaming call? Those are different."
 3. **Discuss concrete scenarios.** Invent edge cases that force the boundary between two
    concepts: a source that two organisations share; a space inside another with its own store.
 4. **Cross-reference with the code.** When the person says how something works, check the code

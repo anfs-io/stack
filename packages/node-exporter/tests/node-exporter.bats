@@ -6,7 +6,7 @@
 
 bats_require_minimum_version 1.5.0
 
-unset ANFS_WORK ANFS_WORK_SAID
+unset ANFS_JOB ANFS_JOB_SAID
 
 setup() {
   PKG="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
