@@ -11,3 +11,7 @@ links: [.local/lib/pmm.d/pmm-installers/]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
   layer: common
+  # the installer kinds it ships, for pmm's message when an image names one nothing provides
+  # (`ppm ls --all --meta pmm.installers`): pmm names no package
+  pmm:
+    installers: [truenas]
