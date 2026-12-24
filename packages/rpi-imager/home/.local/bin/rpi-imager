@@ -2,7 +2,7 @@
 # rpi-imager — write a Raspberry Pi card from a declarative cloud-init profile
 #
 # Wraps the upstream Raspberry Pi Imager CLI. A profile is a directory of raw cloud-init
-# files (user-data, network-config) plus a small image.yml, so there is no schema to learn
+# files (user-data, network-config) plus a small rpi-image.yml, so there is no schema to learn
 # beyond cloud-init's own and nothing to keep in sync as cloud-init grows.
 #
 # `env bash` gives 5.x where ppm has reordered PATH, but 3.2.57 in non-interactive
@@ -114,7 +114,7 @@ Commands:
 A profile is a directory under ~/.config/rpi-imager/ containing:
   user-data        raw cloud-init, with ${VAR} for secrets     (required)
   network-config   raw netplan v2                              (optional)
-  image.yml        url/path + sha256, and optional disk hints  (required for --all)
+  rpi-image.yml    url/path + sha256, and optional disk hints  (required for --all)
   fnox.toml        picked up automatically if fnox is installed (optional)
 
 With one profile it is used silently; with several you are asked which. Directories
@@ -212,13 +212,29 @@ profile_dirs() {
 }
 
 profile_desc() {
+  [[ -f "$1/rpi-image.yml" ]] || return 0
+  yq -r '.description // ""' "$1/rpi-image.yml" 2>/dev/null || true
+}
+
+# The profile file was image.yml before it was rpi-image.yml (anfs-3l4nz: pmm's image manifest
+# has that name). Nothing reads the old name: a profile that has one is refused, with the move.
+refuse_old_profile_file() {
   [[ -f "$1/image.yml" ]] || return 0
-  yq -r '.description // ""' "$1/image.yml" 2>/dev/null || true
+  printf 'rpi-imager: %s/image.yml is the old name of the profile file, rpi-image.yml now\n' "$1" >&2
+  printf 'next: mv %s/image.yml %s/rpi-image.yml\n' "$1" "$1" >&2
+  exit 1
 }
 
 # Echoes the resolved profile directory on stdout; the chooser prints to stderr so this
-# stays usable inside a command substitution.
+# stays usable inside a command substitution. A profile with the old image.yml is refused.
 resolve_profile() {
+  local dir
+  dir="$(choose_profile "$@")" || exit 1
+  refuse_old_profile_file "$dir"
+  printf '%s\n' "$dir"
+}
+
+choose_profile() {
   local want="${1:-}" dirs=() i choice
 
   if [[ -n "${RPI_IMAGER_PROFILE_DIR:-}" ]]; then
@@ -351,7 +367,7 @@ expand_file() {
 # Every variable the profile references, in file order, deduplicated
 env_refs() {
   local file
-  for file in user-data network-config image.yml; do
+  for file in user-data network-config rpi-image.yml; do
     [[ -f "$file" ]] || continue
     # Comment lines are skipped here for the same reason expand_file skips them
     grep -v '^[[:space:]]*#' "$file" 2>/dev/null \
@@ -453,12 +469,12 @@ die_boot() {
 }
 
 # ---------------------------------------------------------------------------
-# image.yml
+# rpi-image.yml
 # ---------------------------------------------------------------------------
 
 image_field() {
-  [[ -f image.yml ]] || return 0
-  EXPR=".$1" yq -r 'eval(strenv(EXPR)) // ""' image.yml 2>/dev/null || true
+  [[ -f rpi-image.yml ]] || return 0
+  EXPR=".$1" yq -r 'eval(strenv(EXPR)) // ""' rpi-image.yml 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -478,13 +494,13 @@ fetch_image() {
   path="$(image_field path)"
   if [[ -n "$path" ]]; then
     path="${path/#\~/$HOME}"
-    [[ -f "$path" ]] || die "image.yml path not found: %s" "$path"
+    [[ -f "$path" ]] || die "rpi-image.yml path not found: %s" "$path"
     printf '%s\n' "$path"
     return
   fi
 
   url="$(image_field url)"
-  [[ -n "$url" ]] || die "--all needs 'url:' or 'path:' in %s/image.yml" "$PROFILE_DIR"
+  [[ -n "$url" ]] || die "--all needs 'url:' or 'path:' in %s/rpi-image.yml" "$PROFILE_DIR"
 
   mkdir -p "$RPI_IMAGER_CACHE/images"
   dest="$RPI_IMAGER_CACHE/images/$(basename "${url%%\?*}")"
@@ -517,19 +533,19 @@ image_stream() {
   esac
 }
 
-# image.yml's sha256 is the catalog's extract_sha256 — the hash of the DECOMPRESSED
+# rpi-image.yml's sha256 is the catalog's extract_sha256 — the hash of the DECOMPRESSED
 # .img, not of the .img.xz. Checking before writing costs one extra decompression pass
 # but needs no scratch space and never leaves a corrupt card behind.
 verify_image() {
   local file="$1" want="$2" got
   if [[ -z "$want" ]]; then
-    warn "image.yml has no sha256 — writing an unverified image"
+    warn "rpi-image.yml has no sha256 — writing an unverified image"
     return 0
   fi
   echo "Verify:   checking image checksum..." >&2
   got="$(image_stream "$file" | sha256_stdin | awk '{ print $1 }')"
   [[ "$got" == "$want" ]] || die \
-    "image checksum mismatch\n  expected %s\n  got      %s\n  image.yml's sha256 must be the catalog's extract_sha256 (the DECOMPRESSED .img)" \
+    "image checksum mismatch\n  expected %s\n  got      %s\n  rpi-image.yml's sha256 must be the catalog's extract_sha256 (the DECOMPRESSED .img)" \
     "$want" "$got"
 }
 
@@ -567,6 +583,7 @@ wait_for_boot() {
 cmd_list() {
   local dir dirs=()
   mapfile -t dirs < <(profile_dirs)
+  for dir in ${dirs[@]+"${dirs[@]}"}; do refuse_old_profile_file "$dir"; done
   if [[ ${#dirs[@]} -eq 0 ]]; then
     echo "No profiles in $RPI_IMAGER_CONFIG_HOME"
     echo "Create one with: cp -r $RPI_IMAGER_CONFIG_HOME/example $RPI_IMAGER_CONFIG_HOME/mypi"
@@ -681,7 +698,7 @@ cmd_write() {
   check_env_refs
 
   device="${device:-$(image_field disk)}"
-  [[ -n "$device" ]] || die "no target disk — pass --disk /dev/diskN or set 'disk:' in image.yml\n  (list candidates with: rpi-imager disks)"
+  [[ -n "$device" ]] || die "no target disk — pass --disk /dev/diskN or set 'disk:' in rpi-image.yml\n  (list candidates with: rpi-imager disks)"
 
   # A dry run should be usable with no card plugged in, so the disk check reports rather
   # than aborts. A real write still hard-fails: the subshell keeps die from exiting here.
@@ -695,7 +712,7 @@ cmd_write() {
   if $all; then
     image="$(image_field url)"
     [[ -n "$image" ]] || image="$(image_field path)"
-    [[ -n "$image" ]] || die "--all needs 'url:' or 'path:' in %s/image.yml" "$PROFILE_DIR"
+    [[ -n "$image" ]] || die "--all needs 'url:' or 'path:' in %s/rpi-image.yml" "$PROFILE_DIR"
     sha="$(image_field sha256)"
   fi
 
@@ -917,7 +934,7 @@ cmd_verify() {
   enter_profile_dir
 
   device="${device:-$(image_field disk)}"
-  [[ -n "$device" ]] || die "no disk — pass --disk /dev/... or set 'disk:' in image.yml"
+  [[ -n "$device" ]] || die "no disk — pass --disk /dev/... or set 'disk:' in rpi-image.yml"
 
   echo "Verifying $device against profile $PROFILE_NAME"
   echo

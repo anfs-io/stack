@@ -18,7 +18,12 @@ home/.local/lib/rpi-imager/
   darwin.sh                      macOS disk ops
   linux.sh                       Linux disk ops
 home/.config/rpi-imager/example/ reference profile; doubles as documentation
+tests/rpi-imager.bats            profiles: list, show, the old file name refused
 ```
+
+A profile's own file is `rpi-image.yml` (the image's url or path, sha256, disk hints). It was
+`image.yml`, the name of pmm's image manifest (anfs-3l4nz): nothing reads the old name, and a
+profile that still has one is refused with `next: mv <dir>/image.yml <dir>/rpi-image.yml`.
 
 `~/.local/bin/rpi-imager` deliberately shares the name of the tool it wraps. **Always
 resolve the real binary by absolute path** (`resolve_imager`). On Linux
@@ -52,7 +57,7 @@ either. `4M` is the only portable spelling.
 
 **`sha256sum` on Linux, `shasum -a 256` on macOS** — `sha256_stdin` picks.
 
-**`image.yml`'s `sha256` is the catalog's `extract_sha256`** — the hash of the
+**`rpi-image.yml`'s `sha256` is the catalog's `extract_sha256`** — the hash of the
 *decompressed* `.img`, not of the `.img.xz`. Verification therefore streams the image
 through the decompressor before writing.
 

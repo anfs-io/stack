@@ -64,7 +64,7 @@ disk_validate() {
   max="$(image_field max_size_gb)"
   size="$(disk_size_bytes "$device")"
   if [[ -n "$max" && -n "$size" ]] && (( size > max * 1000000000 )); then
-    die "%s is %s, larger than image.yml's max_size_gb (%s GB) — refusing" \
+    die "%s is %s, larger than rpi-image.yml's max_size_gb (%s GB) — refusing" \
         "$device" "$(human_bytes "$size")" "$max"
   fi
 }

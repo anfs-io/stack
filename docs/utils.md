@@ -19,7 +19,7 @@ tailnet-specific config over anything here without forking it.
 
 | Package | Platforms | What it does |
 |---|---|---|
-| [rpi-imager](../packages/rpi-imager) | macOS | Writes a Raspberry Pi card from a declarative cloud-init profile — raw `user-data` and `network-config` plus a small `image.yml`, with secrets resolved from the environment. |
+| [rpi-imager](../packages/rpi-imager) | macOS | Writes a Raspberry Pi card from a declarative cloud-init profile — raw `user-data` and `network-config` plus a small `rpi-image.yml`, with secrets resolved from the environment. |
 | [ventoy](../packages/ventoy/README.md) | Linux (writer), macOS (copy) | Ventoy multiboot USB manager, with a wrapper that puts ISOs from the shared store on a stick or a disk image, and keeps its Ventoy at the release it pins. |
 | [pikvm](../packages/pikvm) | macOS, Linux | `pikvm`, maintenance of a PiKVM over ssh: commands inside its read-only root (`run -w`), `copy-id`, and the mass storage drive (`msd connect`, `msd with -- ventoy cp store:alpine disk:`). |
 | [remotefs](../packages/remotefs/README.md) | macOS, Linux | Named mounts of remote directories over ssh (sshfs; FUSE-T on macOS, no kernel extension), at `~/mnt/<label>`. |
