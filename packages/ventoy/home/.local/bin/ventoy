@@ -85,7 +85,7 @@ options go on to Ventoy2Disk.sh: -g (GPT), -s (secure boot), -L LABEL, -r MiB." 
   --opt "-f --force: Reinstall even if Ventoy is already on the disk (erases it)" \
   --opt "--size SIZE: Size of a new image (default \$VENTOY_IMAGE_SIZE, else 64G)" \
   --opt "-y --yes: Do not ask before an update (an install always asks)" \
-  --passthrough --arg "[disk]"
+  --passthrough --arg "[disk]" --changes
 cli_cmd "disk status" "The disk, and its Ventoy against the release pinned here
 
 DISK SIZE MOUNTED NAME VENTOY PREPARED PINNED STATE: VENTOY the version disk
@@ -97,7 +97,7 @@ cli_cmd "disk prune" "Delete the disk's ISOs that a newer release on the disk re
 An ISO goes when a newer release of the same id and architecture is on the disk
 too (ventoy ls says replaced): never the only one of an id, never one no entry
 names. As iso prune does for the store. Lists them, and asks first." \
-  --opt "-y --yes: Do not ask before deleting"
+  --opt "-y --yes: Do not ask before deleting" --changes
 cli_cmd "disk path" "Print the disk: VENTOY_DISK, else the Ventoy disk plugged in
 
 For another tool's line: pmm up <machine> --media \"\$(ventoy disk path)\""
@@ -118,7 +118,7 @@ nothing is changed. ventoy/anfs.json, the record disk prepare writes, is never
 touched. For a tool that generates them: cim writes its preseeds this way." \
   --opt "-n --dry-run: Say what would change, change nothing" \
   --opt "-y --yes: Do not ask before removing files" \
-  --arg "dir" --table "FILE:file STATUS:status"
+  --arg "dir" --table "FILE:file STATUS:status" --changes
 cli_cmd list "The ISOs in the store, or on the disk
 
 Both in iso ls's columns: ISO STATUS ARCH VERSION FILE SIZE.
@@ -146,13 +146,13 @@ one is replaced, and ventoy disk prune deletes it. To store:, from the disk, an 
 it is, checked against its sha256. Nothing is downloaded: iso pull <id>." --alias cp \
   --opt "-a --add: To store:, add an ISO no catalog entry names, as iso catalog add <file>" \
   --opt "-y --yes: Do not ask to update Ventoy on the disk first" \
-  --arg "[place...]"
+  --arg "[place...]" --changes
 cli_cmd remove "Delete ISOs from the disk or the store
 
   ventoy rm 'disk:arch*'
   ventoy rm store:arch
   ventoy rm 'disk:*'      every ISO on the disk" \
-  --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..."
+  --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..." --changes
 # The catalog and the store are anfs's, and so is their command: iso (anfs/iso, lib/anfs/iso.sh)
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard

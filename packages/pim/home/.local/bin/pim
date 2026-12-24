@@ -123,7 +123,7 @@ cli_cmd apply "Apply the saved plans, as they were planned
 Refused: no saved plan, a blueprint that moved since, a reference
 applied again since, or credentials that do not resolve. None: every deployment with a plan." \
   --arg "[deployment...]" --opt "-y --yes: Do not ask" \
-  --example "pim apply -y lgat/next/site"
+  --example "pim apply -y lgat/next/site" --changes
 anfs_config_declare
 cli_standard
 

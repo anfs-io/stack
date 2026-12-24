@@ -77,14 +77,14 @@ The remote defaults to <label>: (the ssh host of that name, your home directory 
 mountpoint to \$REMOTEFS_MOUNT_HOME/<label>." \
   --opt "-o --option OPT...: An sshfs or ssh option, as sshfs -o takes it; may be repeated" \
   --opt "--no-defaults: Without the reconnect options every mount otherwise gets" \
-  --arg "label" --arg "[remote]" --arg "[mountpoint]"
+  --arg "label" --arg "[remote]" --arg "[mountpoint]" --changes
 cli_cmd remove "Forget mounts; one that is mounted is refused" --alias rm \
-  --opt "-f --force: Unmount it first" --arg "label..."
+  --opt "-f --force: Unmount it first" --arg "label..." --changes
 cli_cmd mount "Mount what is not mounted yet" --alias up \
-  --opt "-a --all: Every mount" --arg "[label...]"
+  --opt "-a --all: Every mount" --arg "[label...]" --changes
 cli_cmd umount "Unmount" --alias down \
   --opt "-a --all: Every mount that is mounted" \
-  --opt "-f --force: Even when it is busy or not answering" --arg "[label...]"
+  --opt "-f --force: Even when it is busy or not answering" --arg "[label...]" --changes
 cli_cmd show "The definition, the sshfs command it makes, and its state" --arg "label" \
   --detail "label:Name remote mountpoint state options[] command argv[]:-"
 cli_cmd path "Print a mount's mountpoint, or where mounts go by default" --arg "[label]"

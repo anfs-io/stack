@@ -89,20 +89,20 @@ _opm_token=(--opt "--token-vault VAULT: Vault the token item is saved in (defaul
 _opm_act=(--opt "-y --yes: Do not ask" --opt "-n --dry-run: Show the plan and change nothing")
 
 cli_cmd create "Vault + service account + token" \
-  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
+  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]" --changes
 cli_cmd list "Every scope opm has provisioned" --alias ls \
   --table "SCOPE:scope SHARED:shared SERVICE_ACCOUNT:service_account TOKEN_ITEM:token_item TOKEN_VAULT:token_vault PROVISIONED:provisioned"
 cli_cmd status "What exists today: CHECK STATUS DETAIL, a row per piece of the scope" \
   "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" --arg "[name]" \
   --table "CHECK:check STATUS:status DETAIL:detail"
 cli_cmd rotate "New token, then revoke the old service account" \
-  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
+  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]" --changes
 cli_cmd remove "Remove token item, service account and vault" --alias rm --alias destroy \
-  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
+  "${_opm_shared[@]}" "${_opm_token[@]}" "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]" --changes
 cli_cmd link "Write ./fnox.toml for this directory" \
   "${_opm_token[@]}" --opt "--host HOST...: Host to record in fnox.toml; may be repeated" \
   --opt "-f --force: Overwrite an existing fnox.toml" \
-  "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]"
+  "${_opm_mode[@]}" "${_opm_act[@]}" --arg "[name]" --changes
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 

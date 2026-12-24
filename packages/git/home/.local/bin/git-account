@@ -42,7 +42,7 @@ cli_cmd add "Record your account at a git host, and see that your ssh key is on 
 adds it (github.com, signed in), else the key and where to add it are printed" \
   --opt "--host HOST: The git host (default: the one recorded, else github.com)" \
   --opt "--user USER: Your user name there (default: the one recorded)" \
-  --opt "-y --yes: Ask nothing (a new key has no passphrase; a different user replaces the one recorded)"
+  --opt "-y --yes: Ask nothing (a new key has no passphrase; a different user replaces the one recorded)" --changes
 cli_cmd list "Your accounts, and whether your key is on each
 
 KEYS is how many keys the account has. STATUS: key on account, no key here, key not on
@@ -50,7 +50,7 @@ account, unreachable. Each account's keys are read from its host: only the accou
 (and --host or --user) leaves are asked." --alias ls \
   --table "ACCOUNT:account STATUS:status KEYS:keys :host :user"
 cli_cmd remove "Forget the account at a host (your keys stay where they are)" --alias rm \
-  --opt "-y --yes: Do not ask" --arg "host"
+  --opt "-y --yes: Do not ask" --arg "host" --changes
 cli_standard
 
 # --- the accounts --------------------------------------------------------------------------

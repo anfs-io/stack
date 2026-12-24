@@ -98,7 +98,7 @@ Without a terminal: vsm init -y --add roteoh,personal=<id|url|email> --default r
   --opt "--add NAMES...: The accounts to add, by short name (NAME=<id|url|email> names one; comma-separated, or repeated)" \
   --opt "--default ACCOUNT: The default account" \
   --opt "--all: Offer the accounts declined before too" \
-  "${_vsm_act[@]}" "${_vsm_src[@]}"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --changes
 cli_group account "The backend accounts vsm knows (accounts.yml)"
 cli_cmd "account list" "The accounts: their type, address, and whether signed in
 
@@ -119,7 +119,7 @@ list them). A stamp is what the backend shows of the vault's kind and purpose
   --table "VAULT:vault STATUS:status ACCOUNT:account TYPE:type KIND:kind PURPOSE:purpose :description"
 cli_cmd "vault create" "Make a declared vault that is missing, stamped" \
   --opt "--account ACCOUNT: The account, when two declare the name" \
-  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault" --changes
 cli_cmd "vault add" "Declare a vault in vaults.yml, then make it
 
 The entry goes in your source's vaults.yml (commit it); then the vault is made
@@ -130,7 +130,7 @@ says why and stops (-f adds it anyway)." \
   --opt "--kind KIND: user (spaces come later)" \
   --opt "--account ACCOUNT: The account (default: VSM_ACCOUNT, the only one, the default)" \
   --opt "-f --force: Add it to an account that cannot have remote identities" \
-  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "vault" --changes
 cli_cmd "vault record" "Record a vault's own keys from the backend in vaults.yml
 
 For a backend whose fnox provider is per vault (Bitwarden: a collection's id),
@@ -165,7 +165,7 @@ refused (73). Prints the reference to put in a fnox values file." \
   --opt "--vault VAULT: The vault (declared in vaults.yml)" \
   --opt "--field FIELD: The field the value goes in (default: the backend's, 1Password credential)" \
   --opt "--account ACCOUNT: The account, when two declare the vault" \
-  "${_vsm_act[@]}" --arg "name"
+  "${_vsm_act[@]}" --arg "name" --changes
 cli_cmd "item move" "Move an item to another declared vault; rewrite its references
 
 ITEM is a title or an id. The plan shows the move and every reference it
@@ -178,7 +178,7 @@ reference by id gets the new id. Both vaults are declared, of one account;
   --opt "--from VAULT: Where it is, when more than one declared vault has the title" \
   --opt "--account ACCOUNT: The account, when two declare the vault" \
   --opt "--dir DIR: Also list the references of the fnox.toml files that apply in DIR" \
-  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "item"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "item" --changes
 cli_group secret "The fnox secrets your commands get, each from an item in a vault"
 cli_cmd "secret add" "Declare a secret in your fnox values file, from an item (or a new one)
 
@@ -201,7 +201,7 @@ already is refused (73), and so is a vault working secrets must not be in (Priva
   --opt "--vault VAULT: The declared vault the item is in, or where the new one is made" \
   --opt "--field FIELD: The item's field (default: the backend's, 1Password credential)" \
   --opt "--account ACCOUNT: The account, when two declare the vault" \
-  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "name"
+  "${_vsm_act[@]}" "${_vsm_src[@]}" --arg "name" --changes
 cli_cmd "secret list" "Your fnox secrets: the item each points at, the commands that get it
 
 One row per secret your fnox files declare whose value is a reference: SECRET,

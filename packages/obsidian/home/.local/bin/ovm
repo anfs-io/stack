@@ -111,9 +111,9 @@ cli_cmd init "Make an entry of the vaults home (default .) a vault: vault.yml; i
 cli_cmd new "Create NAME in the vaults home and init it" \
   --opt "--no-plugins: vault.yml, the settings and the templates only (nothing downloaded)" --arg "name"
 cli_cmd sync "Place the pinned plugins a vault is missing and enable them; nothing there is touched (every vault if none given)" \
-  --arg "[vault...]"
+  --arg "[vault...]" --changes
 cli_cmd update "Bring the plugins in a vault to the pinned versions; nothing else (every vault if none given)" \
-  --arg "[vault...]"
+  --arg "[vault...]" --changes
 cli_cmd list "The entries of the vaults home: the vaults" --alias ls \
   --table "VAULT:name ID:id STATUS:status PATH:path"
 cli_cmd cd "Change to a vault (default: the one you are in) or a document's directory (requires the ovm shell function)" \
@@ -135,11 +135,11 @@ cli_cmd "space add" "Make a vault space: its folder (and those above it) under s
 cli_cmd "space remove" "Unlink a vault space from every wsm space; its folder and its notes stay" --alias rm \
   --opt "-y --yes: Do not ask before removing the links" --arg "space"
 cli_cmd "space link" "Link a vault space into a wsm space, and declare it in links.yml" \
-  --opt "--as NAME: The link's name in the wsm space (default: the space's)" --arg "space" --arg "spec"
+  --opt "--as NAME: The link's name in the wsm space (default: the space's)" --arg "space" --arg "spec" --changes
 cli_cmd "space unlink" "Remove a vault space's links (into SPEC, or every one) and their links.yml entries" \
-  --arg "space" --arg "[spec]"
+  --arg "space" --arg "[spec]" --changes
 cli_cmd "space apply" "Make the links links.yml declares that are missing on this machine" \
-  --opt "--callback NAME: From wsm: space.installed or space.removed, for the spaces that follow" --arg "[spec...]"
+  --opt "--callback NAME: From wsm: space.installed or space.removed, for the spaces that follow" --arg "[spec...]" --changes
 cli_cmd validate "Check documents against the vault's vocabulary (vault.yml)" \
   --opt "--fix: Mint the ids that are missing" --opt "--strict: Exit 1 on any finding" --arg "[path]"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
