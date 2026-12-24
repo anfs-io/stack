@@ -233,7 +233,7 @@ Each fnox secret's reference is to a vault vaults.yml declares (warn), and
 your source's vsm and fnox files are committed (warn). Static: the files
 and git, no backend. A name: that secret's rows; a directory (., a path):
 the fnox.toml files that apply there too. Never a value."
-CLI_VALIDATE_ARG[secret]="[secret|dir...]"
+CLI_VALIDATE_ARG[secret]="[secret...]: A secret (its name, or its directory)"
 CLI_VALIDATE_EXAMPLES[secret]="vsm validate  # your fnox files and your source
 vsm validate secret . --json  # and the project's fnox.toml here
 vsm validate installed  # fnox's providers; no secret in a private vault"

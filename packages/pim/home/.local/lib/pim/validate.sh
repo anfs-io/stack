@@ -31,7 +31,7 @@
 #   pim_contract <blueprint dir>     blueprint.yml read into PIM_C_* (1 with PIM_ERR):
 #       PIM_C_DESC, PIM_C_CATS (array), PIM_C_IN (array of names), PIM_C_OUT (array), and
 #       PIM_C_REQ, PIM_C_SENS, PIM_C_PATH (assoc: name -> true)
-#   cli_validate_blueprint [blueprint|dir...]   the rows (anfs_finding)
+#   cli_validate_blueprint [blueprint...]     the rows (anfs_finding)
 #   pim_validate_blueprint <thing> <dir> <index>   one blueprint's rows (index: its source's entry,
 #       pim_categories'; -1: a directory outside the catalog)
 

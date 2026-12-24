@@ -127,7 +127,7 @@ list (blueprints/categories.yml). Read from the HCL by tofu show (no
 init, no network; skip: the pinned OpenTofu is not installed). warn: an
 extra input with no default. None: every blueprint; a directory: one in
 a checkout."
-CLI_VALIDATE_ARG[blueprint]="[blueprint|dir...]"
+CLI_VALIDATE_ARG[blueprint]="[blueprint...]: A blueprint (its name, or its directory)"
 CLI_VALIDATE_EXAMPLES[blueprint]="pim validate  # every blueprint
 pim validate blueprint anfs/static-site
 pim validate blueprint ./blueprints/dns-zone --json  # a checkout's"
