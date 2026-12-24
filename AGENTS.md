@@ -49,7 +49,7 @@ Scaling up is core's `bus` and `ui` stacks; their resources are all core's.
 ## Tools shipped by packages
 
 A new tool starts from core's generator, `anfs tool new <name> --source stack`, and any tool is
-held to the standard's mechanical rules with `anfs tool check <package>` (core's AGENTS.md,
+held to the standard's mechanical rules with `anfs tool validate <package>` (core's AGENTS.md,
 "Writing a tool: anfs tool"); core's `anfs-tool` skill has the rules that need judgement.
 A script a package puts in `~/.local/bin` is an anfs tool like the core ones: it sources
 the installed anfs's `lib/anfs/{bash,paths,log,cli,table}.sh` (the preamble: core AGENTS.md, "Where the library is"), declares its commands with `cli_cmd`, prints

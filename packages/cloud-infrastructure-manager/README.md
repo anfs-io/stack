@@ -357,7 +357,7 @@ Debian with bats, yq, OpenTofu, pinned), the stack checkout and core's sources m
 cd packages/cloud-infrastructure-manager/tests/linux
 pcm run cim                                   # the bats suite, then each kind's tofu test
 pcm run cim -- packages/cloud-infrastructure-manager/tests/linux/run bats -f 'site show'
-pcm run cim -- packages/cloud-infrastructure-manager/tests/linux/run check   # anfs tool check
+pcm run cim -- packages/cloud-infrastructure-manager/tests/linux/run validate   # anfs tool validate
 pcm rm cim-tests/cim                          # its containers; the image stays
 ```
 

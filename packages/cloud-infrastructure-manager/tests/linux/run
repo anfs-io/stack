@@ -4,7 +4,7 @@
 #   run bats     the bats suite alone (more arguments go to bats: -f 'site show')
 #   run tofu     each kind's tofu test, on a copy (tofu writes .terraform beside the module;
 #                the sources are mounted read-only)
-#   run check    anfs tool check on cim, with core's anfs from the mounted core
+#   run validate anfs tool validate on cim, with core's anfs from the mounted core
 set -uo pipefail
 pkg=/src/anfs/extensions/packages/cloud-infrastructure-manager
 what="${1:-all}"
@@ -27,13 +27,13 @@ run_tofu() {
   done
 }
 
-# anfs tool check (anfs/tool's anfs-tool, the mounted kernel's) in a HOME of its own, anfs's libraries
+# anfs tool validate (anfs/tool's anfs-tool, the mounted kernel's) in a HOME of its own, anfs's libraries
 # the mounted core's
-run_check() {
+run_validate() {
   local h
   h="$(mktemp -d)"
   mkdir -p "$h/.local/lib" "$h/.config/anfs" "$h/.local/share/anfs/sources/anfs"
-  # the sources check reads core's vocabulary (columns.yml) from the HOME's sources: anfs/kernel,
+  # the columns rule reads core's vocabulary (columns.yml) from the HOME's sources: anfs/kernel,
   # at sources/anfs/kernel
   ln -s /src/anfs/kernel "$h/.local/share/anfs/sources/anfs/kernel"
   ln -s "$ANFS_TEST_LIB" "$h/.local/lib/anfs"
@@ -41,7 +41,7 @@ run_check() {
   printf 'organizations: {}\n' > "$h/.config/anfs/machine.yml"
   HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
     XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENT_LOG=off ANFS_MACHINE_DEFAULT= \
-    /src/anfs/kernel/packages/tool/home/.local/bin/anfs-tool check "$@" "$pkg" </dev/null || rc=1
+    /src/anfs/kernel/packages/tool/home/.local/bin/anfs-tool validate "$@" "$pkg" </dev/null || rc=1
   rm -rf "$h"
 }
 
@@ -49,7 +49,7 @@ case "$what" in
   all) run_bats "$@"; run_tofu ;;
   bats) run_bats "$@" ;;
   tofu) run_tofu ;;
-  check) run_check "$@" ;;
-  *) echo "run: all, bats, tofu or check" >&2; exit 64 ;;
+  validate) run_validate "$@" ;;
+  *) echo "run: all, bats, tofu or validate" >&2; exit 64 ;;
 esac
 exit "$rc"
