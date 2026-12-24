@@ -2,7 +2,7 @@
 # The steps anfs/git and anfs/ssh bring to `anfs setup`: one walk through both, since each
 # reads what the other found (the key, who you are on GitHub). anfs/1password brings none (removed in
 # secrets/03: secrets setup is vsm's). The real anfs and ppm commands run in a temp $HOME with
-# this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file add` only do what stow would. No network.
+# this clone as the stack source; gh and ssh-add are stubbed, and `ppm install` / `ppm file adopt` only do what stow would. No network.
 # Needs the kernel (anfs-io/system) beside this one (a job's kernel), or $ANFS_REPO.
 # Run: bats packages/git/tests/onboard.bats
 
@@ -70,13 +70,13 @@ setup() {
   : > "$PPMLOG"; : > "$GHLOG"
 
   # ppm: the real one for the plumbing. install records the package and links what onboard
-  # relies on; file add moves the file into the package and links it back, as the real one does.
+  # relies on; file adopt moves the file into the package and links it back, as the real one does.
   cat > "$HOME/.local/bin/ppm" <<SH
 #!/bin/bash
 if [ "\$1" = __onboard ] || [ "\$1" = list ]; then exec "$repo/distro/bin/ppm" "\$@"; fi
 echo "\$*" >> "$PPMLOG"
 case "\$1 \$2" in
-  "file add")
+  "file adopt")
     dest="$SOURCES/\${3%%/*}/anfs/packages/\${3#*/}/home/\${4#$HOME/}"
     mkdir -p "\${dest%/*}" && mv "\$4" "\$dest" && ln -s "\$dest" "\$4" ;;
   install\ *)
@@ -230,7 +230,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   onboard "${ME[@]}" --key local --repo "$mine"
   [ "$status" -eq 0 ]
   grep -qx "install --by manual -f mine/anfs" "$PPMLOG"
-  grep -q "^file add mine/git " "$PPMLOG"
+  grep -q "^file adopt mine/git " "$PPMLOG"
   not grep -q "user/" "$PPMLOG"
   [ -f "$mine/packages/git/home/.config/git/config" ]
   [ ! -e "$USER_REPO" ]

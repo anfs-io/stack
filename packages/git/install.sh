@@ -281,10 +281,10 @@ onboard_publish() {
     mkdir -p "$dir/packages/git"
     printf 'version: 0.1.0\nauthor: %s\n' "$(id -un)" > "$dir/packages/git/package.yml"
     # Moves the file into the package and stows it back from there
-    if "$BIN_DIR/ppm" file add "$org/git" "$config"; then
+    if "$BIN_DIR/ppm" file adopt "$org/git" "$config"; then
       onboard_commit "$dir" "git: my config"
     else
-      ppm_fail "ppm file add $org/git $config failed; your git config is where it was"
+      ppm_fail "ppm file adopt $org/git $config failed; your git config is where it was"
     fi
   fi
 
