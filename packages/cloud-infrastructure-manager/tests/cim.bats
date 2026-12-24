@@ -5627,6 +5627,12 @@ YML
   flat
   [[ "$FLAT" == *"unsealed; 1 snapshots in $SNAPS (nfs4); drill: openbao-x.snap restored into a fresh OpenBao"* ]]
   grep -qx 'run openbao -s snapshots -- drill' "$FAKE/pcm-calls"
+  # an automounted share (x-systemd.automount): findmnt lists autofs under the NFS mount on top
+  printf 'autofs\nnfs4\n' > "$FAKE/fstype"
+  run "${PLAY[@]}" -e cim_verify=true </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  flat
+  [[ "$FLAT" == *"1 snapshots in $SNAPS (nfs4)"* ]]
   # an old snapshot, a failed drill, a local directory, a sealed OpenBao: each said
   touch -d '3 days ago' "$SNAPS/openbao-20261218T000000Z.snap"
   echo 1 > "$FAKE/drill-rc" && echo ext4 > "$FAKE/fstype" && echo 503 > "$FAKE/health"
@@ -5636,10 +5642,11 @@ YML
   [[ "$FLAT" == *"is on ext4, not NFS"*"answers 503, not 200"*"h old (every 24 h"*"the restore drill failed: openbao-pcm: the restore failed"* ]]
 }
 
-@test "pcm-openbao's play makes the snapshots directory on the NFS mount when it is missing (0700), not elsewhere" {
+@test "pcm-openbao's play makes the snapshots directory on the NFS mount when it is missing (0700), not elsewhere; an automount's NFS read" {
   pcm_openbao_play
   printf '{"name": "openbao", "kind": "pcm-openbao", "host": "node2", "port": %s, "snapshots": "%s/openbao"}\n' \
     "$(cat "$FAKE/port")" "$SNAPS" > "$ENTRY/entry.json"
+  printf 'autofs\nnfs4\n' > "$FAKE/fstype"
   run "${PLAY[@]}" --check </dev/null
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(yq -p=json -r '.lines[0] | .[0] + " " + .[1]' "$ENTRY/plan.json")" = "+ snapshots directory $SNAPS/openbao (0700, $(id -un)'s), on the NAS's share" ]

@@ -165,6 +165,15 @@
       environment: {PATH: "{{ obo_path }}", XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"}
       when: obo_restart.stdout | trim != 'enabled' and obo.mode == 'apply'
 
+    # looked into first, so an automount (x-systemd.automount) mounts the share: findmnt then
+    # lists autofs and the NFS mount on it, and the last line is the mount on top
+    - name: The snapshots directory, looked into (an automount mounts it)
+      ansible.builtin.command:
+        argv: [ls, -d, "{{ obo.snapshots }}/."]
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
     - name: The snapshots directory
       ansible.builtin.stat:
         path: "{{ obo.snapshots }}"
@@ -186,7 +195,7 @@
       ansible.builtin.set_fact:
         obo_snaps_make: >-
           {{ not obo_snaps.stat.exists and obo_snaps_parent.rc | default(1) == 0
-             and obo_snaps_parent.stdout | default('') | trim in ['nfs', 'nfs4'] }}
+             and (obo_snaps_parent.stdout_lines | default([]))[-1:] | join('') | trim in ['nfs', 'nfs4'] }}
 
     - name: The snapshots directory, on the NAS's share
       ansible.builtin.file:
@@ -224,6 +233,11 @@
       failed_when: false
       check_mode: false
 
+    # the last line: the mount on top (an automount's autofs is listed under its NFS mount)
+    - name: Note it
+      ansible.builtin.set_fact:
+        obo_snaps_fstype: "{{ (obo_snaps_fs.stdout_lines | default([]))[-1:] | join('') | trim }}"
+
     - name: The settings' directory
       ansible.builtin.file:
         path: "{{ obo_config }}"
@@ -258,7 +272,7 @@
           {{ obo_services | reject('in', (obo_ps.stdout | default('[]', true) | from_json) | map(attribute='service') | list
              if obo_ps.rc == 0 else []) | list }}
         obo_settings_changed: "{{ obo_env_set is changed }}"
-        obo_nfs: "{{ obo_snaps_fs.stdout | default('') | trim in ['nfs', 'nfs4'] }}"
+        obo_nfs: "{{ obo_snaps_fstype in ['nfs', 'nfs4'] }}"
         obo_published: {ca_cert: "{{ obo_ca }}", root_token_file: "{{ obo_volumes }}/openbao/state/root-token"}
 
     - name: pcm up openbao
@@ -314,7 +328,7 @@
         obo_problems: >-
           {%- set p = [] -%}
           {%- if not obo_nfs -%}
-          {%- set _ = p.append('snapshots: ' ~ obo.snapshots ~ ' is on ' ~ (obo_snaps_fs.stdout | default('', true) | trim or 'no mount') ~ ', not NFS: the snapshots would stay on ' ~ inventory_hostname ~ " (the hosts layer mounts the NAS's dataset)") -%}
+          {%- set _ = p.append('snapshots: ' ~ obo.snapshots ~ ' is on ' ~ (obo_snaps_fstype or 'no mount') ~ ', not NFS: the snapshots would stay on ' ~ inventory_hostname ~ " (the hosts layer mounts the NAS's dataset)") -%}
           {%- endif -%}
           {%- if obo_health.status | default(0) != 200 -%}
           {%- set _ = p.append('OpenBao at https://' ~ obo.listen ~ ':' ~ obo.port ~ ' answers ' ~ (obo_health.status | default('nothing', true)) ~ ((' (' ~ obo_health.msg ~ ')') if obo_health.status | default(-1) <= 0 else '') ~ ', not 200 (unsealed and active)') -%}
@@ -372,7 +386,7 @@
             fail_msg: "{{ ((obo_lines | map(attribute=1) | list) + obo_problems) | join('; ') }}"
             success_msg: >-
               {{ inventory_hostname }} (https://{{ obo.listen }}:{{ obo.port }}): unsealed; {{ obo_found.files | length }}
-              snapshots in {{ obo.snapshots }} ({{ obo_snaps_fs.stdout | trim }}); {{ obo_drill.stdout | default('') | trim }}
+              snapshots in {{ obo.snapshots }} ({{ obo_snaps_fstype }}); {{ obo_drill.stdout | default('') | trim }}
 
     - name: OpenBao answers (apply)
       ansible.builtin.assert:

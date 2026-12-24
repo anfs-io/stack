@@ -23,7 +23,8 @@ the account cim runs as), with that account's pcm and stack source:
 1. lingering for the account (`loginctl enable-linger`, with sudo), and its
    `podman-restart.service` enabled (`systemctl --user`): the containers are `restart: always`,
    which that unit starts at boot, so a reboot comes back unsealed;
-2. `snapshots:` is a directory the account can write, on NFS (`findmnt`), made (0700) when it is
+2. `snapshots:` is a directory the account can write, on NFS (`findmnt`'s mount on top: an
+   automount's autofs lies under it; the path is looked into first, so it mounts), made (0700) when it is
    missing and its parent is the NFS mount: else plan and apply stop (not a directory) or note it
    (not NFS); verify fails;
 3. `~/.config/pcm/containers/openbao/local.env` (0600): `OPENBAO_LISTEN`, `OPENBAO_PORT`,
