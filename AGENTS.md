@@ -26,7 +26,6 @@ images/<name>/       pmm: VM images (app-host, rails-dev, router, solana-dev), a
 skills/<name>/       psm
 isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
 stacks/<name>/       anfs: stack.yml (cim-lab: a lab host)
-agents/<name>/       context-keeper, unread (agm reads no agent definitions now; the coordinator's instructions are agm's)
 docs/<category>.md   what each category holds
 ```
 
