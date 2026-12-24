@@ -14,7 +14,7 @@ Web UI: <http://localhost:5001> — create the admin account on first visit.
 
 Requires the podman API socket. On Linux the podman package enables it
 (`systemctl --user enable --now podman.socket`); on macOS the podman machine VM
-runs it. `pcm validate dockge` reports it if it's missing.
+runs it. `pcm validate installed dockge` reports it if it's missing.
 
 ## Stacks
 
@@ -22,7 +22,7 @@ Dockge keeps its stacks in `$PCM_VOLUMES_HOME/dockge/stacks/<stack>/compose.yaml
 To bring an existing compose project under Dockge, move it there and use
 **Scan Stacks Folder** in the UI.
 
-These stacks are not pcm services: `pcm validate` doesn't check them and they
+These stacks are not pcm services: `pcm validate container` doesn't check them and they
 don't get `x-pcm` dependencies, binding or the shared network. pcm services
 started with `pcm up` still show up in Dockge as running containers — manage
 those with pcm.

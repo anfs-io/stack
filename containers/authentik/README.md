@@ -218,7 +218,7 @@ is the host's:
   `$PCM_STATE_HOME/containers/authentik/state.env` (`~/.local/state/pcm/...`, mode 0600 in a 0700
   directory), the file pcm records a service's state in (postgres's role passwords are in its
   own). pcm exports it on every later run; `pcm remove authentik` deletes it with the database.
-  Any pcm command that resolves the schema (`validate` too) makes them if they are missing.
+  Any pcm command that resolves the schema (`validate installed` too; `validate container` is static and runs nothing) makes them if they are missing.
 
 Changing the secret key signs everyone out; changing the bootstrap password later changes only
 the default password `bind` gives the users it seeds (`user=`), not akadmin's.

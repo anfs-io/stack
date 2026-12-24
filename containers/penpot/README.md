@@ -89,7 +89,7 @@ Code to it.
 `PENPOT_SECRET_KEY` (every session, invitation and exporter key derives from it) is made on first
 use by `./secret-key`, which `.env.schema` runs (`exec('./secret-key')`): 512 random bits in
 `$PCM_VOLUMES_HOME/penpot/secret-key`, mode 0600, never in git or a log. Any pcm command that
-resolves the schema (`validate` too) makes it if it is missing. It survives `pcm down`; `pcm remove`
+resolves the schema (`validate installed` too; `validate container` runs nothing) makes it if it is missing. It survives `pcm down`; `pcm remove`
 deletes it with the data. Moving an install: copy the file, or set the key through fnox.
 
 The database password is the shared postgres's (`PCM_POSTGRES_PASSWORD`, from its bind).
