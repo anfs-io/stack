@@ -21,13 +21,13 @@
 #                                     session holds the role live (listening or working), else
 #                                     `space: <space path> role: none`; outside: nothing. Run often (each
 #                                     assistant message, 300 ms debounced): one read of the lease, no
-#                                     process walk, no wsm, no yq, no event; WSM_SPACES_HOME unset
-#                                     prints nothing (no wsm home path either); stdout is the line
+#                                     process walk, no wsm, no yq, no event; stdout is the line
 #
 # Outside the spaces it costs one bash start: before any library is sourced, it exits 0 unless the
-# directory it runs in is WSM_SPACES_HOME or below it. That is wsm's setting, exported by wsm's
-# shell integration (sh/20-tools/wsm.sh, once per shell) and so inherited from Claude Code; unset (Claude
-# Code started outside such a shell: a GUI app), this one call asks wsm home path (the slow path).
+# directory it runs in is the spaces' home or below it: $XDG_DATA_HOME/anfs/spaces (core's
+# anfs_spaces_home: ANFS_DATA_HOME's spaces/), a standard with no setting (anfs-72pd1), worked out
+# here from the environment without a fork, so a Claude Code started anywhere (a GUI app too)
+# finds it. Wanted elsewhere, that path is the person's link: a directory below its target counts.
 # Then it exits 0 unless the directory is in an installed space with an id (the status line: in a
 # space), and, in every entry, when anfs does not act there (agents/06's anfs-key): core's
 # anfs_space_enabled, the space's anfs: as wsm install recorded it, else the machine's
@@ -71,27 +71,21 @@
 HOOK_EXIT=0
 trap '[ "$?" -eq "$HOOK_EXIT" ] || exit 0' EXIT
 
-# The spaces root first: nothing else is done outside it
-HOOK_ROOT="${WSM_SPACES_HOME:-}"
-if [ -z "$HOOK_ROOT" ]; then
-  # the status line runs too often to ask wsm
-  [ "${1:-}" != statusline ] || exit 0
-  _hook_wsm="$HOME/.local/bin/wsm"
-  [ -x "$_hook_wsm" ] || _hook_wsm=$(command -v wsm) || exit 0
-  # the spaces' home (wsm home path: its setting, else its XDG default)
-  HOOK_ROOT=$("$_hook_wsm" home path spaces < /dev/null 2>/dev/null) || exit 0
-fi
-case "$HOOK_ROOT" in
-  "~"|"~/"*) HOOK_ROOT="$HOME${HOOK_ROOT#\~}" ;;
-  '$HOME'|'$HOME/'*) HOOK_ROOT="$HOME${HOOK_ROOT#\$HOME}" ;;
-esac
-HOOK_ROOT="${HOOK_ROOT%/}"
+# The spaces' home first: nothing else is done outside it (paths.sh's anfs_spaces_home, by hand)
+HOOK_ROOT="${ANFS_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/anfs}/spaces"
 case "$HOOK_ROOT" in /?*) ;; *) exit 0 ;; esac
-# $PWD as Claude Code's shell had it, else the physical directory (cd -P: no fork)
+# $PWD as Claude Code's shell had it, else the physical directory (cd -P: no fork), else the
+# physical directory below the home's own target (the home a link, or a link above it)
 case "$PWD/" in
   "$HOOK_ROOT"/*) ;;
   *) cd -P . 2>/dev/null || exit 0
-     case "$PWD/" in "$HOOK_ROOT"/*) ;; *) exit 0 ;; esac ;;
+     case "$PWD/" in
+       "$HOOK_ROOT"/*) ;;
+       *) _hook_cwd="$PWD"
+          cd -P "$HOOK_ROOT" 2>/dev/null || exit 0
+          case "$_hook_cwd/" in "$PWD"/*) ;; *) exit 0 ;; esac
+          cd "$_hook_cwd" 2>/dev/null || exit 0 ;;
+     esac ;;
 esac
 
 HOOK_ENTRY="${1:-}"

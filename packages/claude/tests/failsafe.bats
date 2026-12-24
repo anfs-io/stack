@@ -10,7 +10,7 @@ load helper
 
 setup() {
   claude_setup
-  mkdir -p "$HOME/.local/lib/agm.d" "$WSM_SPACES_HOME/acme"
+  mkdir -p "$HOME/.local/lib/agm.d" "$SPACES/acme"
   ln -s "$PKG/home/.local/lib/agm.d/claude" "$HOME/.local/lib/agm.d/claude"
   AHOOK="$HOME/.local/lib/agm.d/claude/hook"
   # a git work tree, so before-edit asks agm; no guard cache: agm may guard it
@@ -22,7 +22,7 @@ edit_input() {
   printf '{"session_id":"abc","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$HOME" "$1"
 }
 prompt_input() {
-  printf '{"session_id":"abcd-1","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"hi"}' "$WSM_SPACES_HOME/acme"
+  printf '{"session_id":"abcd-1","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"hi"}' "$SPACES/acme"
 }
 
 # stub_agm <exit> <stdout>: agm on PATH prints <stdout> and exits <exit>
@@ -101,14 +101,14 @@ broken_lib() {
 
 @test "wsm hook: a library that exits 2 while loading does not block the prompt" {
   broken_lib lease.sh 'exit 2'
-  cd "$WSM_SPACES_HOME/acme"
+  cd "$SPACES/acme"
   run "$HOOK" prompt < <(prompt_input)
   [ "$status" -eq 0 ]
 }
 
 @test "wsm hook: a crash inside an entry (exit 2 from a library function) is 0" {
   broken_lib lease.sh 'anfs_event_space_at() { exit 2; }'
-  cd "$WSM_SPACES_HOME/acme"
+  cd "$SPACES/acme"
   run "$HOOK" prompt < <(prompt_input)
   [ "$status" -eq 0 ]
   run "$HOOK" session-start < <(prompt_input)
@@ -119,14 +119,14 @@ broken_lib() {
 
 @test "wsm hook: no bash 5 (bash.sh's 69 under macOS's bash 3.2) is 0" {
   [[ "$(/bin/bash -c 'echo ${BASH_VERSINFO[0]}')" -lt 5 ]] || skip "/bin/bash is bash 5 here"
-  cd "$WSM_SPACES_HOME/acme"
+  cd "$SPACES/acme"
   ANFS_BASH_CANDIDATES="" run /bin/bash "$HOOK" prompt < <(prompt_input)
   [ "$status" -eq 0 ]
 }
 
 @test "wsm hook: no library at all is 0" {
   export ANFS_LIB="$BATS_TEST_TMPDIR/none"
-  cd "$WSM_SPACES_HOME/acme"
+  cd "$SPACES/acme"
   run "$HOOK" prompt < <(prompt_input)
   [ "$status" -eq 0 ] && [ -z "$output" ]
 }

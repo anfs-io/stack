@@ -23,7 +23,7 @@
 #   UserPromptSubmit   hook prompt (5 s: a takeover, the inbox line)
 #   SessionEnd         hook session-end (3 s)
 #
-# The hook exits at once when its directory is not under $WSM_SPACES_HOME (no library sourced): a
+# The hook exits at once when its directory is not under the spaces' home (no library sourced): a
 # session elsewhere pays one bash start per hook. A file that is not a JSON object, or
 # settings.json as a link, is refused, saying so.
 #

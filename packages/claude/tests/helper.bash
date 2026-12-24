@@ -4,8 +4,9 @@
 # ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the core checkout beside
 # this stack one (a job's worktrees, or the anfs space's links), else the installed libraries' source.
 # Every test runs the package's scripts linked into a HOME in the per-test temp directory, as ppm
-# links them, with every XDG_* directory, the anfs and wsm homes, ANFSD_STATE_HOME and
-# WSM_SPACES_HOME inside it; claude_guard fails the test if any would still resolve outside it.
+# links them, with every XDG_* directory, the anfs and wsm homes and ANFSD_STATE_HOME inside it
+# (so the spaces' home, XDG's: SPACES); claude_guard fails the test if any would still resolve
+# outside it.
 # PATH holds the stubs, bash's, yq's and jq's directories and the system's; no real claude runs.
 
 # not <command> [args...]: succeeds when the command fails. A bare `! command` fails a test only as
@@ -22,7 +23,7 @@ claude_guard() {
   tmp=$(cd -P "$BATS_TEST_TMPDIR" && pwd -P)
   out=$(bash -c 'source "$HOME/.local/lib/anfs/paths.sh"
     printf "%s\n" "$ANFS_STATE_HOME" "$ANFS_CONFIG_HOME" "$ANFS_DATA_HOME" "$ANFS_CACHE_HOME" "$ANFS_SOURCES_HOME" \
-      "${WSM_STATE_HOME:-$XDG_STATE_HOME/wsm}" "${WSM_CONFIG_HOME:-$XDG_CONFIG_HOME/wsm}" "$WSM_SPACES_HOME" \
+      "${WSM_STATE_HOME:-$XDG_STATE_HOME/wsm}" "${WSM_CONFIG_HOME:-$XDG_CONFIG_HOME/wsm}" "$ANFS_DATA_HOME/spaces" \
       "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" \
       "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "${XDG_RUNTIME_DIR:-}" "${ANFSD_STATE_HOME:-$XDG_STATE_HOME/anfsd}" "$HOME"') ||
     { echo "claude_guard: paths.sh failed" >&2; return 1; }
@@ -67,8 +68,9 @@ claude_setup() {
   # no Claude Code (CLAUDE*), no machine default for agent sessions (WSM_ANFS)
   unset ANFS_EVENT_SPOOL ANFS_RUN ANFS_ACTOR ANFS_AS ANFS_SPACE AI_AGENT ANFS_TEST ANFS_LEASE_NOW "${!CLAUDE@}"
   unset ANFS_COORDINATOR ANFS_INBOX_HINT WSM_ANFS ANFS_DEBUG ANFS_JSON
-  WSM_SPACES_HOME="$HOME/spaces"
-  export HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR WSM_SPACES_HOME
+  # the spaces' home, as wsm and the hook find it (core's anfs_spaces_home)
+  SPACES="$ANFS_DATA_HOME/spaces"
+  export HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR SPACES
   export ANFS_CONFIG_HOME ANFS_DATA_HOME ANFS_CACHE_HOME ANFS_STATE_HOME
   export WSM_CONFIG_HOME WSM_DATA_HOME WSM_CACHE_HOME WSM_STATE_HOME ANFSD_STATE_HOME ANFSD_CONFIG_HOME
   export ANFS_LOG=off   # no log file from tests (lib/anfs/log.sh)

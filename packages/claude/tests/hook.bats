@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # lib/wsm.d/claude/hook, the Claude Code adapter (agents/06b, 06b2; moved here from anfs/anfs's
 # claude-hook.bats by agents/06's to-stack), fed fake hook input; the sessions inherit the test's
-# WSM_SPACES_HOME, as Claude Code inherits sh/20-tools/wsm.sh's. A fake Claude Code is a copy of bash named
+# XDG_DATA_HOME, so its spaces' home (SPACES). A fake Claude Code is a copy of bash named
 # claude (so ps says claude on macOS and Linux) running a driver that runs the hook as its child on
 # request through two FIFOs, alive until the test ends it: one session's hooks share its pid, as
 # Claude Code's do. No real Claude, no bus: wsm and the lease library from the core checkout
@@ -24,8 +24,8 @@ setup() {
   mksource acme >/dev/null
   space_def acme <<<$'id: acmeroot22\ncoordinator: claude'
   wsm install acme >/dev/null
-  SP="$WSM_SPACES_HOME/acme"
-  R="$WSM_SPACES_HOME"
+  SP="$SPACES/acme"
+  R="$SPACES"
   L="$XDG_STATE_HOME/anfs/leases/acmeroot22/coordinator.json"
   EV="$XDG_STATE_HOME/anfs/events/acmeroot22"
   SUM="$ANFSD_STATE_HOME/inbox/summary.json"
@@ -415,7 +415,7 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
 
 # --- outside the spaces ----------------------------------------------------------------------
 
-@test "outside WSM_SPACES_HOME the hook exits 0 before sourcing a library; unset, it asks wsm home path" {
+@test "outside the spaces' home the hook exits 0 before sourcing a library; the home is XDG's, a link there followed" {
   # a copy of the hook, and core's library named by ANFS_LIB (the one way every tool finds it,
   # wsm too): a copy whose bash.sh, sourced by the hook, only leaves a mark
   local lib_was="$ANFS_LIB"
@@ -428,29 +428,27 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   input "$T/in" a SessionStart source=startup
   local h="$T/lib/wsm.d/claude/hook"
   ( cd "$T/elsewhere" && "$h" session-start < "$T/in" )
-  # a sibling whose name starts like the root's is not below it; a relative root is nothing
+  # a sibling whose name starts like the root's is not below it; a relative root is nothing;
+  # WSM_SPACES_HOME is no setting: not read
   ( cd "$R-other" && "$h" session-start < "$T/in" )
-  ( cd "$SP" && WSM_SPACES_HOME=spaces "$h" session-start < "$T/in" )
+  ( cd "$SP" && env -u ANFS_DATA_HOME XDG_DATA_HOME=share "$h" session-start < "$T/in" )
+  ( cd "$T/elsewhere" && WSM_SPACES_HOME="$T/elsewhere" "$h" session-start < "$T/in" )
   [ ! -e "$T/mark" ]
-  # the root itself and below it (~ expanded): on to the libraries
+  # the root itself and below it, from ANFS_DATA_HOME or, without it, XDG_DATA_HOME: on to the libraries
   ( cd "$R" && "$h" session-start < "$T/in" )
-  local tilde='~'
-  ( cd "$SP" && WSM_SPACES_HOME="$tilde/spaces/" "$h" prompt < "$T/in" )
+  ( cd "$SP" && env -u ANFS_DATA_HOME "$h" prompt < "$T/in" )
   [ "$(cat "$T/mark")" = $'sourced\nsourced' ]
-  # unset: wsm home path says where (here wsm's setting: the spaces wsm installed at ~/spaces), once per call
-  mkdir -p "$WSM_CONFIG_HOME"
-  ln -s "$CORE/packages/wsm/home/.config/wsm/wsm.env" "$WSM_CONFIG_HOME/wsm.env"
-  printf 'WSM_SPACES_HOME=%s\n' "$R" > "$WSM_CONFIG_HOME/wsm.local.env"
+  # the home a link (elsewhere is the person's link): a directory below its target counts
   rm "$T/mark"
-  ( cd "$T/elsewhere" && env -u WSM_SPACES_HOME "$h" session-start < "$T/in" )
-  [ ! -e "$T/mark" ]
-  ( cd "$SP" && env -u WSM_SPACES_HOME "$h" session-start < "$T/in" )
+  mv "$R" "$T/real-spaces"
+  ln -s "$T/real-spaces" "$R"
+  ( cd -P "$T/real-spaces/acme" && "$h" session-start < "$T/in" )
   [ "$(cat "$T/mark")" = sourced ]
-  # the real hook, in a session started without it: the claim as usual
-  unset WSM_SPACES_HOME
+  rm "$R"
+  mv "$T/real-spaces" "$R"
+  # the real hook: the claim as usual
   export ANFS_LIB="$lib_was"
   session a
-  export WSM_SPACES_HOME="$R"
   hook a session-start SessionStart source=startup
   [[ "$HOUT" == "anfs: this session is the coordinator of acme"* ]]
 }
@@ -559,7 +557,7 @@ statusline() {
   [ "$SOUT" = "space: acme role: none" ]
   statusline z "$SP/sub/dir"
   [ "$SOUT" = "space: acme role: none" ]
-  # outside the spaces, in a run, without WSM_SPACES_HOME (no wsm home path), no input
+  # outside the spaces, in a run, with the spaces' home elsewhere (XDG_DATA_HOME), no input
   SOUT=$(cd "$HOME/elsewhere" && "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]
   statusline a "$HOME/elsewhere"
@@ -567,7 +565,7 @@ statusline() {
   statusline a
   SOUT=$(ANFS_RUN=r1 "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]
-  SOUT=$(env -u WSM_SPACES_HOME "$HOOK" statusline < "$T/sl.in")
+  SOUT=$(cd "$SP" && env -u ANFS_DATA_HOME XDG_DATA_HOME="$T/nowhere" "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]
   SOUT=$("$HOOK" statusline < /dev/null)
   [ -z "$SOUT" ]
@@ -596,7 +594,7 @@ statusline() {
 @test "statusline: a nested space's path; a dead holder's lease is role none" {
   space_def acme lgat/next <<<$'id: nextspace1'
   wsm install acme/lgat/next >/dev/null
-  local sp="$WSM_SPACES_HOME/acme/lgat/next"
+  local sp="$SPACES/acme/lgat/next"
   [ -f "$sp/space.yml" ]
   cd "$sp"
   session a
@@ -647,7 +645,7 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   # a nested space's own anfs: decides there; the parent's none does not reach it
   space_def acme lgat/next <<<$'id: nextspace1'
   wsm install acme/lgat/next >/dev/null
-  local sp="$WSM_SPACES_HOME/acme/lgat/next"
+  local sp="$SPACES/acme/lgat/next"
   statusline a "$sp"
   [ "$SOUT" = "space: acme/lgat/next role: none" ]
   statusline a "$SP"
