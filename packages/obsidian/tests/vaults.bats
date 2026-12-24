@@ -318,6 +318,6 @@ YML
   run "$OVM" config set OVM_PROBE_SECONDS=9
   [ "$status" -eq 0 ]
   grep -qx "OVM_PROBE_SECONDS=9" "$XDG_CONFIG_HOME/ovm/ovm.local.env"
-  run "$OVM" config get OVM_PROBE_SECONDS
+  run "$OVM" config show OVM_PROBE_SECONDS
   [ "$output" = "9" ]
 }

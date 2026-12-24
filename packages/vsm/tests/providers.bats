@@ -170,7 +170,7 @@ EOF
   run "$VSM" validate installed
   [ "$(vfield "~/.local/state/fnox/imports.d/vsm.toml" providers 3)" = ok ]
   # unset: back to the default
-  run "$VSM" config unset VSM_CACHE_TTL
+  run "$VSM" config remove VSM_CACHE_TTL
   [ "$status" -eq 0 ]
   [ "$(block roteoh)" = "$(provider_lines ACC1ROTEOH 8h)" ]
 }

@@ -298,7 +298,7 @@ Options:
   run "$RFS" config set REMOTEFS_SSHFS=/opt/sshfs
   [ "$status" -eq 0 ]
   grep -qx "REMOTEFS_SSHFS=/opt/sshfs" "$XDG_CONFIG_HOME/remotefs/remotefs.local.env"
-  run "$RFS" config get REMOTEFS_SSHFS
+  run "$RFS" config show REMOTEFS_SSHFS
   [ "$output" = "/opt/sshfs" ]
 }
 

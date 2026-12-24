@@ -12,7 +12,7 @@
 
 post_install() {
   anfs_callback_register wsm "$PPM_CURRENT_PACKAGE" "ovm space apply --callback"
-  user_message "Vaults are the entries of the vaults home (~/.local/share/ovm/vaults): ovm new <name>, or link a directory there and ovm init it (ovm config get OVM_VAULTS_HOME says where)\n" \
+  user_message "Vaults are the entries of the vaults home (~/.local/share/ovm/vaults): ovm new <name>, or link a directory there and ovm init it (ovm config show OVM_VAULTS_HOME says where)\n" \
                "Link a vault space into a wsm space: ovm space link <vault>/<space> <source>/<ws>/<space>"
 }
 

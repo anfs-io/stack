@@ -571,10 +571,10 @@ kvm_stubs() {
   cp "$BATS_TEST_DIRNAME/../home/.config/cim/cim.env" "$XDG_CONFIG_HOME/cim/cim.env"
   run "$CIM" config set CIM_SITE=sg
   [ "$status" -eq 0 ]
-  run "$CIM" config get CIM_SITE
+  run "$CIM" config show CIM_SITE
   [ "$output" = sg ]
   run "$CIM" config set CIM_PYTHON=3.12
-  run "$CIM" config get CIM_PYTHON
+  run "$CIM" config show CIM_PYTHON
   [ "$output" = 3.12 ]
   run "$CIM" config list
   for s in CIM_SITES_DIR CIM_SITE CIM_AGENT_LIFETIME CIM_PYTHON CIM_UV_VERSION; do [[ "$output" == *$s* ]]; done
@@ -670,7 +670,7 @@ kvm_stubs() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"cim uses roc when no site is named (~/.config/cim/cim.local.env: CIM_SITE=roc)"* ]]
   grep -qx 'CIM_SITE=roc' "$XDG_CONFIG_HOME/cim/cim.local.env"
-  run "$CIM" config get CIM_SITE
+  run "$CIM" config show CIM_SITE
   [ "$output" = roc ]
   run "$CIM" site use
   [ "$status" -eq 0 ]

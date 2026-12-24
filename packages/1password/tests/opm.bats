@@ -402,6 +402,6 @@ EOF
   run "$PROV" config set OPM_TAG=x-tag
   [ "$status" -eq 0 ]
   grep -qx "OPM_TAG=x-tag" "$XDG_CONFIG_HOME/opm/opm.local.env"
-  run "$PROV" config get OPM_TAG
+  run "$PROV" config show OPM_TAG
   [ "$output" = "x-tag" ]
 }

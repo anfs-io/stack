@@ -340,7 +340,7 @@ Addresses:
     cp "$BATS_TEST_DIRNAME/../home/.config/pikvm/pikvm.env" "$XDG_CONFIG_HOME/pikvm/"
     run "$PIKVM" config list
     [ "$status" -eq 0 ]
-    run "$PIKVM" config get PIKVM_HOST
+    run "$PIKVM" config show PIKVM_HOST
     [ "$status" -eq 0 ]
   fi
   [ ! -s "$ARGV" ]
@@ -359,7 +359,7 @@ Addresses:
   run "$PIKVM" config set PIKVM_HOST=root@kvm2
   [ "$status" -eq 0 ]
   grep -qx "PIKVM_HOST=root@kvm2" "$XDG_CONFIG_HOME/pikvm/pikvm.local.env"
-  run "$PIKVM" config get PIKVM_HOST
+  run "$PIKVM" config show PIKVM_HOST
   [ "$output" = "root@kvm2" ]
 }
 

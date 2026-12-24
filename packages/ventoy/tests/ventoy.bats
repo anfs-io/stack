@@ -494,7 +494,7 @@ STUB
   run "$VENTOY" config set VENTOY_IMAGE_SIZE=32G
   [ "$status" -eq 0 ]
   grep -qx "VENTOY_IMAGE_SIZE=32G" "$XDG_CONFIG_HOME/ventoy/ventoy.local.env"
-  run "$VENTOY" config get VENTOY_IMAGE_SIZE
+  run "$VENTOY" config show VENTOY_IMAGE_SIZE
   [ "$output" = "32G" ]
 }
 
