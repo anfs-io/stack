@@ -497,6 +497,38 @@ EOF
   [[ "$output" == *"another pim run holds the lock"* ]]
 }
 
+@test "apply -n: the plan (each saved plan applied, or refused and why), nothing changed, no tofu run; without -y the plan before the question" {
+  needs_tofu
+  export PIM_RESOLVER="$FX/fake-resolver"
+  run "$TOOL" plan lab/test/origin lab/test/pointer
+  [ "$status" -eq 75 ]
+  # tofu recorded from here: -n runs none
+  local calls="$T/tofu.calls" real="$PIM_TOFU" before
+  printf '#!/usr/bin/env bash\necho "tofu $*" >> %q\nexec %q "$@"\n' "$calls" "$real" > "$T/tofu"
+  chmod +x "$T/tofu"
+  export PIM_TOFU="$T/tofu"
+  : > "$calls"
+  before=$(cd "$T" && find . -path ./tofu.calls -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum)
+  run "$TOOL" apply -n lab/test/origin lab/test/pointer
+  [ "$status" -eq 1 ]
+  [ "${lines[0]}" = "Plan for pim apply lab/test/origin lab/test/pointer; nothing is changed (-n):" ]
+  [[ "${lines[1]}" == "  apply    lab/test/origin: its saved plan (terraform on lab/here, tofu apply plan.tfplan), then its outputs recorded"* ]]
+  [ "${lines[2]}" = "  refuse   lab/test/pointer: no saved plan (waiting): pim plan lab/test/pointer" ]
+  [ "${lines[3]}" = "Nothing is changed (-n)" ]
+  [ ! -s "$calls" ]
+  [ "$(cd "$T" && find . -path ./tofu.calls -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum)" = "$before" ]
+  # every deployment with a plan
+  run "$TOOL" apply --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Plan for pim apply lab/test/origin; nothing is changed (-n):"* ]]
+  # no -y, no terminal: the plan, then the refusal (64)
+  run "$TOOL" apply lab/test/origin
+  [ "$status" -eq 64 ]
+  [[ "$output" == "pim apply lab/test/origin will:"*"apply    lab/test/origin"* ]]
+  [ ! -s "$calls" ]
+  [ "$(cd "$T" && find . -path ./tofu.calls -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum)" = "$before" ]
+}
+
 # --- the implementations ---------------------------------------------------------------------------
 
 @test "every implementation: tofu init and tofu validate pass (the OpenTofu registry)" {

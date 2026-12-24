@@ -22,6 +22,7 @@
 #                                (a cycle, a reference to nothing)
 #   pim_plan_one <address>       plan one: PIM_RESULT (planned; validated: no credentials; waiting:
 #                                a reference's deployment has no outputs yet; failed), PIM_DETAIL
+#   pim_apply_ready <address>    whether its saved plan may be applied (apply -n), nothing changed
 #   pim_apply_one <address>      apply its saved plan: PIM_RESULT (applied, refused, failed), PIM_DETAIL
 #   pim_root_module              the root module, on stdout (pim_plan_one's variables)
 
@@ -319,8 +320,11 @@ _pim_record() {
 
 _pim_status() { S="$2" yq -i '.status = strenv(S)' "$1/record.yml"; }
 
-pim_apply_one() {
-  local addr="$1" st status rec fp now ref key from ofp log
+# Whether <address>'s saved plan may be applied, nothing changed: its plan there, its blueprint
+# and its references' outputs as they were planned, its target found (PIM_T_*). 1: PIM_RESULT
+# refused or failed, PIM_DETAIL why. pim apply -n's check, and pim_apply_one's first part
+pim_apply_ready() {
+  local addr="$1" st status rec fp now key from ofp
   PIM_RESULT="" PIM_DETAIL=""
   pim_deployment "$addr" || _pim_fail "$PIM_ERR" || return 1
   st="$PIM_D_STATE" rec="$st/record.yml"
@@ -345,6 +349,12 @@ pim_apply_one() {
     [[ "$REPLY" == "$ofp" ]] || { PIM_RESULT=refused PIM_DETAIL="${from%.*} was applied again since the plan: pim plan $addr"; return 1; }
   done < <(yq -r '.references // [] | .[] | .input + "	" + .from + "	" + (.outputs // "" | tostring)' "$rec")
   pim_target "$(yq -r '.target' "$rec")" || _pim_fail "$PIM_ERR" || return 1
+}
+
+pim_apply_one() {
+  local addr="$1" st key log rec
+  pim_apply_ready "$addr" || return 1
+  st="$PIM_D_STATE" rec="$PIM_D_STATE/record.yml"
   local -a pairs=()
   for key in ${PIM_T_CREDS[@]+"${PIM_T_CREDS[@]}"}; do pairs+=("$key" "${PIM_T_REFS[$key]}"); done
   if ! pim_resolve ${pairs[@]+"${pairs[@]}"}; then

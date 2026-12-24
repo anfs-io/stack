@@ -111,8 +111,11 @@ failed." --arg "[deployment...]" \
 cli_cmd apply "Apply the saved plans, as they were planned
 
 Refused: no saved plan, a blueprint that moved since, a reference
-applied again since, or credentials that do not resolve. None: every deployment with a plan." \
-  --arg "[deployment...]" --opt "-y --yes: Do not ask" \
+applied again since, or credentials that do not resolve. None: every deployment with a plan.
+-n prints the plan (each saved plan applied, or refused and why) and changes nothing; without -y
+the plan comes before the question." \
+  --arg "[deployment...]" --opt "-n --dry-run: Print the plan: each saved plan applied or refused, and why; change nothing" \
+  --opt "-y --yes: Do not ask" \
   --example "pim apply -y lgat/next/site" --changes
 # validate blueprint's help (the validate group's, cli_standard; the rules are lib/pim/validate.sh's)
 CLI_VALIDATE_HELP[blueprint]="Each implementation against its blueprint's contract
@@ -313,6 +316,35 @@ cmd_plan() {
   anfs_next "pim apply ${PIM_ASKED[*]}"
 }
 
+# A line of a plan (-n): printed even under -q (it is what was asked for); a JSON line under --json
+_pim_say() { if anfs_json_lines; then anfs_info "$*"; else printf '%s\n' "$*"; fi; }
+
+# What `pim apply <deployment>...` would do, in order, nothing changed: each saved plan applied
+# (tofu apply, then its outputs recorded) or refused and why; one whose reference would be
+# refused is refused too. Credentials are not resolved here: named, resolved by the run. 1 when
+# one would be refused
+_pim_apply_plan() {
+  local a key dep out blocked rc=0
+  local -A bad=()
+  for a in "$@"; do
+    blocked=""
+    pim_deployment "$a" || true
+    while IFS=$'\t' read -r key dep out; do [[ -z "${bad[$dep]:-}" ]] || blocked="$dep"; done < <(_pim_refs)
+    if [[ -n "$blocked" ]]; then
+      bad[$a]=1 rc=1
+      _pim_say "  refuse   $a: $blocked would not be applied"
+      continue
+    fi
+    if ! pim_apply_ready "$a"; then
+      bad[$a]=1 rc=1
+      _pim_say "  refuse   $a: $PIM_DETAIL"
+      continue
+    fi
+    _pim_say "  apply    $a: its saved plan ($(yq -r '.implementation' "$PIM_D_STATE/record.yml") on $PIM_T_ID, tofu apply plan.tfplan), then its outputs recorded${PIM_T_CREDS[*]:+; once ${PIM_T_CREDS[*]} resolve}"
+  done
+  return "$rc"
+}
+
 cmd_apply() {
   local a applied=0 refused=0 failed=0 status
   local -a todo=()
@@ -326,7 +358,16 @@ cmd_apply() {
     todo+=("$a")
   done
   [[ ${#todo[@]} -gt 0 ]] || anfs_die_next "pim plan" "no saved plans to apply"
+  # the plan: -n's, and before the question
+  if ${CLI_OPT[dry-run]:-false}; then
+    _pim_say "Plan for pim apply ${todo[*]}; nothing is changed (-n):"
+    _pim_apply_plan "${todo[@]}" || status=1
+    _pim_say "Nothing is changed (-n)"
+    return "${status:-0}"
+  fi
   if [[ "${CLI_OPT[yes]:-false}" != true ]]; then
+    _pim_say "pim apply ${todo[*]} will:"
+    _pim_apply_plan "${todo[@]}" || true
     [[ -t 0 ]] || anfs_fail 64 "pim apply changes infrastructure: -y to go ahead with no terminal"
     printf 'Apply the saved plans of %s? [y/N] ' "${todo[*]}" >&2
     local yn=""
