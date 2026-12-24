@@ -158,6 +158,20 @@ whence -w add-zsh-hook'
   [[ "${lines[1]}" == *'x%F{red}$HOME'* ]]
 }
 
+@test "the early hook: ~/.config/zsh/.early.zsh, when a package ships one, runs before every band" {
+  zrun 'print ok'
+  [ "$status" -eq 0 ]
+  [ "$output" = ok ]
+  mkdir -p "$ZDOTDIR/00-env"
+  print_order='print -r -- "early"'
+  printf '%s\n' "$print_order" > "$ZDOTDIR/.early.zsh"
+  printf 'print -r -- band\n' > "$ZDOTDIR/00-env/zz-order.zsh"
+  zrun 'print ok'
+  [ "${lines[0]}" = early ]
+  [ "${lines[1]}" = band ]
+  [ "${lines[2]}" = ok ]
+}
+
 @test "anfs/zsh's code names no framework (comments may)" {
   run bash -c "grep -rniE 'omz|oh-my-zsh|p10k|powerlevel|ZSH_THEME|plugins=|\\\$ZSH\\b' \
     '$STACK/packages/zsh/home' '$STACK/packages/zsh/install.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#'"

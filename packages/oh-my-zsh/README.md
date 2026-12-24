@@ -18,7 +18,7 @@ plugins=(git docker kubectl)
 ```
 
 powerlevel10k's own configuration (`p10k configure` writes it) goes in a `30-ui/` file of the same
-package, and its instant prompt in `~/.config/zsh/instant-prompt.zsh`, which anfs/zsh's `.zshrc`
+package, and its instant prompt in `~/.config/zsh/.early.zsh`, which anfs/zsh's `.zshrc`
 sources first when a package ships it.
 
 ## What it ships

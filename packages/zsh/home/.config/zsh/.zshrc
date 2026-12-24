@@ -7,9 +7,10 @@
 # (the bands, through core's loader) and compinit.
 
 # The early hook: a file a package ships to run first thing in an interactive shell, before any
-# snippet can print or read (anfs/oh-my-zsh's is powerlevel10k's instant prompt). The bands are
-# too late for that: any snippet from sh/00-env/ on may print or read. Names no framework.
-[[ -r ${ZDOTDIR:-$HOME/.config/zsh}/instant-prompt.zsh ]] && source ${ZDOTDIR:-$HOME/.config/zsh}/instant-prompt.zsh
+# snippet can print or read (a content package's powerlevel10k instant prompt, anfs-k0ski). The
+# bands are too late for that: any snippet from sh/00-env/ on may print or read. A dotfile, as
+# .zshrc: no band. Names no framework.
+[[ -r ${ZDOTDIR:-$HOME/.config/zsh}/.early.zsh ]] && source ${ZDOTDIR:-$HOME/.config/zsh}/.early.zsh
 
 export ZSH_CONFIG="$HOME/.config/zsh"
 # Portable snippets shared with bash (see the shell-integration tiers in ppm's AGENTS.md)
