@@ -17,8 +17,9 @@
 # So it can be run by hand: tofu -chdir=<that directory> plan (cim network show <entry> prints
 # it). Its runs' logs are the site's run logs (logs/runs/). A plan changes nothing in the state:
 # it makes the same directory in the site's cache ($SITE_CACHE/tofu/<layer>/<entry>/, the same
-# backend.hcl, so the same state), its logs there too, runs tofu plan -lock=false (cim's lock
-# keeps cim's runs out) and keeps tfplan and tfplan.fp there: apply applies that plan, in that
+# backend.hcl, so the same state), its logs there too, runs tofu plan with tofu's own state lock
+# (a local state's beside it: tofu's, made and removed by the plan; cim's site lock is for cim's
+# own files) and keeps tfplan and tfplan.fp there: apply applies that plan, in that
 # directory, while its fingerprint is the entry's still. Reads (list, show, status) write
 # nothing: the fingerprint alone (cim_tofu_render - ). Sourced by cim.sh; functions only.
 
@@ -260,9 +261,6 @@ cim_tofu_plan() {
   local layer="$1" name="$2" line
   shift 2
   rm -f "$WD/tfplan" "$WD/tfplan.fp"
-  # a plan's (CIM_PLANNING) takes no state lock: that would write beside a local state; cim's own
-  # lock keeps its other runs out
-  ! ${CIM_PLANNING:-false} || set -- -lock=false "$@"
   CIM_QUIET=true cim_tofu_run "$layer" "$name" plan plan -input=false -out=tfplan "$@" || return 1
   PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
   line="$(grep -E '[0-9]+ to add, [0-9]+ to change, [0-9]+ to destroy' "$LAST_LOG" | tail -1 || true)"

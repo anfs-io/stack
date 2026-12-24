@@ -54,11 +54,26 @@ SH
   # a VM per member and a shared file, any other entry's one resource; with -target, only those
   # under it, and STUB_TARGET_EXTRA's lines ("<actions> <address>") too (a change the whole plan
   # did not have). output -json gives a router its pair's addresses and lan_hosts, any other
-  # entry an object without lan_hosts (telemetry's); STUB_OUTPUT, when set, is every output
+  # entry an object without lan_hosts (telemetry's); STUB_OUTPUT, when set, is every output.
+  # A local state (backend.hcl's path) is locked as tofu's local backend locks it: plan and apply
+  # take the lock unless -lock=false, making the state's directory, parents too (left there), an
+  # empty state when there is none (removed at unlock unless written) and .<state>.lock.info
+  # beside it while held; held, it refuses ("Error acquiring the state lock", 1). An apply
+  # writes the state.
   cat > "$STUBS/tofu" <<'SH'
 #!/usr/bin/env bash
 args=("$@"); wd=""; [[ "${args[0]}" == -chdir=* ]] && { wd="${args[0]#-chdir=}"; args=("${args[@]:1}"); }
 echo "${args[*]}" >> "$STUB_LOG"
+state="" made="" lockinfo=""
+[[ ! -f "$wd/backend.hcl" ]] || state="$(sed -n 's/^path = "\(.*\)"$/\1/p' "$wd/backend.hcl")"
+if [[ -n "$state" && ( "${args[0]}" == plan || "${args[0]}" == apply ) && " ${args[*]} " != *" -lock=false "* ]]; then
+  mkdir -p "${state%/*}"
+  [[ -e "$state" ]] || { : > "$state"; made=1; }
+  lockinfo="${state%/*}/.${state##*/}.lock.info"
+  (set -C; printf '{"Operation":"OperationType%s","Path":"%s"}\n' "${args[0]^}" "$state" > "$lockinfo") 2>/dev/null ||
+    { printf 'Error: Error acquiring the state lock\n\nLock Info:\n  %s\n' "$(cat "$lockinfo" 2>/dev/null)" >&2; exit 1; }
+  trap 'rm -f "$lockinfo"; [[ -z "$made" || -s "$state" ]] || rm -f "$state"' EXIT
+fi
 [[ "${args[0]}" != "${STUB_TOFU_FAIL:-none}" ]] || {
   # STUB_TOFU_QUOTE: the failure quotes the token, whole and its secret, as a provider's may
   echo "Error: stand-in failure${STUB_TOFU_QUOTE:+ (token $PROXMOX_VE_API_TOKEN, secret ${PROXMOX_VE_API_TOKEN#*=})}" >&2
@@ -92,7 +107,8 @@ case "${args[0]}" in
   apply)
     # what a saved plan applied, so the rest's plan leaves it out
     f="${args[-1]}"
-    [[ "$f" == -* || ! -f "$wd/$f" ]] || yq -p=json -o=yaml -r '.resource_changes[] | (.change.actions | join(",")) + " " + .address' "$wd/$f" >> "$wd/applied" ;;
+    [[ "$f" == -* || ! -f "$wd/$f" ]] || yq -p=json -o=yaml -r '.resource_changes[] | (.change.actions | join(",")) + " " + .address' "$wd/$f" >> "$wd/applied"
+    [[ -z "$state" ]] || { mkdir -p "${state%/*}"; printf '{"version": 4, "lineage": "stand-in"}\n' > "$state"; } ;;
   output)
     [[ -z "${STUB_OUTPUT:-}" ]] || { echo "$STUB_OUTPUT"; exit 0; }
     if [[ "$wd" == */router ]]; then
@@ -2791,8 +2807,9 @@ EOF
   # the plan is kept in cim's cache, with what it was made from; nothing in the state
   [ -f "$HOME/.cache/cim/sites/sg/tofu/network/router/tfplan" ]
   [ "$(cut -d' ' -f2- "$HOME/.cache/cim/sites/sg/tofu/network/router/tfplan.fp")" = "1 0 0" ]
-  [ ! -e "$(STATE_SG)/tofu" ]
-  grep -q '^plan -input=false -out=tfplan -lock=false' "$STUB_LOG"
+  # in the state, only what tofu's state lock leaves (plan_tofu_owns): no file
+  [ -z "$(find "$(STATE_SG)/tofu" -type f)" ]
+  grep -qx 'plan -input=false -out=tfplan' "$STUB_LOG"
   # a plan that takes away is a - line; nothing at all is "No changes."
   STUB_PLAN="0 1 1" run "$CIM" network plan router
   plan_lines
@@ -6027,6 +6044,25 @@ while True:
   [ ! -e "$(STATE_SG)/run.lock" ]
 }
 
+# What a plan leaves in the site's files that is tofu's, not cim's: site_files' lines, each with
+# why. Directories alone (site_files gives them without a time): a file in one is cim's, as the
+# run directories a plan used to make there were.
+plan_tofu_owns() {
+  local s="${XDG_STATE_HOME#"$HOME"/}/cim/sites/sg/tofu"
+  local lock="tofu's state lock: tofu's own, made by every plan of an entry whose state is local to lock its state file in, and left (its .terraform.tfstate.lock.info, and the empty state it made, removed when it unlocks)"
+  printf '%s\t%s\n' \
+    "$s"                     "$lock" \
+    "$s/network"             "$lock" \
+    "$s/network/router"      "$lock" \
+    "$s/services"            "$lock" \
+    "$s/services/telemetry"  "$lock"
+}
+
+# site_files but what tofu owns after a plan (plan_tofu_owns)
+site_files_cims() {
+  site_files | grep -vxF -f <(plan_tofu_owns | cut -f1) || true
+}
+
 # What a site has that a plan or a read must leave as it is: every file and link in the state,
 # the sites, the settings and the site's key, with its contents' hash and its modification time
 # (to the nanosecond: a file written again with the same bytes counts), and every directory
@@ -6058,7 +6094,7 @@ YML
   [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
-@test "plan changes nothing: the site's files byte for byte as they were; what it makes is in cim's cache, and apply uses its plan there" {
+@test "plan changes nothing: the site's files byte for byte as they were but tofu's state lock's; what it makes is in cim's cache, and apply uses its plan there" {
   reads_site
   # kvm1 applied from another fingerprint, nothing to change on it (what a plan used to record);
   # node2 would change; the discovery old (a plan used to discover again)
@@ -6066,14 +6102,14 @@ YML
   sed -i "s/^applied \([0-9]*\) .*/applied \1 0000000000000000/" "$(STATE_SG)/entries/hosts/kvm1.state"
   stub_recap "kvm1 : ok=3 changed=0 unreachable=0 failed=0" "node2 : ok=3 changed=1 unreachable=0 failed=0"
   touch -d '3 days ago' "$(STATE_SG)/discovered.yml"
-  before="$(site_files)"
+  before="$(site_files_cims)"
   run "$CIM" plan
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   plan_lines
   [[ "${PL[*]}" == *"~ host node2"* && "${PL[*]}" == *"+ network router"* && "${PL[*]}" == *"+ service dns"* ]]
   [[ "$output" == *"host kvm1: its plan found nothing to change"*"cim host apply kvm1 records it"* ]]
   [[ "$output" == *"the discovery is "*" old: the plan uses it as it is"* ]]
-  [ "$(site_files)" = "$before" ]
+  [ "$(site_files_cims)" = "$before" ]
   # one layer's plan, and the whole site's again: the same
   run "$CIM" host plan
   [ "$status" -eq 0 ]
@@ -6083,7 +6119,23 @@ YML
   [ "$status" -eq 0 ]
   run "$CIM" cluster plan
   [ "$status" -eq 0 ]
-  [ "$(site_files)" = "$before" ]
+  [ "$(site_files_cims)" = "$before" ]
+  # tofu's own lock, taken and let go: held (a tofu apply by hand in the run directory: its lock
+  # file beside the empty state it made), tofu refuses the plan and cim says it failed, the lock
+  # the holder's still
+  l="$(STATE_SG)/tofu/network/router/.terraform.tfstate.lock.info"
+  mkdir -p "${l%/*}"
+  : > "$(STATE_SG)/tofu/network/router/terraform.tfstate"
+  echo '{"Operation":"OperationTypeApply"}' > "$l"
+  run "$CIM" network plan router
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Error acquiring the state lock"*"the plan of network router failed"* ]] || { echo "$output"; false; }
+  [ "$(cat "$l")" = '{"Operation":"OperationTypeApply"}' ]
+  # let go (the holder's lock and empty state gone): the plan again, and its lock gone with it
+  rm "$l" "$(STATE_SG)/tofu/network/router/terraform.tfstate"
+  run "$CIM" network plan router
+  [ "$status" -eq 0 ] && [ ! -e "$l" ]
+  [ "$(site_files_cims)" = "$before" ]
   # what it made: in the site's cache, said in its help
   c="$HOME/.cache/cim/sites/sg"
   ls "$c"/logs/runs/*-plan-hosts-*.log "$c"/logs/runs/*-network-router-plan.log "$c"/logs/runs/*-services-dns-plan.log >/dev/null
@@ -6114,6 +6166,12 @@ YML
   ! grep -q '^plan -input=false -out=tfplan$' "$STUB_LOG"
   [ ! -e "$c/tofu/network/router/tfplan" ]
   grep -q '^applied ' "$(STATE_SG)/entries/network/router.state"
+  # with a state (the apply wrote it): a plan leaves it as it was, byte for byte and mtime
+  grep -q . "$(STATE_SG)/tofu/network/router/terraform.tfstate"
+  before="$(site_files_cims)"
+  run "$CIM" network plan router
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(site_files_cims)" = "$before" ]
   # cim's cache taken away: a plan makes it again, apply plans again
   rm -rf "$HOME/.cache/cim"
   : > "$STUB_LOG"

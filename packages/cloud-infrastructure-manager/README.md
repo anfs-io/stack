@@ -181,7 +181,7 @@ What each layer runs:
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests', the telemetry's and cim's API token's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key), and cim's API token authenticates |
-| network, services | the entry's run directory in cim's cache, `tofu plan -lock=false -out` (kept there) | that plan while fresh, applied there, else a new one in its run directory; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
+| network, services | the entry's run directory in cim's cache, `tofu plan -out` (kept there) | that plan while fresh, applied there, else a new one in its run directory; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
 | a kind that is a playbook (truenas, pcm-telemetry, pcm-openbao, pcm-dnsmasq) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
@@ -293,8 +293,9 @@ old one is said), no host log. What it makes goes to cim's cache, `~/.cache/cim/
 (`CIM_CACHE_HOME`): its run logs (`logs/runs/`), the vars files its plays get, what the
 cluster's check run found (`cluster/`), and each entry's run directory it plans in
 (`tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/`), with the plan apply uses (`tfplan`,
-`tfplan.fp`: the same `backend.hcl`, so the same state; tofu plans there with `-lock=false`,
-cim's lock keeping cim's runs out). The cache is safe to remove: apply plans again.
+`tfplan.fp`: the same `backend.hcl`, so the same state, under tofu's own state lock; a local
+state's lock file and the directory it is in are tofu's). The cache is safe to remove: apply
+plans again.
 **Events** (lib/anfs's events.sh; `ANFS_EVENT_LOG=off` for none): `io.anfs.site.applied` (an
 entry's apply passed: `fingerprint`), `io.anfs.site.failed` (`step: apply`) and
 `io.anfs.site.blocked` (the gate refused a layer: `below`, `blocked_by`), subject
