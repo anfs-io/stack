@@ -74,15 +74,22 @@ cli_cmd list "The mounts, and whether each is mounted" --alias ls \
   --table "MOUNT:label REMOTE:remote MOUNTPOINT:mountpoint STATE:state"
 cli_cmd add "Define a mount
 The remote defaults to <label>: (the ssh host of that name, your home directory there); the
-mountpoint to \$REMOTEFS_MOUNT_HOME/<label>." \
+mountpoint to \$REMOTEFS_MOUNT_HOME/<label>. -n prints the entry it would write and changes nothing." \
+  --opt "-n --dry-run: Print the plan: the entry mounts.yml would get; change nothing" \
   --opt "-o --option OPT...: An sshfs or ssh option, as sshfs -o takes it; may be repeated" \
   --opt "--no-defaults: Without the reconnect options every mount otherwise gets" \
   --arg "label" --arg "[remote]" --arg "[mountpoint]" --changes
-cli_cmd remove "Forget mounts; one that is mounted is refused" --alias rm \
+cli_cmd remove "Forget mounts; one that is mounted is refused
+-n prints the plan (each entry that goes, a mount unmounted first, one refused) and changes nothing." --alias rm \
+  --opt "-n --dry-run: Print the plan: the entries that go, the unmounts, the refusals; change nothing" \
   --opt "-f --force: Unmount it first" --arg "label..." --changes
-cli_cmd mount "Mount what is not mounted yet" --alias up \
+cli_cmd mount "Mount what is not mounted yet
+-n prints the plan (each mountpoint made, the sshfs command) and changes nothing." --alias up \
+  --opt "-n --dry-run: Print the plan: each mountpoint and its sshfs command; change nothing" \
   --opt "-a --all: Every mount" --arg "[label...]" --changes
-cli_cmd umount "Unmount" --alias down \
+cli_cmd umount "Unmount
+-n prints the plan (each unmount, the mountpoint removed) and changes nothing." --alias down \
+  --opt "-n --dry-run: Print the plan: each unmount and the mountpoints removed; change nothing" \
   --opt "-a --all: Every mount that is mounted" \
   --opt "-f --force: Even when it is busy or not answering" --arg "[label...]" --changes
 cli_cmd show "The definition, the sshfs command it makes, and its state" --arg "label" \
@@ -122,6 +129,9 @@ die()  { anfs_die "$@"; }
 warn() { anfs_warn "$@"; }
 # What a command says when it is done; quiet with --json, where anfs_result speaks instead
 say()  { anfs_json_on || anfs_info "$@"; }
+# A line of a plan (-n): printed even under -q (it is what was asked for); a JSON line under --json
+plan() { if anfs_json_lines; then anfs_info "$*"; else printf '%s\n' "$*"; fi; }
+dry()  { ${CLI_OPT[dry-run]:-false}; }
 
 is_macos() { [[ "$(uname -s)" == Darwin ]]; }
 
@@ -361,6 +371,7 @@ cmd_add() {
   [[ "$label" =~ $LABEL_RE ]] || cli_usage_err "'$label' is not a label (lowercase letters, digits, . _ -)"
   [[ "$remote" == *:* ]] || cli_usage_err "'$remote' is not a remote ([user@]host:[path])"
   ! has_label "$label" || anfs_fail "$EX_EXISTS" "a mount named '$label' already exists (see: remotefs show $label)"
+  if dry; then add_plan "$label" "$remote" "$mountpoint"; return 0; fi
 
   if [[ ! -f "$REMOTEFS_CONFIG" ]]; then
     mkdir -p "$(dirname "$REMOTEFS_CONFIG")"
@@ -380,9 +391,79 @@ cmd_add() {
   anfs_result label "$label" remote "$M_REMOTE" mountpoint "$M_MOUNTPOINT"
 }
 
+# What `remotefs add` would write, nothing changed
+add_plan() {
+  local label="$1" remote="$2" mp="${3:-}" opt
+  local -a opts=()
+  plan "Plan for remotefs add $label; nothing is changed (-n):"
+  [[ -f "$REMOTEFS_CONFIG" ]] || plan "  make     $(anfs_display "$REMOTEFS_CONFIG") (no mounts are defined yet)"
+  [[ -n "$mp" ]] || mp="$REMOTEFS_MOUNT_HOME/$label"
+  ${CLI_OPT[no-defaults]:-false} || read -ra opts <<< "$REMOTEFS_DEFAULT_OPTIONS"
+  while IFS= read -r opt; do [[ -z "$opt" ]] || opts+=("$opt"); done <<< "${CLI_OPT[option]:-}"
+  ! is_macos || opts+=("volname=$label")
+  plan "  define   $label: $remote at $(anfs_display "${mp/#\~/$HOME}")${opts[*]:+, options ${opts[*]}} (its entry in $(anfs_display "$REMOTEFS_CONFIG")); nothing is mounted"
+  plan "Nothing is changed (-n)"
+}
+
+# What `remotefs remove <label>...` would do, nothing changed; 1 when one would be refused
+remove_plan() {
+  local label rc=0
+  plan "Plan for remotefs remove $*; nothing is changed (-n):"
+  for label in "$@"; do
+    load_mount "$label"
+    if in_mount_table "$M_MOUNTPOINT"; then
+      if ! ${CLI_OPT[force]:-false}; then
+        plan "  refuse   $label: mounted at $(anfs_display "$M_MOUNTPOINT") (unmount it first, or -f)"
+        rc=1
+        continue
+      fi
+      umount_plan "$label" true "(-f: it is mounted)"
+    fi
+    plan "  forget   $label: $M_REMOTE at $(anfs_display "$M_MOUNTPOINT") (its entry in $(anfs_display "$REMOTEFS_CONFIG"))"
+  done
+  plan "Nothing is changed (-n)"
+  return "$rc"
+}
+
+# A mount's lines of a plan: what `mount_one` would do, nothing changed; only reads (the mount
+# table, df). 1 when it would fail
+mount_plan() {
+  local state
+  local -a argv
+  load_mount "$1"
+  state="$(state_of "$M_MOUNTPOINT")"
+  case "$state" in
+    mounted) plan "  nothing  $M_LABEL: mounted at $(anfs_display "$M_MOUNTPOINT") already"; return 0 ;;
+    stale) plan "  refuse   $M_LABEL: mounted at $(anfs_display "$M_MOUNTPOINT") but not answering (remotefs umount $M_LABEL clears it)"; return 1 ;;
+  esac
+  if ! command -v "$REMOTEFS_SSHFS" >/dev/null 2>&1; then
+    plan "  refuse   $M_LABEL: $REMOTEFS_SSHFS is not here (ppm install remotefs)"
+    return 1
+  fi
+  [[ -d "$M_MOUNTPOINT" ]] || plan "  make     $(anfs_display "$M_MOUNTPOINT") (the mountpoint)"
+  mapfile -t argv < <(sshfs_argv)
+  plan "  mount    $M_REMOTE at $(anfs_display "$M_MOUNTPOINT"), once ssh logs in to $(remote_host "$M_REMOTE") without asking: ${argv[*]//"$HOME"\//\~/}"
+}
+
+# A mount's lines of a plan: what `umount_one <label> <force>` would do, nothing changed
+umount_plan() {
+  local how
+  [[ -n "${M_LABEL:-}" && "$M_LABEL" == "$1" ]] || load_mount "$1"
+  if ! in_mount_table "$M_MOUNTPOINT"; then
+    plan "  refuse   $M_LABEL: not mounted"
+    return 1
+  fi
+  if is_macos; then how="umount$($2 && echo " -f")"
+  else how="fusermount -u$($2 && echo z)"; fi
+  plan "  unmount  $M_LABEL at $(anfs_display "$M_MOUNTPOINT") ($how)${3:+ $3}"
+  [[ "$M_MOUNTPOINT" != "$REMOTEFS_MOUNT_HOME"/* ]] ||
+    plan "  delete   $(anfs_display "$M_MOUNTPOINT") when empty (remotefs made it)"
+}
+
 cmd_remove() {
   require_yq
   local label
+  if dry; then remove_plan "$@"; return; fi
   for label in "$@"; do
     load_mount "$label"
     if in_mount_table "$M_MOUNTPOINT"; then
@@ -399,6 +480,12 @@ cmd_mount() {
   require_yq
   local label failed=0
   targets "$@"
+  if dry; then
+    plan "Plan for remotefs mount $(${CLI_OPT[all]:-false} && echo --all || echo "${TARGETS[*]}"); nothing is changed (-n):"
+    for label in "${TARGETS[@]}"; do ( mount_plan "$label" ) || failed=1; done
+    plan "Nothing is changed (-n)"
+    return $failed
+  fi
   for label in "${TARGETS[@]}"; do
     # Each in its own shell: one host that is down does not stop the rest
     ( mount_one "$label" ) || failed=1
@@ -410,6 +497,18 @@ cmd_umount() {
   require_yq
   local label failed=0
   targets "$@"
+  if dry; then
+    plan "Plan for remotefs umount $(${CLI_OPT[all]:-false} && echo --all || echo "${TARGETS[*]}"); nothing is changed (-n):"
+    for label in "${TARGETS[@]}"; do
+      if ${CLI_OPT[all]:-false}; then
+        load_mount "$label"
+        in_mount_table "$M_MOUNTPOINT" || continue
+      fi
+      umount_plan "$label" "${CLI_OPT[force]:-false}" || failed=1
+    done
+    plan "Nothing is changed (-n)"
+    return $failed
+  fi
   for label in "${TARGETS[@]}"; do
     if ${CLI_OPT[all]:-false}; then
       load_mount "$label"

@@ -301,3 +301,54 @@ Options:
   run "$RFS" config get REMOTEFS_SSHFS
   [ "$output" = "/opt/sshfs" ]
 }
+
+# Everything under HOME but the lists' cache, with mounts.yml's contents and the mount table
+snapshot() { (cd "$HOME" && find . -path ./.cache -prune -o -print | LC_ALL=C sort; cat "$CONFIG" "$MOUNTED" 2>/dev/null || true); }
+
+@test "-n on add, mount, umount and remove: the plan, nothing changed, no sshfs, ssh or umount run" {
+  local before
+  before=$(snapshot)
+  run "$RFS" add -n web1 -o Port=2222
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = "Plan for remotefs add web1; nothing is changed (-n):
+  make     ~/.config/remotefs/mounts.yml (no mounts are defined yet)
+  define   web1: web1: at ~/.local/share/remotefs/mnt/web1, options reconnect ServerAliveInterval=15 ServerAliveCountMax=3 Port=2222 (its entry in ~/.config/remotefs/mounts.yml); nothing is mounted
+Nothing is changed (-n)" ]
+  [ "$(snapshot)" = "$before" ]
+
+  "$RFS" add web1 >/dev/null
+  "$RFS" add db1 db1:/srv >/dev/null
+  before=$(snapshot)
+  : > "$ARGV"
+  run "$RFS" mount -n web1
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == "Plan for remotefs mount web1; nothing is changed (-n):"* ]]
+  [[ "$output" == *"make     ~/.local/share/remotefs/mnt/web1 (the mountpoint)"* ]]
+  [[ "$output" == *"mount    web1: at ~/.local/share/remotefs/mnt/web1, once ssh logs in to web1 without asking: sshfs web1: ~/.local/share/remotefs/mnt/web1 -o reconnect"* ]]
+  [[ "$output" == *"Nothing is changed (-n)" ]]
+  [ "$(snapshot)" = "$before" ]
+  [ ! -s "$ARGV" ]
+
+  "$RFS" mount web1 >/dev/null
+  before=$(snapshot)
+  : > "$ARGV"
+  run "$RFS" mount --dry-run --all
+  [[ "$output" == *"nothing  web1: mounted at ~/.local/share/remotefs/mnt/web1 already"*"mount    db1:/srv at ~/.local/share/remotefs/mnt/db1"* ]]
+  run "$RFS" umount -n --all
+  [ "$status" -eq 0 ]
+  [ "$output" = "Plan for remotefs umount --all; nothing is changed (-n):
+  unmount  web1 at ~/.local/share/remotefs/mnt/web1 (fusermount -u)
+  delete   ~/.local/share/remotefs/mnt/web1 when empty (remotefs made it)
+Nothing is changed (-n)" ]
+  run "$RFS" umount -n db1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refuse   db1: not mounted"* ]]
+  run "$RFS" remove -n web1 db1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refuse   web1: mounted at ~/.local/share/remotefs/mnt/web1 (unmount it first, or -f)"*"forget   db1: db1:/srv at ~/.local/share/remotefs/mnt/db1"* ]]
+  run "$RFS" rm -n -f web1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"unmount  web1 at ~/.local/share/remotefs/mnt/web1 (fusermount -uz) (-f: it is mounted)"*"forget   web1: web1: at"* ]]
+  [ "$(snapshot)" = "$before" ]
+  [ ! -s "$ARGV" ]
+}
