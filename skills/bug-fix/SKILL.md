@@ -54,7 +54,7 @@ AGENTS.md. Read them; where they and this skill differ, they win.
 7. **Land it** with `agm work merge fix-<id>`: it checks every repo before it merges any (the
    worktree committed, the clone on main and clean, a fast-forward) and fast-forwards each repo's
    main, with `source.updated`. The merge is the person's unless the space's approvals give it to
-   you (`merge: auto` in its `space.yml`, accepted by the person): then run it yourself; else tell
+   you (`anfsd.approvals.merge: auto` in its `space.yml`, accepted by the person): then run it yourself; else tell
    them the line and wait for it (`agm work show fix-<id>` says `merged`). A refusal says why; for
    `main moved on`, rebase in the job (`agm work run fix-<id> <repo> -- git rebase main`), run the
    suite again, and land again. When the repo's AGENTS.md says a change to the package needs an

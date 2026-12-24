@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # anfs/claude: agm's lifecycle hooks in Claude Code (anfs-1msga, "Lifecycle hooks, declared in
 # space.yml"; agm help hooks). It only translates Claude Code's hook events into agm's runner,
-# `agm hook run <event>`; what runs is the space's agents.hooks, in its cascade. Run by Claude Code
+# `agm hook run <event>`; what runs is the space's agm.hooks, in its cascade. Run by Claude Code
 # from the handlers anfs/claude's settings writer (~/.local/lib/wsm.d/claude/settings, which agm
 # sync runs through this package's adapter: hooks sync) merges into ~/.claude/settings.json (exec
 # form: this absolute path and an entry, no shell), so in every session on the machine.

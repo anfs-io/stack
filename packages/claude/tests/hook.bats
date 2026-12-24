@@ -7,7 +7,8 @@
 # Claude Code's do. No real Claude, no bus: wsm and the lease library from the core checkout
 # (helper.bash), the summary of what waits a fixture. The helper's isolation and guard (every XDG_*,
 # ANFS_*_HOME, WSM_*_HOME and ANFSD_STATE_HOME in the test's temp directory).
-# anfs: none (or WSM_ANFS=none, a space saying nothing) silences every entry (agents/06's anfs-key).
+# wsm.anfs: none (or WSM_ANFS=none, a space saying nothing) silences every entry (agents/06's
+# anfs-key).
 # The SessionStart pair test is tagged slow (over 10 s) and the idle bound timing.
 # Run: bats packages/claude/tests/hook.bats
 
@@ -22,7 +23,7 @@ setup() {
   # environment has it, as Claude Code's hooks inherit its environment
   export ANFS_TEST=1 ANFS_LEASE_NOW="@$T/clock"
   mksource acme >/dev/null
-  space_def acme <<<$'id: acmeroot22\ncoordinator: claude'
+  space_def acme <<<$'id: acmeroot22\nagm: {agents: {coordinator: {harness: claude}}}'
   wsm install acme >/dev/null
   SP="$SPACES/acme"
   R="$SPACES"
@@ -329,7 +330,7 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
 }
 
 @test "arm: task: the brief tells the model to listen; the prompt says so when the listener is gone; listen does nothing" {
-  space_def acme <<<$'id: acmeroot22\ncoordinator: {harness: claude, arm: task}'
+  space_def acme <<<$'id: acmeroot22\nagm: {agents: {coordinator: {harness: claude, arm: task}}}'
   wsm install acme >/dev/null
   session a
   hook a session-start SessionStart source=startup
@@ -391,8 +392,8 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   [ "$HRC" -eq 0 ] && [ -z "$HOUT" ]
 }
 
-@test "coordinator: none: no claim, no listener, the messages line only; the session's files go at SessionEnd" {
-  space_def acme <<<$'id: acmeroot22\ncoordinator: none'
+@test "agm.agents.coordinator harness: none: no claim, no listener, the messages line only; the session's files go at SessionEnd" {
+  space_def acme <<<$'id: acmeroot22\nagm: {agents: {coordinator: {harness: none}}}'
   wsm install acme >/dev/null
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
   session a
@@ -578,7 +579,7 @@ statusline() {
   statusline a
   [ "$SOUT" = "space: acme role: coordinator" ]
   # a space with no id (no lease possible): role none
-  NOID=1 space_def acme noid <<<'coordinator: claude'
+  NOID=1 space_def acme noid <<<'agm: {agents: {coordinator: {harness: claude}}}'
   wsm install acme/noid >/dev/null
   statusline a "$SP/noid"
   [ "$SOUT" = "space: acme/noid role: none" ]
@@ -610,7 +611,7 @@ statusline() {
   [ "$SOUT" = "space: acme/lgat/next role: none" ]
 }
 
-# --- anfs: enabled|none (agents/06's anfs-key) ---------------------------------------------------
+# --- wsm.anfs: enabled|none (agents/06's anfs-key) -----------------------------------------------
 
 # Every entry of session <n> in the space, and the status line: all silent, nothing claimed, no
 # session file
@@ -635,14 +636,14 @@ silent_everywhere() {
 # A machine default for agent sessions in the person's wsm.local.env (what wsm config set writes)
 machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CONFIG_HOME/wsm.local.env"; }
 
-@test "anfs: none silences every entry and the status line: no claim, no listen, no brief, no messages line" {
-  space_def acme <<<$'id: acmeroot22\nanfs: none'
+@test "wsm.anfs: none silences every entry and the status line: no claim, no listen, no brief, no messages line" {
+  space_def acme <<<$'id: acmeroot22\nwsm: {anfs: none}'
   wsm install acme >/dev/null
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
   session a
   silent_everywhere a
   [ "$(events_of lease.claimed)" -eq 0 ]
-  # a nested space's own anfs: decides there; the parent's none does not reach it
+  # a nested space's own wsm.anfs decides there; the parent's none does not reach it
   space_def acme lgat/next <<<$'id: nextspace1'
   wsm install acme/lgat/next >/dev/null
   local sp="$SPACES/acme/lgat/next"
@@ -652,7 +653,7 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   [ -z "$SOUT" ]
 }
 
-@test "no anfs: follows WSM_ANFS both ways (wsm.local.env, wsm.env, the environment); a space with no id too; ANFS_ENABLED is nothing" {
+@test "no wsm.anfs: follows WSM_ANFS both ways (wsm.local.env, wsm.env, the environment); a space with no id too; ANFS_ENABLED is nothing" {
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
   [ ! -e "$XDG_STATE_HOME/anfs/leases/acmeroot22/anfs.policy" ]
   machine none
@@ -689,16 +690,16 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   [ "$SOUT" = "space: acme role: coordinator" ]
 }
 
-@test "the space's anfs: beats WSM_ANFS both ways" {
+@test "the space's wsm.anfs beats WSM_ANFS both ways" {
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
-  space_def acme <<<$'id: acmeroot22\nanfs: none'
+  space_def acme <<<$'id: acmeroot22\nwsm: {anfs: none}'
   wsm install acme >/dev/null
   machine enabled
   session a
   silent_everywhere a
   SOUT=$(WSM_ANFS=enabled "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]
-  space_def acme <<<$'id: acmeroot22\nanfs: enabled'
+  space_def acme <<<$'id: acmeroot22\nwsm: {anfs: enabled}'
   wsm install acme >/dev/null
   machine none
   hook a session-start SessionStart source=startup
@@ -709,10 +710,10 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   [ "$SOUT" = "space: acme role: coordinator" ]
 }
 
-@test "a bad anfs: is recorded as none: silent" {
-  space_def acme <<<$'id: acmeroot22\nanfs: maybe'
+@test "a bad wsm.anfs is recorded as none: silent" {
+  space_def acme <<<$'id: acmeroot22\nwsm: {anfs: maybe}'
   run wsm install acme
-  [[ "$output" == *"acme: anfs: is enabled or none: treated as none"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"acme: "*"anfs: is enabled or none: treated as none"* ]] || { echo "$output"; false; }
   session a
   silent_everywhere a
 }

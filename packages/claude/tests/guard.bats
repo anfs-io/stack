@@ -24,7 +24,7 @@ setup() {
   SP="$HOME/spaces/acme"
   mkdir -p "$SP/app" "$BATS_TEST_TMPDIR/fx"
   git -C "$SP/app" init -q && git -C "$SP/app" commit -q --allow-empty -m one
-  printf 'agents: {hooks: {before-edit: {guard: block}}}\n' > "$SP/space.yml"
+  printf 'agm: {hooks: {before-edit: {guard: block}}}\n' > "$SP/space.yml"
   printf '[{"space":"acme","dir":"%s","file":"%s/space.yml"}]\n' "$SP" "$SP" > "$BATS_TEST_TMPDIR/fx/ls.json"
   printf '[{"repository":"acme/app","space":"acme","name":"app","dir":"%s/app"}]\n' "$SP" > "$BATS_TEST_TMPDIR/fx/repos.json"
   # agm reads the spaces from wsm: a stub on PATH, ahead of the real one (~/.local/bin is not on it)
@@ -32,7 +32,7 @@ setup() {
 #!/usr/bin/env bash
 case "\$*" in
   # wsm ls --json gives each space's sections (agm reads no space.yml): read from it at the call
-  "ls --all --json") s=\$(yq ea -o json -I0 '[select(tag == "!!map")] | (.[] as \$x ireduce ({}; . * \$x)) | with_entries(select(.key == "agents" or .key == "stores"))' "$SP/space.yml" 2>/dev/null)
+  "ls --all --json") s=\$(yq ea -o json -I0 '[select(tag == "!!map")] | (.[] as \$x ireduce ({}; . * \$x)) | with_entries(select(.key == "agm" or .key == "dsm"))' "$SP/space.yml" 2>/dev/null)
                      jq -c --argjson s "\${s:-null}" 'map(. + {sections: (\$s // {})})' "$BATS_TEST_TMPDIR/fx/ls.json" ;;
   "repo ls --all --json") cat "$BATS_TEST_TMPDIR/fx/repos.json" ;;
   # wsm run (anfs-7lsa5): where it ran, and with what stdin; what it says, the fixture's
@@ -71,11 +71,11 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   git -C "$SP/app" switch -q main
   edit "$BATS_TEST_TMPDIR/elsewhere.txt"
   [ -z "$output" ]
-  printf 'agents: {hooks: {before-edit: {guard: warn}}}\n' > "$SP/space.yml"
+  printf 'agm: {hooks: {before-edit: {guard: warn}}}\n' > "$SP/space.yml"
   edit "$SP/app/README.md"
   [ "$(jq -r '.hookSpecificOutput | has("permissionDecision")' <<< "$output")" = false ]
   [[ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" == "agm guard: warning: "* ]]
-  printf 'agents: {hooks: {before-edit: {guard: block}}}\n' > "$SP/space.yml"
+  printf 'agm: {hooks: {before-edit: {guard: block}}}\n' > "$SP/space.yml"
   ( cd "$SP" && ANFS_TEST_TERMINAL=1 "$AGM" skip "a release" </dev/null >/dev/null )
   edit "$SP/app/README.md"
   [[ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" == *"the person's exception"* ]]
@@ -90,7 +90,7 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
   [ "$status" -eq 0 ] && [ -z "$output" ]
   # a start hook: its text is the session's context
-  printf 'agents: {hooks: {start: {read: [NOTES.md]}, before-edit: {guard: block}}}\n' > "$SP/space.yml"
+  printf 'agm: {hooks: {start: {read: [NOTES.md]}, before-edit: {guard: block}}}\n' > "$SP/space.yml"
   printf 'the notes\n"quoted"\n' > "$SP/NOTES.md"
   hook start '{"session_id":"abc-1","cwd":"'"$SP"'/app"}'
   [ "$(jq -r .hookSpecificOutput.hookEventName <<< "$output")" = SessionStart ]
@@ -110,7 +110,7 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
   [ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" = $'wsm: acme: linked 1 file\nwsm: acme: not done (on_enter ask, no terminal): clone "app"; wsm install acme does it' ] || { echo "$output"; false; }
   # with the start hook's own text: wsm's first, then a blank line
-  printf 'agents: {hooks: {start: {read: [NOTES.md]}, before-edit: {guard: block}}}\n' > "$SP/space.yml"
+  printf 'agm: {hooks: {start: {read: [NOTES.md]}, before-edit: {guard: block}}}\n' > "$SP/space.yml"
   printf 'the notes\n' > "$SP/NOTES.md"
   hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
   [ "$(jq -r .hookSpecificOutput.additionalContext <<< "$output")" = $'wsm: acme: linked 1 file\nwsm: acme: not done (on_enter ask, no terminal): clone "app"; wsm install acme does it\n\nthe notes' ] || { echo "$output"; false; }

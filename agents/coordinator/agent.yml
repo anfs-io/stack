@@ -1,7 +1,8 @@
 # anfs/coordinator: a space's coordinator, the organisation's default (agm help agents). A space
-# runs it by naming it in its space.yml's agents:, e.g.
-#   agents:
-#     coordinator: {agent: anfs/coordinator}
+# runs it by naming it in its space.yml's agm.agents, e.g.
+#   agm:
+#     agents:
+#       coordinator: {agent: anfs/coordinator}
 # anfsd then keeps it running (agm up <space>); it holds the space's coordinator lease, and each
 # batch of the space's events is delivered to it. What the space's entry says wins over this
 # (harness, model, budget_usd, session).
@@ -40,7 +41,7 @@ tools:
   - "Bash(agm work env:*)"
   - "Bash(agm work run:*)"
   - "Bash(agm work rm:*)"
-  # not "Bash(agm work merge:*)" until agm work merge reads approvals: (anfs-iwpr3): the prompt is the person's approval (anfs-591ku)
+  # not "Bash(agm work merge:*)" until agm work merge reads anfsd.approvals (anfs-iwpr3): the prompt is the person's approval (anfs-591ku)
   - "Bash(git status:*)"
   - "Bash(git log:*)"
   - "Bash(git diff:*)"

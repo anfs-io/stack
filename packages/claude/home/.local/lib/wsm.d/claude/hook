@@ -30,7 +30,7 @@
 # finds it. Wanted elsewhere, that path is the person's link: a directory below its target counts.
 # Then it exits 0 unless the directory is in an installed space with an id (the status line: in a
 # space), and, in every entry, when anfs does not act there (agents/06's anfs-key): core's
-# anfs_space_enabled, the space's anfs: as wsm install recorded it, else the machine's
+# anfs_space_enabled, the space's wsm.anfs as wsm install recorded it, else the machine's
 # WSM_ANFS (wsm's setting); none is nothing at all, as outside the spaces. The space's policy is
 # the line wsm install recorded beside the role's lease, $ANFS_STATE_HOME/leases/<space id>/
 # coordinator.policy: "claude hooks" (also when there is none: every space has a coordinator by
@@ -52,9 +52,9 @@
 #
 # Never coordinates, and exits 0 at once: inside a dispatched run (ANFS_RUN; a run loads no
 # settings file anyway, the user's included: --setting-sources=, and wsm lease claim refuses
-# there), in a subagent's hook (agent_id). With ANFS_COORDINATOR=off or coordinator: none only the
-# messages line is left; ANFS_MESSAGE_HINT=off turns that off. Neither variable is a setting: each is
-# one session's environment.
+# there), in a subagent's hook (agent_id). With ANFS_COORDINATOR=off or agm.agents.coordinator's
+# harness: none only the messages line is left; ANFS_MESSAGE_HINT=off turns that off. Neither
+# variable is a setting: each is one session's environment.
 #
 # The messages line comes from `agm message summary --json` (agm's fast path: anfsd's summary.json
 # through anfsd's library, runtime's internal/land, one compact line), printed when it changed
@@ -237,7 +237,7 @@ _hook_brief() {
   if [[ "$HOOK_ARM" == task ]]; then
     printf -- '- Wait for the space'\''s events yourself: run `wsm wait --claim %s %s` with Bash run_in_background in %s, and run it again after you handle each batch.\n' "$HOOK_CLAIM" "$HOOK_ROLE" "$HOOK_SDIR"
   else
-    printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused, and the notes and reports sent to this coordinator: agm message ls) arrive as one batch, even while you are idle.\n'
+    printf -- '- The events that wake a coordinator (space.yml'\''s agm.agents.coordinator.wake; by default runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused, and the notes and reports sent to this coordinator: agm message ls) arrive as one batch, even while you are idle.\n'
   fi
   printf -- '- Act on what is yours; tell the person what is theirs (approvals and unhandled work: agm message ls --to person).\n'
   printf -- '- More: wsm event ls (in %s). Who holds the role: wsm lease holder %s.\n' "$HOOK_SDIR" "$HOOK_ROLE"
@@ -426,7 +426,7 @@ HOOK_CWD="$REPLY"
 anfs_event_space_at "$HOOK_CWD" || exit 0
 HOOK_SID="$ANFS_EV_SID" HOOK_SPATH="$ANFS_EV_SPATH" HOOK_SDIR="${ANFS_EV_SFILE%/*}"
 [[ -n "$HOOK_SPATH" ]] || HOOK_SPATH="${HOOK_SID:-$(anfs_display "$HOOK_SDIR")}"
-# anfs: none in this space (or WSM_ANFS=none and the space says nothing): nothing at all
+# wsm.anfs: none in this space (or WSM_ANFS=none and the space says nothing): nothing at all
 anfs_space_enabled "$HOOK_SID" || exit 0
 if [[ "$HOOK_ENTRY" == statusline ]]; then _hook_statusline; exit 0; fi
 [[ -n "$HOOK_SID" ]] || exit 0
