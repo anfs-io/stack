@@ -172,6 +172,61 @@ whence -w add-zsh-hook'
   [ "${lines[2]}" = ok ]
 }
 
+# zsh <flags> -c <script> as a login shell starts: no ZDOTDIR (~/.zshenv sets it) and no
+# HOMEBREW_PREFIX, stdin from /dev/null; $output and $lines stdout, $stderr stderr
+login_run() {
+  local flags=$1 errf="$BATS_TEST_TMPDIR/stderr"
+  status=0
+  output=$(env -i HOME="$HOME" USER="${USER:-test}" LOGNAME="${USER:-test}" TERM=dumb LANG=C.UTF-8 \
+    PATH="$STUB:/usr/bin:/bin:/usr/sbin:/sbin" ANFS_LIB="$TEST_ANFS_LIB" COMPINIT_LOG="$COMPINIT_LOG" \
+    timeout 30 "$ZSH_BIN" "$flags" -c "$2" </dev/null 2>"$errf") || status=$?
+  stderr=$(cat "$errf")
+  lines=()
+  while IFS= read -r l; do lines+=("$l"); done <<< "$output"
+}
+
+# anfs at ~/.local/bin, as core's prints its shell init (the loader from ANFS_LIB); brew at
+# $T/brew (.base.zsh copied with its prefixes pointed there); a file in 00-env and in 20-tools
+login_home() {
+  mkdir -p "$HOME/.local/bin" "$T/brew/bin"
+  printf '#!/bin/sh\n[ "$1 $2" = "shell init" ] || exit 1\necho ". \\"\\$ANFS_LIB/shell.sh\\" && anfs_shell_load \\"\\$XDG_CONFIG_HOME\\" $3"\n' > "$HOME/.local/bin/anfs"
+  printf '#!/bin/sh\necho yq\n' > "$T/brew/bin/yq"
+  printf '#!/bin/sh\necho "export HOMEBREW_PREFIX=%s; export PATH=%s/bin:\\$PATH"\n' "$T/brew" "$T/brew" > "$T/brew/bin/brew"
+  chmod +x "$HOME/.local/bin/anfs" "$T/brew/bin/yq" "$T/brew/bin/brew"
+  sed "s|/opt/homebrew /home/linuxbrew/.linuxbrew|$T/brew|" "$STACK/packages/zsh/home/.config/zsh/.base.zsh" > "$T/base"
+  rm "$ZDOTDIR/.base.zsh" && cp "$T/base" "$ZDOTDIR/.base.zsh"
+  tier_snippet sh 00-env e.sh <<<'export T_ENV=env; print -r -- "env $$" >> "$HOME/env.log"'
+  tier_snippet sh 20-tools t.sh <<<'export T_TOOLS=tools'
+}
+
+@test "a login shell that is not interactive gets the environment: ~/.local/bin first, brew, XDG, the 00-env band (anfs-ugcc)" {
+  login_home
+  login_run -l 'command -v anfs; command -v yq; echo "$XDG_STATE_HOME"; echo "${T_ENV:-none} ${T_TOOLS:-none}"; echo "${PATH%%:*}"; echo $ZDOTDIR'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "${lines[0]}" = "$HOME/.local/bin/anfs" ]
+  [ "${lines[1]}" = "$T/brew/bin/yq" ]
+  [ "${lines[2]}" = "$HOME/.local/state" ]
+  # the interactive rest (tools, completion, the prompt) is not loaded
+  [ "${lines[3]}" = "env none" ]
+  # after /etc/zprofile (macOS's path_helper puts /etc/paths first): ~/.local/bin is first again
+  [ "${lines[4]}" = "$HOME/.local/bin" ]
+  [ "${lines[5]}" = "$HOME/.config/zsh" ]
+  [ "$(compinit_runs)" = 0 ]
+}
+
+@test "an interactive login shell loads every band once, after the early hook" {
+  login_home
+  printf 'print -r -- early\n' > "$ZDOTDIR/.early.zsh"
+  login_run -il 'echo "${T_ENV:-none} ${T_TOOLS:-none}"; echo "${PATH%%:*}"'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = early ]
+  [ "${lines[1]}" = "env tools" ]
+  [ "${lines[2]}" = "$HOME/.local/bin" ]
+  [ "$(wc -l < "$HOME/env.log" | tr -d ' ')" = 1 ]
+  [ "$(compinit_runs)" = 1 ]
+}
+
 @test "anfs/zsh's code names no framework (comments may)" {
   run bash -c "grep -rniE 'omz|oh-my-zsh|p10k|powerlevel|ZSH_THEME|plugins=|\\\$ZSH\\b' \
     '$STACK/packages/zsh/home' '$STACK/packages/zsh/install.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#'"
