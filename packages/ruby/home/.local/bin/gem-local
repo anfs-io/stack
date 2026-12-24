@@ -125,7 +125,10 @@ _scan_for_gems() {
 
       ln -s "$gemdir" "$link"
       anfs_info "Linked $name"
-    done < <(find -L "$src" -name "*.gemspec" -exec dirname {} + | sort -u)
+    # A repo's own gems: never a dependency's gemspec under vendor/ (bundle --deployment),
+    # node_modules/ or .git/
+    done < <(find -L "$src" \( -name vendor -o -name node_modules -o -name .git \) -prune -o \
+      -name "*.gemspec" -exec dirname {} + | sort -u)
   done < <(_sources)
 }
 

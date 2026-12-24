@@ -101,3 +101,18 @@ setup() {
   run env -u ANFS_TABLE "$GL" list --json
   [ "$output" = "[]" ]
 }
+
+@test "build links a repo's gems, never the gemspecs under vendor/, node_modules/ or .git/" {
+  mkdir -p "$HOME/repo/vendor/bundle/ruby/4.0.0/specifications" "$HOME/repo/node_modules/x" "$HOME/repo/.git/y" "$HOME/fake"
+  touch "$HOME/repo/vendor/bundle/ruby/4.0.0/specifications/ast-2.4.3.gemspec" "$HOME/repo/node_modules/x/x.gemspec" "$HOME/repo/.git/y/y.gemspec"
+  printf '#!/bin/sh\nexit 0\n' > "$HOME/fake/bundle"; chmod +x "$HOME/fake/bundle"
+  run env PATH="$HOME/fake:$PATH" bash -c 'command -v bundle'
+  [ "$output" = "$HOME/fake/bundle" ]
+  "$GL" source add "$HOME/repo"
+  run env PATH="$HOME/fake:$PATH" "$GL" build
+  [ "$status" -eq 0 ]
+  [ -L "$GEMS/alpha" ]
+  [ ! -L "$GEMS/ast-2.4.3" ]
+  [ ! -L "$GEMS/x" ]
+  [ ! -L "$GEMS/y" ]
+}
