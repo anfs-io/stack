@@ -63,13 +63,13 @@ superuser owns, and PostgreSQL refuses it for the bootstrap superuser.
 
 ## Upgrading
 
-`pcm outdated postgres` (or `pcm upgrade -n postgres`) says whether a newer image is out and what
+`pcm upgrade -n postgres` says whether a newer image is out and what
 an upgrade would do; `pcm upgrade postgres` does it: the newest tag every dependent supports
 (their container.yml `requires: {postgres: "<range>"}`), the volume backed up to
 `~/.local/share/pcm/upgrades/postgres/<old>-<time>/`, the tag pinned in
 `~/.config/pcm/containers/postgres/local.env`, and on a failure the backup and the old tag put
 back. Stop the dependents first (`pcm down` them); `pcm up` them after. The default here,
-`POSTGRES_TAG` in `.env.schema`, is the source's pin: bump it when `pcm outdated` says it is
+`POSTGRES_TAG` in `.env.schema`, is the source's pin: bump it when `pcm upgrade -n` says it is
 behind, for every host.
 
 A PostgreSQL major cannot read an older one's cluster: the `upgrade` hook carries it over

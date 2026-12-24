@@ -5,5 +5,5 @@ url: https://goauthentik.io
 # The shared services' versions it supports (pcm upgrade refuses a target outside them); the
 # evidence is README.md, "Shared services"
 requires: {postgres: "14-18"}
-# Its release line's end of life: endoflife.date's product (pcm outdated's SUPPORT, pcm validate)
+# Its release line's end of life: endoflife.date's product (pcm upgrade -n's SUPPORT, pcm validate)
 lifecycle: {product: authentik}

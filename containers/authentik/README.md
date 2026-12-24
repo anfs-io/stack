@@ -256,7 +256,7 @@ at `ak-stage-authenticator-validate`. `pcm-enrollment` without an invitation:
 
 authentik supports its latest two lines (2026.8.x and 2026.11.x, its SECURITY.md) and ships a
 line about every quarter, with patches every few weeks: stay on a supported line, at its latest
-patch, with `pcm outdated authentik` and `pcm upgrade authentik`. authentik migrates its own
+patch, with `pcm upgrade -n authentik` and `pcm upgrade authentik`. authentik migrates its own
 database on start, so there is no `upgrade` hook. It does not support skipping a line
 (<https://docs.goauthentik.io/install-config/upgrade/>): `upgrade_check` refuses a step of more
 than one line (more than three months between `year.month` versions), so `pcm upgrade -n` says
