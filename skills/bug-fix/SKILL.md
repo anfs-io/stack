@@ -58,7 +58,7 @@ AGENTS.md. Read them; where they and this skill differ, they win.
    them the line and wait for it (`agm work show fix-<id>` says `merged`). A refusal says why; for
    `main moved on`, rebase in the job (`agm work run fix-<id> <repo> -- git rebase main`), run the
    suite again, and land again. When the repo's AGENTS.md says a change to the package needs an
-   install (hooks, a built binary), `ppm changed <repo> <base>..<head>` (the merge's `--json`
+   install (hooks, a built binary), `ppm git diff --repo <repo> <base>..<head>` (the merge's `--json`
    gives both, its `source.updated` event's `from` and `to` too) says which installed packages it changed; their `ppm install <org>/<name> -y` is
    the person's too, unless the approvals give `install` to you, and one it marks by hand always
    is. Push stays the person's.
