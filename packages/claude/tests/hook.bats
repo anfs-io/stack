@@ -437,9 +437,10 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   local tilde='~'
   ( cd "$SP" && WSM_SPACES_HOME="$tilde/spaces/" "$h" prompt < "$T/in" )
   [ "$(cat "$T/mark")" = $'sourced\nsourced' ]
-  # unset: wsm home path says where (the spaces wsm installed at ~/spaces, the old default), once per call
+  # unset: wsm home path says where (here wsm's setting: the spaces wsm installed at ~/spaces), once per call
   mkdir -p "$WSM_CONFIG_HOME"
   ln -s "$CORE/packages/wsm/home/.config/wsm/wsm.env" "$WSM_CONFIG_HOME/wsm.env"
+  printf 'WSM_SPACES_HOME=%s\n' "$R" > "$WSM_CONFIG_HOME/wsm.local.env"
   rm "$T/mark"
   ( cd "$T/elsewhere" && env -u WSM_SPACES_HOME "$h" session-start < "$T/in" )
   [ ! -e "$T/mark" ]

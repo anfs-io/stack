@@ -78,10 +78,8 @@ if [ -z "$HOOK_ROOT" ]; then
   [ "${1:-}" != statusline ] || exit 0
   _hook_wsm="$HOME/.local/bin/wsm"
   [ -x "$_hook_wsm" ] || _hook_wsm=$(command -v wsm) || exit 0
-  # the spaces' home (wsm home path: its setting, else its XDG default); a wsm before it had one,
-  # its setting
-  HOOK_ROOT=$("$_hook_wsm" home path spaces < /dev/null 2>/dev/null) ||
-    HOOK_ROOT=$("$_hook_wsm" config get WSM_SPACES_HOME < /dev/null 2>/dev/null) || exit 0
+  # the spaces' home (wsm home path: its setting, else its XDG default)
+  HOOK_ROOT=$("$_hook_wsm" home path spaces < /dev/null 2>/dev/null) || exit 0
 fi
 case "$HOOK_ROOT" in
   "~"|"~/"*) HOOK_ROOT="$HOME${HOOK_ROOT#\~}" ;;
