@@ -235,12 +235,12 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   for (( i = 0; i < 100; i++ )); do [[ "$(lease_field state)" == listening ]] && break; sleep 0.1; done
   [ "$(lease_field state)" = listening ]
   [ "$(events_of lease.claimed)" -eq 1 ]
-  emit report.created r-7 title=broken
+  emit run.failed 019a-7 rule=broken
   hook_wait a l1
   [ "$HRC" -eq 2 ]
   [ -z "$(cat "$T/s-a/l1")" ]
   grep -q '^acme: 1 event since ' "$T/s-a/l1.err"
-  grep -q 'report.created  *r-7 .*broken' "$T/s-a/l1.err"
+  grep -q 'run.failed  *019a-7 .*rule broken' "$T/s-a/l1.err"
   [ "$(lease_field state)" = working ]
   # the turn that wake started ends: Stop listens again, the batch committed (not redelivered)
   hook_bg a l2 "listen --max 60" Stop stop_hook_active=false
