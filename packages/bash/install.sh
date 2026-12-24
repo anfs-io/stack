@@ -10,17 +10,32 @@ pre_install() {
   local f saved moved=""
   for f in .bashrc .bash_profile .bash_login; do
     [[ -e "$HOME/$f" && ! -L "$HOME/$f" ]] || continue
-    saved="$HOME/$f.pre-ppm"
-    # Never clobber an earlier backup
-    local n=1
-    while [[ -e "$saved" ]]; do
-      saved="$HOME/$f.pre-ppm.$n"
-      n=$((n + 1))
-    done
+    # Never clobber an earlier backup: the next after the newest, so the highest is the latest
+    saved=$(_bash_backup_next "$f")
     mv "$HOME/$f" "$saved"
     moved="${moved:+$moved, }$f -> $(basename "$saved")"
   done
   [[ -z "$moved" ]] || user_message "Moved your existing bash config aside: $moved"
+}
+
+# The backups of ~/<f> this package made, oldest first: <f>.pre-ppm, then <f>.pre-ppm.<n> by n
+_bash_backups() {
+  local f="$1" b
+  [[ ! -e "$HOME/$f.pre-ppm" ]] || printf '%s\n' "$HOME/$f.pre-ppm"
+  for b in "$HOME/$f.pre-ppm."*; do
+    [[ -e "$b" && "${b##*.}" =~ ^[0-9]+$ ]] || continue
+    printf '%s\t%s\n' "${b##*.}" "$b"
+  done | sort -n | cut -f2
+}
+
+# Where the next backup of ~/<f> goes: <f>.pre-ppm, else one past the newest
+_bash_backup_next() {
+  local f="$1" newest n
+  newest=$(_bash_backups "$f" | tail -n 1)
+  if [[ -z "$newest" ]]; then printf '%s\n' "$HOME/$f.pre-ppm"; return 0; fi
+  n=${newest##*.pre-ppm}
+  n=${n#.}
+  printf '%s\n' "$HOME/$f.pre-ppm.$(( ${n:-0} + 1 ))"
 }
 
 # macOS only: on macOS the bash you want as a login shell is brew's 5.x — /bin/bash is 3.2.57 and
@@ -44,8 +59,9 @@ post_install() {
   ppm_login_shell bash "$prefix/bin/bash"
 }
 
-# Put back the most recent backup if this package's link is gone, so removing anfs/bash leaves a
-# working shell on a machine whose distro rc we moved aside.
+# Put back the most recent backup (the highest .pre-ppm.<n>, else .pre-ppm) if this package's link
+# is gone, so removing anfs/bash leaves a working shell on a machine whose distro rc we moved aside;
+# the older backups stay where they are.
 #
 # The login shell is deliberately left as it is. ppm remove does not uninstall brew's bash
 # (package.yml declares no brew: [bash] — install.sh owns it as an untracked bootstrap formula),
@@ -53,11 +69,13 @@ post_install() {
 # during a remove would be a bigger surprise than leaving it. The /etc/shells line stays for the
 # same reason plus two more: it is machine-wide, and it is still accurate. Just say what to run.
 post_remove() {
-  local f
+  local f newest
   for f in .bashrc .bash_profile .bash_login; do
-    [[ -e "$HOME/$f.pre-ppm" && ! -e "$HOME/$f" ]] || continue
-    mv "$HOME/$f.pre-ppm" "$HOME/$f"
-    user_message "Restored your original $f"
+    [[ ! -e "$HOME/$f" && ! -L "$HOME/$f" ]] || continue
+    newest=$(_bash_backups "$f" | tail -n 1)
+    [[ -n "$newest" ]] || continue
+    mv "$newest" "$HOME/$f"
+    user_message "Restored your $f (from $(basename "$newest"))"
   done
 
   [[ "$(os)" == "macos" ]] || return 0

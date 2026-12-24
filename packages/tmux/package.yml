@@ -1,4 +1,4 @@
-version: 0.5.0
+version: 0.5.1
 author: rjayroach
 description: tmux and its plugin manager (tpm), with a drop-in folder for your settings
 categories: [pde]
