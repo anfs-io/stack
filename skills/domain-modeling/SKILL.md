@@ -23,7 +23,7 @@ Every term lives in **one** glossary, its audience's; the other links it, never 
 | Glossary | Who reads it | Where | A term has |
 |---|---|---|---|
 | **consumers'** | the people who use what the project makes (anfs's users; an organisation's product users or tenants) | the user docs of the product's repo: `docs/concepts/glossary.md` (or the store's `glossary.consumers`); listed in `docs/README.md` so the ui's Help shows it | its definition, `- Avoid:`, `- See:` the page that explains it. No history, no item ids |
-| **developers'** | the people who build or extend it, and agents working on it | `GLOSSARY.md` at the docs store's root (`dsm new doc --type glossary` makes it) | its definition, `- Avoid:`, `- Old names:`, `- Decided:` (an item id, `units/<unit>.md#d<n>`, an ADR), `- See:` |
+| **developers'** | the people who build or extend it, and agents working on it | `GLOSSARY.md` at the docs store's root (`dsm doc create --type glossary` makes it) | its definition, `- Avoid:`, `- Old names:`, `- Decided:` (an item id, `units/<unit>.md#d<n>`, an ADR), `- See:` |
 
 Agents read both. For each new term, **ask which audience it is for** (a question, below) unless
 it is plain: a word a person meets in the docs, a command's help or the ui is a consumers'; a
@@ -68,7 +68,7 @@ a repository of the space's tree (`wsm repo list`, `anfs source ls`). Read both 
 4. **Cross-reference with the code.** When the person says how something works, check the code
    and the docs; say where they disagree.
 5. **Check the store before reopening a word** (ours, upstream lacks it): `dsm search <word>`,
-   the units' decisions (`dsm decision`), `notes/old-names.md`. A term settled in an item or a
+   the units' decisions (`dsm decision list`), `notes/old-names.md`. A term settled in an item or a
    unit's `D<n>` is cited, not argued again; name the item if the person wants to revisit it.
 6. **Propose, the person settles.** An unreviewed, agent-written glossary is worse than none. Put
    each term to the person as a question beside the item that is settling it (`dsm ask <id>
@@ -94,7 +94,7 @@ a repository of the space's tree (`wsm repo list`, `anfs source ls`). Read both 
 
 Most words need no decision record: `Decided` names the item where the person answered. A
 decision that is hard to reverse, surprising without context and the result of a real
-trade-off (all three) is a unit's `### D<n>.` or an ADR (`dsm new doc --type adr`), and the
+trade-off (all three) is a unit's `### D<n>.` or an ADR (`dsm doc create --type adr`), and the
 term's `Decided` names it. Fewer than all three: the item's log line is enough.
 
 ## Seeding an organisation's glossaries

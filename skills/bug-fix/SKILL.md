@@ -48,7 +48,7 @@ AGENTS.md. Read them; where they and this skill differ, they win.
      none): the person's, saying what you saw.
    After already-fixed and not-a-bug, `agm work rm fix-<id>`.
 6. **Record it** in the docs store, when the report has an item (step 1): it gets a line in
-   its `## Log`, `dsm log <item> "<verdict>: job fix-<id>, <commits>" --more -` with the suite's
+   its `## Log`, `dsm log create <item> "<verdict>: job fix-<id>, <commits>" --more -` with the suite's
    last line, who and when on stdin: one commit of its own, `Dsm-Item: <item>` (never the file by
    hand: its fields and log are dsm's).
 7. **Land it** with `agm work merge fix-<id>`: it checks every repo before it merges any (the
@@ -66,7 +66,7 @@ AGENTS.md. Read them; where they and this skill differ, they win.
    `--json`'s `head` is the whole commit): `agm message answer <id> done --reason "fixed in
    <source> <head>"` (already-fixed and not-a-bug: `--reason` its line). When the sender's space
    should hear more, a note back: `agm message send --to <its space> "<text>"`. Then
-   `agm work rm fix-<id>`, and an older item for the same bug `dsm state <item> done --note
+   `agm work rm fix-<id>`, and an older item for the same bug `dsm set <item> state=done --note
    "fixed by <id>, <sha>"`.
 9. **Tell the person**, one line: `<id>: fixed in <source> <sha>, merged`, or what waits on
    them and where (the merge to run, the question's link).
