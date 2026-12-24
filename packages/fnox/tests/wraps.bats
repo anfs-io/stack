@@ -236,9 +236,13 @@ nosuch: none" ] || { echo "under $sh: $output"; false; }
   [ "$(sed 1d "$WRAPS" | cut -d' ' -f1 | tr '\n' ' ')" = "gh opencode pi " ]
 }
 
-@test "stack's packages: no *-secrets.sh, and nothing outside fnox calls fnox_wrap on fnox.loaded" {
+@test "stack's packages: no *-secrets.sh, and no shell file outside fnox calls fnox_wrap on fnox.loaded" {
   run find "$STACK/packages" -path '*/home/*' -name '*-secrets.sh'
   [ -z "$output" ]
-  run grep -rlE 'anfs_hook_add fnox\.loaded|^[^#]*fnox_wrap ' "$STACK/packages" --include='*.sh' --exclude-dir=fnox
-  [ -z "$output" ]
+  # The shell's files (sh/, zsh/, bash/ bands): a package declares its wraps (meta.fnox.wrap). A
+  # library that resolves a token as the wrapper does, in a shell of its own, may call fnox_wrap
+  # there (anfs/git's ppm.d/git/gh.sh)
+  run grep -rlE 'anfs_hook_add fnox\.loaded|^[^#]*fnox_wrap ' "$STACK"/packages/*/home/.config \
+    --include='*.sh' --include='*.zsh' --include='*.bash'
+  [ "$output" = "$STACK/packages/fnox/home/.config/sh/20-tools/fnox.sh" ]
 }

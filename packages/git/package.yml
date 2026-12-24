@@ -1,4 +1,4 @@
-version: 0.6.0
+version: 0.7.0
 author: rjayroach
 title: Git and GitHub
 description: "git and gh, your identity and GitHub account (git-account), and config.d"
@@ -7,6 +7,9 @@ brew: [git, gh, git-filter-repo]
 depends:
   # git account uses ssh-key
   - ssh
+# git_gh_env (gh's token as the shell's gh gets it), for hooks: ppm's extension, one link (core
+# AGENTS.md, "Linking")
+links: [.local/lib/ppm.d/git/]
 # gh reads GH_TOKEN; anfs/fnox wraps it (its README, "Giving a tool its secret")
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)

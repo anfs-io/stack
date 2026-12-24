@@ -106,20 +106,14 @@ post_remove() {
 #   publish    your git config into your own repo, and that repo onto GitHub when asked (--repo new)
 #              (--publish yes|no)
 
-# gh's token as the shell's gh gets it (anfs/fnox's fnox_wrap): GH_TOKEN through fnox's generated
-# global config, which anfs/fnox's fnox.sh writes first when no shell has run it yet (onboarding)
-_git_gh_env() {
-  local fnox_sh="$XDG_CONFIG_HOME/sh/20-tools/fnox.sh" token
-  [[ -z "${GH_TOKEN:-}" && -f "$fnox_sh" ]] && command -v fnox >/dev/null 2>&1 || return 0
-  # fnox.sh writes the generated config and points fnox at it; without ANFS_SHELL it activates nothing
-  token=$(ANFS_SHELL='' "${BASH:-bash}" --norc --noprofile -c \
-    '. "$1" && exec fnox --if-missing error get GH_TOKEN' _ "$fnox_sh" 2>/dev/null) && [[ -n "$token" ]] || return 0
-  export GH_TOKEN="$token"
-}
+# gh's token as the shell's gh gets it: git_gh_env, this package's ppm extension (one copy, which
+# git-account sources too), from beside this file
+# shellcheck source=home/.local/lib/ppm.d/git/gh.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/home/.local/lib/ppm.d/git/gh.sh"
 
 _git_gh_authed() {
   gh auth status >/dev/null 2>&1 && return 0
-  _git_gh_env
+  git_gh_env
   [[ -n "${GH_TOKEN:-}" ]] && gh auth status >/dev/null 2>&1
 }
 
