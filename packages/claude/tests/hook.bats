@@ -4,9 +4,9 @@
 # XDG_DATA_HOME, so its spaces' home (SPACES). A fake Claude Code is a copy of bash named
 # claude (so ps says claude on macOS and Linux) running a driver that runs the hook as its child on
 # request through two FIFOs, alive until the test ends it: one session's hooks share its pid, as
-# Claude Code's do. No real Claude, no bus: wsm and the lease library from the core checkout
-# (helper.bash), the summary of what waits a fixture. The helper's isolation and guard (every XDG_*,
-# ANFS_*_HOME, WSM_*_HOME and ANFSD_STATE_HOME in the test's temp directory).
+# Claude Code's do. No real Claude, no bus: wsm, agm (agm __listen) and the lease library from the
+# core checkout (helper.bash), the summary of what waits a fixture. The helper's isolation and guard
+# (every XDG_*, ANFS_*_HOME, WSM_*_HOME and ANFSD_STATE_HOME in the test's temp directory).
 # wsm.anfs: none (or WSM_ANFS=none, a space saying nothing) silences every entry (agents/06's
 # anfs-key).
 # The SessionStart pair test is tagged slow (over 10 s) and the idle bound timing.
@@ -23,7 +23,7 @@ setup() {
   # environment has it, as Claude Code's hooks inherit its environment
   export ANFS_TEST=1 ANFS_LEASE_NOW="@$T/clock"
   mksource acme >/dev/null
-  space_def acme <<<$'id: acmeroot22\nagm: {agents: {coordinator: {harness: claude}}}'
+  space_def acme <<<$'id: acmeroot22\nagm: {coordinator: {harness: claude}}'
   wsm install acme >/dev/null
   SP="$SPACES/acme"
   R="$SPACES"
@@ -118,7 +118,7 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   session a
   hook a session-start SessionStart source=startup
   [ "$HRC" -eq 0 ] || { echo "rc=$HRC out=$HOUT err=$HERR"; false; }
-  [[ "$HOUT" == "anfs: this session is the coordinator of acme (acme/coordinator, space acmeroot22)."* ]]
+  [[ "$HOUT" == "anfs: this session is the coordinator of acme (space acmeroot22)."* ]]
   [[ "$HOUT" == *"agm message ls --to person"* && "$HOUT" == *"ANFS_COORDINATOR=off claude"* ]]
   [ "$(lease_field kind)" = claude ]
   [ "$(lease_field pid)" = "$(spid a)" ]
@@ -146,6 +146,36 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   [ -z "$HOUT" ]
 }
 
+@test "the brief names agm help coordinator and agm session show; a session agm started holds it as agm:<name>/<id>" {
+  session a
+  hook a session-start SessionStart source=startup
+  [[ "$HOUT" == *"- Your instructions as its coordinator: agm help coordinator names them (agm's; the space adds its own)."* ]] || { echo "$HOUT"; false; }
+  [[ "$HOUT" == *"Who holds the coordinator: agm session show acme. agm session release gives it up"* ]]
+  [[ "$HOUT" == *"space.yml's agm.coordinator.wake"* ]]
+  hook a session-end SessionEnd reason=other
+  # a session agm started (its session host's name in AGM_SESSION_NAME)
+  AGM_SESSION_NAME=acmeroot22-k3f9 session b
+  hook b session-start SessionStart source=startup
+  [[ "$HOUT" == "anfs: this session is the coordinator of acme (space acmeroot22)"* ]] || { echo "$HOUT"; false; }
+  [ "$(lease_field session)" = "agm:acmeroot22-k3f9/$(sid b)" ]
+  [ "$(lease_field pid)" = "$(spid b)" ]
+  # the same session's later entries see it as theirs: no takeover, no event, the status line yes
+  hook b prompt UserPromptSubmit prompt=x
+  [ -z "$HOUT" ]
+  hook b session-start SessionStart source=compact
+  [[ "$HOUT" == "anfs: this session is still the coordinator of acme"* ]]
+  [ "$(events_of lease.claimed)" -eq 2 ]
+  statusline b
+  [ "$SOUT" = "space: acme coordinator: no" ]   # the status line's own environment has no name
+  SOUT=$(AGM_SESSION_NAME=acmeroot22-k3f9 "$HOOK" statusline < "$T/sl.in")
+  [ "$SOUT" = "space: acme coordinator: yes" ]
+  # a name agm never gives (not [a-z0-9_-]): the session id alone
+  hook b session-end SessionEnd reason=other
+  AGM_SESSION_NAME='Bad Name' session c
+  hook c session-start SessionStart source=startup
+  [ "$(lease_field session)" = "$(sid c)" ]
+}
+
 @test "prompt takes a dead holder's lease: the takeover brief, lease.expired then lease.claimed" {
   session a
   hook a session-start SessionStart source=startup
@@ -153,7 +183,7 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   die a
   hook b prompt UserPromptSubmit prompt=hello
   [ "$HRC" -eq 0 ]
-  [[ "$HOUT" == "anfs: this session is now the coordinator of acme (acme/coordinator, space acmeroot22) (taken from claude:aaaaaaaa: dead)."* ]]
+  [[ "$HOUT" == "anfs: this session is now the coordinator of acme (space acmeroot22) (taken from claude:aaaaaaaa: dead)."* ]]
   [ "$(lease_field pid)" = "$(spid b)" ]
   cat "$EV"/*.jsonl | grep -q '"type":"io.anfs.lease.expired".*"why":"dead"'
   cat "$EV"/*.jsonl | grep -q '"type":"io.anfs.lease.claimed".*"from":"dead".*"previous":"claude:aaaaaaaa"'
@@ -268,7 +298,7 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   [ "$HRC" -eq 0 ]
   hook a "listen --max 2" Stop
   [ "$HRC" -eq 2 ]
-  [[ "$HERR" == "anfs: no events for acme/coordinator in 2s; still listening (this turn's end listens again)." ]]
+  [[ "$HERR" == "anfs: no events for acme's coordinator in 2s; still listening (this turn's end listens again)." ]]
   # the hook's timeout: SIGTERM ends the listener with it, the lease back to working
   hook_bg a l1 "listen --max 60" Stop
   local i
@@ -291,20 +321,33 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   [ ! -s "$T/s-a/l2.err" ]
 }
 
-@test "listen fails open: wsm wait's 2 (a batch) wakes; its crash or a missing wsm is 0 (anfs-k61py)" {
+@test "listen fails open: agm __listen's 2 (a batch) wakes; its crash or a missing agm is 0 (anfs-k61py)" {
   session a
   hook a session-start SessionStart source=startup
-  rm -f "$HOME/.local/bin/wsm"
-  printf '#!/bin/bash\necho "the batch" >&2\nexit 2\n' > "$HOME/.local/bin/wsm"
-  chmod +x "$HOME/.local/bin/wsm"
+  local claim
+  claim=$(lease_field claim)
+  # a stub agm as the hook finds it: $ANFS_BIN_DIR's (the test HOME's ~/.local/bin), else PATH's
+  rm -f "$HOME/.local/bin/agm"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" > "%s"\necho "the batch" >&2\nexit 2\n' "$T/agm.args" > "$HOME/.local/bin/agm"
+  chmod +x "$HOME/.local/bin/agm"
   hook a "listen --max 60" Stop
   [ "$HRC" -eq 2 ] && [ "$HERR" = "the batch" ]
-  printf '#!/bin/bash\necho "wsm: crashed" >&2\nexit 70\n' > "$HOME/.local/bin/wsm"
+  [ "$(cat "$T/agm.args")" = "__listen --hook --max 60s --claim $claim" ]
+  printf '#!/bin/bash\necho "agm: crashed" >&2\nexit 70\n' > "$HOME/.local/bin/agm"
   hook a "listen --max 60" Stop
   [ "$HRC" -eq 0 ]
-  printf '#!/bin/bash\nexit 1\n' > "$HOME/.local/bin/wsm"
+  printf '#!/bin/bash\nexit 1\n' > "$HOME/.local/bin/agm"
   hook a "listen --max 60" Stop
   [ "$HRC" -eq 0 ]
+  # none in ANFS_BIN_DIR: PATH's
+  mv "$HOME/.local/bin/agm" "$T/bin/agm"
+  printf '#!/bin/bash\necho "from PATH" >&2\nexit 2\n' > "$T/bin/agm"
+  hook a "listen --max 60" Stop
+  [ "$HRC" -eq 2 ] && [ "$HERR" = "from PATH" ]
+  # no agm at all: 0, nothing said
+  rm "$T/bin/agm"
+  hook a "listen --max 60" Stop
+  [ "$HRC" -eq 0 ] && [ -z "$HERR" ]
 }
 
 # bats test_tags=timing
@@ -330,17 +373,17 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
 }
 
 @test "arm: task: the brief tells the model to listen; the prompt says so when the listener is gone; listen does nothing" {
-  space_def acme <<<$'id: acmeroot22\nagm: {agents: {coordinator: {harness: claude, arm: task}}}'
+  space_def acme <<<$'id: acmeroot22\nagm: {coordinator: {harness: claude, arm: task}}'
   wsm install acme >/dev/null
   session a
   hook a session-start SessionStart source=startup
   local claim
   claim=$(lease_field claim)
-  [[ "$HOUT" == *"run \`wsm wait --claim $claim coordinator\` with Bash run_in_background"* ]]
+  [[ "$HOUT" == *"run \`agm __listen --claim $claim\` with Bash run_in_background"* ]]
   hook a prompt UserPromptSubmit prompt=x
-  [[ "$HOUT" == "anfs: the coordinator's wsm wait is not running: start it again (Bash, in the background, in $SP): wsm wait --claim $claim coordinator" ]]
+  [[ "$HOUT" == "anfs: the coordinator's agm __listen is not running: start it again (Bash, in the background, in $SP): agm __listen --claim $claim" ]]
   # with a live listener: nothing
-  ( cd "$SP" && exec "$WSM" wait --claim "$claim" --max 30s coordinator ) > /dev/null 2>&1 3>&- &
+  ( cd "$SP" && exec "$HOME/.local/bin/agm" __listen --claim "$claim" --max 30s ) > /dev/null 2>&1 3>&- &
   local lp=$! i
   for (( i = 0; i < 100; i++ )); do [[ "$(lease_field state)" == listening ]] && break; sleep 0.1; done
   hook a prompt UserPromptSubmit prompt=x
@@ -392,8 +435,8 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   [ "$HRC" -eq 0 ] && [ -z "$HOUT" ]
 }
 
-@test "agm.agents.coordinator harness: none: no claim, no listener, the messages line only; the session's files go at SessionEnd" {
-  space_def acme <<<$'id: acmeroot22\nagm: {agents: {coordinator: {harness: none}}}'
+@test "agm.coordinator harness: none: no claim, no listener, the messages line only; the session's files go at SessionEnd" {
+  space_def acme <<<$'id: acmeroot22\nagm: {coordinator: {harness: none}}'
   wsm install acme >/dev/null
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
   session a
@@ -539,7 +582,7 @@ statusline() {
   [ "$SRC" -eq 0 ]
 }
 
-@test "statusline: space and role coordinator in the holding session, role none in the others; nothing outside or in runs; no ps, no wsm" {
+@test "statusline: coordinator: yes in the holding session, no in the others; nothing outside or in runs; no ps, no wsm" {
   mkdir -p "$SP/sub/dir" "$HOME/elsewhere"
   session a
   session b
@@ -551,13 +594,13 @@ statusline() {
   printf '#!/bin/sh\necho wsm >> "%s"\nexit 1\n' "$T/mark" > "$HOME/.local/bin/wsm"
   chmod +x "$T/bin/ps" "$HOME/.local/bin/wsm"
   statusline a
-  [ "$SOUT" = "space: acme role: coordinator" ] || { echo "out=$SOUT"; false; }
+  [ "$SOUT" = "space: acme coordinator: yes" ] || { echo "out=$SOUT"; false; }
   statusline a "$SP/sub/dir"
-  [ "$SOUT" = "space: acme role: coordinator" ]
+  [ "$SOUT" = "space: acme coordinator: yes" ]
   statusline b
-  [ "$SOUT" = "space: acme role: none" ]
+  [ "$SOUT" = "space: acme coordinator: no" ]
   statusline z "$SP/sub/dir"
-  [ "$SOUT" = "space: acme role: none" ]
+  [ "$SOUT" = "space: acme coordinator: no" ]
   # outside the spaces, in a run, with the spaces' home elsewhere (XDG_DATA_HOME), no input
   SOUT=$(cd "$HOME/elsewhere" && "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]
@@ -571,28 +614,28 @@ statusline() {
   SOUT=$("$HOOK" statusline < /dev/null)
   [ -z "$SOUT" ]
   [ ! -e "$T/mark" ]
-  # expired (a working lease past work_ttl on the fake clock), then released: role none
+  # expired (a working lease past work_ttl on the fake clock), then released: no
   echo $(( EPOCHSECONDS + 8000 )) > "$T/clock"
   statusline a
-  [ "$SOUT" = "space: acme role: none" ]
+  [ "$SOUT" = "space: acme coordinator: no" ]
   rm "$T/clock"
   statusline a
-  [ "$SOUT" = "space: acme role: coordinator" ]
-  # a space with no id (no lease possible): role none
-  NOID=1 space_def acme noid <<<'agm: {agents: {coordinator: {harness: claude}}}'
+  [ "$SOUT" = "space: acme coordinator: yes" ]
+  # a space with no id (no lease possible): no
+  NOID=1 space_def acme noid <<<'agm: {coordinator: {harness: claude}}'
   wsm install acme/noid >/dev/null
   statusline a "$SP/noid"
-  [ "$SOUT" = "space: acme/noid role: none" ]
+  [ "$SOUT" = "space: acme/noid coordinator: no" ]
   [ ! -e "$T/mark" ]
   rm "$T/bin/ps"
   hook a session-end SessionEnd reason=other
   statusline a
-  [ "$SOUT" = "space: acme role: none" ]
+  [ "$SOUT" = "space: acme coordinator: no" ]
   # no event written by the status line: only the claim and the release
   [ "$(events_of lease.claimed)" -eq 1 ] && [ "$(events_of lease.released)" -eq 1 ]
 }
 
-@test "statusline: a nested space's path; a dead holder's lease is role none" {
+@test "statusline: a nested space's path; a dead holder's lease is no" {
   space_def acme lgat/next <<<$'id: nextspace1'
   wsm install acme/lgat/next >/dev/null
   local sp="$SPACES/acme/lgat/next"
@@ -602,13 +645,13 @@ statusline() {
   hook a session-start SessionStart source=startup cwd="$sp"
   [[ "$HOUT" == "anfs: this session is the coordinator of acme/lgat/next"* ]] || { echo "$HOUT"; false; }
   statusline a "$sp"
-  [ "$SOUT" = "space: acme/lgat/next role: coordinator" ]
+  [ "$SOUT" = "space: acme/lgat/next coordinator: yes" ]
   # in the parent space, the same session holds nothing
   statusline a "$SP"
-  [ "$SOUT" = "space: acme role: none" ]
+  [ "$SOUT" = "space: acme coordinator: no" ]
   die a
   statusline a "$sp"
-  [ "$SOUT" = "space: acme/lgat/next role: none" ]
+  [ "$SOUT" = "space: acme/lgat/next coordinator: no" ]
 }
 
 # --- wsm.anfs: enabled|none (agents/06's anfs-key) -----------------------------------------------
@@ -630,7 +673,8 @@ silent_everywhere() {
   hook "$n" session-end SessionEnd reason=other
   [ "$HRC" -eq 0 ] && [ -z "$HOUT" ] && [ -z "$HERR" ] || { echo "session-end: $HOUT $HERR"; return 1; }
   [ ! -e "$L" ] || { echo "a lease: $(cat "$L")"; return 1; }
-  [ -z "$(ls -A "$XDG_STATE_HOME/anfs/claude" 2>/dev/null)" ] || { ls "$XDG_STATE_HOME/anfs/claude"; return 1; }
+  # no session file (mcp/ is wsm install's record of the space's MCP servers, not a session's)
+  [ -z "$(find "$XDG_STATE_HOME/anfs/claude" -maxdepth 1 -type f 2>/dev/null)" ] || { ls "$XDG_STATE_HOME/anfs/claude"; return 1; }
 }
 
 # A machine default for agent sessions in the person's wsm.local.env (what wsm config set writes)
@@ -648,7 +692,7 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   wsm install acme/lgat/next >/dev/null
   local sp="$SPACES/acme/lgat/next"
   statusline a "$sp"
-  [ "$SOUT" = "space: acme/lgat/next role: none" ]
+  [ "$SOUT" = "space: acme/lgat/next coordinator: no" ]
   statusline a "$SP"
   [ -z "$SOUT" ]
 }
@@ -665,11 +709,11 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   [ -z "$SOUT" ]
   machine enabled
   statusline a "$SP/noid"
-  [ "$SOUT" = "space: acme/noid role: none" ]
+  [ "$SOUT" = "space: acme/noid coordinator: no" ]
   hook a session-start SessionStart source=startup
   [[ "$HOUT" == "anfs: this session is the coordinator of acme"* ]] || { echo "$HOUT"; false; }
   statusline a
-  [ "$SOUT" = "space: acme role: coordinator" ]
+  [ "$SOUT" = "space: acme coordinator: yes" ]
   hook a prompt UserPromptSubmit prompt=x
   [ "$HOUT" = "agm message: 1 waiting here (merge core +1): agm message ls --to person" ]
   # the environment wins over the file
@@ -677,7 +721,7 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   [ -z "$SOUT" ]
   rm "$WSM_CONFIG_HOME/wsm.local.env"
   SOUT=$("$HOOK" statusline < "$T/sl.in")
-  [ "$SOUT" = "space: acme role: coordinator" ]
+  [ "$SOUT" = "space: acme coordinator: yes" ]
   # wsm.env's line (a package's active one; core's ships it commented, the default)
   echo 'WSM_ANFS=none' > "$WSM_CONFIG_HOME/wsm.env"
   SOUT=$("$HOOK" statusline < "$T/sl.in")
@@ -687,7 +731,7 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   mkdir -p "$ANFS_CONFIG_HOME"
   echo 'ANFS_ENABLED=none' > "$ANFS_CONFIG_HOME/anfs.local.env"
   SOUT=$(ANFS_ENABLED=none "$HOOK" statusline < "$T/sl.in")
-  [ "$SOUT" = "space: acme role: coordinator" ]
+  [ "$SOUT" = "space: acme coordinator: yes" ]
 }
 
 @test "the space's wsm.anfs beats WSM_ANFS both ways" {
@@ -705,9 +749,9 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   hook a session-start SessionStart source=startup
   [[ "$HOUT" == "anfs: this session is the coordinator of acme"* ]] || { echo "$HOUT"; false; }
   statusline a
-  [ "$SOUT" = "space: acme role: coordinator" ]
+  [ "$SOUT" = "space: acme coordinator: yes" ]
   SOUT=$(WSM_ANFS=none "$HOOK" statusline < "$T/sl.in")
-  [ "$SOUT" = "space: acme role: coordinator" ]
+  [ "$SOUT" = "space: acme coordinator: yes" ]
 }
 
 @test "a bad wsm.anfs is recorded as none: silent" {

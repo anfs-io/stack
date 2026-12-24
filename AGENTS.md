@@ -26,7 +26,7 @@ images/<name>/       pmm: VM images (app-host, rails-dev, router, solana-dev), a
 skills/<name>/       psm
 isos/isos.yml        ISO entries (not a kind: inputs for anfs iso, ventoy cp, pmm media)
 stacks/<name>/       anfs: stack.yml (cim-lab: a lab host)
-agents/<name>/       agm: agent.yml and its instructions (coordinator: the organisation's default)
+agents/<name>/       context-keeper, unread (agm reads no agent definitions now; the coordinator's instructions are agm's)
 docs/<category>.md   what each category holds
 ```
 
@@ -34,7 +34,7 @@ Packages are flat. A package's groups are `categories: [...]` in its package.yml
 utils); a new category needs no directory, only packages that declare it. `depends:` uses bare
 names.
 
-A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<package>/`, linked as one directory (`links: [.local/lib/<tool>.d/<package>/]`; core AGENTS.md, "Linking"); never in the tool's own `~/.local/lib/<tool>/`. Here: `anfs/ruby`'s ppm extension, `~/.local/lib/ppm.d/ruby/ruby.sh` (`install_gem`, for other packages' hooks), `anfs/claude`'s wsm extension, `~/.local/lib/wsm.d/claude/` (the adapter and its settings writer, below: it implements wsm's contract, the spaces, `wsm lease`, `wsm wait --hook` and the policy `wsm install` records), and a backend's vsm plugin, `~/.local/lib/vsm.d/<package>/<type>.sh` (anfs/vsm's README has the contract). A tool a stack package ships (ovm) has its own `~/.local/lib/<tool>/`, one link.
+A package that extends a tool puts its files in `home/.local/lib/<tool>.d/<package>/`, linked as one directory (`links: [.local/lib/<tool>.d/<package>/]`; core AGENTS.md, "Linking"); never in the tool's own `~/.local/lib/<tool>/`. Here: `anfs/ruby`'s ppm extension, `~/.local/lib/ppm.d/ruby/ruby.sh` (`install_gem`, for other packages' hooks), `anfs/claude`'s wsm extension, `~/.local/lib/wsm.d/claude/` (the adapter and its settings writer, below: it implements wsm's contract, the spaces, the coordinator's lease, `agm __listen --hook` and the policy `wsm install` records), and a backend's vsm plugin, `~/.local/lib/vsm.d/<package>/<type>.sh` (anfs/vsm's README has the contract). A tool a stack package ships (ovm) has its own `~/.local/lib/<tool>/`, one link.
 
 Every package says what it is for in one line, `description:` in its package.yml (under ~80 characters; core AGENTS.md, package.yml): `ppm show` prints it and the ui shows it on hovering the package's name. A new package gets one.
 
@@ -120,15 +120,15 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikv
 
 ## Harness adapters
 
-Core does not depend on any one coding agent (agents/06's to-stack): it owns what every harness uses (leases, events, `wsm wait --hook`, each space's `coordinator:` policy and its recorded `coordinator.policy`, anfsd's summary of what waits, through `agm message summary`), and the glue for one harness is that harness's package, `stack/<harness>`, sourcing core's `~/.local/lib/anfs/*.sh` (the layering rule). A second harness (Codex, OpenCode, Gemini) is a new `stack/<harness>`, with no change in core.
+Core does not depend on any one coding agent (agents/06's to-stack): it owns what every harness uses (the coordinator's lease, events, `agm __listen --hook`, each space's `agm.coordinator` policy and its recorded `coordinator.policy`, anfsd's summary of what waits, through `agm message summary`), and the glue for one harness is that harness's package, `stack/<harness>`, sourcing core's `~/.local/lib/anfs/*.sh` (the layering rule). A second harness (Codex, OpenCode, Gemini) is a new `stack/<harness>`, with no change in core.
 
 A harness's package names its agent for the skills CLI, `meta.agent: {<id>: <display name>}` (the id `skills add -a` takes, the name `skills list` shows: anfs/claude `{claude-code: Claude Code}`; anfs/antigravity two in one map), and says where the harness reads skills beside it: `meta.skills: {user: <folder>, project: <folder>}` (anfs/claude: `~/.claude/skills`, `.claude/skills`; opencode and pi read the shared `~/.agents/skills` and `.agents/skills` themselves and declare those, so a skill the CLI copied there counts as installed for them). psm links a source's skill into the user folder, wsm into a space's project folder (core AGENTS.md "psm: skills"), so a new harness changes no psm or wsm code.
 
 agm (core's agent manager) has two contracts packages adapt, both under `~/.local/lib/agm.d/<package>/` (one link each; `agm help harnesses`, `agm help hosts`):
 
-- **A harness**: `meta.harness: {name, title, command, instructions: {user, project}, mcp: {project}, hooks: {user}}` beside `meta.agent`, and the adapter `agm.d/<package>/adapter` (`interactive`, `turn`, `attach`, `mcp list`, `hooks check|sync`; 69 for one it lacks). anfs/claude has both (its README, "agm's harness adapter"); anfs/opencode and anfs/pi declare `meta.harness` only, so agm links their instructions and skills but runs no agent on them (`no-adapter`) until each ships an adapter.
+- **A harness**: `meta.harness: {name, title, command, instructions: {user, project}, mcp: {project}, hooks: {user}}` beside `meta.agent`, and the adapter `agm.d/<package>/adapter` (`mcp list`, `hooks check|sync`, `guard check`; 69 for one it lacks). anfs/claude has both (its README, "agm's harness adapter"); anfs/opencode and anfs/pi declare `meta.harness` only, so agm links their instructions and skills (`no-adapter`) until each ships an adapter.
 - **A session host**: `meta.session_host: {name, title, priority}` and the adapter `agm.d/<package>/session-host` (`start`, `list`, `status`, `deliver`, `attach`, `logs`, `stop`, optional `events`). anfs/herdr (herdr-core) is agm's only session host (the person, 2026-12-23, anfs-k61py); its tests run the adapter against a real core in a scratch `HC_SESSION` and a temp HOME, stopped at the end.
 
-`agents/coordinator` is the organisation's default coordinator (`agent: anfs/coordinator` in a space's `agents:`); `agents/tests/agents.bats` checks every definition against agm's schema.
+A space's coordinator is its one standing position, held by a session through the space's lease; its instructions are agm's (`~/.local/share/agm/coordinator.md`), not a definition here (agm's long-running agents and `agents/coordinator` are retired).
 
 `anfs/claude` is Claude Code's: the adapter `~/.local/lib/wsm.d/claude/hook <entry>` (session-start, listen, prompt, session-end, statusline) and the writer of its hooks and status line into `~/.claude/settings.json`, `~/.local/lib/wsm.d/claude/settings install|remove|status` (`post_install` and `post_remove` run the package's own copy; on cli.sh as the tool `claude-anfs`, with no settings). An adapter has no on/off setting of its own: whether anfs acts in a space is the space's `anfs: enabled|none`, else the machine's `WSM_ANFS` (wsm's setting: `wsm config set WSM_ANFS=none`), and every adapter asks core's `anfs_space_enabled <space id>` (lib/anfs/lease.sh) before anything else in every entry, so a second harness gets the same answer without copying the logic. The package's README has the hooks, the merge's ownership rule (the handlers whose command ends `/wsm.d/claude/hook`), the status line and the tests (`bats packages/claude/tests </dev/null`, against the core checkout beside this one or `ANFS_TEST_LIB`'s).

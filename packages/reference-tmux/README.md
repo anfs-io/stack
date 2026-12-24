@@ -11,7 +11,7 @@ writes only into that package's drop-in folders. Over anfs/tmux (tmux, tpm and
   windows), and the plugins: tmux-sensible, tmux-resurrect and tmux-continuum (saved every 15
   minutes, restored at start), vim-tmux-navigator, tmux-autoreload (with entr) and catppuccin
   (mocha). `@resurrect-processes` includes `~hc`, so a pane attached to a herdr-core terminal
-  (`hc attach`, `agm attach`) comes back attached after a restore.
+  (`hc attach`, `agm session attach`) comes back attached after a restore.
 - `~/.config/sh/20-tools/reference-tmux.sh`: `ta` attach, `tls` list, `tsrc` reload, `trs` and
   `trw` rename, `tsp` and `tsw` swap, `tswv` and `tswh` split, `tbp` break the pane, `tssh` the ssh
   agent's socket again, `tconf` edit the config.

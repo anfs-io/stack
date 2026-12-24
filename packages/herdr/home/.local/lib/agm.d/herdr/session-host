@@ -11,7 +11,7 @@
 #          validate installed)
 #
 # Identity: <name> is agm's (the space's id and a random suffix, hw276xomqt-k3f9: agm help hosts),
-# the terminal's name; the labels agm gives (org, space, harness, agent, role) are the terminal's
+# the terminal's name; the labels agm gives (org, space, harness, model) are the terminal's
 # labels, which carry the meaning. agm's terminals are those with an org label: every lookup is by
 # name among them, so a terminal of yours of the same name is never taken for agm's.
 # The core: HC_SESSION=anfs, one for everything agm runs (AGM_HC_SESSION overrides it, for tests);
@@ -31,10 +31,9 @@
 # them over the core's (which is the login shell's), and a fixed sh wrapper unsets every other
 # variable but the terminal's identity (TERM, TERM_PROGRAM*, COLORTERM, HC_*) before exec.
 # Either way the program gets AGM_SESSION_NAME, its name. Without --env-file the program has the core's environment (the login shell's): an ad-hoc session.
-# Restart: without --keep (agm's long-running agents) the terminal is finished after the core stops
-# (hc server stop, a reboot): status exited, and agm starts it again; its harness's adapter resumes
-# the session. With --keep (an ad-hoc session) it comes back as a shell in its folder. A core
-# restart or update keeps it running either way.
+# Restart: without --keep the terminal is finished after the core stops (hc server stop, a
+# reboot): status exited. With --keep it comes back as a shell in its folder. A core restart or
+# update keeps it running either way.
 # HC is the hc to run (default: hc on PATH).
 set -euo pipefail
 
@@ -140,7 +139,7 @@ cmd_start() {
   params=$(N="$name" C="${cwd:-$PWD}" L="$labels" K="$keep" \
     yq -n -o json -I0 '.name = strenv(N) | .cwd = strenv(C) | .labels = (strenv(L) | from_json) |
       .keep = (strenv(K) == "true") | .outlive_parent = true | .argv = []')
-  # the program knows its session's name (agm send's sender): AGM_SESSION_NAME
+  # the program knows its session's name (agm session send's sender): AGM_SESSION_NAME
   envj=$(N="$name" yq -n -o json -I0 '{"AGM_SESSION_NAME": strenv(N)}')
   keys=" AGM_SESSION_NAME"
   if [[ -n "$envf" ]]; then

@@ -1,7 +1,7 @@
 # Shared setup for anfs/claude's tests: the adapter (hook) and the settings writer (settings).
 #
-# Both source core's libraries and the hook runs core's wsm, so the tests need a core checkout:
-# ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the core checkout beside
+# Both source core's libraries and the hook runs core's agm (agm __listen), so the tests need a core
+# checkout: ANFS_TEST_LIB's (stack's convention: a core checkout's distro/lib/anfs), else the core checkout beside
 # this stack one (a job's worktrees, or the anfs space's links), else the installed libraries' source.
 # Every test runs the package's scripts linked into a HOME in the per-test temp directory, as ppm
 # links them, with every XDG_* directory, the anfs and wsm homes and ANFSD_STATE_HOME inside it
@@ -64,7 +64,7 @@ claude_setup() {
   # anfsd's STATE: the summary of what waits the hook reads (agm message summary)
   ANFSD_STATE_HOME="$XDG_STATE_HOME/anfsd" ANFSD_CONFIG_HOME="$XDG_CONFIG_HOME/anfsd"
   unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
-  # Nothing of the session running the tests: no run's spool, no run, no claimed actor or role,
+  # Nothing of the session running the tests: no run's spool, no run, no claimed actor (ANFS_ACTOR, ANFS_AS),
   # no Claude Code (CLAUDE*), no machine default for agent sessions (WSM_ANFS)
   unset ANFS_EVENT_SPOOL ANFS_RUN ANFS_ACTOR ANFS_AS ANFS_SPACE AI_AGENT ANFS_TEST ANFS_LEASE_NOW "${!CLAUDE@}"
   unset ANFS_COORDINATOR ANFS_MESSAGE_HINT WSM_ANFS ANFS_DEBUG ANFS_JSON

@@ -83,8 +83,8 @@ Claude Code do so themselves, so nothing is written into their config for herdr-
 
 ## agm's session host
 
-agm (the kernel's agent manager) runs a space's long-running agents interactively, each in a
-terminal you can join, on a session host (`agm help hosts`). This package is one:
+agm (the kernel's agent manager) runs a space's sessions (an agent in its harness; one of them may
+hold the space's coordinator), each in a terminal you can join, on a session host (`agm help hosts`). This package is one:
 `meta.session_host` names it `herdr-core`: agm's only session host. Its adapter,
 `~/.local/lib/agm.d/herdr/session-host`, speaks the core's socket API (JSON-RPC, through
 `hc connect`), always on one core: **`HC_SESSION=anfs`** for everything agm runs (`AGM_HC_SESSION`
@@ -92,7 +92,7 @@ overrides it, for tests), never the calling terminal's (`HC_TERMINAL_SOCKET` is 
 
 Names and labels (anfs-1msga): a terminal's **name** is for machines, agm's: the space's wsm id and a
 random suffix (`hw276xomqt-k3f9`). Its **labels** say what it is: `org`, `space` (the rest of the
-space's wsm path; none for an organisation's root space), `harness`, `agent`, `role`, `model`. agm
+space's wsm path; none for an organisation's root space), `harness`, `model`. agm
 finds its terminals by label through the core's own filter (`terminal.list` labels, as `hc ls
 --label`); a terminal without an `org` label is never taken for agm's.
 
@@ -109,13 +109,15 @@ finds its terminals by label through the core's own filter (`terminal.list` labe
 | events | `events.subscribe` by the terminal's org, this one's by address: a status word a line, `resync` after `missed` or `restarted`, `exited` at the end; the connection lost ends it (1), and agm re-lists |
 | check | not the core's (`hc connect` would start one): macOS ok (launchd); Linux, `loginctl`'s Linger for you, ok when on, 1 when off or there is no systemd user manager (`agm validate installed`'s host row) |
 
-Every program gets `AGM_SESSION_NAME` (its terminal's name: who `agm send` says a message is from).
+Every program gets `AGM_SESSION_NAME` (its terminal's name: who `agm session send` says a message is
+from, and the holder `agm session take` and anfs/claude's hook record, so `agm session ls` marks the
+terminal that holds its space's coordinator).
 `AGM_HC_SOCKET` points the adapter at a core with a socket of its own (a scratch core).
 
 The adapter checks the core's protocol generation (`hello`) and refuses one it does not know.
-After the core stops (`hc server stop`, a reboot) an agent's terminal is finished: agm starts it
-again, and its harness's adapter resumes the conversation (`claude --resume <id>`). A core restart
-or update leaves it running.
+After the core stops (`hc server stop`, a reboot) an agent's terminal is finished; a kept one
+(`--keep`) comes back as a shell in its folder, where `claude --continue` carries on. A core
+restart or update leaves it running.
 
 ## Claude in a space, by hand: the `claude` template
 
@@ -124,13 +126,13 @@ template runs `agm session new claude --keep`, which starts it in its own termin
 core (labelled org, space, harness; kept, so after a reboot it comes back as a shell in its folder,
 where `claude --continue` carries on) and prints its friendly name. Outside an organisation's spaces
 it refuses. A task given to the template (`hc run claude "fix x"`) is not passed on: send it
-after (`agm attach`, or `HC_SESSION=anfs hc send <name> "fix x"`).
+after (`agm session send <name> "fix x"`, or `HC_SESSION=anfs hc send <name> "fix x"`).
 
 | To | Run |
 |---|---|
-| start one in this space | `hc run claude` (or `agm session new claude --keep`; `--model <m>`, `--role <r>`) |
+| start one in this space | `hc run claude` (or `agm session new claude --keep`; `--model <m>`) |
 | list them, friendly name beside the raw one | `agm session ls` |
-| join one | `agm attach anfs/marketing/1` (a space's coordinator: `agm attach anfs/marketing`; a role: `agm attach anfs/marketing/writer`) |
+| join one | `agm session attach anfs/marketing/1` (the session holding a space's coordinator: `agm session attach anfs/marketing`) |
 | pick one in hc's own picker | `HC_SESSION=anfs hc`, or `HC_SESSION=anfs hc attach <name>` |
 | leave it running | `C-\` detaches |
 

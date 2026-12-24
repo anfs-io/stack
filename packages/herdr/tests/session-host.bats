@@ -45,7 +45,7 @@ teardown_file() {
 setup() {
   [[ -n "${HC_REAL:-}" || "$BATS_TEST_DESCRIPTION" == *generation* || "$BATS_TEST_DESCRIPTION" == check:* ]] || skip "hc (herdr-core) is not installed"
   ID="sid$BATS_TEST_NUMBER-k3f9"
-  LB=(--label org=acme --label space=mkt --label harness=stub --label role=coordinator)
+  LB=(--label org=acme --label space=mkt --label harness=stub --label model=m1)
   export STUB_LOG="$BATS_TEST_TMPDIR/got"
   : > "$STUB_LOG"
   ENVF="$BATS_TEST_TMPDIR/session.env"
@@ -70,7 +70,7 @@ screen_has() { sh logs "$ID" | grep -q "$1"; }
   wait_for status_is idle
   run timeout 10 "$HC" get "$ID" --json </dev/null
   [ "$status" -eq 0 ]
-  [ "$(yq -p json -o json -I0 '[.labels.org, .labels.space, .labels.harness, .labels.role, .die_with_parent, .keep]' <<< "$output")" = '["acme","mkt","stub","coordinator",false,false]' ]
+  [ "$(yq -p json -o json -I0 '[.labels.org, .labels.space, .labels.harness, .labels.model, .die_with_parent, .keep]' <<< "$output")" = '["acme","mkt","stub","m1",false,false]' ]
   wait_for screen_has "PWD=$BATS_TEST_TMPDIR"
   # a second start while it runs is refused; a start without org, or with a name hc refuses, too
   run sh start "$ID" --env-file "$ENVF" "${LB[@]}" -- "$STUB" </dev/null

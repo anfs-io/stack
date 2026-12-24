@@ -44,5 +44,5 @@ installer, with at least a pinned version. `hca <agent>` starts an agent through
 keys apply. `herdr-app` points to the Herdr desktop app (macOS), which runs on that core.
 `herdr-tui` is herdr's older TUI (brew), kept to try; anfs/firstmate runs on it.
 
-herdr-core is agm's session host, where a space's long-running agents run in terminals
-you can join (`agm attach`): its only one (anfs/herdr's README, "agm's session host").
+herdr-core is agm's session host, where a space's sessions run in terminals you can join
+(`agm session attach`): its only one (anfs/herdr's README, "agm's session host").
