@@ -6,8 +6,8 @@ description: Fix a bug report as a space's coordinator - read it, decide whether
 # bug-fix: a bug report, fixed through a subagent
 
 A report reaches you, the space's coordinator, as an event (`report.created`: its subject is the
-report's id; its data `package`, `source`, `title`, `summary`, and `item` when it is a docs store's
-item). You do not fix it in your own context: you start a job, brief a subagent with Part 2, check
+report's id; its data `package`, `source`, `title`, `summary`). A report is no item of the docs
+store: none is made for it until `agm message` lands (anfs-iwpr3). You do not fix it in your own context: you start a job, brief a subagent with Part 2, check
 what it brings back, record it, land it through the tools, and close the report.
 
 Load the `dsm` and `agm` skills first. **An organisation's specifics are not in this skill**: its
@@ -16,9 +16,9 @@ AGENTS.md. Read them; where they and this skill differ, they win.
 
 ## Part 1: what you do
 
-1. **Read the report**: `anfs bug show <id>`; when it is an item of the docs store, `dsm show
-   <item>` too. Look for work already written on it (`dsm search <words of its title>`): an open
-   item for the same bug is noted, and closed with the report at the end.
+1. **Read the report**: `anfs bug show <id>`. Look for work already written on it (`dsm search
+   <words of its title>`): an open item for the same bug is the report's item below (`<item>`),
+   noted, and closed with the report at the end.
 2. **Decide whether it is yours**, in one line to the person either way:
    - not a repository of this space (`wsm repo ls`): the person's (they route it);
    - a duplicate of an open report: the person's, naming both;
@@ -47,7 +47,7 @@ AGENTS.md. Read them; where they and this skill differ, they win.
    - No verdict, or one its commits contradict (commits with anything but fixed; fixed with
      none): the person's, saying what you saw.
    After already-fixed and not-a-bug, `agm work rm fix-<id>`.
-6. **Record it** in the docs store: the report's item (or the item it belongs to) gets a line in
+6. **Record it** in the docs store, when the report has an item (step 1): it gets a line in
    its `## Log`, `dsm log <item> "<verdict>: job fix-<id>, <commits>" --more -` with the suite's
    last line, who and when on stdin: one commit of its own, `Dsm-Item: <item>` (never the file by
    hand: its fields and log are dsm's).
