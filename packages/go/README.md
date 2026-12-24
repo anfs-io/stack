@@ -3,7 +3,7 @@
 Go, installed by mise (`go = "latest"` in `.config/mise/conf.d/go.toml`), and gopls for nvim
 (mason installs it).
 
-It is here to build `anfsd` (anfs-io/runtime's `go/`); anfs/dev (anfs-io/.anfs's `dev` package) depends on it.
+It is here to build `anfsd` (anfs-io/runtime's `go/`).
 Users of anfs get prebuilt binaries and never need it.
 
 ## Where things go

@@ -27,7 +27,7 @@ run_tofu() {
   done
 }
 
-# anfs tool check (anfs/dev's anfs-tool, the mounted anfs/anfs source's) in a HOME of its own, anfs's libraries
+# anfs tool check (anfs/tool's anfs-tool, the mounted kernel's) in a HOME of its own, anfs's libraries
 # the mounted core's
 run_check() {
   local h
@@ -41,7 +41,7 @@ run_check() {
   printf 'organizations: {}\n' > "$h/.config/anfs/machine.yml"
   HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
     XDG_CACHE_HOME="$h/.cache" ANFS_LOG=off ANFS_EVENT_LOG=off ANFS_MACHINE_DEFAULT= \
-    /src/anfs/anfs/packages/dev/home/.local/bin/anfs-tool check "$@" "$pkg" </dev/null || rc=1
+    /src/anfs/kernel/packages/tool/home/.local/bin/anfs-tool check "$@" "$pkg" </dev/null || rc=1
   rm -rf "$h"
 }
 
