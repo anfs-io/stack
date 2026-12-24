@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # bosun end to end as a space's coordinator (anfs-z4jh4): a space whose parent's space.yml
-# chooses bosun as its coordinator's harness (agm's cascade); agm session new starts it headless
+# chooses bosun as its coordinator's harness (agm's cascade); agm session create starts it headless
 # on a session host that runs it as a real process here (its stdin what agm session send
 # delivers); it takes the coordinator (agm session ls: HARNESS bosun, COORDINATOR yes); a note
 # sent to the space wakes it (agm __listen); the fake Messages API's scripted replies make it read
@@ -66,7 +66,7 @@ the_session() { local d; for d in "$T"/fx/sessions/*/; do d="${d%/}"; echo "${d#
 JSON
   fake_api "$T/fx/script.json"
   # started headless in the team space's root, by agm, on the session host
-  run agm session new bosun --dir "$TEAM"
+  run agm session create bosun --dir "$TEAM"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   S=$(the_session)
   [ -n "$S" ]
@@ -124,7 +124,7 @@ JSON
   run agm --json session ls
   [ "$(jq -r --arg s "$S" '.[] | select(.name == $s) | .coordinator' <<< "$output")" = no ]
   # stop: the session ends
-  run agm session stop "$S" -y
+  run agm session remove "$S" -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   wait_for 10 not test -f "$T/fx/sessions/$S/pid"
   run agm --json session ls
@@ -137,11 +137,11 @@ JSON
 @test "stop while it holds the coordinator: it releases (session-end) and exits" {
   printf '[]\n' > "$T/fx/script.json"
   fake_api "$T/fx/script.json"
-  agm session new bosun --dir "$TEAM" >/dev/null
+  agm session create bosun --dir "$TEAM" >/dev/null
   S=$(the_session)
   wait_for 30 grep -qs "\"session\":\"agm:$S\"" "$ANFS_STATE_HOME/leases/acmeteam22/coordinator.json" ||
     { cat "$T/fx/sessions/$S/out"; false; }
-  run agm session stop "$S" -y
+  run agm session remove "$S" -y
   [ "$status" -eq 0 ]
   run agm session show acme/team
   [ "$status" -eq 1 ] || { echo "$output"; false; }
@@ -163,7 +163,7 @@ YML
   wsm install acme/team >/dev/null
   printf '[{"content": [{"type": "text", "text": "pong"}], "stop_reason": "end_turn"}]\n' > "$T/fx/script.json"
   fake_api "$T/fx/script.json"
-  agm session new bosun --dir "$TEAM" >/dev/null
+  agm session create bosun --dir "$TEAM" >/dev/null
   S=$(the_session)
   wait_for 20 grep -q headless "$T/fx/sessions/$S/out" || { cat "$T/fx/sessions/$S/out"; false; }
   run agm session send "$S" "ping
@@ -178,6 +178,6 @@ over two lines"
   [ ! -e "$ANFS_STATE_HOME/leases/acmeteam22/coordinator.json" ] || not grep -q "agm:$S" "$ANFS_STATE_HOME/leases/acmeteam22/coordinator.json"
   run agm --json session ls
   [ "$(jq -r --arg s "$S" '.[] | select(.name == $s) | [.harness, .coordinator] | join(" ")' <<< "$output")" = "bosun no" ]
-  agm session stop "$S" -y >/dev/null
+  agm session remove "$S" -y >/dev/null
   no_reach
 }

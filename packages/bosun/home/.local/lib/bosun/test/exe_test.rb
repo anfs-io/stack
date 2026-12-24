@@ -96,7 +96,7 @@ module Bosun
         assert_includes stderr.read, "holding the lease of acme"
         assert_includes plain(stdout.read), "ai> Handled."
       end
-      assert(agm_calls.any? { |c| c.match?(/\Asession take --kind bosun --pid \d+\z/) })
+      assert(agm_calls.any? { |c| c.match?(/\Asession claim --kind bosun --pid \d+\z/) })
       assert_includes agm_calls, "killed 2"
       assert_includes agm_calls, "session release --claim 9f1c2d3e-claim --reason session-end"
     end

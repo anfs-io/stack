@@ -110,7 +110,7 @@ finds its terminals by label through the core's own filter (`terminal.list` labe
 | check | not the core's (`hc connect` would start one): macOS ok (launchd); Linux, `loginctl`'s Linger for you, ok when on, 1 when off or there is no systemd user manager (`agm validate installed`'s host row) |
 
 Every program gets `AGM_SESSION_NAME` (its terminal's name: who `agm session send` says a message is
-from, and the holder `agm session take` and anfs/claude's hook record, so `agm session ls` marks the
+from, and the holder `agm session claim` and anfs/claude's hook record, so `agm session ls` marks the
 terminal that holds its space's coordinator).
 `AGM_HC_SOCKET` points the adapter at a core with a socket of its own (a scratch core).
 
@@ -122,7 +122,7 @@ restart or update leaves it running.
 ## Claude in a space, by hand: the `claude` template
 
 `hc run claude`, from inside a space, starts Claude Code named and labelled as agm's are: the
-template runs `agm session new claude --keep`, which starts it in its own terminal on the `anfs`
+template runs `agm session create claude --keep`, which starts it in its own terminal on the `anfs`
 core (labelled org, space, harness; kept, so after a reboot it comes back as a shell in its folder,
 where `claude --continue` carries on) and prints its friendly name. Outside an organisation's spaces
 it refuses. A task given to the template (`hc run claude "fix x"`) is not passed on: send it
@@ -130,7 +130,7 @@ after (`agm session send <name> "fix x"`, or `HC_SESSION=anfs hc send <name> "fi
 
 | To | Run |
 |---|---|
-| start one in this space | `hc run claude` (or `agm session new claude --keep`; `--model <m>`) |
+| start one in this space | `hc run claude` (or `agm session create claude --keep`; `--model <m>`) |
 | list them, friendly name beside the raw one | `agm session ls` |
 | join one | `agm session attach anfs/marketing/1` (the session holding a space's coordinator: `agm session attach anfs/marketing`) |
 | pick one in hc's own picker | `HC_SESSION=anfs hc`, or `HC_SESSION=anfs hc attach <name>` |

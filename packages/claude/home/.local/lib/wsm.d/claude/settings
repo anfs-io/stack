@@ -118,7 +118,7 @@ cmd_guard() {
   n=$(G="$GUARD" M="$EDIT_TOOLS" yq -p json -r '[.hooks.PreToolUse // [] | .[] | select(.matcher == strenv(M)) | .hooks[] |
       select(.command == strenv(G) and ((.args // []) | join(" ")) == "before-edit")] | length' "$f" 2>/dev/null) || n=0
   if [[ "${n:-0}" -gt 0 ]]; then echo "the guard's before-edit hook is in $(anfs_display "$f")"; return 0; fi
-  echo "the guard's before-edit hook is not in $(anfs_display "$f") (agm sync)"
+  echo "the guard's before-edit hook is not in $(anfs_display "$f") (agm apply)"
   return 1
 }
 

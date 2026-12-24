@@ -30,7 +30,7 @@ check() {
   case "$STATE" in
     ok) echo "agm's guard plugin is linked: $(show "$TARGET")" ;;
     refused) echo "$(show "$TARGET") is a file of its own, not agm's guard plugin: left as it is"; return 1 ;;
-    *) echo "agm's guard plugin is not linked ($STATE): $(show "$TARGET") (agm sync)"; return 1 ;;
+    *) echo "agm's guard plugin is not linked ($STATE): $(show "$TARGET") (agm apply)"; return 1 ;;
   esac
 }
 

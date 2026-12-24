@@ -250,7 +250,7 @@ cmd_deliver() {
 cmd_attach() {
   local t
   terminal_of "$1" && t="$T" || die "attach: no session $1"
-  [[ "$(field .state "$t")" == live ]] || die "attach: $1 has ended (agm run logs $1)"
+  [[ "$(field .state "$t")" == live ]] || die "attach: $1 has ended (agm session logs $1)"
   hcx attach "$(field .address "$t")"; exit
 }
 

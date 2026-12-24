@@ -61,7 +61,7 @@ claude_setup() {
   ANFS_CACHE_HOME="$XDG_CACHE_HOME/anfs" ANFS_STATE_HOME="$XDG_STATE_HOME/anfs"
   WSM_CONFIG_HOME="$XDG_CONFIG_HOME/wsm" WSM_DATA_HOME="$XDG_DATA_HOME/wsm"
   WSM_CACHE_HOME="$XDG_CACHE_HOME/wsm" WSM_STATE_HOME="$XDG_STATE_HOME/wsm"
-  # anfsd's STATE: the summary of what waits the hook reads (agm message summary)
+  # anfsd's STATE: the summary of what waits the hook reads (agm message count)
   ANFSD_STATE_HOME="$XDG_STATE_HOME/anfsd" ANFSD_CONFIG_HOME="$XDG_CONFIG_HOME/anfsd"
   unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib/anfs/work.sh)
   # Nothing of the session running the tests: no run's spool, no run, no claimed actor (ANFS_ACTOR),
@@ -82,7 +82,7 @@ claude_setup() {
   export ANFS_LIB="$(cd -P "$HOME/.local/lib/anfs" && pwd)"
   ln -s "$PKG/home/.local/lib/wsm.d/claude" "$HOME/.local/lib/wsm.d/claude"
   ln -s "$WSM" "$HOME/.local/bin/wsm"
-  # agm (agm message summary, the messages line's), its library and settings, anfsd's library it
+  # agm (agm message count, the messages line's), its library and settings, anfsd's library it
   # reads the summary through, and the bus definitions (anfs/nats's)
   mkdir -p "$HOME/.local/lib/anfs.d" "$XDG_CONFIG_HOME/agm"
   ln -s "$CORE/packages/agm/home/.local/bin/agm" "$HOME/.local/bin/agm"

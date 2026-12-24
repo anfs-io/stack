@@ -13,7 +13,7 @@ a space's session and, where the space chooses it, it holds the space's coordina
   with it (`meta.fnox.wrap`). Or `ant auth login`, whose profile the client reads itself.
 - **The launcher**, `~/.local/bin/bosun`, runs the app on Homebrew's Ruby (BOSUN_RUBY to choose
   another) with the bundle, frozen to `Gemfile.lock`, without its test and development groups.
-- **The harness.** `meta.harness` says where it reads what `agm sync` gives it (instructions
+- **The harness.** `meta.harness` says where it reads what `agm apply` gives it (instructions
   `~/.config/bosun/AGENTS.md` and the project's `AGENTS.md`; skills from `~/.agents/skills` and
   `.agents/skills`), that it runs agm's `start` and `before-edit` hooks itself, and that it meets
   the `coordinate` contract at priority 10 (anfs/claude's is 20). agm's adapter,
@@ -21,7 +21,7 @@ a space's session and, where the space chooses it, it holds the space's coordina
 - **Choosing it as a space's coordinator.** `agm: {coordinator: {harness: bosun}}` in a space's
   space.yml (or a parent's: the cascade, `agm help coordinator`), or AGM_COORDINATOR_HARNESS=bosun
   for the machine; `wsm install` records it. `agm session show <space>` says which harness and
-  from where. Then `agm session new bosun --dir <the space's root>` starts it headless: it takes
+  from where. Then `agm session create bosun --dir <the space's root>` starts it headless: it takes
   the coordinator and waits for the space's events.
 
 ## Tests
@@ -81,7 +81,7 @@ run it as a space's coordinator.
   instructions and the absolute paths of the skill's other files; `create_skill` writes the
   project's.
 - **Instructions and the space.** The system prompt, rebuilt each turn, adds the person's
-  instructions (`~/.config/bosun/AGENTS.md`, where agm sync links them) and the project's
+  instructions (`~/.config/bosun/AGENTS.md`, where agm apply links them) and the project's
   (`<root>/AGENTS.md`). At start bosun runs `wsm run` and `agm hook run start --json --dir <root>`
   in the root; what they say goes in as the space's context.
 - **Sessions.** The conversation is saved after every turn; `/resume` lists and reopens saved
@@ -95,7 +95,7 @@ run it as a space's coordinator.
 ### Headless
 
 `bosun --headless`, or any run whose stdin is not a terminal. Flags: `--root DIR`, `--model M`
-(the run's `BOSUN_MODEL`; agm session new passes it), `--toolset tasks`, `--yolo`.
+(the run's `BOSUN_MODEL`; agm session create passes it), `--toolset tasks`, `--yolo`.
 
 - It never prompts: every tool runs without asking (it says so once on stderr), file edits still
   pass agm's guard, and slash commands and `!` lines are text for the model.
@@ -109,7 +109,7 @@ run it as a space's coordinator.
   (`ask.rb`, the one way to ask): `agm message send --to <space> <question>` to the space above or
   the one that asked, returning at once; the answer comes later as a message.
 - **The coordinator.** At a space's root (`space.yml`) whose coordinator's harness is bosun
-  (`agm --json session show`'s `harness`), bosun takes the lease (`agm session take --kind bosun
+  (`agm --json session show`'s `harness`), bosun takes the lease (`agm session claim --kind bosun
   --pid <pid>`; another holder: it says so and doesn't listen) and listens with `agm __listen
   --claim <id>`. Each batch of the space's events is a turn, prefixed with a line saying what it
   is; while a turn runs it doesn't listen (agm keeps the cursor, so events meanwhile come as the

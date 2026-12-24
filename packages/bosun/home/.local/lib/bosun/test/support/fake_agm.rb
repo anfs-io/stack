@@ -2,7 +2,7 @@
 
 module Bosun
   # A stub agm for the coordinator's and headless mode's tests: a bash script (BOSUN_AGM points
-  # at it) that answers session show, take and release from files, and runs agm __listen's
+  # at it) that answers session show, claim and release from files, and runs agm __listen's
   # answers in order. Every call is logged.
   module FakeAgm
     SCRIPT = <<~BASH
@@ -10,7 +10,7 @@ module Bosun
       echo "$*" >> "$dir/calls"
       case "$1 $2 $3" in
         "--json session show") cat "$dir/show.json"; exit "$(cat "$dir/show.status" 2>/dev/null || echo 0)" ;;
-        "session take --kind") cat "$dir/take.out" 2>/dev/null; exit "$(cat "$dir/take.status" 2>/dev/null || echo 0)" ;;
+        "session claim --kind") cat "$dir/take.out" 2>/dev/null; exit "$(cat "$dir/take.status" 2>/dev/null || echo 0)" ;;
         "session release --claim") exit 0 ;;
         "__listen --claim "*)
           n=$(( $(cat "$dir/listen.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$dir/listen.n"

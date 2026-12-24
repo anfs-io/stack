@@ -123,7 +123,7 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   printf '{"hooks":{"PreToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"%s/.local/lib/other/hook","args":["pre-edit"]}]}]}}\n' "$HOME" > "$S"
   run "$HOME/.local/lib/agm.d/claude/adapter" guard check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not in ~/.claude/settings.json (agm sync)"* ]]
+  [[ "$output" == *"not in ~/.claude/settings.json (agm apply)"* ]]
   "$SET" install >/dev/null
   pre() { jq -r '[.hooks.PreToolUse[] | .hooks[] | (.command | sub(".*/\\.local/lib/"; "")) + " " + ((.args // []) | join(" "))] | join(",")' "$S"; }
   [ "$(pre)" = "other/hook pre-edit,agm.d/claude/hook before-edit" ]

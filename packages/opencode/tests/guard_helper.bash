@@ -34,7 +34,7 @@ jf() { jq -r "$2" <<< "$1"; }
 # The adapter on its link at <shown> ($T): missing, synced, up to date, checked, a person's file kept
 adapter_cases() {
   run "$AD" guard check
-  [ "$status" -eq 1 ] && [[ "$output" == *"not linked (missing): $1 (agm sync)" ]]
+  [ "$status" -eq 1 ] && [[ "$output" == *"not linked (missing): $1 (agm apply)" ]]
   run "$AD" hooks sync
   [ "$status" -eq 0 ] && [ "$(readlink "$T")" = "$F" ]
   run "$AD" hooks sync

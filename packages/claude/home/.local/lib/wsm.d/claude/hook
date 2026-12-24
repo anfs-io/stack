@@ -53,12 +53,12 @@
 # later moves below the root stays the holder (Stop re-arms it, SessionEnd releases it).
 #
 # Never coordinates, and exits 0 at once: inside a dispatched run (ANFS_RUN; a run loads no
-# settings file anyway, the user's included: --setting-sources=, and agm session take refuses
+# settings file anyway, the user's included: --setting-sources=, and agm session claim refuses
 # there), in a subagent's hook (agent_id). With ANFS_COORDINATOR=off or agm.coordinator's
 # harness: none only the messages line is left; ANFS_MESSAGE_HINT=off turns that off. Neither
 # variable is a setting: each is one session's environment.
 #
-# The messages line comes from `agm message summary --json` (agm's fast path: anfsd's summary.json
+# The messages line comes from `agm message count --json` (agm's fast path: anfsd's summary.json
 # through anfsd's library, runtime's internal/land, one compact line), printed when it changed
 # since this session last printed it or every 30 minutes while items wait. Per session:
 # $ANFS_STATE_HOME/claude/<session id>.messages
@@ -262,9 +262,9 @@ _hook_free_line() {
 _hook_messages() {
   [[ "${ANFS_MESSAGE_HINT:-on}" != off ]] || return 0
   local line total here=0 else items="" n=0 s
-  # anfsd's summary of what waits, one compact line (agm message summary --json: agm's fast path)
+  # anfsd's summary of what waits, one compact line (agm message count --json: agm's fast path)
   [[ -x "$ANFS_BIN_DIR/agm" ]] || return 0
-  line=$("$ANFS_BIN_DIR/agm" message summary --json </dev/null 2>/dev/null) || return 0
+  line=$("$ANFS_BIN_DIR/agm" message count --json </dev/null 2>/dev/null) || return 0
   [[ "$line" =~ ^\{\"v\":1,\"total\":([0-9]+), ]] || return 0
   total="${BASH_REMATCH[1]}"
   if (( total == 0 )); then _hook_session_drop messages; return 0; fi

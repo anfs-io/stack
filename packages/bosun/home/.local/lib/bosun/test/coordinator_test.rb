@@ -44,7 +44,7 @@ module Bosun
       assert_equal :taken, coordinator.take
       assert_equal "9f1c2d3e-claim", coordinator.claim
       assert_predicate coordinator, :held?
-      assert_includes agm_calls, "session take --kind bosun --pid 4242"
+      assert_includes agm_calls, "session claim --kind bosun --pid 4242"
     end
 
     test "says when another session holds the lease, or the take fails" do
@@ -54,7 +54,7 @@ module Bosun
       fake_agm(take: ["", 2])
       other = Coordinator.new(root: root)
       assert_equal :failed, other.take
-      assert_match(/agm session take failed \(exit 2\)/, other.problem)
+      assert_match(/agm session claim failed \(exit 2\)/, other.problem)
     end
 
     test "queues each batch of events, prefixed, and listens again only when resumed" do

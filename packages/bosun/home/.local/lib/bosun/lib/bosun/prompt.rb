@@ -14,7 +14,7 @@ module Bosun
   module Prompt
     module_function
 
-    # The person's instructions for bosun: agm sync links the person's file here.
+    # The person's instructions for bosun: agm apply links the person's file here.
     def user_instructions = File.join(State.config_dir, "AGENTS.md")
 
     # The project's instructions.
