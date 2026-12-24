@@ -3,8 +3,8 @@
 #
 # A site is a directory with a site.yml, in CIM_SITES_DIR. cim converges it in layers, in order,
 # each declared in one file and each a noun with its own verbs: host (inventory/hosts.yml),
-# cluster (cluster.yml), network (network.yml), service (services.yml): plan, apply and verify
-# take the noun's entries by name (cim host apply node2); cim plan, apply and verify are every
+# cluster (cluster.yml), network (network.yml), service (services.yml): plan, apply and test
+# take the noun's entries by name (cim host apply node2); cim plan, apply and test are every
 # layer, in order. A layer is applied only while the layer below is ok. Bringing metal into
 # being (device), the site itself (site) and the boot media (media) keep their verbs. Every
 # action prints the command it runs, so each step can also be driven by hand.
@@ -124,13 +124,13 @@ plan with no - line goes ahead, and one with any is refused (64) without -y." \
   --opt "-y --yes: Do not ask" "${_site[@]}" \
   --example "cim apply" \
   --example "cim apply -y  # unasked; a plan that takes away goes ahead too"
-cli_cmd verify "The checks of every layer, read-only, recorded
+cli_cmd test "The checks of every layer, read-only, recorded
 
 hosts: each host's checks (the boot media's, so far); cluster: every declared host on the LAN,
 at its target, with its own MAC (here, no key needed); network and services: each kind's
 checks (a kind with none: its last apply). Every layer is checked, whatever the one before
-says. Recorded: a failed check is the entry's STATUS until an apply or a verify passes." "${_site[@]}" \
-  --example "cim verify"
+says. Recorded: a failed check is the entry's STATUS until an apply or a test passes." "${_site[@]}" \
+  --example "cim test"
 cli_cmd kinds "What network.yml and services.yml entries can be
 
 Each kind is a directory of cim's (lib/cim/kinds/<kind>/): an OpenTofu module, whose
@@ -338,7 +338,7 @@ cluster its last apply made: take it out there, plan and apply the cluster, then
 cli_group host "The hosts: the devices cim has enrolled, and their layer
 
 List and show them, read a host's log, ssh to one, update its packages; and the hosts layer:
-plan, apply and verify, of the hosts named or every host. STATUS enrolled (no apply has passed
+plan, apply and test, of the hosts named or every host. STATUS enrolled (no apply has passed
 since its enroll), ok, changed (its entry edited since), failed (its last apply, verify or
 update failed, it is not at its target, or the site key no longer logs in to it), missing
 (not on the LAN). NEXT is the command that takes it on: \`cim host apply kvm1\`."
@@ -417,13 +417,13 @@ plan first, and it asks." \
   --opt "-y --yes: Do not ask" --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
   --example "cim host apply node2" \
   --example "cim host apply -y  # every host"
-cli_cmd "host verify" "The hosts' checks alone, read-only, recorded
+cli_cmd "host test" "The hosts' checks alone, read-only, recorded
 
 host-verify.yml for the hosts named, else every host: each host's checks for its role. A
-failure is its STATUS until an apply or a verify passes." \
+failure is its STATUS until an apply or a test passes." \
   --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
-  --example "cim host verify" \
-  --example "cim host verify kvm1"
+  --example "cim host test" \
+  --example "cim host test kvm1"
 
 cli_group cluster "The cluster: one entry, cluster.yml, standing on the hosts
 
@@ -460,7 +460,7 @@ one at a time. Then, through the first member, each replicated guest's jobs to e
 member (pvesr) and its HA resource (ha-manager). Recorded with its members." \
   --opt "-y --yes: Do not ask" "${_site[@]}" \
   --example "cim cluster apply"
-cli_cmd "cluster verify" "The site's checks, here and read-only: verify.yml
+cli_cmd "cluster test" "The site's checks, here and read-only: verify.yml
 
 Every declared host on the LAN, at its target, with its own MAC (here, no key needed, so it
 runs on a site not bootstrapped yet too); and when cluster.yml names members, on each of them
@@ -468,7 +468,7 @@ through the site's key: quorate, the cluster's name, every member in it and no o
 declared link up to every other member (corosync-cfgtool -s); with replication or ha declared,
 no replication job failing, every declared guest replicated, HA quorate with its manager
 active. Recorded when the site declares a cluster." "${_site[@]}" \
-  --example "cim cluster verify"
+  --example "cim cluster test"
 
 cli_group network "The network: network.yml's entries, standing on the cluster
 
@@ -511,12 +511,12 @@ the backups first." \
   --opt "-y --yes: Do not ask" --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
   --example "cim network apply router" \
   --example "cim network apply -y"
-cli_cmd "network verify" "The entries' checks: each kind's verify.sh
+cli_cmd "network test" "The entries' checks: each kind's verify.sh
 
 Each entry named, else every one. A kind with no checks of its own answers by its last apply.
-Recorded: a failure is its STATUS until an apply or a verify passes." \
+Recorded: a failure is its STATUS until an apply or a test passes." \
   --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
-  --example "cim network verify"
+  --example "cim network test"
 cli_cmd "network destroy" "Everything an entry made, confirmed by typing its name
 
 Its VMs and their disks, its settings in the cluster. You confirm by typing the entry's name,
@@ -565,13 +565,13 @@ about unless -y; with no terminal, a plan with a - line is refused (64) without 
   --opt "-y --yes: Do not ask" --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
   --example "cim service apply telemetry" \
   --example "cim service apply -y"
-cli_cmd "service verify" "The services' checks: each kind's verify.sh
+cli_cmd "service test" "The services' checks: each kind's verify.sh
 
 Each service named, else every one; a playbook's kind, its playbook with cim_verify. A kind with
 no checks of its own answers by its last apply. Recorded: a failure is its STATUS until an
-apply or a verify passes." \
+apply or a test passes." \
   --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
-  --example "cim service verify"
+  --example "cim service test"
 cli_cmd "service destroy" "Everything a service made, confirmed by typing its name
 
 Its VMs and their disks, its settings in the cluster. You confirm by typing the entry's name,
@@ -598,7 +598,7 @@ configuration alone, which is quick. The image is made once by hand: the play sa
 Ansible asks for your sudo password when sudo needs one." \
   --opt "--boot-config: Only the boot configuration: the preseeds, the boot menu, ventoy.json" \
   --opt "-y --yes: Do not ask" "${_site[@]}"
-cli_cmd "media verify" "Check the boot media end to end, changing nothing
+cli_cmd "media test" "Check the boot media end to end, changing nothing
 
 Runs host-verify.yml for the site: the backplane's NFS server runs and exports the image's
 directory to every PiKVM; the image holds the site's ISOs, ventoy.json and a preseed per node
@@ -608,6 +608,21 @@ cli_cmd "media attach" "Present the image to a device, through the site's PiKVM
 
 pikvm msd connect --rw: read/write, or Ventoy's Linux side finds no CD." "${_site[@]}" --arg "device"
 cli_cmd "media detach" "Take the image away from the device it is presented to" "${_site[@]}"
+# The validate group (core's): cim validate site, the site's files (cmd/validate.sh)
+# shellcheck disable=SC2034 # read by cli.sh
+CLI_VALIDATE_KINDS=site
+CLI_VALIDATE_HELP[site]="A site's files against what cim makes of them, before any plan
+
+site.yml, the inventory, cluster.yml, network.yml and services.yml, by
+the rules plan and apply refuse by: each file reads, the cluster's
+name, links, replication and ha, each entry's name and kind. An entry
+a list says is invalid is said here, with its file and line. Static:
+the files alone (no ssh, no records, no secrets). The sites named (a
+name, or a site's directory), else every site in CIM_SITES_DIR."
+CLI_VALIDATE_ARG[site]="[site...]: A site (its name, or its directory)"
+CLI_VALIDATE_EXAMPLES[site]="cim validate site sg
+cim validate site .  # the site of this directory
+cim validate site --json"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -629,7 +644,7 @@ ssh/, logs/runs/, logs/hosts/, media/, tofu/); its key in
 ~/.local/share/cim/{venv,collections,plugins}.
 
 The layers, in order: host, cluster, network, service; each takes plan, apply
-and verify, and cim plan, apply and verify take every layer.
+and test, and cim plan, apply and test take every layer.
 
 The site is --site, else the current directory's, else CIM_SITE (cim site
 use). Secrets come from the environment: CIM_SSH_PRIVATE_KEY,

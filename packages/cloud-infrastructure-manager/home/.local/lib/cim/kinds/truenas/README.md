@@ -45,7 +45,7 @@ so `mapall: {uid: 1000, gid: 1000, name: node2-snap}`. A share made by hand the 
 user, group, dataset and its owner and mode, the NFS share's networks and mapall) plans no change.
 
 `cim service plan nas` is the playbook's check run: it logs in (the password, before the key) and
-reads, and each step it would take is a line. `apply` takes them; `verify` (`cim_verify=true`)
+reads, and each step it would take is a line. `apply` takes them; `test` (`cim_verify=true`)
 fails on any step not so, and checks each storage active on every member
 (`pvesh get /nodes/<m>/storage/<id>/status`). `cim service show nas --json` publishes the address,
 the API, the version, the pool and the shares with their storages.

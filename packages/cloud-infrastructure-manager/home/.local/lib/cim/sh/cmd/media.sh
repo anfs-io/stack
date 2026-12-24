@@ -90,7 +90,7 @@ cmd_media_apply() {
   CIM_BECOME=true cim_playbook media "media${extra:+-boot-config}" ${extra[@]+"${extra[@]}"}
 }
 
-cmd_media_verify() {
+cmd_media_test() {
   cim_require_yq
   cim_site
   cim_site_has_backplane || anfs_die "$SITE_NAME defines no backplane (cim device define <ip> --role backplane)"

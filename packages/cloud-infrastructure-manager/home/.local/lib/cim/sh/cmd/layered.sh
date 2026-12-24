@@ -1,16 +1,16 @@
-# cim's declarative commands: plan, apply and verify of a layer, for its noun (cim host apply
-# node2, cim cluster plan, cim network apply router, cim service verify) and for the whole site
-# (cim plan, apply, verify: every layer, in order); an entry's show and destroy; kinds. Sourced
+# cim's declarative commands: plan, apply and test of a layer, for its noun (cim host apply
+# node2, cim cluster plan, cim network apply router, cim service test) and for the whole site
+# (cim plan, apply, test: every layer, in order); an entry's show and destroy; kinds. Sourced
 # by bin/cim only (not cim.sh); functions only.
 #
 # What runs for each layer:
 #   hosts     plan: site.yml --check --diff -l <hosts> (approximate); apply: site.yml -l
-#             <hosts> (it ends with the hosts' checks); verify: host-verify.yml -l <hosts>
+#             <hosts> (it ends with the hosts' checks); test: host-verify.yml -l <hosts>
 #   cluster   plan: the members against the last apply's, and cluster.yml --check --diff;
-#             apply: cluster.yml; verify: verify.yml (here, read-only, no key)
+#             apply: cluster.yml; test: verify.yml (here, read-only, no key)
 #   network,  per entry, its run directory (tofu.sh): plan: plan -out (kept); apply: that plan
-#   services  while it is fresh, else a new one; verify: the kind's verify.sh, when it has one.
-#             A kind that is a playbook (play.sh): plan: its check run; apply: its run; verify:
+#   services  while it is fresh, else a new one; test: the kind's verify.sh, when it has one.
+#             A kind that is a playbook (play.sh): plan: its check run; apply: its run; test:
 #             its run with cim_verify
 
 # --- Plans -----------------------------------------------------------------------------------
@@ -127,7 +127,7 @@ cim_plan_hosts_unchanged() {
 cim_plan_cluster() {
   local log rc=0 changed=0 observed
   cim_cluster_problem
-  [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$SITE_CLUSTER"): $REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$(anfs_display "$SITE_CLUSTER"): $REPLY"
   cim_ansible_ready
   cim_discover_ensure
   local -a lines=("${PLAN_LINES[@]+"${PLAN_LINES[@]}"}") notes=("${PLAN_NOTES[@]+"${PLAN_NOTES[@]}"}")
@@ -141,7 +141,7 @@ cim_plan_cluster() {
     changed="$(cim_recap "$log" | awk '{ n += $3 } END { print n + 0 }')"
     if (( rc != 0 )); then
       cim_show_failure "$log"
-      anfs_die "the cluster's check run failed: cim cluster verify says what is missing"
+      anfs_die "the cluster's check run failed: cim cluster test says what is missing"
     fi
   fi
   PLAN_NOTES=()
@@ -165,7 +165,7 @@ cim_plan_cluster() {
 cim_plan_entry() {
   local layer="$1" name="$2"
   cim_entry_problem "$layer" "$name"
-  [[ -z "$REPLY" ]] || anfs_die "$REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$REPLY"
   cim_entry_render "$layer" "$name" "$(cim_scratch)"
   if [[ "$ENGINE" == ansible ]]; then cim_play_plan "$layer" "$name"; return 0; fi
   cim_tofu_require_token
@@ -251,7 +251,7 @@ cim_apply_hosts() {
 cim_apply_cluster() {
   local rc=0
   cim_cluster_problem
-  [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$SITE_CLUSTER"): $REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$(anfs_display "$SITE_CLUSTER"): $REPLY"
   cim_ansible_ready
   cim_discover_ensure
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
@@ -333,7 +333,7 @@ cim_apply_entry() {
   local -a members=()
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
-  [[ -z "$REPLY" ]] || anfs_die "$REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$REPLY"
   cim_entry_render "$layer" "$name"
   if [[ "$ENGINE" == ansible ]]; then cim_play_apply "$layer" "$name"; return 0; fi
   cim_tofu_require_token
@@ -415,12 +415,12 @@ cmd_apply() {
   done
 }
 
-# --- Verify ----------------------------------------------------------------------------------
+# --- Test ------------------------------------------------------------------------------------
 
-# Verify a network or service entry: its kind's verify.sh (given the run directory, with the
+# Test a network or service entry: its kind's verify.sh (given the run directory, with the
 # entry's outputs in it as outputs.json, and the site's agent: CIM_SSH_OPTS), recorded; a kind
 # with none has no checks of its own: its last apply is the answer
-cim_verify_entry() {
+cim_test_entry() {
   local layer="$1" name="$2" check rc=0 log label
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
@@ -445,9 +445,9 @@ cim_verify_entry() {
   [[ "$STATUS" == ok ]]
 }
 
-# Verify <layer>'s <names>: 0 when every check passed. The cluster's checks are the site's
-# (verify.yml): they run with no cluster.yml too. Usage: cim_verify_layer <layer> [name...]
-cim_verify_layer() {
+# Test <layer>'s <names>: 0 when every check passed. The cluster's checks are the site's
+# (verify.yml): they run with no cluster.yml too. Usage: cim_test_layer <layer> [name...]
+cim_test_layer() {
   local layer="$1" name r=0 become
   shift
   (( $# > 0 )) || [[ "$layer" == cluster ]] || return 0
@@ -462,7 +462,7 @@ cim_verify_layer() {
       if [[ -n "$(cim_cluster_members)" ]]; then
         # a cluster: its members' checks too (quorum, the members, the links), through the key
         cim_cluster_problem
-        [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$SITE_CLUSTER"): $REPLY"
+        [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$(anfs_display "$SITE_CLUSTER"): $REPLY"
         cim_ansible_ready
         cim_discover_ensure
         cim_playbook verify verify-cluster -e "cluster_file=$SITE_CLUSTER" || r=$?
@@ -478,31 +478,31 @@ cim_verify_layer() {
         if (( r == 0 )); then cim_record_verify cluster cluster passed; else cim_record_verify cluster cluster failed; fi
       fi ;;
     *)
-      for name in "$@"; do cim_verify_entry "$layer" "$name" || r=1; done ;;
+      for name in "$@"; do cim_test_entry "$layer" "$name" || r=1; done ;;
   esac
   (( r == 0 ))
 }
 
-# A noun's verify: <layer>'s entries named, or all of them. Usage: cim_noun_verify <layer> [name...]
-cim_noun_verify() {
+# A noun's test: <layer>'s entries named, or all of them. Usage: cim_noun_test <layer> [name...]
+cim_noun_test() {
   local layer="$1"
   shift
   cim_require_yq
   cim_site
   cim_site_lock
   cim_layer_names "$layer" "$@"
-  cim_verify_layer "$layer" ${NAMES[@]+"${NAMES[@]}"}
+  cim_test_layer "$layer" ${NAMES[@]+"${NAMES[@]}"}
 }
 
 # The whole site's checks: every layer, in order, each whatever the one before said
-cmd_verify() {
+cmd_test() {
   local layer rc=0
   cim_require_yq
   cim_site
   cim_site_lock
   for layer in $CIM_LAYERS; do
     cim_layer_names "$layer"
-    cim_verify_layer "$layer" ${NAMES[@]+"${NAMES[@]}"} || rc=1
+    cim_test_layer "$layer" ${NAMES[@]+"${NAMES[@]}"} || rc=1
   done
   return "$rc"
 }
@@ -516,7 +516,7 @@ cim_entries_list() {
   cim_site
   cim_site_say
   cim_entries_problem "$layer"
-  [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$(cim_layer_file "$layer")"): $REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$(anfs_display "$(cim_layer_file "$layer")"): $REPLY"
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
     cim_entry_stage "$layer" "$name"
@@ -653,7 +653,7 @@ cim_destroy_entry() {
   cim_layer_names "$layer" "$name"
   label="$(cim_entry_label "$layer" "$name")"
   cim_entry_problem "$layer" "$name"
-  [[ -z "$REPLY" ]] || anfs_die "$REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$REPLY"
   cim_entry_render "$layer" "$name"
   # a playbook's kind makes what holds data (a NAS's datasets): cim does not take it away
   [[ "$ENGINE" != ansible ]] \
@@ -692,20 +692,20 @@ complete_entry() {
 
 cmd_cluster_plan() { cim_noun_plan cluster; }
 cmd_cluster_apply() { cim_noun_apply cluster; }
-cmd_cluster_verify() { cim_noun_verify cluster; }
+cmd_cluster_test() { cim_noun_test cluster; }
 
 cmd_network_list() { cim_entries_list network; }
 cmd_network_show() { cim_show_entry network "$1"; }
 cmd_network_plan() { cim_noun_plan network "$@"; }
 cmd_network_apply() { cim_noun_apply network "$@"; }
-cmd_network_verify() { cim_noun_verify network "$@"; }
+cmd_network_test() { cim_noun_test network "$@"; }
 cmd_network_destroy() { cim_destroy_entry network "$1"; }
 
 cmd_service_list() { cim_entries_list services; }
 cmd_service_show() { cim_show_entry services "$1"; }
 cmd_service_plan() { cim_noun_plan services "$@"; }
 cmd_service_apply() { cim_noun_apply services "$@"; }
-cmd_service_verify() { cim_noun_verify services "$@"; }
+cmd_service_test() { cim_noun_test services "$@"; }
 cmd_service_destroy() { cim_destroy_entry services "$1"; }
 
 # --- Kinds ---------------------------------------------------------------------------------

@@ -35,7 +35,7 @@ resolver on another address (systemd-resolved's 127.0.0.53, libvirt's on a pmm n
 **On the host**, as the account cim reaches it as, with that account's pcm and stack source:
 
 1. `listen` is an address of the host's, and no other process holds its port there (nor on every
-   address): plan, apply and verify stop, naming the holder (its user and processes, from
+   address): plan, apply and test stop, naming the holder (its user and processes, from
    `/proc/net`; see "When the address is taken");
 2. lingering for the account, and its `podman-restart.service` enabled: the container is
    `restart: always`, which that unit starts at boot;
@@ -51,7 +51,7 @@ resolver on another address (systemd-resolved's 127.0.0.53, libvirt's on a pmm n
    no package).
 
 `cim service plan dns` is the check run (a line per step; a second plan after an apply has none);
-`apply` takes them; `verify` fails on any step not so, a name not answered as declared, or
+`apply` takes them; `test` fails on any step not so, a name not answered as declared, or
 `lookup` not resolving through it. `cim service show dns --json` publishes the address, port,
 domain and forwarders. Destroy is refused, as every playbook kind's: `pcm rm dnsmasq` on the
 host, then take the entry out.
@@ -73,7 +73,7 @@ out:
 ## Pointing the site at it
 
 Its forwarders must not be itself: set `upstream:` to what `lan_dns` names now (the default reads
-it at each plan, so it would become a loop once `lan_dns` names this server), apply, verify, then:
+it at each plan, so it would become a loop once `lan_dns` names this server), apply, test, then:
 
 ```yaml
 # inventory/group_vars/all.yml

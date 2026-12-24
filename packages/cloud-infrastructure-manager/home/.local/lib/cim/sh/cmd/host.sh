@@ -1,4 +1,4 @@
-# cim's host commands: list, show, log, ssh, update, and the hosts layer's plan, apply, verify.
+# cim's host commands: list, show, log, ssh, update, and the hosts layer's plan, apply, test.
 # The hosts are the devices cim has enrolled, the hosts layer's entries. Sourced by bin/cim only
 # (not cim.sh); functions only.
 
@@ -164,4 +164,4 @@ cmd_host_update() {
 
 cmd_host_plan() { cim_noun_plan hosts "$@"; }
 cmd_host_apply() { cim_noun_apply hosts "$@"; }
-cmd_host_verify() { cim_noun_verify hosts "$@"; }
+cmd_host_test() { cim_noun_test hosts "$@"; }

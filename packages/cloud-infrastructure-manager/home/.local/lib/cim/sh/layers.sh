@@ -9,8 +9,8 @@
 #   network   network.yml           one entry per top-level key, its kind     cim network
 #   services  services.yml          one entry per top-level key, its kind     cim service
 #
-# A noun's plan, apply and verify take its entries' names (cim host apply node2 node3; none is
-# every entry); cim plan, apply and verify take none: every layer, in order.
+# A noun's plan, apply and test take its entries' names (cim host apply node2 node3; none is
+# every entry); cim plan, apply and test take none: every layer, in order.
 #
 # Every entry has a record, $SITE_STATE/entries/<layer>/<name>.state: one line per fact,
 # "<fact> <epoch> <detail>", the newest of each fact only:
@@ -35,10 +35,10 @@
 #             (a host whose last update failed alone:             NEXT cim host update <host>)
 #   missing   a host not on the LAN                               NEXT cim device discover
 #   blocked   the layer below is not ok                           NEXT - (the layer below's)
-#   invalid   a network or service entry cim cannot make          NEXT cim <noun> show <entry>
+#   invalid   a network or service entry cim cannot make          NEXT cim validate site <site>
 #
 # The gate: a layer is applied only while every entry of the layer below is ok by its record
-# (cim_gate). It runs no check (that is verify); an empty layer below blocks too, but for an
+# (cim_gate). It runs no check (that is test); an empty layer below blocks too, but for an
 # empty network under the services, which stand on the cluster then (cim_layer_below).
 
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
@@ -269,7 +269,7 @@ cim_entry_stage() {
     network|services)
       cim_entry_problem "$layer" "$name"
       if [[ -n "$REPLY" ]]; then
-        STATUS=invalid DETAIL="$REPLY" NEXT="$(cim_layer_cmd "$layer" show "$name")" NEXT_WHY="$REPLY" FAILED_RUNS=""
+        STATUS=invalid DETAIL="$REPLY" NEXT="$(cim_validate_site_cmd)" NEXT_WHY="$REPLY" FAILED_RUNS=""
         return 0
       fi
       # a read: the fingerprint alone, its run directory left as it is (an apply may hold it)
@@ -298,7 +298,7 @@ cim_layer_names() {
   shift
   if [[ "$layer" == network || "$layer" == services ]]; then
     cim_entries_problem "$layer"
-    [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$(cim_layer_file "$layer")"): $REPLY"
+    [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$(anfs_display "$(cim_layer_file "$layer")"): $REPLY"
   fi
   l="$(cim_layer_entries "$layer")"
   if (( $# == 0 )); then
@@ -329,7 +329,7 @@ cim_layer_ok() {
   GATE_BLOCKERS=""
   if [[ "$layer" == network || "$layer" == services ]]; then
     cim_entries_problem "$layer"
-    if [[ -n "$REPLY" ]]; then GATE_BLOCKERS="$(anfs_display "$(cim_layer_file "$layer")") does not read: $REPLY"$'\n'; return 1; fi
+    if [[ -n "$REPLY" ]]; then GATE_BLOCKERS="$(anfs_display "$(cim_layer_file "$layer")") does not read: $REPLY: $(cim_validate_site_cmd)"$'\n'; return 1; fi
   fi
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
@@ -356,7 +356,7 @@ cim_gate() {
   cim_event blocked "$1" "" below="$below" \
     blocked_by="$(sed '/^$/d; s/:.*//' <<< "$GATE_BLOCKERS" | paste -sd, - | sed 's/,/, /g')"
   {
-    echo "$1 is not applied: $below, below it, is not all ok (by the records; cim $(cim_layer_noun "$below") verify checks):"
+    echo "$1 is not applied: $below, below it, is not all ok (by the records; cim $(cim_layer_noun "$below") test checks):"
     while IFS= read -r line; do
       [[ -n "$line" ]] || continue
       printf '  %s\n' "$line"

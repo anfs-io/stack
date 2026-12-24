@@ -26,7 +26,7 @@ cim_entry_names() {
   file="$(cim_layer_file "$1")"
   [[ -f "$file" ]] || return 0
   cim_entries_problem "$1"
-  [[ -z "$REPLY" ]] || anfs_die "$(anfs_display "$file"): $REPLY"
+  [[ -z "$REPLY" ]] || anfs_die_next "$(cim_validate_site_cmd)" "$(anfs_display "$file"): $REPLY"
   yq -r '(. // {}) | keys | .[]' "$file"
 }
 

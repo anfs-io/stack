@@ -59,7 +59,7 @@ refuses: serve cannot reach a socket inside podman machine). What changes, on th
 - **Before anything**: no root HTTP API socket on the host (`/run/podman/podman.sock`,
   `/var/run/docker.sock`): tailscaled follows a symlink at the socket's path and Grafana's
   container owns its dir, so with one a compromised Grafana could point serve at it. Plan, apply
-  and verify refuse, naming it.
+  and test refuse, naming it.
 - **The socket, as root sees it** (become; tailscaled's view): `curl --unix-socket <socket>
   http://localhost/api/health` is 200; the socket is a socket (not a symlink), 0600, owned by
   Grafana's uid on the host (472 in its image: the account's `/etc/subuid` start + 471), its
@@ -91,7 +91,7 @@ podman unshare python3 "$(pcm path telemetry)/dashboards/check" --quiet \
 `cim service show telemetry --json` publishes `grafana` (the root URL), `grafana_socket` and
 `grafana_token_file`.
 
-`cim service plan telemetry` is the check run (a line per step); `apply` takes them; `verify`
+`cim service plan telemetry` is the check run (a line per step); `apply` takes them; `test`
 fails on any step not so, and on missing data: `proxmox_node_*` from every Proxmox node and
 `node_uname_info{job="cim-node"}` from every Debian host and every VM a network entry put on the
 LAN with node_exporter (a router's members, `lan_agents`) in the last 5 minutes (VictoriaMetrics),

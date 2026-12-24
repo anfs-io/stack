@@ -123,7 +123,7 @@ cmd_status() {
         fi ;;
       *) summary="${L_NAMES:-nothing declared (${layer}.yml)}"
          if [[ -n "$problem" ]]; then
-           L_STATUS=invalid summary="$problem" lnext="cim $(cim_layer_noun "$layer") list" lwhy="$problem"
+           L_STATUS=invalid summary="$problem" lnext="$(cim_validate_site_cmd)" lwhy="$problem"
          fi ;;
     esac
     if ! $below_ok && [[ "$L_STATUS" != ok && "$L_STATUS" != none ]]; then

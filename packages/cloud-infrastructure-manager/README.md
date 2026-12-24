@@ -55,7 +55,7 @@ the members' upgrade timers two hours apart, and, with the site's telemetry, nod
 LAN address) and journal-upload, which pcm-telemetry then scrapes. A change rebuilds the VM. The
 image is `image.path` (a qcow2 on the site host, uploaded to each member's node through the API,
 content type import), `url` or `file_id`; the disks go on the site's `guest_datastore`, else
-`local-zfs`; every VM is tagged `cim` (replication, HA). `cim network verify` runs its
+`local-zfs`; every VM is tagged `cim` (replication, HA). `cim network test` runs its
 `verify.sh`: through each node's `qm` and the guest agent, the VM running, cloud-init done, the
 ruleset and forwarding, the addresses answering, a pair's keepalived and one master. FRR stays off
 (EVPN later); legs are the entry's list (`cim network leg`, anfs-vkl9, later); WireGuard peers
@@ -69,7 +69,7 @@ pcm-telemetry entry, the hosts layer installs Debian's `prometheus-node-exporter
 `systemd-journal-upload` on every Debian host (`debian`, `proxmox`) and points the journal at its
 VictoriaLogs; the cluster layer sets Proxmox's metric server (`cim-otlp`, OpenTelemetry to its
 4318) and notification webhook (`cim-events`, to VictoriaLogs; its matcher `cim-events-all`), through
-the first member, in `cim cluster plan`, checked by `cim cluster verify`. Proxmox tests an OpenTelemetry
+the first member, in `cim cluster plan`, checked by `cim cluster test`. Proxmox tests an OpenTelemetry
 metric server's connection on create and set, even a disabled one's, and the collector listens only
 once the services layer applies telemetry: until it answers from the cluster, the metric server is a
 note (not a problem), and the next `cim cluster apply` makes it; the truenas kind its Graphite exporter (2003).
@@ -83,7 +83,7 @@ Proxmox's own setting (`pvesh set /nodes/<node>/dns`), its DHCP clients told to 
 domain_name_servers` (debian-13-netinst: DHCP on every NIC), systemd-resolved's drop-in (debian-13's
 cloud image), or the file when nothing manages it. The backplane (its network is its own) and a
 host that is a site resolver are left, and said. `cim host plan` names the tasks that would change;
-`cim host verify` checks the resolvers named and a lookup of deb.debian.org. apt's refresh
+`cim host test` checks the resolvers named and a lookup of deb.debian.org. apt's refresh
 (roles/apt_refresh) fails when it fails: `apt update failed: <its first error>`, or no lists
 (Proxmox's enterprise repository aside).
 
@@ -95,7 +95,7 @@ entry put on the LAN, per router (its shared address) and per service with an ad
 apply declares `net.ipv4.ip_unprivileged_port_start` through the hosts layer's
 roles/unprivileged_ports (a sysctl drop-in) so rootless podman binds 53, and refuses an address
 whose port another resolver holds (libvirt's dnsmasq on a pmm network's gateway), naming it.
-`lan_dns` is not changed for it: once `cim service verify dns` passes, with `upstream:` set
+`lan_dns` is not changed for it: once `cim service test dns` passes, with `upstream:` set
 explicitly (else it would forward to itself), point the site at it, `lan_dns: [<listen>]` in
 group_vars/all.yml, then `cim host plan` and `cim host apply` (and `cim network apply <router>` for
 a router with `dnsmasq: true`, which forwards its legs to `lan.dns`). `kinds/pcm-dnsmasq/README.md`.
@@ -107,7 +107,7 @@ play gets them as `cim_nfs_shares`, `-e @<state>/nfs-shares.json`, and a host's 
 its own). The hosts layer (roles/nfs_mounts) masks `rpcbind.service` and `rpcbind.socket` first
 (NFSv4 needs no portmapper; nfs-common pulls rpcbind in, which listens on 0.0.0.0:111), installs
 nfs-common, writes an fstab line each (`nfs4`, `_netdev,nofail,x-systemd.automount`), mounts it
-and writes a file there as the host's account. `cim host verify`: each mounted (nfs4, its
+and writes a file there as the host's account. `cim host test`: each mounted (nfs4, its
 source) and writable, rpcbind masked, nothing listening on 111. The share is the services layer's
 (the truenas kind's `storage: false`, `mapall:`): apply the NAS before the host.
 
@@ -124,7 +124,7 @@ never printed. A credential cim makes is its own and is made again on a restore:
 exists while cim keeps no secret for it is deleted and made again, a `-` line in `cim cluster
 plan` (apply asks; a copy elsewhere stops working). The OpenTofu layers take
 `CIM_PROXMOX_API_TOKEN` from the environment first (fnox, in production), else this file, else
-exit 69 naming `cim cluster apply`. `cim cluster verify` checks it authenticates: a GET of
+exit 69 naming `cim cluster apply`. `cim cluster test` checks it authenticates: a GET of
 `/api2/json/version` with it, from the site host, TLS as the layers take it (site.yml's
 `proxmox.insecure`).
 
@@ -142,18 +142,19 @@ else the only site in `CIM_SITES_DIR`. Every list and `cim status` name it first
 | Command | What |
 |---|---|
 | `cim status [--json]` | every layer's STATUS, a summary, its NEXT; the one next thing to do |
-| `cim plan`, `cim apply [-y]`, `cim verify` | the whole site: every layer in order (apply: behind the gate, stopping at the first blocked or failed) |
+| `cim plan`, `cim apply [-y]`, `cim test` | the whole site: every layer in order (apply: behind the gate, stopping at the first blocked or failed) |
 | `cim site new\|list\|show\|use\|key\|agent` | the sites, the one cim uses, its key and agent |
 | `cim device list\|show\|discover\|define\|prepare\|adopt\|enroll\|remove` | the metal, on its way to hosts |
 | `cim host list\|show\|log\|ssh\|update` | the enrolled |
-| `cim host plan\|apply\|verify [HOST…]` | the hosts layer: the hosts named, else every host |
-| `cim cluster show\|plan\|apply\|verify` | the cluster |
-| `cim network list\|show\|plan\|apply\|verify\|destroy [ENTRY…]` | network.yml's entries |
-| `cim service list\|show\|plan\|apply\|verify\|destroy [ENTRY…]` | services.yml's entries |
-| `cim media list\|add\|rm\|apply\|verify\|attach\|detach` | the boot media |
+| `cim host plan\|apply\|test [HOST…]` | the hosts layer: the hosts named, else every host |
+| `cim cluster show\|plan\|apply\|test` | the cluster |
+| `cim network list\|show\|plan\|apply\|test\|destroy [ENTRY…]` | network.yml's entries |
+| `cim service list\|show\|plan\|apply\|test\|destroy [ENTRY…]` | services.yml's entries |
+| `cim media list\|add\|rm\|apply\|test\|attach\|detach` | the boot media |
 | `cim kinds`, `cim setup` | the kinds network and service entries can be; this machine's toolchain |
+| `cim validate site [SITE…]` | the site's files, by the rules plan and apply refuse by (static: no ssh, no records): THING RULE STATUS DETAIL |
 
-A noun's `plan`, `apply` and `verify` take its entries by name (`cim host apply node2 node3`,
+A noun's `plan`, `apply` and `test` take its entries by name (`cim host apply node2 node3`,
 `cim network apply router`); none is every entry. An unknown name is 64, listing what exists.
 `show` and `destroy` take one entry (destroy: a network or service entry, confirmed by typing
 its name).
@@ -173,11 +174,13 @@ adds why after it, in brackets (`--json`: `next`, and `reason`).
 **STATUS** of a host: `enrolled` (no apply has passed since its enroll), `ok`, `changed`,
 `failed` (its last apply, verify or update failed, it is not at its target, or the key no longer
 logs in), `missing`. A cluster, network or service entry: `pending` (never applied), `ok`,
-`changed`, `failed`, `invalid`. A passing enroll starts the host's record afresh.
+`changed`, `failed`, `invalid` (an entry cim cannot make: its NEXT is `cim validate site <site>`,
+which says why, with the file and line, before any plan). A passing enroll starts the host's
+record afresh.
 
 What each layer runs:
 
-| Layer | plan | apply | verify |
+| Layer | plan | apply | test |
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests', the telemetry's and cim's API token's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key), and cim's API token authenticates |
@@ -226,7 +229,7 @@ an apply's in `~/.local/state/cim/sites/<site>/`):
 | anything else: another name, a member it lists that `cluster.yml` does not, a link's address | `~ differs: …` per difference | refused |
 
 cim never re-creates, renames or takes a member out of a running cluster by itself; create and
-join never run on a member that has a corosync configuration. `cim cluster verify` (and the end of
+join never run on a member that has a corosync configuration. `cim cluster test` (and the end of
 apply) checks on each member: quorate, the name, every declared member in it and no other, each
 declared link up to every other member at its declared address (`pvecm status`,
 `corosync-cfgtool -s`). Adopting the lab's `rws-lab` (pve1-3 on `mgmt` 10.40.0.0/24 and `ring`
@@ -259,11 +262,11 @@ carries the comment `cim`, and only that is changed or taken away; a job or HA r
 hand is kept, and counts (a guest replicated by hand to a member needs no job of cim's there).
 `cim cluster plan` shows each `+ replicate vm 100 (vyos1) from pve1 to pve2, every */5 (job
 100-0)`, `+ ha vm:100`, `~` a schedule, and `-` a job or resource of cim's no longer declared (apply
-asks, as for any `-`: the plan's check run runs with no terminal too). `cim cluster verify` adds:
+asks, as for any `-`: the plan's check run runs with no terminal too). `cim cluster test` adds:
 no member's replication job failing (`pvesh get /nodes/<m>/replication`), every declared guest
 replicated, HA quorate with an active manager and no dead local manager. A guest made after the
 cluster's apply (a network or service entry's VM) is replicated by the next `cim cluster apply`;
-verify fails until then.
+the test fails until then.
 
 **The backplane** is the machine cim runs on, a host like the others (`role: backplane`):
 configured here (`ansible_connection: local`, sudo when it needs it), never by ssh. A Raspberry

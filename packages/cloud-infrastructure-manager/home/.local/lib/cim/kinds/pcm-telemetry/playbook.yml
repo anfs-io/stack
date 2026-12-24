@@ -1,6 +1,6 @@
 # pcm-telemetry: pcm's telemetry on a host of the site (traces, metrics, logs), and what scrapes into it
 #
-# A kind that is a playbook (cim's play.sh), run by cim service plan (--check), apply and verify
+# A kind that is a playbook (cim's play.sh), run by cim service plan (--check), apply and test
 # (cim_verify=true) with entry_dir (entry.json, site.json), secrets_dir (0700: Grafana's admin
 # password, made once) and cim_telemetry (sh/telemetry.sh: where every layer sends). The entry,
 # in services.yml:
@@ -532,11 +532,11 @@
               {%- if tel_q_proxmox.status | default(0) != 200 -%}{%- set _ = p.append('VictoriaMetrics does not answer at ' ~ tel_vm) -%}{%- endif -%}
               {%- if tel_q_logs.status | default(0) != 200 -%}{%- set _ = p.append('VictoriaLogs does not answer at ' ~ tel_vl) -%}{%- endif -%}
               {%- set np = tel.proxmox | reject('in', tel_seen.proxmox) | list -%}
-              {%- if np and tel_q_proxmox.status | default(0) == 200 -%}{%- set _ = p.append('no proxmox_node_* in the last 5 minutes from ' ~ np | join(', ') ~ " (the cluster's metric server: cim cluster verify)") -%}{%- endif -%}
+              {%- if np and tel_q_proxmox.status | default(0) == 200 -%}{%- set _ = p.append('no proxmox_node_* in the last 5 minutes from ' ~ np | join(', ') ~ " (the cluster's metric server: cim cluster test)") -%}{%- endif -%}
               {%- set nn = (tel.agents + tel.lan) | reject('in', tel_seen.node) | list -%}
-              {%- if nn and tel_q_node.status | default(0) == 200 -%}{%- set _ = p.append('no node_* in the last 5 minutes from ' ~ nn | join(', ') ~ ' (node_exporter: cim host verify)') -%}{%- endif -%}
+              {%- if nn and tel_q_node.status | default(0) == 200 -%}{%- set _ = p.append('no node_* in the last 5 minutes from ' ~ nn | join(', ') ~ ' (node_exporter: cim host test)') -%}{%- endif -%}
               {%- set nl = (tel.agents + tel.lan) | reject('in', tel_seen.logs) | list -%}
-              {%- if nl and tel_q_logs.status | default(0) == 200 -%}{%- set _ = p.append('no logs in the last 15 minutes from ' ~ nl | join(', ') ~ ' (systemd-journal-upload: cim host verify)') -%}{%- endif -%}
+              {%- if nl and tel_q_logs.status | default(0) == 200 -%}{%- set _ = p.append('no logs in the last 15 minutes from ' ~ nl | join(', ') ~ ' (systemd-journal-upload: cim host test)') -%}{%- endif -%}
               {{- p -}}
 
         - name: pcm's telemetry as declared, and recent data from every host

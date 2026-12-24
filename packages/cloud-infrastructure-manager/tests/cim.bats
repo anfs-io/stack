@@ -433,7 +433,7 @@ kvm_stubs() {
 @test "help lists the commands; an unknown one is a usage error; --version is the package's" {
   run "$CIM" help
   [ "$status" -eq 0 ]
-  for c in "status " "plan " "apply " "verify " "kinds " "setup " "site " "device " "host " "cluster " "network " \
+  for c in "status " "plan " "apply " "test " "validate " "kinds " "setup " "site " "device " "host " "cluster " "network " \
       "service " "media " config "cim help sites"; do
     [[ "$output" == *"$c"* ]] || { echo "no $c"; false; }
   done
@@ -460,9 +460,9 @@ kvm_stubs() {
 @test "every new or moved command has an example, and each argument its help; sections in device alone" {
   local c bad=""
   for c in "site new" "site list" "site show" "site use" "site key" "site agent" "device adopt" "host list" "host show" "host log" \
-      "host ssh" "host update" "host plan" "host apply" "host verify" "cluster show" "cluster plan" "cluster apply" \
-      "cluster verify" "network list" "network show" "network plan" "network apply" "network verify" "network destroy" \
-      "service list" "service show" "service plan" "service apply" "service verify" "service destroy" plan apply verify status; do
+      "host ssh" "host update" "host plan" "host apply" "host test" "cluster show" "cluster plan" "cluster apply" \
+      "cluster test" "network list" "network show" "network plan" "network apply" "network test" "network destroy" \
+      "service list" "service show" "service plan" "service apply" "service test" "service destroy" plan apply test status; do
     run "$CIM" help $c
     [[ "$output" == *"Examples:"* ]] || bad+="$c: no example"$'\n'
     if [[ "$output" == *"Arguments:"* ]]; then
@@ -498,11 +498,12 @@ kvm_stubs() {
   [ -z "$bad" ] || { printf '%s' "$bad"; false; }
 }
 
-@test "the old commands are gone: show, destroy, new, list, key, agent, host upgrade, addresses" {
+@test "the old commands are gone: show, destroy, new, list, key, agent, host upgrade, addresses, verify" {
   ready_site
   enrolled node2
   for c in "show" "show hosts/node2" "destroy network/router" "new roc" "list" "ls" "key" "agent" "host upgrade kvm1" \
-      "apply hosts/node2" "plan hosts" "verify cluster" "host apply hosts/node2" "network discover" "ssh node2" "backplane apply"; do
+      "apply hosts/node2" "plan hosts" "verify cluster" "host apply hosts/node2" "network discover" "ssh node2" "backplane apply" \
+      "verify" "host verify" "cluster verify" "network verify" "service verify" "media verify"; do
     run "$CIM" $c
     [ "$status" -eq 64 ] || { echo "cim $c: $status"; false; }
   done
@@ -516,14 +517,14 @@ kvm_stubs() {
   discover
   enrolled node2
   run "$CIM" __complete ""
-  for c in status plan apply verify kinds setup site device host cluster network service media config; do
+  for c in status plan apply test validate kinds setup site device host cluster network service media config; do
     [[ "$output" == *"$c"* ]] || { echo "no $c"; false; }
   done
   [[ "$(cut -f1 <<< "$output")" != *show* && "$(cut -f1 <<< "$output")" != *destroy* ]]
   run "$CIM" __complete device ""
   [[ "$output" == *define* && "$output" == *prepare* && "$output" == *adopt* && "$output" == *enroll* && "$output" == *discover* && "$output" == *remove* ]]
   run "$CIM" __complete host ""
-  for c in list show log ssh update plan apply verify; do [[ "$output" == *"$c"* ]] || { echo "no host $c"; false; }; done
+  for c in list show log ssh update plan apply test; do [[ "$output" == *"$c"* ]] || { echo "no host $c"; false; }; done
   [[ "$output" != *upgrade* ]]
   run "$CIM" __complete site ""
   for c in new list show use key agent; do [[ "$output" == *"$c"* ]] || { echo "no site $c"; false; }; done
@@ -998,7 +999,7 @@ kvm_stubs() {
   printf 'router: {kind: vyos, image: {file_id: x}, members: {vyos1: {node: node2}}}\n' > "$SITES/sg/network.yml"
   export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
   enrolled kvm1
-  for c in "site agent" "host apply node2 -y" "host verify node2" "host plan" "device enroll kvm1 -y" "host ssh node2 -- true" \
+  for c in "site agent" "host apply node2 -y" "host test node2" "host plan" "device enroll kvm1 -y" "host ssh node2 -- true" \
       "host update kvm1 -y" "media attach node2"; do
     run "$CIM" $c
     [ "$status" -eq 77 ] || { echo "cim $c: $status: $output"; false; }
@@ -1889,7 +1890,7 @@ YAML
   [[ "$output" == *"Next: cim host apply node2 (it is at 172.31.1.41, not 172.31.1.102)"* ]]
   # a verify that fails makes it failed; one that passes, ok again
   stub_recap "kvm1 : ok=1 changed=0 unreachable=0 failed=1"
-  STUB_RC=2 run "$CIM" host verify kvm1
+  STUB_RC=2 run "$CIM" host test kvm1
   [ "$status" -eq 1 ]
   run "$CIM" host ls
   [[ "$output" == *$'kvm1\tfailed\tcim host apply kvm1'* ]]
@@ -1897,7 +1898,7 @@ YAML
   [[ "$output" == *"its last verify failed"* && "$output" == *"cim host log kvm1 --failed"* ]]
   [[ "$output" != *"the log is in"* ]]
   stub_recap "kvm1 : ok=3 changed=0 unreachable=0 failed=0"
-  run "$CIM" host verify kvm1
+  run "$CIM" host test kvm1
   [ "$status" -eq 0 ]
   grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
   grep -q '^ARG kvm1$' "$HOME/ansible-run"
@@ -2195,7 +2196,7 @@ EOF
   [ "$status" -eq 0 ]
   STUB_OUTPUT="$BATS_TEST_DIRNAME/fixtures/ansible-two-hosts.txt" STUB_RC=2 run "$CIM" host apply kvm1 node2 -y
   [ "$status" -eq 2 ]
-  run "$CIM" host verify kvm1
+  run "$CIM" host test kvm1
   run "$CIM" host show kvm1
   [ "$status" -eq 0 ]
   grep -A1 -x 'Failed runs:' <<< "$output" | grep -qx '  - apply'
@@ -2217,7 +2218,7 @@ EOF
   [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 3 ]
   run "$CIM" host log kvm1 -n 1
   [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 1 ]
-  [[ "${lines[0]}" == *"· cim host verify kvm1 · "* ]]
+  [[ "${lines[0]}" == *"· cim host test kvm1 · "* ]]
   run "$CIM" host log kvm1 -n 2
   [ "$(grep -c '^== [0-9]' <<< "$output")" -eq 2 ]
   [[ "${lines[0]}" == *"· cim host apply kvm1 node2 -y · "* ]]
@@ -2367,7 +2368,7 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"node3: os debain is not one cim knows"* ]]
   yq -i '.all.hosts.node3.os = "debian" | .all.hosts.node3.role = "nodes"' "$SITES/sg/inventory/hosts.yml"
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 1 ]
   [[ "$output" == *"node3: role nodes is not one cim knows"* ]]
 }
@@ -2397,14 +2398,14 @@ EOF
   [ "$(grep '^ARG ' "$HOME/ansible-run" | grep -A1 -x 'ARG --tags' | tail -1)" = "ARG boot-config" ]
 }
 
-@test "media verify: host-verify.yml for the site, with sudo; it needs a backplane" {
+@test "media test: host-verify.yml for the site, with sudo; it needs a backplane" {
   ready_site
   kvm_stubs
-  run "$CIM" media verify
+  run "$CIM" media test
   [ "$status" -eq 1 ]
   [[ "$output" == *"defines no backplane"* ]]
   yq -i '.all.hosts.bp1 = {"mac_address": "88:A2:9E:A1:59:2A", "target_ip": "172.31.1.11", "role": "backplane", "os": "raspios"}' "$SITES/sg/inventory/hosts.yml"
-  run "$CIM" media verify
+  run "$CIM" media test
   [ "$status" -eq 0 ]
   grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
   ! grep -q -- '--check' "$HOME/ansible-run"
@@ -2503,7 +2504,7 @@ EOF
   run "$CIM" network plan nope
   [ "$status" -eq 64 ]
   [[ "$output" == *"sg has no network nope; its networks: router"* ]]
-  run "$CIM" host verify node9
+  run "$CIM" host test node9
   [ "$status" -eq 64 ]
   [[ "$output" == *"sg has no host node9; its hosts: node2"* ]]
   run "$CIM" host apply node2 node9 -y
@@ -2681,7 +2682,7 @@ EOF
   [[ "$output" == *"services: nothing declared, nothing to apply"* ]]
 }
 
-@test "each noun's plan, apply and verify: host, cluster, network, service, each its own layer's" {
+@test "each noun's plan, apply and test: host, cluster, network, service, each its own layer's" {
   layered_site
   discover
   stub_venv
@@ -2697,7 +2698,7 @@ EOF
   grep -qx 'ARG node2' "$HOME/ansible-run" && grep -q 'playbooks/site.yml' "$HOME/ansible-run"
   run "$CIM" host apply -y
   grep -qx 'ARG node2,kvm1' "$HOME/ansible-run"
-  run "$CIM" host verify
+  run "$CIM" host test
   [ "$status" -eq 0 ]
   grep -q 'playbooks/host-verify.yml' "$HOME/ansible-run"
   # a host not ok by its record: the cluster above it is blocked
@@ -2713,7 +2714,7 @@ EOF
   [ "$status" -eq 0 ]
   grep -q 'playbooks/cluster.yml' "$HOME/ansible-run"
   token_file
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 0 ]
   grep -q 'playbooks/verify.yml' "$HOME/ansible-run"
   # network: its plan and apply in the router's run directory; verify answers by the apply
@@ -2724,7 +2725,7 @@ EOF
   run "$CIM" network apply router -y
   [ "$status" -eq 0 ]
   [[ "$output" == *"network router  applied"* && "$output" == *"next: cim network show router --json  # what it publishes"* ]]
-  run "$CIM" network verify
+  run "$CIM" network test
   [ "$status" -eq 0 ]
   # service, on the network
   : > "$STUB_LOG"
@@ -2734,7 +2735,7 @@ EOF
   run "$CIM" service apply -y
   [ "$status" -eq 0 ]
   grep -q '^apply -input=false tfplan' "$STUB_LOG"
-  run "$CIM" service verify telemetry
+  run "$CIM" service test telemetry
   [ "$status" -eq 0 ]
   run --separate-stderr "$CIM" service list
   [[ "$output" == *$'telemetry\tok\t-\ttelemetry\t'* ]]
@@ -2774,7 +2775,7 @@ EOF
   [[ "$output" == *"cluster is not applied"*"host node2 enrolled: cim host apply node2"* ]]
   ! grep -q '^apply' "$STUB_LOG"
   # verify and plan go over every layer too
-  run "$CIM" verify
+  run "$CIM" test
   grep -q 'playbooks/verify.yml' "$HOME/ansible-runs"
   run "$CIM" plan
   [ "$status" -eq 0 ]
@@ -3064,18 +3065,18 @@ router_wd() {
   [[ "$output" == *"FAIL  VRRP: no member holds 10.40.0.40"* ]]
 }
 
-@test "router: cim network verify runs the kind's verify.sh with the entry's outputs and the site's agent" {
+@test "router: cim network test runs the kind's verify.sh with the entry's outputs and the site's agent" {
   router_site
   stub_qm_ssh
   export STUB_OUTPUT='{"gateway": "172.31.1.40", "pair": false, "members": {"router1": {"address": "172.31.1.41", "node": "node2", "vm_id": 1041}}}'
-  run "$CIM" network verify router
+  run "$CIM" network test router
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"ok    router1: VM 1041 running on node2"* && "$output" == *"network router  verified"* ]]
   [ "$(yq -p=json -r '.members.router1.vm_id' "$(STATE_SG)/tofu/network/router/outputs.json")" = 1041 ]
   # node2 by its target_ip, the site's agent and key alone
   grep -q "IdentityAgent=.*/sites/sg/agent.sock .*ansible@$(yq -r '.all.hosts.node2.target_ip' "$SITES/sg/inventory/hosts.yml") sudo -n qm status 1041" "$STUB_SSH_LOG" \
     || { cat "$STUB_SSH_LOG"; false; }
-  STUB_QM_DOWN=1041 run "$CIM" network verify router
+  STUB_QM_DOWN=1041 run "$CIM" network test router
   [ "$status" -ne 0 ]
   [[ "$output" == *"FAIL  router1: VM 1041 on node2 is not running"* && "$output" == *"network router  failed"* ]]
 }
@@ -3112,7 +3113,7 @@ router_wd() {
   run "$CIM" network list
   [ "$status" -eq 0 ]
   [[ "$output" == *$'router\tpending\tcim network apply router'* ]]
-  [[ "$output" == *$'bad\tinvalid\tcim network show bad'* ]]
+  [[ "$output" == *$'bad\tinvalid\tcim validate site sg'* ]]
   run "$CIM" service list
   [[ "$output" == *$'telemetry\tpending\tcim service apply telemetry'* ]]
   # ENTRY STATUS NEXT KIND APPLIED; patterns over ENTRY, the list flags
@@ -3120,7 +3121,7 @@ router_wd() {
   [ "${#lines[@]}" -eq 1 ]
   [ "${lines[0]}" = $'router\tpending\tcim network apply router\tvyos\t-' ]
   run --separate-stderr "$CIM" network ls --status=invalid --columns=entry,next
-  [ "${lines[0]}" = $'bad\tcim network show bad' ]
+  [ "${lines[0]}" = $'bad\tcim validate site sg' ]
   ok_record network router
   run env -u ANFS_TABLE "$CIM" network list --json
   [[ "$(yq -p=json -r '.[] | select(.entry == "router") | .applied' <<< "$output")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
@@ -3297,21 +3298,64 @@ router_wd() {
   yq -i '.nokind = {"receiver": "bp1"} | .scalar = "vyos" | .Bad = {"kind": "vyos"}' "$SITES/sg/services.yml"
   run "$CIM" service list
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'nokind\tinvalid\tcim service show nokind'* ]]
-  [[ "$output" == *$'scalar\tinvalid\tcim service show scalar'* ]]
-  [[ "$output" == *$'Bad\tinvalid\tcim service show Bad'* ]]
+  [[ "$output" == *$'nokind\tinvalid\tcim validate site sg'* ]]
+  [[ "$output" == *$'scalar\tinvalid\tcim validate site sg'* ]]
+  [[ "$output" == *$'Bad\tinvalid\tcim validate site sg'* ]]
   [[ "$output" == *$'telemetry\tpending\tcim service apply telemetry'* ]]
   run "$CIM" service show nokind
   [ "$status" -eq 0 ]
   [[ "$output" == *"services.yml: nokind names no kind"* ]]
   CIM_PROXMOX_API_TOKEN='cim@pve!t=x' run "$CIM" service plan scalar
   [ "$status" -eq 1 ]
-  [[ "$output" == *"scalar is not a map"* ]]
+  [[ "$output" == *"scalar is not a map"* && "$output" == *"next: cim validate site sg"* ]]
   ! grep -q '^plan' "$STUB_LOG"
   printf 'router: {kind: vyos\n' > "$SITES/sg/network.yml"
   run "$CIM" network list
   [ "$status" -eq 1 ]
-  [[ "$output" == *"network.yml does not read as YAML"* ]]
+  [[ "$output" == *"network.yml does not read as YAML"* && "$output" == *"next: cim validate site sg"* ]]
+}
+
+@test "validate site: the site's files by plan's and apply's rules, before any plan; static; the group's rows and exit" {
+  layered_site
+  : > "$STUB_LOG"
+  run --separate-stderr "$CIM" validate site sg
+  [ "$status" -eq 0 ] || { echo "$output $stderr"; false; }
+  [[ "$output" == *$'sg\tsite.yml\tok\t'* && "$output" == *$'sg\tcluster.yml\tok\t'* ]]
+  [[ "$output" == *$'sg network router\tentry\tok\ta vyos'* && "$output" == *$'sg service telemetry\tentry\tok\t'* ]]
+  # the default: every site; a site's directory too; the group's default subject
+  run --separate-stderr "$CIM" validate
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'sg network router\tentry\tok'* ]]
+  run --separate-stderr bash -c "cd '$SITES/sg' && '$CIM' validate site ."
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'sg\tsite.yml\tok'* ]]
+  # what a list says is invalid, and what plan and apply refuse, is a fail here, with its file and line
+  yq -i '.nokind = {"receiver": "bp1"} | .Bad = {"kind": "vyos"}' "$SITES/sg/services.yml"
+  printf 'name: "bad name!"\nmembers: [node2]\n' > "$SITES/sg/cluster.yml"
+  run --separate-stderr env -u ANFS_TABLE "$CIM" validate site sg --json
+  [ "$status" -eq 1 ]
+  [ "$(yq -p=json -r '.[] | select(.thing == "sg service nokind") | [.rule, .status, .field, .fix] | join(" ")' <<< "$output")" = "entry fail nokind cim kinds" ]
+  [ "$(yq -p=json -r '.[] | select(.thing == "sg service nokind") | .detail' <<< "$output")" = "services.yml: nokind names no kind (cim kinds)" ]
+  [ "$(yq -p=json -r '.[] | select(.thing == "sg service nokind") | .line' <<< "$output")" -gt 1 ]
+  [ "$(yq -p=json -r '.[] | select(.thing == "sg service Bad") | .status' <<< "$output")" = fail ]
+  [ "$(yq -p=json -r '.[] | select(.thing == "sg" and .rule == "cluster.yml") | .status' <<< "$output")" = fail ]
+  [ "$(yq -p=json -r '.[] | select(.thing == "sg service telemetry") | .status' <<< "$output")" = ok ]
+  # a file that does not read; no all.yml once entries need it
+  printf 'router: {kind: vyos\n' > "$SITES/sg/network.yml"
+  rm "$SITES/sg/inventory/group_vars/all.yml"
+  run --separate-stderr env -u ANFS_TABLE "$CIM" validate site sg --json
+  [ "$status" -eq 1 ]
+  [ "$(yq -p=json -r '.[] | select(.rule == "network.yml") | [.status, .detail] | join(" ")' <<< "$output")" = "fail network.yml does not read as YAML" ]
+  [ "$(yq -p=json -r '.[] | select(.rule == "inventory") | .status' <<< "$output")" = fail ]
+  # an unknown site, and a directory that is none
+  run --separate-stderr "$CIM" validate site nosuch "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *$'nosuch\tsite\tfail\tno site nosuch'* && "$output" == *$'\tsite\tfail\tno site.yml there'* ]]
+  # static: no ssh, no tofu, no ansible, nothing recorded
+  ! grep -q . "$STUB_LOG"
+  [ ! -d "$(STATE_SG)/entries" ]
+  run "$CIM" help validate site
+  [[ "$output" == *"before any plan"* && "$output" == *"Examples:"* ]]
 }
 
 @test "each entry is fingerprinted on its own: editing one changes only it; the site's facts are every entry's" {
@@ -3380,16 +3424,16 @@ router_wd() {
   [ ! -e "$(STATE_SG)/tofu/network/router/tfplan" ]
 }
 
-@test "verify of an entry: its kind's checks; a kind with none answers by its last apply" {
+@test "test of an entry: its kind's checks; a kind with none answers by its last apply" {
   layered_site
   export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
-  run "$CIM" service verify telemetry
+  run "$CIM" service test telemetry
   [ "$status" -eq 1 ]
   [[ "$output" == *"service telemetry  pending    no checks of its own (a telemetry): never applied"* ]]
   ok_record cluster cluster
   ok_record network router
   run "$CIM" service apply telemetry -y
-  run "$CIM" service verify
+  run "$CIM" service test
   [ "$status" -eq 0 ]
   ! grep -q '^apply.*verify\|^plan' <(sed -n '/verify/p' "$STUB_LOG")
 }
@@ -3454,7 +3498,7 @@ router_wd() {
   [[ "$output" == *$'services\tpending\ttelemetry\tcim service apply telemetry'* ]]
   yq -i '.bad = {"kind": "nope"}' "$SITES/sg/network.yml"
   run "$CIM" status
-  [[ "$output" == *$'network\tinvalid\trouter · bad\tcim network show bad'* ]]
+  [[ "$output" == *$'network\tinvalid\trouter · bad\tcim validate site sg'* ]]
 }
 
 @test "status --json: one object, the site's own state, each layer with its counts, entries and next" {
@@ -3767,7 +3811,7 @@ observed() {
   [[ "$output" == *"links: a list of the site's networks"* ]]
   yq -i 'del(.storage_cidr)' "$SITES/sg/inventory/group_vars/all.yml"
   printf 'name: rws-lab\nmembers: [node2]\nlinks: [storage, compute]\n' > "$SITES/sg/cluster.yml"
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 1 ]
   [[ "$output" == *"links: storage, and the site has no storage network"* ]]
   [ ! -e "$HOME/ansible-run" ]
@@ -3777,9 +3821,9 @@ observed() {
   [ "$status" -eq 0 ]
 }
 
-@test "cluster verify: with members, through the key with cluster.yml; with none, here and keyless" {
+@test "cluster test: with members, through the key with cluster.yml; with none, here and keyless" {
   rws_site
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -q 'playbooks/verify.yml' "$HOME/ansible-run"
   grep -qx "ARG cluster_file=$SITES/sg/cluster.yml" "$HOME/ansible-run"
@@ -3787,7 +3831,7 @@ observed() {
   run "$CIM" cluster show
   [[ "$output" == *"Cluster name:"*"rws-lab"* && "$output" == *"storage"*"compute"* ]]
   printf 'members: []\n' > "$SITES/sg/cluster.yml"
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 0 ]
   ! grep -q 'cluster_file=' "$HOME/ansible-run"
   ! grep -q '^KEY 256 SHA256:' "$HOME/ansible-run"
@@ -4309,7 +4353,7 @@ YML
   [ "$(yq -p=json -r '.outputs.storages | join(",")' <<< "$output")" = nas-backups,nas-iso ]
   [[ "$(yq -p=json -r '.by_hand' <<< "$output")" == *"kinds/truenas/playbook.yml -e entry_dir="*"-e secrets_dir="* ]]
   # verify: the same playbook, cim_verify
-  run "$CIM" service verify nas
+  run "$CIM" service test nas
   [ "$status" -eq 0 ]
   grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
   # an edit: changed
@@ -5109,7 +5153,7 @@ resolvers_vars() {
   [ "$(yq -p=json -o=json -I0 '.telemetry | [.kind, .address]' "$HOME/.cache/cim/sites/sg/runs/services/telemetry/site.json")" = '["pcm-telemetry","172.31.1.102"]' ]
   run "$CIM" service apply telemetry -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  run "$CIM" service verify telemetry
+  run "$CIM" service test telemetry
   [ "$status" -eq 0 ]
   grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
   run "$CIM" service destroy telemetry
@@ -5472,7 +5516,7 @@ SH
   grep -q "kinds/pcm-openbao/playbook.yml" "$HOME/ansible-run"
   run "$CIM" service apply openbao -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  run "$CIM" service verify openbao
+  run "$CIM" service test openbao
   [ "$status" -eq 0 ]
   grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
   run "$CIM" service destroy openbao
@@ -5658,7 +5702,7 @@ YML
   [ ! -e "$HOME/.cache/cim/sites/sg/runs/services/openbao/entries.json" ]
   run "$CIM" service apply dns -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  run "$CIM" service verify dns
+  run "$CIM" service test dns
   [ "$status" -eq 0 ]
   grep -qx 'ARG cim_verify=true' "$HOME/ansible-run"
   # another service's edit is the dns entry's change (its names come from it)
@@ -6336,9 +6380,9 @@ print([l for l in r["lines"] if l[0] == "~"][0][1])'
   [ ! -e "$HOME/.cache/cim/sites/sg/cluster/token.json" ]
 }
 
-@test "cluster verify: cim's API token authenticates, from here (GET /api2/json/version, its header on curl's stdin); none kept, refused or no answer fails" {
+@test "cluster test: cim's API token authenticates, from here (GET /api2/json/version, its header on curl's stdin); none kept, refused or no answer fails" {
   rws_site
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"ok: cim's API token (cim@pve!cim) authenticates at https://172.31.1.100:8006/api2/json/version"* ]]
   [ "$(tail -n1 "$HOME/curl-run")" = "-sS -o /dev/null -w %{http_code} --max-time 10 -k -K - https://172.31.1.100:8006/api2/json/version" ]
@@ -6346,28 +6390,28 @@ print([l for l in r["lines"] if l[0] == "~"][0][1])'
   [[ "$output" != *s3cret* ]]
   # TLS checked when site.yml says so; its endpoint when it names one
   printf 'proxmox: {endpoint: "https://pve.sg.rws.internal:8006/", insecure: false}\n' >> "$SITES/sg/site.yml"
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ "$(tail -n1 "$HOME/curl-run")" = "-sS -o /dev/null -w %{http_code} --max-time 10 -K - https://pve.sg.rws.internal:8006/api2/json/version" ]
   # refused
   token_file 'cim@pve!cim=stale'
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -ne 0 ]
   [[ "$output" == *"cim's API token is refused at https://pve.sg.rws.internal:8006/api2/json/version (401): take ~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token away, then cim cluster apply makes it again"* ]]
   # no answer
   token_file
-  STUB_API_DOWN=1 run "$CIM" cluster verify
+  STUB_API_DOWN=1 run "$CIM" cluster test
   [ "$status" -ne 0 ]
   [[ "$output" == *"does not answer"* ]]
   # none kept
   rm "$(STATE_SG)/secrets/cluster/proxmox-api-token"
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -ne 0 ]
   [[ "$output" == *"cim's API token: none kept (~/.local/state/cim/sites/sg/secrets/cluster/proxmox-api-token): cim cluster apply makes it"* ]]
   # no cluster: not checked
   printf 'members: []\n' > "$SITES/sg/cluster.yml"
   : > "$HOME/curl-run"
-  run "$CIM" cluster verify
+  run "$CIM" cluster test
   [ "$status" -eq 0 ]
   [ ! -s "$HOME/curl-run" ]
 }

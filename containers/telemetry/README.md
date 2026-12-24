@@ -390,7 +390,7 @@ writes it. Moving a pin: change `url`, `ref`, `version` and `sha256` together, r
 the diff; VictoriaMetrics' and VictoriaLogs' follow `VM_TAG` and `VL_TAG` (`pcm upgrade`
 moves those: move the pins with them). grafana.com's Proxmox dashboards (23855 and others) state
 no licence: not vendored (anfs-9rxb). Ours is written from the push's names (23855 a reference),
-by `proxmox_node`, the resource attribute's label that cim's verify reads (23855 filters a `node`).
+by `proxmox_node`, the resource attribute's label that cim's test reads (23855 filters a `node`).
 
 **Checking without a browser**: `dashboards/check` asks Grafana's API whether each shipped
 dashboard is there (provisioned, in its folder) and runs every panel's queries through

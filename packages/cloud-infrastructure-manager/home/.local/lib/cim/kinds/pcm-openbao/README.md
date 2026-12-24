@@ -32,7 +32,7 @@ the account cim runs as), with that account's pcm and stack source:
 5. `https://<listen>:<port>/v1/sys/health`, trusting the container's CA
    (`$PCM_VOLUMES_HOME/openbao/state/tls/ca.pem`): 200, unsealed and active.
 
-`cim service plan openbao` is the check run (a line per step); `apply` takes them; `verify` fails
+`cim service plan openbao` is the check run (a line per step); `apply` takes them; `test` fails
 on any step not so, on a snapshot older than `OPENBAO_SNAPSHOT_HOURS` + 2 (24 + 2 by default), and
 on the restore drill (`pcm run openbao -s snapshots -- drill`: the newest snapshot restored into a
 fresh container, unsealed by the seal key, pcm-root valid, the canary read). `cim service show
