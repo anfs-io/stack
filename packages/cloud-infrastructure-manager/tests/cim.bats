@@ -425,7 +425,7 @@ kvm_stubs() {
   [[ "$output" == *"<key> matches: device, status, next,"* && "$output" == *"target, vendor, entry"* ]]
   [[ "$output" == *"--sort=<KEYS>"* && "$output" == *"--columns=<KEYS>"* ]]
   [[ "$output" != *"--pending"* && "$output" != *"--unknown"* ]]
-  [[ "$output" == *"$ cim device list --status=^enrolled"* ]]
+  [[ "$output" == *"$ cim device list --status=discovered,defined,present,prepared"* ]]
   run "$CIM" host list --help
   [[ "$output" == *"<key> matches: host, status, next, role,"*"os, target, updated, mac, current, storage"* ]]
 }
@@ -1375,7 +1375,7 @@ SH
   run "$CIM" device ls
   [[ "$output" == *$'kvm1\tenrolled\t-'* ]]
   # what is on its way: all but the enrolled
-  run --separate-stderr "$CIM" device ls --status=^enrolled
+  run --separate-stderr "$CIM" device ls --status=discovered,defined,present,prepared
   [ "$status" -eq 0 ]
   [[ "$output" != *kvm1* && "$output" == *node2* ]]
   # a pattern over DEVICE, a filter on another column, a sort, the columns

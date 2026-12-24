@@ -180,7 +180,8 @@ it is warned about and a document's space is then its first folder.
 ```bash
 ovm space list [vault]                # the top-level spaces and the linked deeper ones:
                                       # SPACE TO AS STATUS LINK VAULT; the problems:
-                                      # --status=^ok,pending,unlinked
+                                      # --status='missing,conflict,unknown,no folder,
+                                      #   dangling,no vault,orphan'
 ovm space add <space>                 # make the folder, and those above it (never writes vault.yml)
 ovm space link <space> <wsm-space> [--as NAME]
 ovm space unlink <space> [<wsm-space>]

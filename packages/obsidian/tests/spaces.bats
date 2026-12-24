@@ -364,7 +364,7 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
 @test "space list: no vault, no folder, orphan, pending, conflict, dangling, missing; the problems by --status" {
   ovm space link notes/product acme/main/tech >/dev/null
   ovm space link notes/infra acme/main/later >/dev/null
-  run ovm space list --status=^ok,pending,unlinked
+  run ovm space list --status='missing,conflict,unknown,no folder,dangling,no vault,orphan'
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   # The vault, the folder, the wsm space: each can be gone
@@ -383,12 +383,12 @@ declared() { yq -r '.[] | .vault + "/" + .space + ">" + ([.to] | flatten | join(
   run ovm space list
   [[ "$output" != *"no vault"* ]]
   cd "$HOME"
-  run ovm space list --status=^ok,pending,unlinked
+  run ovm space list --status='missing,conflict,unknown,no folder,dangling,no vault,orphan'
   [ "$status" -eq 0 ]
   [[ "$output" == *missing* && "$output" != *ok* && "$output" != *pending* ]]
   # Something else where the link should be
   rm "$LINK"; mkdir "$LINK"
-  run ovm space list --status=^ok,pending,unlinked --json
+  run ovm space list --status='missing,conflict,unknown,no folder,dangling,no vault,orphan' --json
   [ "$status" -eq 0 ]
   run yq -p json -r '.[] | select(.space == "product") | .status' <<< "$output"
   [ "$output" = conflict ]

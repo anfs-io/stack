@@ -161,8 +161,8 @@ its name).
 
 The lists (`site list`, `device list`, `host list`, `network list`, `service list`, `media
 list`, `kinds`, `setup`) take anfs's list flags and nothing of their own: patterns over the
-first column (`cim device ls 'node*'`), a filter per column (`--status=^enrolled`, what is on
-its way; `--status=discovered`, what nobody declares), `--sort=`, `--columns=`. `host list` is
+first column (`cim device ls 'node*'`), a filter per column (`--status=discovered,defined,present,prepared`,
+what is on its way; `--status=discovered`, what nobody declares), `--sort=`, `--columns=`. `host list` is
 `HOST STATUS NEXT ROLE OS TARGET UPDATED`, with the MAC, the current and the storage address in
 `--json` (and `--columns=host,mac`); it probes only the hosts the patterns and filters leave.
 

@@ -249,7 +249,7 @@ JetKVM) and for a host. A device a network or service entry put on the LAN is pr
 ROLE that entry, NEXT -. --json adds the vendor and the entry." --alias ls \
   --table "DEVICE:device STATUS:status NEXT:next ROLE:role OS:os MAC:mac IP:ip TARGET:target :vendor :entry" \
   "${_site[@]}" \
-  --example "cim device list --status=^enrolled  # what is still on its way" \
+  --example "cim device list --status=discovered,defined,present,prepared  # on its way" \
   --example "cim device list --status=discovered --json  # what nobody declares" \
   --example "cim device list 'node*' --sort=target"
 cli_cmd "device show" "A device: its STATUS and NEXT in full, its definition, where it is" \
@@ -354,7 +354,7 @@ cim device discover. UPDATED, its last passing update (local time; --json: ISO 8
 patterns and the filters on other columns leave." --alias ls \
   --table "HOST:host STATUS:status NEXT:next ROLE:role OS:os TARGET:target UPDATED:updated :mac :current :storage" \
   "${_site[@]}" \
-  --example "cim host list --status=^ok  # the hosts that need something" \
+  --example "cim host list --status=enrolled,changed,failed,missing  # what needs something" \
   --example "cim host list --role=pikvm" \
   --example "cim host list --columns=host,mac"
 cli_cmd "host show" "A host: its STATUS and NEXT in full, its definition and record
@@ -483,7 +483,7 @@ cim network show says why). NEXT, the command that takes it on. APPLIED, its las
 apply. --json adds the detail and its run directory. Writes nothing." --alias ls \
   --table "ENTRY:entry STATUS:status NEXT:next KIND:kind APPLIED:applied :detail :dir" "${_site[@]}" \
   --example "cim network list" \
-  --example "cim network list --status=^ok"
+  --example "cim network list --status=pending,changed,failed,invalid"
 cli_cmd "network show" "An entry in full: STATUS, NEXT, fingerprint, run, hand-run line
 
 Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its

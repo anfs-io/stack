@@ -124,7 +124,7 @@ EOF
   # some of them: the list flags (a place takes no glob)
   run "$VENTOY" ls disk: --file='sub/*'
   [ "${#lines[@]}" -eq 1 ]
-  run "$VENTOY" ls disk: --iso=alp --status=^replaced --columns=file
+  run "$VENTOY" ls disk: --iso=alp --status=current --columns=file
   [ "$output" = "sub/alp-3.2.0-x86_64.iso" ]
   rm "$STICK/sub/alp-3.2.0-x86_64.iso"
   run "$VENTOY" ls disk: --file='alp*'

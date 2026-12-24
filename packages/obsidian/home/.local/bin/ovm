@@ -2087,7 +2087,8 @@ cmd_space_apply() {
   fi
 
   # From wsm, for the spaces it just installed or removed. Never fails the tool that invoked it:
-  # what could not be done is said, and `ovm space list --status=^ok,pending,unlinked` shows it later.
+  # what could not be done is said, and `ovm space list --status=missing,conflict,...` (the
+  # problems) shows it later.
   [[ ${#want[@]} -gt 0 ]] || return 0
   case "$callback" in
     space.installed)
