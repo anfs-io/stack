@@ -2036,6 +2036,7 @@ YAML
   [ "$status" -eq 0 ]
   grep -qx "IdentityAgent=$CIM_RUNTIME_DIR/sites/sg/agent.sock" "$HOME/ssh-args"
   grep -qx 'IdentitiesOnly=yes' "$HOME/ssh-args"
+  grep -qx 'BatchMode=yes' "$HOME/ssh-args" && grep -qx 'ConnectTimeout=10' "$HOME/ssh-args"
   grep -qx 'ansible@172.31.1.41' "$HOME/ssh-args"
   [ "$(tail -1 "$HOME/ssh-args")" = uptime ]
   # the agent it started is the site's, for CIM_AGENT_LIFETIME: cim agent sees it and stops it
@@ -2047,6 +2048,43 @@ YAML
   run "$CIM" host ssh gw1
   [ "$status" -eq 1 ]
   [[ "$output" == *"cim does not ssh to it"* ]]
+}
+
+# A reboot clears the runtime dir and the agent's socket with it (anfs-nwwkm): ssh to the site's
+# hosts then stops at once and says so, never reads site.pub as a key, never waits on a prompt
+@test "the site's ssh config without its agent: ssh says cim site agent at once; BatchMode, a timeout, site.pub 0600" {
+  ready_site
+  printf 'automation_user: ansible\n' >> "$SITES/sg/inventory/group_vars/all.yml"
+  run "$CIM" site agent
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  discover
+  c="$XDG_STATE_HOME/cim/sites/sg/ssh/config" pub="$XDG_STATE_HOME/cim/sites/sg/ssh/site.pub"
+  # the real ssh, not setup's stand-in: -G connects nowhere, and the run below goes to 127.0.0.1:1
+  local ssh="" p
+  for p in $(type -aP ssh); do [[ "$p" == "$STUBS"/* ]] || { ssh="$p"; break; }; done
+  [[ -n "$ssh" ]] || skip "no ssh but the stand-in"
+  grep -A8 '^Host \*.sg ' "$c" | grep -qx '  BatchMode yes'
+  grep -A8 '^Host \*.sg ' "$c" | grep -qx '  ConnectTimeout 10'
+  [ "$(stat -c %a "$pub")" = 600 ]
+  # the agent holds the key: the site's options, no stop
+  run "$ssh" -F "$c" -G node2.sg
+  [ "$status" -eq 0 ] && [[ "$output" == *"batchmode yes"* && "$output" != *"cim site agent"* ]]
+  # gone (cim site agent --stop is a reboot's effect): ssh stops before it connects, and says why
+  run "$CIM" site agent --stop
+  for h in node2.sg node2.sg.rws.internal; do
+    run "$ssh" -F "$c" -G "$h"
+    [[ "$output" == *"cim site agent"* ]] || { echo "$h: $output"; false; }
+  done
+  run "$ssh" -F "$c" -G other.example.com
+  [[ "$output" != *"cim site agent"* ]]
+  run timeout 10 "$ssh" -F "$c" -o HostName=127.0.0.1 -o Port=1 node2.sg true </dev/null
+  [ "$status" -eq 255 ]
+  [[ "$output" == *"cim: the agent of site sg holds no key (not running, or its lifetime ran out): cim site agent"* ]]
+  [[ "$output" != *"UNPROTECTED"* ]]
+  # a site.pub others can read (written before 0.14.6) is made 0600 when the agent starts
+  chmod 664 "$pub"
+  run "$CIM" site agent
+  [ "$status" -eq 0 ] && [ "$(stat -c %a "$pub")" = 600 ]
 }
 
 @test "host update: update.yml for the hosts, --reboot passed on; it asks first; PiKVMs only, for now" {
@@ -2268,7 +2306,7 @@ EOF
   [ "$(grep -c '^KEY ' "$HOME/ansible-run")" -eq 1 ]
   fp="$(ssh-keygen -lf "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub" | awk '{ print $2 }')"
   grep -q "^KEY .*$fp" "$HOME/ansible-run"
-  grep -q "^ENV ANSIBLE_SSH_COMMON_ARGS=-o IdentitiesOnly=yes -o UserKnownHostsFile=$XDG_STATE_HOME/cim/sites/sg/ssh/known_hosts$" "$HOME/ansible-run"
+  grep -q "^ENV ANSIBLE_SSH_COMMON_ARGS=-o IdentitiesOnly=yes -o UserKnownHostsFile=$XDG_STATE_HOME/cim/sites/sg/ssh/known_hosts -o BatchMode=yes$" "$HOME/ansible-run"
   pub="$(sed -n 's/^ENV ANSIBLE_PRIVATE_KEY_FILE=//p' "$HOME/ansible-run")"
   [ "$(awk '{ print $2 }' "$pub")" = "$(awk '{ print $2 }' "$XDG_DATA_HOME/cim/sites/sg/ssh/id_ed25519.pub")" ]
   ! grep -q 'PRIVATE KEY' "$pub"

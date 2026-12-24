@@ -144,7 +144,8 @@ cmd_host_ssh() {
   # The site's options given here too, so it works whether or not ~/.ssh/config includes
   # 05-cim.conf; `ssh <host>.<site>` is the same through the generated config
   local -a argv=(ssh -o "IdentityAgent=$CIM_AGENT_SOCK" -o "IdentityFile=$CIM_SITE_PUB" -o IdentitiesOnly=yes
-    -o "UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts" -o StrictHostKeyChecking=accept-new "$user@$addr" "$@")
+    -o "UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts" -o StrictHostKeyChecking=accept-new -o BatchMode=yes
+    -o ConnectTimeout=10 "$user@$addr" "$@")
   printf '$ %s   (ssh %s.%s, through the site agent)\n' "$(cim_cmdline ssh "$user@$addr" "$@")" "$host" "$SITE_NAME" >&2
   exec "${argv[@]}"
 }

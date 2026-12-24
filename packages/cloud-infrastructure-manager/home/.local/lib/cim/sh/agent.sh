@@ -7,7 +7,8 @@
 # The site's agent (RUNTIME) and its ssh files (STATE, $SITE_STATE/ssh: known_hosts, the host
 # entries' config, site.pub, the key's public half that pins ssh to the site key). cim_site
 # first. Sets CIM_AGENT_DIR CIM_AGENT_RUN CIM_AGENT_SOCK CIM_AGENT_PID CIM_AGENT_LOADED
-# CIM_SITE_PUB, and CIM_SSH_OPTS: ssh's options for the site key alone.
+# CIM_SITE_PUB, and CIM_SSH_OPTS: ssh's options for the site key alone, in BatchMode with a
+# connect timeout (a missing key or a host that does not answer fails at once, never a prompt).
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_agent_paths() {
   [[ -n "${SITE_STATE:-}" ]] || anfs_die "cim_agent_paths: no site (cim_site first)"
@@ -19,7 +20,7 @@ cim_agent_paths() {
   CIM_AGENT_PID="$CIM_AGENT_RUN/agent.pid"
   CIM_AGENT_LOADED="$CIM_AGENT_RUN/agent.loaded"
   CIM_SITE_PUB="$CIM_AGENT_DIR/site.pub"
-  CIM_SSH_OPTS="-o IdentityAgent=$CIM_AGENT_SOCK -o IdentitiesOnly=yes -o IdentityFile=$CIM_SITE_PUB -o UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts -o StrictHostKeyChecking=accept-new"
+  CIM_SSH_OPTS="-o IdentityAgent=$CIM_AGENT_SOCK -o IdentitiesOnly=yes -o IdentityFile=$CIM_SITE_PUB -o UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10"
 }
 
 # The agent's state: running (with a key), empty (running, no key: its lifetime ran out), none
@@ -82,8 +83,11 @@ cim_agent_ensure() {
     fi
     printf '%s %s\n' "$(date +%s)" "$life" > "$CIM_AGENT_LOADED"
   fi
-  # written when it is not so already: a read that starts the agent (status) leaves it as it is
-  [[ "$(cat "$CIM_SITE_PUB" 2>/dev/null)" == "$KEY_PUB cim@$SITE_NAME" ]] || printf '%s cim@%s\n' "$KEY_PUB" "$SITE_NAME" > "$CIM_SITE_PUB"
+  # written when it is not so already: a read that starts the agent (status) leaves it as it is.
+  # 0600: ssh names it as the IdentityFile, and reads one others can read as an unprotected key
+  [[ "$(cat "$CIM_SITE_PUB" 2>/dev/null)" == "$KEY_PUB cim@$SITE_NAME" ]] \
+    || (umask 077 && printf '%s cim@%s\n' "$KEY_PUB" "$SITE_NAME" > "$CIM_SITE_PUB")
+  [[ "$(stat -c %a "$CIM_SITE_PUB")" == 600 ]] || chmod 600 "$CIM_SITE_PUB"
 }
 
 # The pids of the ssh-agents serving <socket> (default CIM_AGENT_SOCK), one per line: found by

@@ -11,8 +11,8 @@
 cim_agent_start() {
   cim_agent_ensure
   export ANSIBLE_PRIVATE_KEY_FILE="$CIM_SITE_PUB"
-  export ANSIBLE_SSH_COMMON_ARGS="-o IdentitiesOnly=yes -o UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts"
-  export PIKVM_SSH_OPTS="-o IdentitiesOnly=yes -o IdentityFile=$CIM_SITE_PUB -o UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts -o StrictHostKeyChecking=accept-new"
+  export ANSIBLE_SSH_COMMON_ARGS="-o IdentitiesOnly=yes -o UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts -o BatchMode=yes"
+  export PIKVM_SSH_OPTS="-o IdentitiesOnly=yes -o IdentityFile=$CIM_SITE_PUB -o UserKnownHostsFile=$CIM_AGENT_DIR/known_hosts -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10"
 }
 
 # The ssh user a host is reached as: the automation account, root on a PiKVM, the NAS's
@@ -29,7 +29,9 @@ cim_ssh_user() {
 
 # The site's host entries ($CIM_AGENT_DIR/config): each host cim can ssh to, at the address the
 # discovery last saw it at (its target when it was not seen), written atomically. Names:
-# <host>.<site>, the FQDN.
+# <host>.<site>, the FQDN. In BatchMode with a connect timeout; when the site's agent holds no
+# key (not running: a reboot clears the runtime dir; or its lifetime ran out) ssh to them stops
+# at once and says to run cim site agent, never falling back to site.pub or a prompt.
 cim_ssh_config_write() {
   local name role os target user addr tmp out domain
   cim_agent_paths
@@ -49,9 +51,13 @@ cim_ssh_config_write() {
       [[ -n "$addr" ]] || continue
       printf '\nHost %s.%s%s\n  HostName %s\n  User %s\n' "$name" "$SITE_NAME" "${domain:+ $name.$domain}" "$addr" "$user"
     done < <(cim_declared_rows)
+    printf '\nMatch originalhost "*.%s%s" !exec "SSH_AUTH_SOCK=%s ssh-add -l >/dev/null 2>&1"\n' \
+      "$SITE_NAME" "${domain:+,*.$domain}" "'$CIM_AGENT_SOCK'"
+    printf "  ProxyCommand sh -c 'echo \"cim: the agent of site %s holds no key (not running, or its lifetime ran out): cim site agent\" >&2; exit 1'\n" "$SITE_NAME"
     printf '\nHost *.%s%s\n' "$SITE_NAME" "${domain:+ *.$domain}"
     printf '  IdentityAgent %s\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$CIM_AGENT_SOCK" "$CIM_SITE_PUB"
     printf '  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n' "$CIM_AGENT_DIR/known_hosts"
+    printf '  BatchMode yes\n  ConnectTimeout 10\n'
   } > "$tmp"
   chmod 600 "$tmp"
   mv "$tmp" "$out"
