@@ -1,10 +1,10 @@
 version: 0.2.0
 author: rjayroach
-description: The Ghostty terminal (macOS), with per-host colors over ssh and config.d for your settings
+description: The Ghostty terminal (macOS), its ssh integration and config.d for your settings
 categories: [pde]
 platforms: [macos]
 cask: [ghostty]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
-  # (anfs-k0ski): the program, its ssh integration and config.d/, no opinions
+  # (anfs-k0ski): the program, its ssh integration, the colour helpers and config.d/, no opinions
   layer: common

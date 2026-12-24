@@ -13,11 +13,11 @@ The design is `units/vsm.md` in anfs-dev's docs; this README is what is built.
 ppm install vsm 1password     # vsm, and the 1Password plugin
 vsm init                      # your accounts, from the backends: asks which to add, and their names
 ppm install <source>/vsm      # links the files init made in your source (init -y runs it)
-vsm vault add rjayroach-dev --purpose dev
+vsm vault add my-dev --purpose dev
 vsm vault add rjayroach-ops --purpose ops
 vsm item ls                   # the items in those vaults, and the fnox secrets that use each
 vsm secret add GH_TOKEN --item github --field token   # a secret from an item, in your secrets.toml
-vsm secret add OPENAI_API_KEY --vault rjayroach-dev   # a new item first (its value: a hidden prompt)
+vsm secret add OPENAI_API_KEY --vault my-dev   # a new item first (its value: a hidden prompt)
 vsm secret ls                 # your secrets, the item each points at, the commands that get it
 vsm status                    # your accounts signed in, your vaults there and stamped
 vsm validate                  # every reference to a declared vault; your files committed
@@ -72,7 +72,7 @@ read; the next write (`vsm init`) puts `accounts:` before its first entry, keepi
 
 ```yaml
 # vaults.yml
-- name: rjayroach-dev
+- name: my-dev
   account: roteoh              # may be left out: the only account, else the default
   kind: user                   # user | space (spaces come later)
   purpose: dev                 # dev | ops
@@ -177,7 +177,7 @@ max_cache_ttl = "1d"      # absolute, from the fetch (only when set)
 
 ## References: where vsm reads them
 
-vsm reads a secret's reference as its file writes it (`value = "op://rjayroach-dev/Anthropic/credential"`),
+vsm reads a secret's reference as its file writes it (`value = "op://my-dev/Anthropic/credential"`),
 through its plugin's `ref_parse`, and never resolves it: no value is read, and a value that is no
 reference of any type is dropped as it is read. The files:
 

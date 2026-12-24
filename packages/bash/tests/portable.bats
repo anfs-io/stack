@@ -95,9 +95,10 @@ alias cc'
   link_pkg "$STACK/packages/bash" 3>/dev/null
   link_pkg "$CORE/packages/core" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>>"$T/conflicts"
-  # gacp is the person's (rjayroach/git's sh/20-tools/rjayroach-git.sh, anfs-k0ski)
-  [ -f "$RJAYROACH/packages/git/home/.config/sh/20-tools/rjayroach-git.sh" ] || skip "no rjayroach/git with gacp at $RJAYROACH"
-  link_pkg "$RJAYROACH/packages/git" 3>>"$T/conflicts"
+  # gacp is a content package's, the reference's git (anfs-k0ski): not in the framework
+  GACP_PKG=$(grep -l '^gacp()' "$STACK"/packages/*/home/.config/sh/20-tools/*.sh 2>/dev/null | head -n 1)
+  [ -n "$GACP_PKG" ] || skip "no package of $STACK has gacp (a content package's, anfs-k0ski)"
+  link_pkg "${GACP_PKG%/home/*}" 3>>"$T/conflicts"
   cat > "$STUB/git" <<'SH'
 #!/bin/sh
 echo "git $*" >> "$GIT_LOG"

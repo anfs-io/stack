@@ -130,12 +130,12 @@ whence -w add-zsh-hook'
 
 @test "a person's band file changes the shell (vi keys); gone, the shell is anfs/zsh's again" {
   mkdir -p "$T/pkg"
-  printf 'bindkey -v\n' > "$T/pkg/rjayroach.zsh"
-  ln -s "$T/pkg/rjayroach.zsh" "$ZDOTDIR/30-ui/rjayroach.zsh"
+  printf 'bindkey -v\n' > "$T/pkg/20-me.zsh"
+  ln -s "$T/pkg/20-me.zsh" "$ZDOTDIR/30-ui/20-me.zsh"
   zrun 'bindkey -lL main'
   [ "$status" -eq 0 ]
   [ "$output" = 'bindkey -A viins main' ]
-  rm "$ZDOTDIR/30-ui/rjayroach.zsh"
+  rm "$ZDOTDIR/30-ui/20-me.zsh"
   zrun 'bindkey -lL main'
   [ "$output" = 'bindkey -A emacs main' ]
 }

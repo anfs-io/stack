@@ -1,6 +1,6 @@
-version: 0.4.2
+version: 0.5.0
 author: rjayroach
-description: Ruby with its build deps, and gem, pry, RuboCop and LSP config
+description: Ruby with its build deps, gem-local, and its LSP and parsers for nvim
 categories: [pde]
 # its tools are installed by mise (its .config/mise toml): the package that brings mise
 depends: [mise]

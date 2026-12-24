@@ -11,6 +11,26 @@ ppm list --categories=pde
 ppm install [PACKAGE]
 ```
 
+## Framework and content
+
+The packages here that configure a program are frameworks (anfs-k0ski): each installs the program
+and its plugin manager and gives it a drop-in folder its main file loads, with the program's own
+defaults and no one's opinions. What makes it yours (a prefix, a theme, plugins, keys, aliases) is
+a content package: one of your own source's, layer `person`, which depends on the framework and
+writes only into its folders, so removing it gives the program back stock.
+
+| Framework | Drop-in folder |
+| --- | --- |
+| tmux | `~/.config/tmux/conf.d/*.conf` |
+| nvim | `~/.config/nvim/lua/config/*.lua`, `lua/plugins/*.lua` (and `lsp/`, `treesitter/`), `lua/filetypes/*.lua` |
+| git | `~/.config/git/config.d/*.conf` |
+| ghostty | `~/.config/ghostty/config.d/*.conf` |
+| zsh, bash, cli | the shell's bands: `~/.config/sh/<band>/*.sh`, `~/.config/zsh/<band>/*.zsh`, `~/.config/bash/<band>/*.bash` |
+| oh-my-zsh, oh-my-bash | their settings (`ZSH_THEME`, `plugins`; `OSH_THEME`, `plugins`, `aliases`) in the `00-env` band |
+| ssh | `~/.ssh/config.d/*.conf` |
+| hammerspoon | `~/.hammerspoon/init.d/*.lua` |
+| mise | `~/.config/mise/conf.d/*.toml` |
+
 ## Common Packages
 
 ```bash
@@ -43,13 +63,15 @@ Installs the latest claude code via mise. claude code depends on Node
 
 ### Cli
 
-The command-line toolset every shell gets (bat, fzf, htop, tree) with its config: `PAGER=bat`,
-fzf key bindings for bash and zsh, `tsa`/`bata`, `ip_addr` and a vi-mode `.inputrc`. `bash` and
-`zsh` both depend on it, so the tools are the same whichever shell is installed.
+The command-line toolset every shell gets (bat, fzf, htop, tree) and fzf's key bindings for bash
+and zsh. `bash` and `zsh` both depend on it, so the tools are the same whichever shell is
+installed. Aliases, functions, a pager and readline's keys (`~/.inputrc`) are a content package's
+(below).
 
 ### Git
 
-Installs a systemwide .gitignore and a few aliases and helpers (`gacp`, `git-status`), in zsh and bash
+git, gh and git-filter-repo, a global ignore file, `git account`, and `~/.config/git/config.d/`
+for your settings (a content package's file there, or yours)
 
 ### Mise
 
@@ -58,16 +80,21 @@ in `home/.config/mise/conf.d/<tool>.toml`. Node is `anfs/node`.
 
 ### Nvim
 
-Installs the latest neovim and adds many common plugins along with a sensible configuration
+Neovim, its plugin manager (lazy.nvim), the language packages' extension points (Mason,
+lspconfig, nvim-treesitter) and the folders a content package fills: `lua/config/`,
+`lua/plugins/`
 
 ### Oh My Bash
 
-oh-my-bash, its `font` theme, a few plugins and aliases on top of anfs/bash, at a pinned commit.
-Removing it leaves the plain shell.
+oh-my-bash on top of anfs/bash, at a pinned commit, with its own defaults (the `font` theme, the
+`git` plugin, the `general` aliases) unless an earlier band sets `OSH_THEME`, `plugins` or
+`aliases`. Removing it leaves the plain shell.
 
 ### Oh My Zsh
 
-oh-my-zsh, its plugins and the powerlevel10k prompt on top of anfs/zsh, each at a pinned commit.
+oh-my-zsh on top of anfs/zsh, at a pinned commit (powerlevel10k and
+zsh-history-substring-search checked out beside it, there to choose), with its own defaults (the
+`robbyrussell` theme, the `git` plugin) unless an earlier band sets `ZSH_THEME` or `plugins`.
 Removing it leaves the plain shell.
 
 ### SSH
@@ -89,7 +116,8 @@ ssh_umount host
 
 ### Tmux
 
-Terminal multiplexer
+tmux and its plugin manager (tpm), stock tmux otherwise: your settings and plugins go in
+`~/.config/tmux/conf.d/*.conf`
 
 ### Vsm
 
@@ -102,10 +130,10 @@ the accounts and vaults now. See `packages/vsm/README.md`.
 
 ```bash
 vsm init                                  # your accounts, from the backends
-vsm vault add rjayroach-dev --purpose dev
+vsm vault add my-dev --purpose dev
 vsm item ls                               # items, their fields' names, who uses them
-vsm item add OpenAI --vault rjayroach-dev # the value at a hidden prompt, or piped in
-vsm item mv github --to rjayroach-dev     # and the references to it rewritten
+vsm item add OpenAI --vault my-dev        # the value at a hidden prompt, or piped in
+vsm item mv github --to my-dev            # and the references to it rewritten
 vsm status                                # accounts signed in, vaults there and stamped
 vsm validate; vsm validate installed      # references, committed; providers, private vaults
 ```

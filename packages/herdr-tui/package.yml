@@ -1,8 +1,9 @@
-version: 0.2.0
+version: 0.3.0
 author: rjayroach
 description: herdr's TUI, the terminal workspace with its own server (optional, untried)
 categories: [ai]
 brew: [herdr]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski): herdr with its own defaults; config.toml and aliases are a content package's
   layer: agents-extensions

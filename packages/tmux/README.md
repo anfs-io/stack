@@ -3,7 +3,7 @@
 tmux and its plugin manager, [tpm](https://github.com/tmux-plugins/tpm), and nothing else: with
 this package alone tmux behaves as it ships (prefix `C-b`, its own keys and status line). A
 framework package (anfs-k0ski): it sets where configuration goes, and your settings, theme and
-plugins come from a package of your own (or the example one, `rjayroach/tmux`).
+plugins come from a content package of your own.
 
 ## Where your settings go
 

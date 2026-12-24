@@ -1,78 +1,17 @@
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "Y", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
+-- init.lua — anfs/hammerspoon: Hammerspoon, and nothing else: no hotkeys, no Spoons (anfs-k0ski).
+-- Your hotkeys and Spoons go in ~/.hammerspoon/init.d/*.lua, each run in name order: a package's
+-- own file (init.d/20-<organisation>.lua) or yours. Reload Hammerspoon's config to pick one up.
 
-  f.x = f.x - 10
-  f.y = f.y - 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "K", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.y = f.y - 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "U", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.x = f.x + 10
-  f.y = f.y - 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "H", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.x = f.x - 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "L", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.x = f.x + 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "B", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.x = f.x - 10
-  f.y = f.y + 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "J", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.y = f.y + 10
-  win:setFrame(f)
-end)
-
-hs.hotkey.bind({"cmd", "alt", "ctrl"}, "N", function()
-  local win = hs.window.focusedWindow()
-  local f = win:frame()
-
-  f.x = f.x + 10
-  f.y = f.y + 10
-  win:setFrame(f)
-end)
-
--- hs.hotkey.bind({"cmd", "alt", "ctrl"}, "C", function()
---   spoon.AClock:toggleShow()
--- end)
-
-hs.loadSpoon("BingDaily")
-spoon.BingDaily.uhd_resolution = true
--- spoon.BingDaily.runAt = "22:58"
--- spoon.BingDaily:start()
--- For laptop screen (Built-in Retina Display)
--- spoon.BingDaily.screen = hs.screen.allScreens()[1]
+local dir = hs.configdir .. "/init.d"
+local files = {}
+local ok, iter, state = pcall(hs.fs.dir, dir)
+if ok and iter then
+  for name in iter, state do
+    if name:match("%.lua$") then table.insert(files, name) end
+  end
+end
+table.sort(files)
+for _, name in ipairs(files) do
+  local loaded, err = pcall(dofile, dir .. "/" .. name)
+  if not loaded then hs.printf("init.d/%s: %s", name, err) end
+end

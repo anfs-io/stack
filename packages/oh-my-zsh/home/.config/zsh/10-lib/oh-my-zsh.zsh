@@ -1,4 +1,4 @@
-# 10-lib/oh-my-zsh.zsh — oh-my-zsh, its plugins and the powerlevel10k theme (anfs/oh-my-zsh)
+# 10-lib/oh-my-zsh.zsh — oh-my-zsh, its theme and its plugins (anfs/oh-my-zsh)
 #
 # On top of anfs/zsh's plain shell: its completion, history, options and keys are there with or
 # without this file; oh-my-zsh's lib sets much the same, and its plugins add aliases and
@@ -21,9 +21,12 @@ ZSH_CACHE_DIR=$XDG_CACHE_HOME/oh-my-zsh
 [[ -d $ZSH_CACHE_DIR ]] || mkdir -p $ZSH_CACHE_DIR
 ZSH_COMPDUMP=$ZSH_CACHE_DIR/zcompdump-$ZSH_VERSION
 
-ZSH_THEME="powerlevel10k/powerlevel10k"
-plugins=(ansible aws debian docker docker-compose gem git helm kubectl nmap python rails ruby ssh)
-# zsh-history-substring-search is cloned (install.sh) and not loaded; add it here to use it
+# The theme and the plugins: oh-my-zsh's own defaults (its .zshrc template's), unless a content
+# package (or you) set them earlier, in the 00-env band (anfs-k0ski): ZSH_THEME=<name>, an empty one
+# for anfs/zsh's own prompt, and plugins=(...). powerlevel10k (custom/themes/powerlevel10k) and
+# zsh-history-substring-search (custom/plugins) are checked out (install.sh) to choose from
+(( ${+ZSH_THEME} )) || ZSH_THEME="robbyrussell"
+(( ${+plugins} )) || plugins=(git)
 
 source $ZSH/oh-my-zsh.sh
 

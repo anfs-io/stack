@@ -22,11 +22,12 @@ OSH_CACHE_DIR=$XDG_CACHE_HOME/oh-my-bash
 # custom plugins, aliases and themes, beside them
 OSH_CUSTOM=$XDG_CONFIG_HOME/oh-my-bash
 
-# The theme: powerbash10k (p10k's look; needs a Nerd Font). Yours: OSH_THEME=<name> in an earlier
-# file, e.g. ~/.config/bash/00-env/*.bash, or the environment (`font` is oh-my-bash's own default)
-OSH_THEME=${OSH_THEME:-powerbash10k}
-plugins=(git ansible kubectl)
-aliases=(ls)
+# The theme, the plugins and the aliases: oh-my-bash's own defaults (its bashrc template's), unless
+# a content package (or you) set them earlier, in the 00-env band (anfs-k0ski):
+# ~/.config/bash/00-env/*.bash with OSH_THEME=<name>, plugins=(...) and aliases=(...)
+OSH_THEME=${OSH_THEME:-font}
+[[ ${plugins+set} ]] || plugins=(git bashmarks)
+[[ ${aliases+set} ]] || aliases=(general)
 # Only where nothing completes the command: not when it has a completion already (`complete -p`:
 # brew's etc/bash_completion.d is loaded eagerly), nor when bash-completion would load one on first
 # use. Its directories, as its loader looks them up (2.11 and 2.12+): the user's, its own

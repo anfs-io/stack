@@ -221,7 +221,7 @@ nosuch: none" ] || { echo "under $sh: $output"; false; }
 @test "stack's packages: gh, pi and opencode are declared, as the plan's table says" {
   decl() { yq -r ".meta.fnox.wrap.$2 // [] | join(\" \")" "$STACK/packages/$1/package.yml"; }
   [ "$(decl git gh)" = GH_TOKEN ]
-  # avante's key is the package's that ships avante (rjayroach/nvim, anfs-k0ski): anfs/nvim has no plugin
+  # avante's key is the package's that ships avante (a content package, anfs-k0ski): anfs/nvim has no plugin
   [ "$(decl nvim nvim)" = "" ]
   for v in ANTHROPIC_API_KEY NVIDIA_API_KEY OPENAI_API_KEY; do
     [[ " $(decl pi pi) " == *" $v "* ]]

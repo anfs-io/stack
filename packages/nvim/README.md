@@ -3,8 +3,8 @@
 Neovim, its plugin manager ([lazy.nvim](https://github.com/folke/lazy.nvim)), ripgrep and the
 tree-sitter CLI, and nothing else: with this package alone nvim behaves as it ships (no plugins
 but those below, no keys, no theme). A framework package (anfs-k0ski): it sets where
-configuration goes, and your options, keys, theme and plugins come from a package of your own (or
-the example one, `rjayroach/nvim`).
+configuration goes, and your options, keys, theme and plugins come from a content package of
+your own.
 
 ## Where your settings go
 

@@ -1,10 +1,12 @@
-version: 0.1.2
+version: 0.2.0
 author: rjayroach
-description: "oh-my-bash, a theme, plugins and aliases, on anfs/bash"
+description: "oh-my-bash on anfs/bash, with its own theme, plugins and aliases unless you choose others"
 categories: [pde]
 # Plain bash is the base: this package adds to it, and removing it leaves anfs/bash's shell.
-# It is for the person's interactive bash only: the login shell stays anfs/zsh's choice.
+# It is for an interactive bash only: the login shell stays anfs/zsh's choice. A framework package
+# (anfs-k0ski): a theme, plugins and aliases are a content package's (in the 00-env band)
 depends: [bash]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski)
+  layer: common

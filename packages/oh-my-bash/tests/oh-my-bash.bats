@@ -59,7 +59,8 @@ prompt='for _c in "${PROMPT_COMMAND[@]}"; do eval "$_c"; done'
   [ "${lines[1]}" = "alias gst='git status'" ]
   [ "${lines[2]}" = 'stub> ' ]
   [ "$(grep -c '^sourced' "$OMB_LOG")" -eq 1 ]
-  grep -qx "sourced theme=powerbash10k plugins=git ansible kubectl aliases=ls update=true cache=$XDG_CACHE_HOME/oh-my-bash custom=$XDG_CONFIG_HOME/oh-my-bash" "$OMB_LOG"
+  # oh-my-bash's own defaults: a framework package (anfs-k0ski)
+  grep -qx "sourced theme=font plugins=git bashmarks aliases=general update=true cache=$XDG_CACHE_HOME/oh-my-bash custom=$XDG_CONFIG_HOME/oh-my-bash" "$OMB_LOG"
   [ -d "$XDG_CACHE_HOME/oh-my-bash" ]
 }
 
@@ -279,14 +280,18 @@ at() { git -C "$XDG_DATA_HOME/omb" rev-parse HEAD; }
   [[ "${lines[0]}" =~ ^\.\ +https://github\.com/ohmybash/oh-my-bash\.git\ +[0-9a-f]{40}$ ]]
 }
 
-@test "the theme defaults to powerbash10k and a set OSH_THEME is kept" {
+@test "a content package's theme, plugins and aliases (00-env) are kept; removed, the defaults are back" {
   stub_omb
   brun "true"
-  grep -q "^sourced theme=powerbash10k " "$OMB_LOG"
+  grep -q "^sourced theme=font plugins=git bashmarks aliases=general " "$OMB_LOG"
   : > "$OMB_LOG"
   mkdir -p "$XDG_CONFIG_HOME/bash/00-env"
-  echo 'OSH_THEME=agnoster' > "$XDG_CONFIG_HOME/bash/00-env/theme.bash"
+  printf 'OSH_THEME=agnoster\nplugins=(git kubectl)\naliases=(ls)\n' > "$XDG_CONFIG_HOME/bash/00-env/20-me.bash"
   brun "true"
-  grep -q "^sourced theme=agnoster " "$OMB_LOG"
+  grep -q "^sourced theme=agnoster plugins=git kubectl aliases=ls " "$OMB_LOG"
+  rm "$XDG_CONFIG_HOME/bash/00-env/20-me.bash"
+  : > "$OMB_LOG"
+  brun "true"
+  grep -q "^sourced theme=font plugins=git bashmarks aliases=general " "$OMB_LOG"
 }
 

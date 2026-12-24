@@ -1,9 +1,10 @@
-version: 0.1.1
+version: 0.2.0
 author: rjayroach
-description: Hammerspoon, for macOS hotkeys and automation
+description: Hammerspoon, for macOS hotkeys and automation, with init.d for yours
 categories: [utils]
 platforms: [macos]
 cask: [hammerspoon]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski): Hammerspoon and init.d/, no hotkeys or Spoons of anyone's
+  layer: common

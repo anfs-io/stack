@@ -1,12 +1,12 @@
-version: 0.1.1
+version: 0.2.0
 author: rjayroach
-description: "oh-my-zsh, its plugins and the powerlevel10k prompt, on anfs/zsh"
+description: "oh-my-zsh on anfs/zsh, with its own theme and plugins unless you choose others"
 categories: [pde]
-# Plain zsh is the base: this package adds to it, and removing it leaves anfs/zsh's shell
+# Plain zsh is the base: this package adds to it, and removing it leaves anfs/zsh's shell. A
+# framework package (anfs-k0ski): oh-my-zsh with its own defaults; a theme, plugins and
+# powerlevel10k's configuration are a content package's (ZSH_THEME and plugins in the 00-env band)
 depends: [zsh]
-# minimal Fedora images lack hostname, which p10k.zsh's custom_context segment runs
-system:
-  fedora: [hostname]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski)
+  layer: common

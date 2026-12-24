@@ -1,10 +1,11 @@
 # ghostty
 
 The Ghostty terminal (macOS), its ssh integration (`shell-integration-features = ssh-terminfo,ssh-env`,
-which anfs/ssh's wrapper chains to), per-host colours and titles over ssh
-(`~/.config/sh/20-tools/ghostty-ssh.sh`, its table `~/.config/ghostty/sshg-profiles.conf`), and
-nothing else: Ghostty's own defaults otherwise. A framework package (anfs-k0ski): your settings
-come from a package of your own (or the example one, `rjayroach/ghostty`).
+which anfs/ssh's wrapper chains to), the colour and title helpers (`set_bg`, `set_fg`,
+`reset_colors`, `tab_title`, in `~/.config/sh/20-tools/ghostty.sh`), and nothing else: Ghostty's
+own defaults otherwise. A framework package (anfs-k0ski): your settings, and a per-host colour over
+ssh if you want one (anfs/ssh's `ssh.connecting` and `ssh.disconnected` hooks with these helpers),
+come from a content package of your own.
 
 ## Where your settings go
 

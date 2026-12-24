@@ -1,4 +1,4 @@
-version: 0.3.1
+version: 0.3.2
 author: rjayroach
 description: bash, with its rc files and completion
 categories: [pde]
@@ -13,5 +13,6 @@ system:
 brew:
   macos: [bash-completion@2]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski, the person 2026-12-24: the shells are common)
+  layer: common

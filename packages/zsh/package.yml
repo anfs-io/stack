@@ -4,11 +4,12 @@ description: "zsh, plain and complete: completion, history, options, keys, a pro
 categories: [pde]
 # The command-line tools (bat, fzf, ...) and their config come from anfs/cli, shared with anfs/bash.
 # A framework (oh-my-zsh, with powerlevel10k) is a package of its own, anfs/oh-my-zsh. A person's
-# keys and helpers are their own package's, in a band (anfs-k0ski; the example: rjayroach/zsh).
+# keys and helpers are a content package's, in a band (anfs-k0ski).
 depends: [cli]
 # zsh itself comes from the distro so the login shell is a path listed in /etc/shells
 system:
   linux: [zsh]
 meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: person
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on). A framework package
+  # (anfs-k0ski, the person 2026-12-24: the shells are common)
+  layer: common

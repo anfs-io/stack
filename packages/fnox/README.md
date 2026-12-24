@@ -64,12 +64,12 @@ for it.
 ```toml
 # ~/.config/fnox/secrets.toml: references only, never values; providers come from vsm
 [secrets]
-GH_TOKEN                 = { provider = "personal", value = "op://rjayroach-dev/github/token", env = "exec" }
-ANTHROPIC_API_KEY        = { provider = "personal", value = "op://rjayroach-dev/Anthropic/credential", env = "exec" }
-AVANTE_ANTHROPIC_API_KEY = { provider = "personal", value = "op://rjayroach-dev/Anthropic/credential", env = "exec" }
-NVIDIA_API_KEY           = { provider = "personal", value = "op://rjayroach-dev/NVIDIA/api-key", env = "exec" }
+GH_TOKEN                 = { provider = "personal", value = "op://my-dev/github/token", env = "exec" }
+ANTHROPIC_API_KEY        = { provider = "personal", value = "op://my-dev/Anthropic/credential", env = "exec" }
+AVANTE_ANTHROPIC_API_KEY = { provider = "personal", value = "op://my-dev/Anthropic/credential", env = "exec" }
+NVIDIA_API_KEY           = { provider = "personal", value = "op://my-dev/NVIDIA/api-key", env = "exec" }
 # pi alone gets another key, as ANTHROPIC_API_KEY (below)
-PI__ANTHROPIC_API_KEY    = { provider = "personal", value = "op://rjayroach-dev/Anthropic-pi/credential", env = "exec" }
+PI__ANTHROPIC_API_KEY    = { provider = "personal", value = "op://my-dev/Anthropic-pi/credential", env = "exec" }
 ```
 
 Only `[secrets]`: no `[providers.*]` (vsm's are the only ones), every secret on an account

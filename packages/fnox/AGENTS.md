@@ -175,7 +175,7 @@ service with the keys, and never starts one without them. anfs/opencode's
 stack's declarations: `gh` (anfs/git),
 `pi` (anfs/pi: every single-key provider in pi's `docs/providers.md`), `opencode` (anfs/opencode:
 the providers of pi's list that opencode reads under the same name). `nvim` (avante's
-`AVANTE_ANTHROPIC_API_KEY`) is declared by the package that ships avante (rjayroach/nvim, anfs-k0ski).
+`AVANTE_ANTHROPIC_API_KEY`) is declared by the package that ships avante (a content package, anfs-k0ski).
 
 **fnox_wrap and fnox.loaded**, for a person's own wraps. `fnox_wrap <command> <VAR>...` stays
 public, and `fnox.sh` ends with `anfs_hook_run --once fnox.loaded`, so a `90-local` snippet can wrap a

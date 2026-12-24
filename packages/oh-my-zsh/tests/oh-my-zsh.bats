@@ -42,9 +42,38 @@ Z
   [ "${lines[1]}" = oh-my-zsh ]
   [ "${lines[2]}" = "gst='git status'" ]
   [ "$(grep -c '^sourced' "$OMZ_LOG")" -eq 1 ]
-  grep -qx "sourced theme=powerlevel10k/powerlevel10k plugins=ansible aws debian docker docker-compose gem git helm kubectl nmap python rails ruby ssh cache=$XDG_CACHE_HOME/oh-my-zsh dump=$XDG_CACHE_HOME/oh-my-zsh/zcompdump-.*" "$OMZ_LOG"
+  # oh-my-zsh's own defaults: a framework package (anfs-k0ski)
+  grep -qx "sourced theme=robbyrussell plugins=git cache=$XDG_CACHE_HOME/oh-my-zsh dump=$XDG_CACHE_HOME/oh-my-zsh/zcompdump-.*" "$OMZ_LOG"
   grep -qx 'update=disabled' "$OMZ_LOG"
   grep -qx 'ppm_fpath on fpath' "$OMZ_LOG"
+}
+
+@test "a content package's theme and plugins, set in the 00-env band, are the ones oh-my-zsh gets" {
+  stub_omz
+  mkdir -p "$ZDOTDIR/00-env"
+  printf 'ZSH_THEME="powerlevel10k/powerlevel10k"\nplugins=(git docker)\n' > "$ZDOTDIR/00-env/20-me.zsh"
+  zrun 'print -r -- $ZSH_PROMPT_OWNER'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  grep -qx "sourced theme=powerlevel10k/powerlevel10k plugins=git docker cache=.*" "$OMZ_LOG"
+  # an empty theme: anfs/zsh's own prompt stays
+  printf 'ZSH_THEME=""\n' > "$ZDOTDIR/00-env/20-me.zsh"
+  : > "$OMZ_LOG"
+  zrun 'print -r -- "owner=$ZSH_PROMPT_OWNER"'
+  [ "$output" = "owner=zsh" ]
+  grep -qx "sourced theme= plugins=git cache=.*" "$OMZ_LOG"
+}
+
+@test "removing the content package gives oh-my-zsh's defaults back" {
+  stub_omz
+  mkdir -p "$ZDOTDIR/00-env"
+  printf 'ZSH_THEME="agnoster"\n' > "$ZDOTDIR/00-env/20-me.zsh"
+  zrun 'true'
+  grep -qx "sourced theme=agnoster plugins=git cache=.*" "$OMZ_LOG"
+  rm "$ZDOTDIR/00-env/20-me.zsh"
+  : > "$OMZ_LOG"
+  zrun 'true'
+  grep -qx "sourced theme=robbyrussell plugins=git cache=.*" "$OMZ_LOG"
 }
 
 @test "an alias oh-my-zsh also defines is ours: sh/20-tools/ loads after zsh/10-lib/ (band-major)" {
@@ -106,24 +135,13 @@ Z
 
 @test "removed: the package unlinked and its checkout gone, the plain shell" {
   stub_omz
-  rm -rf "$XDG_DATA_HOME/omz" "$ZDOTDIR/10-lib/oh-my-zsh.zsh" "$ZDOTDIR/30-ui/p10k.zsh" "$ZDOTDIR/instant-prompt.zsh"
+  rm -rf "$XDG_DATA_HOME/omz" "$ZDOTDIR/10-lib/oh-my-zsh.zsh"
   zrun 'print -r -- $ZSH_PROMPT_OWNER; alias lsar'
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   [ "${lines[0]}" = zsh ]
   [ "${lines[1]}" = "lsar='lsa -R'" ]
   [ "$(compinit_runs)" -eq 1 ]
-}
-
-@test "instant-prompt.zsh sources p10k's cache when there is one, and does nothing without" {
-  zrun 'print ok'
-  [ "$status" -eq 0 ]
-  [ -z "$stderr" ]
-  mkdir -p "$XDG_CACHE_HOME"
-  echo 'print instant-prompt-ran' > "$XDG_CACHE_HOME/p10k-instant-prompt-${USER:-test}.zsh"
-  zrun 'print ok'
-  [ "${lines[0]}" = instant-prompt-ran ]
-  [ "${lines[1]}" = ok ]
 }
 
 # --- install.sh, against local repositories --------------------------------------------------

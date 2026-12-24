@@ -2,8 +2,8 @@
 
 git, gh and git-filter-repo, `git account`, the setup steps (your identity, GitHub, your git
 config in your repo), a global ignore file and `~/.config/git/config.d/` for your settings. A
-framework package (anfs-k0ski): your settings, aliases and editor plugins come from a package of
-your own (or the example one, `rjayroach/git`).
+framework package (anfs-k0ski): your settings, aliases and editor plugins come from a content package of
+your own.
 
 ## Where your settings go
 

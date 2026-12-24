@@ -10,8 +10,7 @@ herdr mobile see. For agents you want to watch from the app or the phone, use **
 | Piece | How |
 |---|---|
 | `herdr` | `brew: [herdr]`, not pinned |
-| `~/.config/herdr/config.toml` | linked: prefix `ctrl+a`, system notifications |
-| aliases | `hr` (herdr), `hri`/`hrii`/`hriu` (integration, install, uninstall), `hrr` (reload config) |
+| `~/.config/herdr/config.toml` | none: herdr's own defaults. A framework package (anfs-k0ski): herdr reads one file and no folder, so a content package ships the whole file (a prefix, notifications) and its aliases |
 
 `herdr integration install <agent>` is this TUI's: what it writes into Claude Code, OpenCode and
 Pi reports only to the TUI's socket (`HERDR_*`), and does nothing under herdr-core. Making the

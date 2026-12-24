@@ -1,8 +1,8 @@
 # nvim — Neovim, lazy.nvim and the drop-in folders
 
 A framework package (anfs-k0ski): Neovim, lazy.nvim and the folders other packages fill, with no
-opinions. A person's options, keys, theme and plugin choices are their own package's (the example:
-rjayroach/nvim, in rjayroach's source), written only into these folders; never add one here. `home/` is linked into `$HOME` file by file, so a new file
+opinions. A person's options, keys, theme and plugin choices are a content package's (layer
+person, in a source of its own organisation), written only into these folders; never add one here. `home/` is linked into `$HOME` file by file, so a new file
 here needs the package installed again (`ppm install -f nvim`) before nvim sees it.
 
 ## Layout
@@ -22,12 +22,11 @@ home/.config/nvim/
 ```
 
 A key a plugin reads (avante's) is declared by the package that ships the plugin
-(`meta.fnox.wrap` in its package.yml: rjayroach/nvim's), never here.
+(`meta.fnox.wrap` in its package.yml), never here.
 
 **Other packages extend this config** by linking their own files into those same directories:
 ruby, go, rust, elixir, ... add `plugins/lsp/<lang>.lua` and `plugins/treesitter/<lang>.lua`;
-rails `plugins/rails.lua`; obsidian its plugin; a person's package (rjayroach/nvim, rjayroach/git,
-rjayroach/tmux) its options in `config/20-<organisation>.lua` and its plugins. Change a language's server or parsers in that language's package, not here. `ls -l
+rails `plugins/rails.lua`; obsidian its plugin; a content package its options in `config/20-<organisation>.lua` and its plugins. Change a language's server or parsers in that language's package, not here. `ls -l
 ~/.config/nvim/lua/plugins/` shows which package each file comes from.
 
 ## Editing
@@ -61,4 +60,4 @@ Then open a file of the kind you changed, and run `:checkhealth <plugin>` where 
 ## The README
 
 The folders and the two extension points (lsp, treesitter), for a person or a package filling
-them. The walkthrough of keys is the content package's README (rjayroach/nvim's).
+them. The walkthrough of keys is the content package's README.
