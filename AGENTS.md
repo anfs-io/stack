@@ -12,7 +12,7 @@ harness's or a stack tool's side of anything is an adapter here, behind a contra
 How anfs works, for consumers (the people who use it), is core's `docs/` (core AGENTS.md,
 "Documentation"); stack's own pieces (cim, the lab, the containers) are reached through its
 guides, which link to their READMEs here. How to build or extend anfs (conventions, standards,
-internals) is for builders, in anfs-io/docs. A package's README stays its reference: a change that alters how something works
+internals) is for developers, in anfs-io/docs. A package's README stays its reference: a change that alters how something works
 updates the README, and core's `docs/` when a guide or page there describes it, or says why not.
 `docs/<category>.md` here is only what each category holds.
 
