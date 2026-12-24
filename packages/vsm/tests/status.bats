@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# vsm status: each check's ok, warn and fail, and the exit code.
+# vsm status (the accounts and vaults now) and the validate group's (validate secret: what is
+# written; validate installed: fnox's providers, the private vaults): each row's ok, warn and fail,
+# and the exit code.
 # Run: bats packages/vsm/tests </dev/null
 
 load helper
@@ -20,18 +22,25 @@ EOF
   # the providers as init writes them, and everything committed
   run "$VSM" init
   src_commit
+  P="~/.local/state/fnox/imports.d/vsm.toml"
 }
 
-@test "all well: every row ok, exit 0" {
+@test "all well: every row ok, exit 0; status is the accounts and vaults only" {
   run "$VSM" status
   [ "$status" -eq 0 ]
   [ "$output" = "account roteoh	ok	signed in (roteoh.1password.com)
 account personal	ok	signed in (my.1password.com)
-vault rj-dev	ok	in roteoh
-providers	ok	~/.local/state/fnox/imports.d/vsm.toml
-private vault	ok	no secret in ~/.config/fnox/*.toml is in a private vault
-references	ok	every reference in ~/.config/fnox/*.toml is to a declared vault
-uncommitted	ok	me/anfs: packages/vsm and packages/fnox committed" ]
+vault rj-dev	ok	in roteoh" ]
+  run "$VSM" validate
+  [ "$status" -eq 0 ]
+  [ "$output" = "me/anfs	committed	ok	packages/vsm and packages/fnox committed" ]
+  run "$VSM" validate installed
+  [ "$status" -eq 0 ]
+  [ "$output" = "$P	providers	ok	fnox's providers: what accounts.yml and the cache settings give
+~/.config/fnox/*.toml	vault.private	ok	no secret in a private vault" ]
+  # the old rows are gone from status, and its --dir
+  run "$VSM" status --dir .
+  [ "$status" -eq 64 ]
 }
 
 # bats test_tags=vsm:private-by-kind
@@ -43,33 +52,49 @@ AVANTE_ANTHROPIC_API_KEY = { provider = "$(test_prov roteoh Private)", value = "
 GOOD = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev good)", env = "exec" }
 PLAIN = { value = "not a reference" }
 EOF
-  run "$VSM" status
+  run "$VSM" validate installed
   [ "$status" -eq 1 ]
-  [ "$(field 'private vault' 2)" = fail ]
-  [ "$(field 'private vault' 3)" = "nvim.toml: AVANTE_ANTHROPIC_API_KEY is in Private (move it to your dev or ops vault)" ]
-  [ "$(grep -c '^private vault' <<< "$output")" = 1 ]
+  [ "$(vfield AVANTE_ANTHROPIC_API_KEY vault.private 3)" = fail ]
+  [ "$(vfield AVANTE_ANTHROPIC_API_KEY vault.private 4)" = "nvim.toml: in Private (move it to your dev or ops vault)" ]
+  [ "$(grep -c $'\tvault.private\t' <<< "$output")" = 1 ]
+  # one secret by name: its rows only
+  run "$VSM" validate installed GOOD
+  [ "$status" -eq 0 ]
+  [ "$output" = $'~/.config/fnox/*.toml\tvault.private\tok\tno secret in a private vault' ]
+  run "$VSM" validate installed NOSUCH
+  [ "$status" -eq 1 ]
+  [ "$(vfield NOSUCH secret 3)" = fail ]
 }
 
-@test "the providers file: missing or stale, status writes it again and says so; ok after" {
+@test "the providers file: validate says missing or stale and writes nothing; status writes it again and says so" {
   local f="$XDG_STATE_HOME/fnox/imports.d/vsm.toml" want
   want=$(cat "$f")
   rm "$f"
+  run env -u ANFS_TABLE "$VSM" validate installed --json
+  [ "$status" -eq 1 ]
+  [ "$(yq -p json -r '.[] | select(.rule == "providers") | .status + " " + .detail + " " + .fix' <<< "$output")" = "fail fnox's providers are missing vsm init" ]
+  [ ! -e "$f" ]
   run "$VSM" status
   [ "$status" -eq 0 ]
   [[ "$output" == *"Wrote ~/.local/state/fnox/imports.d/vsm.toml: fnox's providers were missing"* ]]
-  [ "$(field providers 2)" = ok ]
   [ "$(cat "$f")" = "$want" ]
   echo "# mine" >> "$f"
+  run "$VSM" validate installed
+  [ "$status" -eq 1 ]
+  [[ "$(vfield "$P" providers 4)" == *"stale, not what accounts.yml and VSM_CACHE_TTL"* ]]
+  [ "$(tail -1 "$f")" = "# mine" ]
   run "$VSM" status
-  [ "$status" -eq 0 ]
   [[ "$output" == *"fnox's providers were stale"* ]]
   [ "$(cat "$f")" = "$want" ]
+  run "$VSM" validate installed
+  [ "$(vfield "$P" providers 3)" = ok ]
   # one that cannot be written again (a type with no plugin here) stays stale, and fails
   printf -- '- name: bw\n  type: keepass\n  id: B1\n' >> "$SRC_FILES/accounts.yml"
   run "$VSM" status
   [ "$status" -eq 1 ]
-  [ "$(field providers 2)" = fail ]
-  [[ "$(field providers 3)" == *"stale, not what accounts.yml and VSM_CACHE_TTL"* ]]
+  run "$VSM" validate installed
+  [ "$status" -eq 1 ]
+  [ "$(vfield "$P" providers 3)" = fail ]
   [ "$(cat "$f")" = "$want" ]
 }
 
@@ -105,16 +130,18 @@ EOF
   [[ "$(field 'vault rj-dev' 3)" == *"vsm stamp rj-dev"* ]]
 }
 
-@test "declarations not committed are a warning naming the files" {
+@test "declarations not committed are a warning naming the files (--strict: exit 1)" {
   run "$VSM" vault add rj-ops --purpose ops -y
-  run "$VSM" status
+  run "$VSM" validate
   [ "$status" -eq 0 ]
-  [ "$(field uncommitted 2)" = warn ]
-  [[ "$(field uncommitted 3)" == *"packages/vsm/home/.config/vsm/vaults.yml"* ]]
+  [ "$(vfield me/anfs committed 3)" = warn ]
+  [[ "$(vfield me/anfs committed 4)" == *"packages/vsm/home/.config/vsm/vaults.yml"* ]]
+  run "$VSM" validate --strict
+  [ "$status" -eq 1 ]
   mkdir -p "$SRC/packages/fnox"
   echo x > "$SRC/packages/fnox/new.toml"
-  run "$VSM" status
-  [[ "$(field uncommitted 3)" == *"packages/fnox/"* ]]
+  run "$VSM" validate secret
+  [[ "$(vfield me/anfs committed 4)" == *"packages/fnox/"* ]]
 }
 
 # bats test_tags=vsm:ref-undeclared
@@ -125,25 +152,28 @@ EOF
 [secrets]
 GH_TOKEN = { provider = "$(test_prov roteoh rjayroach)", value = "$(test_ref rjayroach github token)", env = "exec" }
 GOOD = { provider = "$(test_prov roteoh rj-dev)", value = "$(test_ref rj-dev good)", env = "exec" }
-AVANTE = { provider = "scope", value = "$(test_ref Private avante)", env = "exec" }
 PLAIN = { provider = "plain", value = "plain-SECRET" }
 EOF
-  run "$VSM" status
-  # the private one fails (and is not a references row too); the undeclared one warns
-  [ "$status" -eq 1 ]
-  [ "$(field references 2)" = warn ]
-  [ "$(field references 3)" = "git.toml: GH_TOKEN is in vault rjayroach, which vaults.yml does not declare" ]
-  [ "$(grep -c '^references' <<< "$output")" = 1 ]
+  run "$VSM" validate secret -a
+  [ "$status" -eq 0 ]
+  [ "$(vfield GH_TOKEN vault.declared 3)" = warn ]
+  [ "$(vfield GH_TOKEN vault.declared 4)" = "git.toml: in vault rjayroach, which vaults.yml does not declare" ]
+  [ "$(vfield GOOD vault.declared 3)" = ok ]
+  [ "$(grep -c $'\tvault.declared\twarn\t' <<< "$output")" = 1 ]
   [[ "$output" != *plain-SECRET* ]]
+  # static: no backend is asked (no account signed in changes nothing here)
+  : > "$VSM_TEST_BACKEND/accounts.tsv"
+  run "$VSM" validate secret GH_TOKEN
+  [ "$(vfield GH_TOKEN vault.declared 3)" = warn ]
+  [[ "$output" != *committed* ]]
   # declared, it is clean
   rm "$XDG_CONFIG_HOME/fnox/git.toml"
-  run "$VSM" status
+  run "$VSM" validate --strict
   [ "$status" -eq 0 ]
-  [ "$(field references 2)" = ok ]
 }
 
 # bats test_tags=vsm:ref-undeclared
-@test "status --dir: the project's fnox.toml is checked too (the real fnox); default: the person's files only" {
+@test "validate DIR: the project's fnox.toml is read too (the real fnox); default: the person's files only" {
   fnox_on_path
   mkdir -p "$HOME/proj/sub"
   cat > "$HOME/proj/fnox.toml" <<EOF
@@ -152,11 +182,13 @@ PROJ = { provider = "$(test_prov roteoh elsewhere)", value = "$(test_ref elsewhe
 LEAK = { provider = "$(test_prov roteoh Private)", value = "$(test_ref Private item)" }
 EOF
   cd "$HOME/proj/sub"
-  run "$VSM" status
+  run "$VSM" validate
   [ "$status" -eq 0 ]
-  [ "$(field references 2)" = ok ]
-  run "$VSM" status --dir .
+  [[ "$output" != *PROJ* ]]
+  run "$VSM" validate secret .
+  [ "$status" -eq 0 ]
+  [ "$(vfield PROJ vault.declared 4)" = "~/proj/fnox.toml: in vault elsewhere, which vaults.yml does not declare" ]
+  run "$VSM" validate installed .
   [ "$status" -eq 1 ]
-  [ "$(field references 3)" = "~/proj/fnox.toml: PROJ is in vault elsewhere, which vaults.yml does not declare" ]
-  [ "$(field 'private vault' 3)" = "~/proj/fnox.toml: LEAK is in Private (move it to your dev or ops vault)" ]
+  [ "$(vfield LEAK vault.private 4)" = "~/proj/fnox.toml: in Private (move it to your dev or ops vault)" ]
 }

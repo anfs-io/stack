@@ -106,8 +106,8 @@ vsm_vault_items() {
 # --- fnox's providers (decision 6) ----------------------------------------------------------------
 # One [providers.<account>] per account, from its plugin's `provider` lines, in a file anfs/fnox
 # imports: $XDG_STATE_HOME/fnox/imports.d/vsm.toml. Generated state: vsm init writes it, and
-# `vsm config set|unset` of a cache setting; vsm status says when it is not what accounts.yml and
-# the settings give.
+# `vsm config set|unset` of a cache setting; vsm validate installed says when it is not what
+# accounts.yml and the settings give.
 #
 # fnox's daemon cache (fnox 1.52): a value stays cached until the daemon exits ([daemon]
 # idle_timeout, anfs/fnox's config.toml) unless a TTL is set. cache_ttl is sliding (each read
@@ -219,12 +219,13 @@ vsm_providers_write() {
   REPLY=written
 }
 
-# Any command (not only init and config set): when the providers file is not what accounts.yml
-# and the settings give (missing, or stale: accounts.yml edited by hand or pulled), write it again
-# and say so once, on stderr (a list's output stays the list). No secret is touched: the file
-# holds providers only. Left alone, for vsm status to report: no ~/.config/vsm/accounts.yml (it is
-# not linked yet: writing would drop every provider), no account, an account whose type has no
-# plugin here (writing would drop its provider), a plugin or a setting that fails, and -n.
+# Any command (not only init and config set; not validate, which only reads): when the providers
+# file is not what accounts.yml and the settings give (missing, or stale: accounts.yml edited by
+# hand or pulled), write it again and say so once, on stderr (a list's output stays the list). No
+# secret is touched: the file holds providers only. Left alone, for vsm validate installed to
+# report: no ~/.config/vsm/accounts.yml (it is not linked yet: writing would drop every provider),
+# no account, an account whose type has no plugin here (writing would drop its provider), a plugin
+# or a setting that fails, and -n.
 # Usage: vsm_providers_refresh (after vsm_plugins_load and vsm_accounts_read)
 vsm_providers_refresh() {
   local file want j state=stale

@@ -71,7 +71,7 @@ unset _vsm_lib
 
 CLI_TOOL=vsm
 CLI_DESCRIPTION="vaults and secrets for fnox, on any backend, a plugin per backend"
-CLI_COMMON="status secret item vault"
+CLI_COMMON="status validate secret item vault"
 
 _vsm_act=(--opt "-n --dry-run: Say what would change, change nothing" --opt "-y --yes: Do not ask")
 # The commands that write into your source: --commit commits what they wrote there (core's
@@ -216,19 +216,27 @@ files fnox applies in a directory, whose names win there, as fnox's wrapper deci
 --json adds the reference, the account and the scope (person, project)." --alias ls \
   --opt "--dir DIR: Also the secrets of the fnox.toml files that apply in DIR" \
   --table "SECRET:secret STATUS:status FILE:file ITEM:item FOR:for[] :reference :account :scope"
-cli_cmd status "The rules, checked: accounts, vaults, providers, references
+cli_cmd status "Your accounts and vaults now: signed in, there and stamped
 
 One row per check: CHECK STATUS DETAIL, STATUS ok, warn or fail; exit 1 when a
-check fails. account <name>: signed in. vault <name>: there and stamped.
-providers: fnox's providers file is what accounts.yml and the cache settings
-give (every vsm command writes it again when it is not).
-private vault: no secret in your fnox files points into a vault working secrets
-must not be in (Private, Personal): one row per secret that does.
-references: every reference is to a vault vaults.yml declares (warn: one row per
-one that is not). uncommitted: your source's vsm and fnox files, committed.
---dir also checks the fnox.toml files that apply in a directory." \
-  --opt "--dir DIR: Also the secrets of the fnox.toml files that apply in DIR" \
+check fails. account <name>: signed in. vault <name>: there and stamped (and,
+for a type with a provider per vault, its keys recorded). What is written and
+what vsm put here: vsm validate (references, the files committed) and vsm
+validate installed (fnox's providers, no secret in a private vault)." \
   --table "CHECK:check STATUS:status DETAIL:detail"
+# The validate group (cli_standard): validate secret, what is written (static: the files and git),
+# and validate installed, what vsm put here and the backends say of it; the rules below
+CLI_VALIDATE_KINDS=secret
+CLI_VALIDATE_HELP[secret]="Your fnox secrets' references and files, as written
+
+Each fnox secret's reference is to a vault vaults.yml declares (warn), and
+your source's vsm and fnox files are committed (warn). Static: the files
+and git, no backend. A name: that secret's rows; a directory (., a path):
+the fnox.toml files that apply there too. Never a value."
+CLI_VALIDATE_ARG[secret]="[secret|dir...]"
+CLI_VALIDATE_EXAMPLES[secret]="vsm validate  # your fnox files and your source
+vsm validate secret . --json  # and the project's fnox.toml here
+vsm validate installed  # fnox's providers; no secret in a private vault"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -1229,7 +1237,7 @@ cmd_secret_add() {
   fi
 
   # Working secrets never live in a vault its type keeps for the person (Private, Personal): the
-  # rule vsm status checks (units/vsm.md, decision 7)
+  # rule vsm validate installed checks (units/vsm.md, decision 7)
   vsm_private_vaults "$a"
   if grep -qxF -- "${VSM_V_NAME[v]}" <<< "$REPLY"; then
     local how=""
@@ -1388,14 +1396,12 @@ cmd_secret_list() {
 # --- status ---------------------------------------------------------------------------------------
 
 cmd_status() {
-  local dir="${CLI_OPT[dir]:-}"
   vsm_plugins_load
   vsm_accounts_read
   vsm_vaults_read
   vsm_providers_refresh
-  [[ -z "$dir" ]] || dir=$(anfs_canon "$dir" 2>/dev/null) || cli_usage_err "--dir: ${CLI_OPT[dir]} is not a directory"
   local -a rows=()
-  local j v fail=false st
+  local j v fail=false
   _row() { rows+=("$1$ANFS_US$2$ANFS_US$3"); [[ "$2" != fail ]] || fail=true; }
 
   # Accounts: each signed in
@@ -1431,53 +1437,88 @@ cmd_status() {
     esac
   done
 
-  # fnox's providers
-  local pfile
-  vsm_providers_file; pfile=$(anfs_display "$REPLY")
-  vsm_providers_state
-  case "$REPLY" in
-    current) _row providers ok "$pfile" ;;
-    missing) _row providers fail "$pfile is missing: vsm init writes it" ;;
-    *) _row providers fail "$pfile is stale, not what accounts.yml and VSM_CACHE_TTL, VSM_MAX_CACHE_TTL give: vsm init writes it again" ;;
-  esac
+  (( ${#rows[@]} == 0 )) || printf '%s\n' "${rows[@]}" | anfs_table
+  ! $fail || exit 1
+}
 
-  # The references in the fnox files (and --dir's)
-  vsm_refs_read "$dir"
-  local r a hits=0 where="~/.config/fnox/*.toml${dir:+ or $(anfs_display "$dir")}"
-  local -A private=()
+# --- validate: the group's rules (lib/anfs/validate.sh) --------------------------------------------
+#
+# validate secret (static: the files and git, never a backend) and validate installed (fnox's
+# providers file, which vsm writes here, and the private vaults, which each account's plugin says:
+# a backend's answer, so not static). Read-only: neither writes the providers file (status and the
+# other commands do). THING is the secret's name (its file in the detail and file=), the providers
+# file, or the source. Never a value: only references' vaults and names are read.
 
-  # Working secrets in a vault they must not be in (decision 7)
-  for (( r = 0; r < ${#VSM_R_REF[@]}; r++ )); do
-    for a in ${VSM_R_ACCS[r]}; do
-      vsm_private_vaults "$a"
-      if grep -qxF -- "${VSM_R_VAULT[r]}" <<< "$REPLY"; then
-        _row "private vault" fail "${VSM_R_SHOWN[r]}: ${VSM_R_NAME[r]} is in ${VSM_R_VAULT[r]} (move it to your dev or ops vault)"
-        hits=$((hits + 1)) private[$r]=1
-        break
-      fi
-    done
+# The secrets a validate is of, from its arguments: a name (A-Z, 0-9, _) keeps that secret's rows;
+# anything else is a directory whose applying fnox.toml files are read too (one). Reads the files
+# (VSM_R_*, refs.sh); _VSM_VNAMES the names asked (name -> 0, 1 once found), _VSM_VWHERE the files
+# in words.
+_vsm_validate_read() {
+  local a dir=""
+  declare -gA _VSM_VNAMES=()
+  for a in "$@"; do
+    if [[ "$a" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then _VSM_VNAMES[$a]=0
+    elif [[ -z "$dir" ]]; then
+      dir=$(anfs_canon "$a" 2>/dev/null) || cli_usage_err "$a: no secret's name, and no directory"
+    else
+      cli_usage_err "one directory at a time ($dir, then $a)"
+    fi
   done
-  (( hits )) || _row "private vault" ok "no secret in $where is in a private vault"
+  vsm_plugins_load
+  vsm_accounts_read
+  vsm_vaults_read
+  vsm_refs_read "$dir"
+  _VSM_VWHERE="~/.config/fnox/*.toml${dir:+ or $(anfs_display "$dir")}"
+}
 
-  # References into a vault vaults.yml does not declare
-  local found n=0
+# True when reference <r> is one asked for (none named: every one); marks its name found
+_vsm_validate_asked() {
+  (( ${#_VSM_VNAMES[@]} )) || return 0
+  [[ -n "${_VSM_VNAMES[${VSM_R_NAME[$1]}]+x}" ]] || return 1
+  _VSM_VNAMES[${VSM_R_NAME[$1]}]=1
+}
+
+# A fail row for each name asked that no file declares
+_vsm_validate_unfound() {
+  local n
+  for n in "${!_VSM_VNAMES[@]}"; do
+    [[ "${_VSM_VNAMES[$n]}" == 1 ]] ||
+      anfs_finding "$n" secret fail "no secret $n with a reference in $_VSM_VWHERE" fix="vsm secret list"
+  done
+}
+
+# True when reference <r> points into a vault its account's type keeps for the person
+_vsm_ref_private() {
+  local a
+  for a in ${VSM_R_ACCS[$1]}; do
+    vsm_private_vaults "$a"
+    grep -qxF -- "${VSM_R_VAULT[$1]}" <<< "$REPLY" && return 0
+  done
+  return 1
+}
+
+cli_validate_secret() {
+  _vsm_validate_read "$@"
+  local r a v found
+  # References into a vault vaults.yml declares
   for (( r = 0; r < ${#VSM_R_REF[@]}; r++ )); do
-    [[ -z "${private[$r]:-}" ]] || continue
+    _vsm_validate_asked "$r" || continue
     found=false
     for a in ${VSM_R_ACCS[r]}; do
       for (( v = 0; v < ${#VSM_V_NAME[@]}; v++ )); do
         [[ "${VSM_V_ACC[v]}" == "$a" && "${VSM_V_NAME[v]}" == "${VSM_R_VAULT[r]}" ]] && { found=true; break 2; }
       done
     done
-    $found && continue
-    n=$((n + 1))
-    if [[ -z "${VSM_R_ACCS[r]}" ]]; then
-      _row references warn "${VSM_R_SHOWN[r]}: ${VSM_R_NAME[r]} is a ${VSM_R_TYPE[r]} reference, and no account in accounts.yml is of that type"
+    if $found; then
+      anfs_finding "${VSM_R_NAME[r]}" vault.declared ok "${VSM_R_SHOWN[r]}: in vault ${VSM_R_VAULT[r]}" file="${VSM_R_FILE[r]}"
+    elif [[ -z "${VSM_R_ACCS[r]}" ]]; then
+      anfs_finding "${VSM_R_NAME[r]}" vault.declared warn "${VSM_R_SHOWN[r]}: a ${VSM_R_TYPE[r]} reference, and no account in accounts.yml is of that type" file="${VSM_R_FILE[r]}" fix="vsm init"
     else
-      _row references warn "${VSM_R_SHOWN[r]}: ${VSM_R_NAME[r]} is in vault ${VSM_R_VAULT[r]}, which vaults.yml does not declare"
+      anfs_finding "${VSM_R_NAME[r]}" vault.declared warn "${VSM_R_SHOWN[r]}: in vault ${VSM_R_VAULT[r]}, which vaults.yml does not declare" file="${VSM_R_FILE[r]}"
     fi
   done
-  (( n )) || _row references ok "every reference in $where is to a declared vault"
+  _vsm_validate_unfound
+  (( ${#_VSM_VNAMES[@]} )) && return 0
 
   # Declarations not committed (open question 1: vsm writes, the person commits)
   local src dirty
@@ -1485,21 +1526,43 @@ cmd_status() {
     vsm_tsv VSM_SRC_DIR VSM_SRC_ALIAS <<< "$src"
     if dirty=$(git -C "$VSM_SRC_DIR" status --porcelain -- packages/vsm packages/fnox 2>/dev/null); then
       if [[ -n "$dirty" ]]; then
-        _row uncommitted warn "in $VSM_SRC_ALIAS: $(awk '{print $NF}' <<< "$dirty" | xargs)"
+        anfs_finding "$VSM_SRC_ALIAS" committed warn "not committed: $(awk '{print $NF}' <<< "$dirty" | xargs)" file="$VSM_SRC_DIR"
       else
-        _row uncommitted ok "$VSM_SRC_ALIAS: packages/vsm and packages/fnox committed"
+        anfs_finding "$VSM_SRC_ALIAS" committed ok "packages/vsm and packages/fnox committed" file="$VSM_SRC_DIR"
       fi
     else
-      _row uncommitted warn "$(anfs_display "$VSM_SRC_DIR") is not a git checkout"
+      anfs_finding "$VSM_SRC_ALIAS" committed warn "$(anfs_display "$VSM_SRC_DIR") is not a git checkout" file="$VSM_SRC_DIR"
     fi
   elif [[ -e "$VSM_CONFIG_HOME/accounts.yml" || -e "$VSM_CONFIG_HOME/vaults.yml" ]]; then
-    _row uncommitted warn "~/.config/vsm's files do not link into a source's packages/vsm"
+    anfs_finding "~/.config/vsm" committed warn "its files do not link into a source's packages/vsm" file="$VSM_CONFIG_HOME"
   else
-    _row uncommitted warn "no source yet (no ~/.config/vsm/accounts.yml): vsm init"
+    anfs_finding "~/.config/vsm" committed warn "no source yet (no ~/.config/vsm/accounts.yml)" fix="vsm init"
   fi
+}
 
-  printf '%s\n' "${rows[@]}" | anfs_table
-  ! $fail || exit 1
+cli_validate_installed() {
+  _vsm_validate_read "$@"
+  local r pfile hits=0
+  # fnox's providers, as vsm wrote them here (validate does not write them again)
+  if (( ${#_VSM_VNAMES[@]} == 0 )); then
+    vsm_providers_file; pfile=$REPLY
+    vsm_providers_state
+    case "$REPLY" in
+      current) anfs_finding "$(anfs_display "$pfile")" providers ok "fnox's providers: what accounts.yml and the cache settings give" file="$pfile" ;;
+      missing) anfs_finding "$(anfs_display "$pfile")" providers fail "fnox's providers are missing" file="$pfile" fix="vsm init" ;;
+      *) anfs_finding "$(anfs_display "$pfile")" providers fail "fnox's providers are stale, not what accounts.yml and VSM_CACHE_TTL, VSM_MAX_CACHE_TTL give" file="$pfile" fix="vsm init" ;;
+    esac
+  fi
+  # Working secrets in a vault they must not be in (decision 7): each account's plugin says which
+  for (( r = 0; r < ${#VSM_R_REF[@]}; r++ )); do
+    _vsm_validate_asked "$r" || continue
+    if _vsm_ref_private "$r"; then
+      anfs_finding "${VSM_R_NAME[r]}" vault.private fail "${VSM_R_SHOWN[r]}: in ${VSM_R_VAULT[r]} (move it to your dev or ops vault)" file="${VSM_R_FILE[r]}"
+      hits=$((hits + 1))
+    fi
+  done
+  _vsm_validate_unfound
+  (( hits )) || anfs_finding "$_VSM_VWHERE" vault.private ok "no secret in a private vault"
 }
 
 cli_dispatch "$@"

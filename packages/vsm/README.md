@@ -19,7 +19,9 @@ vsm item ls                   # the items in those vaults, and the fnox secrets 
 vsm secret add GH_TOKEN --item github --field token   # a secret from an item, in your secrets.toml
 vsm secret add OPENAI_API_KEY --vault rjayroach-dev   # a new item first (its value: a hidden prompt)
 vsm secret ls                 # your secrets, the item each points at, the commands that get it
-vsm status
+vsm status                    # your accounts signed in, your vaults there and stamped
+vsm validate                  # every reference to a declared vault; your files committed
+vsm validate installed        # fnox's providers current; no secret in a private vault
 ```
 
 ## Your files
@@ -29,7 +31,7 @@ package (`<source>/packages/vsm/home/.config/vsm/`). vsm follows the link and wr
 your source's checkout, keeping its comments and order; it never writes `~/.config`. Every write
 says which file changed; `--commit` (core's, on every command that writes: init, vault add,
 create and record, item mv, secret add; `ANFS_COMMIT=auto` makes it the default) commits those
-files there and nothing else, else it says where to commit them, and `vsm status` lists what is
+files there and nothing else, else it says where to commit them, and `vsm validate` lists what is
 not committed. A missing file is empty.
 
 A third file is fnox's, not vsm's: your values file, `~/.config/fnox/secrets.toml`, shipped by
@@ -116,7 +118,9 @@ an argument.
 | `vsm item mv ITEM --to V [--from V] [--account A] [--dir DIR]` | Moves an item (by title or id) between two declared vaults of one account, then rewrites the references to it. The plan: the move, and each reference, `REWRITE` (a file whose `~/.config/fnox` link leads into your source: edited, the reference string only, so comments and layout stay) or `BY HAND` (a project's `fnox.toml`, another source's file). A reference by id gets the new id. `--from` is needed only when more than one declared vault has the title (2). The target has the title already, or the item is there: 73. A type whose plugin has no `item_move`: 69. Says what to commit, and that a running fnox daemon may hold the old value (`fnox daemon clear`, not run) |
 | `vsm secret add NAME [--for CMD] [--item ITEM] [--vault V] [--field F] [--account A]` | Writes `NAME = { provider = "<account>", value = "<reference>", env = "exec" }` into your values file (above), and says what to commit; the first time it makes the file and the fnox layer's `package.yml` and says to `ppm install <source>/fnox`. `--for CMD`: the name is `<CMD>__NAME` (CMD upper-cased, other characters `_`: `--for claude-code` writes `CLAUDE_CODE__NAME`), which CMD alone gets, as `NAME` (anfs/fnox's prefix rule). NAME is a variable (`A-Z`, `0-9`, `_`; no `__`: 64). The reference: `--item`, a title or an id, in `--vault` or looked for in every declared vault (none: 1; in two: 2, naming them); by its title, or its id when the title is not unique in the vault; its field `--field` or the type's default, which the item must have (1, listing its fields). Without `--item`: a new item, titled as the secret (`NAME`, or `<CMD>__NAME`), in `--vault` (required: 64; the title there already: 73), its value taken as `item add` takes it. Warns when no installed package declares NAME for any command, or for CMD (anfs/fnox's `~/.local/state/fnox/wraps`): nothing would get it. A name any of your fnox files declares already: 73 (a project's `fnox.toml` is another scope). A vault the type keeps for the person (`private_vaults`: Private, Personal), even a declared one: 1 (decision 7; `vsm item mv` the item first). The new file is checked before anything changes, by fnox when it is on PATH (yq takes TOML fnox refuses) and by yq (the entry as meant, every other one unchanged); one that fails is left as it was (1, with the line to add by hand) |
 | `vsm secret ls [--dir DIR]` | One row per secret your fnox files declare whose value is a reference (a plain value is no item's; profiles' are left out): `SECRET STATUS FILE ITEM FOR`, `--json` adds `reference`, `account` (its provider, as written) and `scope` (`person`, `project`), with `for` an array. `ITEM`: `vault/item` as the reference names it. `FOR`: the commands that get the name, from `~/.local/state/fnox/wraps` and anfs/fnox's rule (the nearer scope first, then `<CMD>__NAME` over `NAME` within a scope): `pi` is not FOR `ANTHROPIC_API_KEY` when `PI__ANTHROPIC_API_KEY` is declared as near. STATUS: `ok`; `missing` (a declared vault of its account lacks the item, or is missing from the backend); `unwrapped` (no command gets it); `unchecked` (its vault is not declared, or could not be listed); `shadowed` (another definition of the name wins: a nearer scope's, or the first of your files). `--dir`: the project files fnox applies there too (with the real fnox, as `item ls --dir`), whose names win there. `vsm item ls`'s `USED_BY` is the other end |
-| `vsm status [--dir DIR]` | One row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`), and for a type with a provider per vault its keys recorded (`warn`: `vsm vault record`); `providers` current; `private vault`: a row per secret in your fnox files whose reference points into a vault its type says working secrets must not be in (Private, Personal); `references` (`warn`): a row per reference to a vault `vaults.yml` does not declare (one already a `private vault` row aside); `uncommitted`: the source's `packages/vsm` and `packages/fnox` (`warn`). `--dir`: the project files fnox applies there are checked too |
+| `vsm status` | What is live now, one row per check, `CHECK STATUS DETAIL`, `ok`/`warn`/`fail`, exit 1 on a `fail`: `account <name>` signed in; `vault <name>` there (`fail`) and stamped (`warn`), and for a type with a provider per vault its keys recorded (`warn`: `vsm vault record`) |
+| `vsm validate [secret] [NAME\|DIR...]` | What is written, in the validate group's rows (`THING RULE STATUS DETAIL`; `--json` adds `file` and `fix`; exit 1 on a `fail`, `--strict` on a `warn` too; `-a` the ok rows too). Static: the files and git, no backend. `vault.declared` (`warn`): each secret's reference is to a vault `vaults.yml` declares; `committed` (`warn`): the source's `packages/vsm` and `packages/fnox`. A NAME: that secret's rows (one no file declares: `fail`); a DIR: the project files fnox applies there too. Never a value |
+| `vsm validate installed [NAME\|DIR...]` | What vsm put here and the backends say of it, in the same rows: `providers` (`fail`): fnox's providers file is what `accounts.yml` and the cache settings give (validate never writes it: the next other command, or `vsm init`, does); `vault.private` (`fail`): no secret's reference points into a vault its account's type keeps for the person (Private, Personal: the plugin's `private_vaults`, which may ask the backend, so not in the static `validate secret`). NAME and DIR as `validate secret` |
 | `vsm config` | `VSM_ACCOUNT`, `VSM_SOURCE`, `VSM_CACHE_TTL`, `VSM_MAX_CACHE_TTL` (`~/.config/vsm/vsm.env`). `set` or `unset` of a cache setting writes fnox's providers again |
 
 Exit codes are core's: 64 usage, 69 missing (a plugin for a type), 73 exists, 77 needs a terminal,
@@ -128,13 +132,13 @@ Each account becomes `[providers.<name>]` with its plugin's lines, in
 `$XDG_STATE_HOME/fnox/imports.d/vsm.toml`; anfs/fnox's generated config imports every file of
 that directory after your values files. A secret names its account: `provider = "roteoh"`.
 `vsm init` writes the file (only when it differs), and so does `vsm config set|unset` of a cache
-setting. **Every other command** (not `config`, `help`) writes it too when it is missing or stale,
-not what `accounts.yml` and the cache settings give (`accounts.yml` edited by hand or pulled, a
-setting changed), and says so once, on stderr: `Wrote ~/.local/state/fnox/imports.d/vsm.toml:
-fnox's providers were stale ...`. No secret is touched (the file holds providers only); fnox's
-daemon fetches each value once more (its cache is keyed on the config's content). Left alone, and
-`vsm status`'s `providers` row stays `fail`: before `~/.config/vsm/accounts.yml` is linked (writing
-then would drop every provider), with an account whose type has no plugin here (it would drop
+setting. **Every other command** (not `config`, `help`, `validate`: it only reads) writes it too
+when it is missing or stale, not what `accounts.yml` and the cache settings give (`accounts.yml`
+edited by hand or pulled, a setting changed), and says so once, on stderr: `Wrote
+~/.local/state/fnox/imports.d/vsm.toml: fnox's providers were stale ...`. No secret is touched
+(the file holds providers only); fnox's daemon fetches each value once more (its cache is keyed on
+the config's content). Left alone, and `vsm validate installed`'s `providers` row stays `fail`:
+before `~/.config/vsm/accounts.yml` is linked (writing then would drop every provider), with an account whose type has no plugin here (it would drop
 that provider), when a plugin or a setting fails, and with `-n` (said: `-n: not written`). An
 account whose type has no plugin gets a comment, no provider (`vsm init` writes that). These are the only providers: a values file (anfs/fnox's README) has none of its own.
 

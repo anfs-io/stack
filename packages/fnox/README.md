@@ -76,8 +76,8 @@ Only `[secrets]`: no `[providers.*]` (vsm's are the only ones), every secret on 
 (`provider = "<account>"`) with `env = "exec"`. `vsm secret add` writes an entry (and only that:
 your comments and layout stay); or edit the file in your source. Either way, commit it; the next
 wrapped run sees the change (a new file: a new shell). `vsm secret ls` lists the secrets, the item
-each points at and the commands that get it; `vsm status` checks that no reference points into a
-private vault and every vault is declared.
+each points at and the commands that get it; `vsm validate` checks that every vault is declared,
+and `vsm validate installed` that no reference points into a private vault.
 
 ## One tool's own value
 

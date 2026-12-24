@@ -13,7 +13,7 @@ setup() {
 A="~/.config/vsm/accounts.yml"
 V="~/.config/vsm/vaults.yml"
 
-@test "no files: empty lists, and status says to run init" {
+@test "no files: empty lists, and status and validate say to run init" {
   run "$VSM" account ls
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -21,7 +21,8 @@ V="~/.config/vsm/vaults.yml"
   [ "$status" -eq 0 ]
   run "$VSM" status
   [ "$(field accounts 2)" = warn ]
-  [[ "$(field uncommitted 3)" == *"vsm init"* ]]
+  run env -u ANFS_TABLE "$VSM" validate --json
+  [ "$(yq -p json -r '.[] | select(.rule == "committed") | .status + " " + .fix' <<< "$output")" = "warn vsm init" ]
 }
 
 @test "accounts.yml: an unknown key, a missing type, a missing id, each with its line" {

@@ -91,9 +91,9 @@ GH_TOKEN = { provider = \"$(test_prov roteoh rj-ops)\", value = \"$(test_ref rj-
   # the item's other end shows it
   run "$VSM" item ls rj-dev
   [ "$(field Anthropic 7)" = "secrets.toml:ANTHROPIC_API_KEY" ]
-  # status: the source has it to commit
-  run "$VSM" status
-  [[ "$(field uncommitted 3)" == *"packages/fnox/home/.config/fnox/secrets.toml"* ]]
+  # validate: the source has it to commit
+  run "$VSM" validate
+  [[ "$(vfield me/anfs committed 4)" == *"packages/fnox/home/.config/fnox/secrets.toml"* ]]
 }
 
 @test "secret add --for: <CMD>__NAME, the command upper-cased, other characters _; --field, an id" {

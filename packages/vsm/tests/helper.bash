@@ -239,6 +239,18 @@ fnox_on_path() {
   ln -sf "$FNOX_REAL" "$TOOLS/fnox"
 }
 
+# The field <n> (1-based) of a validate row (THING RULE STATUS DETAIL) whose thing is <thing> and
+# rule <rule>, from $output
+vfield() {
+  local line
+  while IFS= read -r line; do
+    [[ "${line%%$'\t'*}" == "$1" && "$(cut -f2 <<< "$line")" == "$2" ]] || continue
+    cut -f"$3" <<< "$line"
+    return 0
+  done <<< "$output"
+  return 1
+}
+
 # The field <n> (1-based) of the TSV line whose first field is <key>, from $output
 field() {
   local line
