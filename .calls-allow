@@ -1,0 +1,10 @@
+# The calls ratchet's known debts (core's tests/calls.sh; core AGENTS.md, "A package calls what it
+# declares"): one `<path>:<package>:<call|library> <item-id> # why` a line, <package> the one whose
+# tool the file's code calls without declaring it in depends:, or whose library it loads. Only a hit
+# not listed here fails. Pay a debt, then delete its line (the check says which lines no longer
+# match). Never add a line without an item that says how it goes away: precedent is not permission.
+packages/claude/home/.local/lib/agm.d/claude/hook:wsm:call anfs-1jel4 # the hook asks wsm (command -v wsm): claude declares agm only
+packages/claude/home/.local/lib/wsm.d/claude/hook:anfsd:call anfs-1jel4 # the inbox's line, when anfs-inbox is installed
+packages/claude/home/.local/lib/wsm.d/claude/hook:wsm:call anfs-1jel4 # wsm's own drop-in calls wsm: claude declares agm only
+packages/firstmate/home/.local/bin/firstmate:wsm:call anfs-1jel4 # a space by its name (wsm path)
+packages/pim/home/.local/lib/pim/deployments.sh:wsm:call anfs-1jel4 # deployments from the spaces, when wsm is installed (pim is common: it may not depend on wsm)
