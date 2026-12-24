@@ -1,3 +1,5 @@
-version: 0.4.1
+version: 0.4.2
 description: The shared pcm postgres; dependents get their own database and login role
 upstream: docker.io/library/postgres:18-alpine
+# Its release line's end of life: endoflife.date's product (pcm outdated's SUPPORT, pcm validate)
+lifecycle: {product: postgresql}
