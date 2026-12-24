@@ -39,17 +39,25 @@ source "$ANFS_LIB_DIR/table.sh"
 CLI_TOOL=git-account
 
 cli_cmd add "Record your account at a git host, and see that your ssh key is on it: if not, gh
-adds it (github.com, signed in), else the key and where to add it are printed" \
+adds it (github.com, signed in), else the key and where to add it are printed.
+-n prints the plan (the record, a key made, the key added or where to add it) and changes
+nothing; without -y the plan comes before a question" \
+  --opt "-n --dry-run: Print the plan: the account recorded, a key made, the key added; change nothing" \
   --opt "--host HOST: The git host (default: the one recorded, else github.com)" \
   --opt "--user USER: Your user name there (default: the one recorded)" \
-  --opt "-y --yes: Ask nothing (a new key has no passphrase; a different user replaces the one recorded)" --changes
+  --opt "-y --yes: Ask nothing (a new key has no passphrase; a different user replaces the one recorded)" --changes \
+  --example "git-account add -n --user me  # what it would do"
 cli_cmd list "Your accounts, and whether your key is on each
 
 KEYS is how many keys the account has. STATUS: key on account, no key here, key not on
 account, unreachable. Each account's keys are read from its host: only the accounts a pattern
 (and --host or --user) leaves are asked." --alias ls \
   --table "ACCOUNT:account STATUS:status KEYS:keys :host :user"
-cli_cmd remove "Forget the account at a host (your keys stay where they are)" --alias rm \
+cli_cmd remove "Forget the account at a host (your keys stay where they are)
+
+Forget the account at a host: its record in git's global config goes; your keys stay where
+they are. -n prints the plan and changes nothing; without -y the plan comes before the question" --alias rm \
+  --opt "-n --dry-run: Print the plan: the record that goes; change nothing" \
   --opt "-y --yes: Do not ask" --arg "host" --changes
 cli_standard
 
@@ -174,6 +182,44 @@ _gh_can_add() {
     { anfs_warn "gh's token cannot add keys: gh auth refresh -h github.com -s admin:public_key"; return 1; }
 }
 
+# --- the plan (-n) ----------------------------------------------------------------------------
+
+# A line of a plan: printed even under -q (it is what was asked for); a JSON line under --json
+_say() { if anfs_json_lines; then anfs_info "$*"; else printf '%s\n' "$*"; fi; }
+
+# What `git-account add` would do for <host> <user> (<recorded>: the user recorded there),
+# ACCOUNT_KEYS read already; only reads (git config, ssh-key list and add -n, gh's sign-in)
+_add_plan() {
+  local host="$1" user="$2" recorded="$3" keys fp pub line url
+  if [[ "$recorded" == "$user" ]]; then
+    _say "  nothing  $host/$user is recorded already"
+  else
+    [[ -n "${GIT_CONFIG_GLOBAL:-}" || -e "$HOME/.gitconfig" || -e "$XDG_CONFIG_HOME/git/config" ]] ||
+      _say "  make     $(anfs_display "$XDG_CONFIG_HOME/git/config") (empty: git writes your global config there, not ~/.gitconfig)"
+    _say "  record   $host/$user (git config --global account.$host.user $user)${recorded:+: it replaces $host/$recorded}"
+  fi
+  keys=$(_local_keys)
+  if [[ -z "$keys" ]]; then
+    _say "  make     an ssh key (ssh-key add): there is none here"
+    while IFS= read -r line; do
+      [[ "$line" == "  "* ]] || continue
+      _say "  $line"
+    done < <(ANFS_JSON='' _ssh_key add -n </dev/null 2>/dev/null)
+    fp="the new key"
+  elif _key_on_account "$keys"; then
+    _say "  nothing  your key $REPLY is on $host already"
+    return 0
+  else
+    IFS=$'\t' read -r fp pub <<< "${keys%%$'\n'*}"
+  fi
+  if [[ "$host" == github.com ]] && _gh_can_add "$user" 2>/dev/null; then
+    _say "  add      $fp to $host/$user (gh ssh-key add, titled $(hostname -s)): it is not on the account"
+  else
+    url=$(_settings_url "$host")
+    _say "  print    $fp and where to add it${url:+ ($url)}: it is not on the account, and gh cannot add it"
+  fi
+}
+
 # --- commands ------------------------------------------------------------------------------
 
 cmd_add() {
@@ -191,6 +237,18 @@ cmd_add() {
     1) anfs_die "no user $user at $host ($url: 404)" ;;
     2) anfs_fail 69 "cannot read $url" ;;
   esac
+
+  # the plan: -n's, and before the question (a different user replaces the one recorded)
+  if ${CLI_OPT[dry-run]:-false}; then
+    _say "Plan for git-account add $host/$user; nothing is changed (-n):"
+    _add_plan "$host" "$user" "$recorded"
+    _say "Nothing is changed (-n)"
+    return 0
+  fi
+  if [[ -n "$recorded" && "$recorded" != "$user" ]] && ! ${CLI_OPT[yes]:-false}; then
+    _say "git-account add $host/$user will:"
+    _add_plan "$host" "$user" "$recorded"
+  fi
 
   # 1: the account, recorded
   if [[ "$recorded" != "$user" ]]; then
@@ -265,6 +323,12 @@ cmd_remove() {
   local host="$1" user
   user=$(_account_user "$host")
   [[ -n "$user" ]] || anfs_die "no account at $host (git account list)"
+  if ${CLI_OPT[dry-run]:-false} || ! ${CLI_OPT[yes]:-false}; then
+    if ${CLI_OPT[dry-run]:-false}; then _say "Plan for git-account remove $host; nothing is changed (-n):"
+    else _say "git-account remove $host will:"; fi
+    _say "  forget   $host/$user (git config --global --remove-section account.$host): your keys stay, here and on $host"
+    if ${CLI_OPT[dry-run]:-false}; then _say "Nothing is changed (-n)"; return 0; fi
+  fi
   anfs_confirm "this forgets $host/$user (your keys stay)" "Forget $host/$user?"
   git config --global --remove-section "account.$host"
   anfs_json_on || anfs_info "Forgot $host/$user"

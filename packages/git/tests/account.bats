@@ -10,6 +10,9 @@ unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib
 
 bats_require_minimum_version 1.5.0
 
+# a check that something did not happen (a bare `! cmd` counts only as the last line)
+not() { ! "$@"; }
+
 setup() {
   local pkgs
   pkgs="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -271,4 +274,62 @@ gitlab.com/ada	unreachable	-" ]
 @test "-i without a terminal: 77" {
   run "$ACCOUNT" add -i </dev/null
   [ "$status" -eq 77 ]
+}
+
+# Everything under HOME (but ~/.cache: ssh-key list keeps its rows there), with git's global
+# config's contents: -n leaves both as they were
+snapshot() { (cd "$HOME" && find . -path ./.cache -prune -o -print | LC_ALL=C sort; cat "$GIT_CONFIG_GLOBAL" 2>/dev/null || true); }
+
+@test "add -n: the plan (the record, a key made, gh's add), nothing changed; without -y the plan before the question" {
+  echo octo > "$ST/gh-login"
+  on_account github.com octo other
+  local before
+  before=$(snapshot)
+  run "$ACCOUNT" add -n --user octo </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == "Plan for git-account add github.com/octo; nothing is changed (-n):"* ]]
+  [[ "$output" == *"record   github.com/octo (git config --global account.github.com.user octo)"* ]]
+  [[ "$output" == *"make     an ssh key (ssh-key add): there is none here"*"make     ~/.ssh/id_ed25519 and ~/.ssh/id_ed25519.pub"* ]]
+  [[ "$output" == *"add      the new key to github.com/octo (gh ssh-key add"* ]]
+  [[ "$output" == *"Nothing is changed (-n)" ]]
+  [ "$(snapshot)" = "$before" ] || { diff <(echo "$before") <(snapshot); return 1; }
+  not grep -q "ssh-key add" "$ST/gh.log"
+  [ ! -e "$ST/gh-added" ]
+
+  # recorded, the key here and on the account: nothing would be done
+  mkdir -m 700 "$HOME/.ssh"
+  mykey
+  on_account github.com octo mine
+  "$ACCOUNT" add --user octo </dev/null >/dev/null
+  on_account github.com cat other
+  rm "$ST/gh-login"
+  run "$ACCOUNT" add --dry-run --user octo </dev/null
+  [[ "$output" == *"nothing  github.com/octo is recorded already"*"nothing  your key $(fp) is on github.com already"* ]]
+  # another user: it replaces the recorded one; gh cannot add, so the key is printed
+  before=$(snapshot)
+  run "$ACCOUNT" add -n --user cat </dev/null
+  [[ "$output" == *"record   github.com/cat (git config --global account.github.com.user cat): it replaces github.com/octo"* ]]
+  [[ "$output" == *"print    $(fp) and where to add it (https://github.com/settings/ssh/new)"* ]]
+  [ "$(snapshot)" = "$before" ]
+  # no -y: the same plan, then the question (77 without a terminal)
+  run "$ACCOUNT" add --user cat </dev/null
+  [ "$status" -eq 77 ]
+  [[ "$output" == *"git-account add github.com/cat will:"*"it replaces github.com/octo"* ]]
+  [ "$(snapshot)" = "$before" ]
+}
+
+@test "remove -n: the plan (the record that goes), nothing changed; without -y the plan before the question" {
+  git config --global account.github.com.user octo
+  local before
+  before=$(snapshot)
+  run "$ACCOUNT" remove -n github.com </dev/null
+  [ "$status" -eq 0 ]
+  [ "$output" = "Plan for git-account remove github.com; nothing is changed (-n):
+  forget   github.com/octo (git config --global --remove-section account.github.com): your keys stay, here and on github.com
+Nothing is changed (-n)" ]
+  [ "$(snapshot)" = "$before" ]
+  run "$ACCOUNT" rm github.com </dev/null
+  [ "$status" -eq 77 ]
+  [[ "$output" == "git-account remove github.com will:"* ]]
+  [ "$(git config --global account.github.com.user)" = octo ]
 }
