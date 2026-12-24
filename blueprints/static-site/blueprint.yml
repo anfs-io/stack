@@ -1,5 +1,5 @@
-# The contract every implementation of static-site keeps (pim blueprint check): a deployment that
-# gives only these moves between providers by its target line alone.
+# The contract every implementation of static-site keeps (pim validate blueprint): a deployment
+# that gives only these moves between providers by its target line alone.
 description: "A static site: a directory of built files served at a hostname over HTTPS"
 categories: [web]
 inputs:

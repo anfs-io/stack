@@ -16,7 +16,8 @@ Writing a blueprint: the `pim-blueprints` skill (anfs/extensions' skills/).
 
 | Command | Does |
 | --- | --- |
-| `pim blueprint list\|show\|check` | the blueprints, each with its implementations; one's contract; each implementation against its contract (read by `tofu show -json -module`) |
+| `pim blueprint list\|show` | the blueprints, each with its implementations; one's contract |
+| `pim validate blueprint [<blueprint>\|<dir>...]` | each implementation against its contract (read by `tofu show -json -module`: static, no init, no network; the pinned OpenTofu only when installed, else a skip row), in the validate group's rows (THING RULE STATUS DETAIL), exit 1 on a fail, `--strict` on a warn; `--staged` the blueprints git's index changes (the pre-commit hook's) |
 | `pim target list\|show` | the targets; credentials by name only |
 | `pim deployment list\|show` | the deployments in the spaces' repositories; STATUS `validated`, `waiting`, `planned`, `applied`, `failed` |
 | `pim plan [<deployment>...]` | dependencies first: root module and `terraform.tfvars.json`, `tofu init`, `tofu validate`, then `tofu plan -out` when the target's credentials resolve. A deployment whose reference has no outputs yet waits (no placeholder). Exit 75 when one stopped or waits |

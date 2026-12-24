@@ -1,4 +1,4 @@
-# The contract every implementation of dns-record keeps (pim blueprint check).
+# The contract every implementation of dns-record keeps (pim validate blueprint).
 description: "A DNS record in a zone: a name pointed at an address or another name"
 categories: [dns]
 inputs:

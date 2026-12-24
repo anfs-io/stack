@@ -64,16 +64,6 @@ A name a higher organisation has too is shadowed (--json)." --alias ls --grant r
 cli_cmd "blueprint show" "One blueprint: its contract and its implementations" --arg "blueprint" --grant read \
   --example "pim blueprint show anfs/static-site" \
   --detail "blueprint:Name description source path category[]:Categories provider[]:Implementations input[name,required?,sensitive?,path?,description]:Inputs output[name,description]:Outputs"
-cli_cmd "blueprint check" "Each implementation against its blueprint's contract
-
-Every implementation folder has a variable for each input of
-blueprint.yml (an optional one with a default, a sensitive one
-sensitive), and each of its outputs; every category is on the source's
-list (blueprints/categories.yml). Read from the HCL by tofu show (no
-init, no network). warn: an extra input with no default. None: every
-blueprint. Exit 1 when one fails." --arg "[blueprint...]" --grant read \
-  --example "pim blueprint check anfs/static-site" \
-  --table "BLUEPRINT:blueprint IMPLEMENTATION:implementation STATUS:status DETAIL:detail"
 cli_cmd "blueprint path" "Print a blueprint's directory" --arg "blueprint" --grant read --result text \
   --example "pim blueprint path anfs/dns-zone"
 cli_cmd "blueprint cd" "Change to a blueprint's directory (requires the pim shell function)" --arg "blueprint" \
@@ -124,6 +114,20 @@ Refused: no saved plan, a blueprint that moved since, a reference
 applied again since, or credentials that do not resolve. None: every deployment with a plan." \
   --arg "[deployment...]" --opt "-y --yes: Do not ask" \
   --example "pim apply -y lgat/next/site" --changes
+# validate blueprint's help (the validate group's, cli_standard; the rules are lib/pim/validate.sh's)
+CLI_VALIDATE_HELP[blueprint]="Each implementation against its blueprint's contract
+
+Every implementation folder has a variable for each input of
+blueprint.yml (an optional one with a default, a sensitive one
+sensitive), and each of its outputs; every category is on the source's
+list (blueprints/categories.yml). Read from the HCL by tofu show (no
+init, no network; skip: the pinned OpenTofu is not installed). warn: an
+extra input with no default. None: every blueprint; a directory: one in
+a checkout."
+CLI_VALIDATE_ARG[blueprint]="[blueprint|dir...]"
+CLI_VALIDATE_EXAMPLES[blueprint]="pim validate  # every blueprint
+pim validate blueprint anfs/static-site
+pim validate blueprint ./blueprints/dns-zone --json  # a checkout's"
 anfs_config_declare
 cli_standard
 
@@ -152,7 +156,7 @@ complete_deployment() { pim_deployments 2>/dev/null | cut -f1; }
 
 cmd_blueprint_show() {
   pim_find blueprints "$1" || anfs_die_next "pim blueprint list" "$PIM_ERR"
-  pim_contract "$PIM_DIR" || anfs_die_next "pim blueprint check $PIM_ID" "$PIM_ID: $PIM_ERR"
+  pim_contract "$PIM_DIR" || anfs_die_next "pim validate blueprint $PIM_ID" "$PIM_ID: $PIM_ERR"
   local k impl c
   anfs_field blueprint "$PIM_ID"
   anfs_field description "$PIM_C_DESC"
@@ -171,38 +175,6 @@ cmd_blueprint_show() {
     anfs_entry output "$k" "" description="$(K="$k" yq -r '.outputs[strenv(K)].description // ""' "$PIM_DIR/blueprint.yml")"
   done
   anfs_detail
-}
-
-cmd_blueprint_check() {
-  local id dir src shadowed spec failed=false
-  local -a rows=()
-  if [[ $# -eq 0 ]]; then
-    while IFS=$'\t' read -r id dir src shadowed; do
-      [[ -n "$id" ]] || continue
-      rows+=("$id"$'\t'"$dir")
-    done < <(pim_rows blueprints)
-  else
-    for spec in "$@"; do
-      pim_find blueprints "$spec" || anfs_die_next "pim blueprint list" "$PIM_ERR"
-      rows+=("$PIM_ID"$'\t'"$PIM_DIR")
-    done
-  fi
-  local r line out
-  out=""
-  for r in ${rows[@]+"${rows[@]}"}; do
-    id="${r%%$'\t'*}" dir="${r#*$'\t'}"
-    pim_kind blueprints
-    local idx
-    idx=$(anfs_source_index "${id%%/*}")
-    line=$(pim_check_rows "$id" "$dir" "$idx"; printf '\x1f%s' "$PIM_CHECK_FAILED")
-    [[ "${line##*$'\x1f'}" != true ]] || failed=true
-    out+="${line%$'\x1f'*}"
-    [[ "$out" == *$'\n' || -z "$out" ]] || out+=$'\n'
-  done
-  printf '%s' "$out" | while IFS=$'\t' read -r id impl status detail; do
-    [[ -n "$id" ]] && anfs_row "$id" "$impl" "$status" "$detail"
-  done | anfs_table
-  ! $failed || return 1
 }
 
 # --- targets ---------------------------------------------------------------------------------------

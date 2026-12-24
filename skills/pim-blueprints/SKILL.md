@@ -1,6 +1,6 @@
 ---
 name: pim-blueprints
-description: "Create or edit pim blueprints — a blueprint's contract (blueprints/<name>/blueprint.yml: description, categories, inputs, outputs) and its implementations (one OpenTofu folder per provider beside it), the source's blueprints/categories.yml, and the targets and deployments that use them. Use when the user wants infrastructure made outside this machine by OpenTofu as a reusable recipe (a DNS zone or record, a static site, later VMs and clouds), a new provider for an existing blueprint, a deployment's inputs wired to another's outputs, or to make `pim blueprint check` pass."
+description: "Create or edit pim blueprints — a blueprint's contract (blueprints/<name>/blueprint.yml: description, categories, inputs, outputs) and its implementations (one OpenTofu folder per provider beside it), the source's blueprints/categories.yml, and the targets and deployments that use them. Use when the user wants infrastructure made outside this machine by OpenTofu as a reusable recipe (a DNS zone or record, a static site, later VMs and clouds), a new provider for an existing blueprint, a deployment's inputs wired to another's outputs, or to make `pim validate blueprint` pass."
 ---
 
 # pim blueprints
@@ -90,18 +90,21 @@ output "url" { value = "https://${var.hostname}" }
 - An implementation spanning two providers is named for both (`digitalocean-cloudflare-dns/`) and
   chosen by a deployment's `implementation:`.
 
-### Check it
+### Validate it
 
 ```
-pim blueprint check <org>/<name>     # every implementation against the contract
-pim blueprint check                  # every blueprint
+pim validate blueprint <org>/<name>   # every implementation against the contract
+pim validate blueprint ./blueprints/x # one in a checkout, by its directory
+pim validate                          # every blueprint (the default subject)
 ```
 
 It reads each folder with `tofu show -json -module=<dir>` (no init, no network) and fails on: an
 input with no variable, an optional input whose variable has no default, a sensitive input not
 sensitive, a missing output, no `required_providers`, HCL that does not parse, a category not on
 the list (with "did you mean"), a contract with no implementation or no outputs, a key pim does
-not read. Fix every `fail`; read every `warn`. Then `tofu init -backend=false && tofu validate`
+not read. Each finding is a row, THING RULE STATUS DETAIL (the blueprint for its contract,
+`<blueprint>/<impl>` for an implementation; `--json` adds the file and field); exit 1 on a
+fail, `--strict` on a warn too. Fix every `fail`; read every `warn`. Then `tofu init -backend=false && tofu validate`
 in a copy of each implementation folder proves the provider's schema accepts it (the source's
 bats suite does this for every shipped one).
 
