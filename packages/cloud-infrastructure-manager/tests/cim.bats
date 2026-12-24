@@ -228,7 +228,7 @@ discover() {
 
 # A stand-in for cim's venv: ansible-playbook records its arguments, the environment cim gives it
 # and the keys in the agent it sees, then exits with $STUB_RC (default 0). The cluster's check run
-# leaves $STUB_OBSERVED as what runs on the members, $STUB_GUESTS as the guests' plan,
+# leaves (in CIM_FOUND, as the cluster role does) $STUB_OBSERVED as what runs on the members, $STUB_GUESTS as the guests' plan,
 # $STUB_TELEMETRY as the telemetry's, $STUB_STORAGE as the local storage's and $STUB_TOKEN as cim's API token's, when they are set; a kind's playbook's check run leaves
 # $STUB_PLAY_PLAN as its plan.json.
 stub_venv() {
@@ -243,28 +243,29 @@ out="$HOME/ansible-run"
   printf 'AGENT_PID %s\n' "${SSH_AGENT_PID:-}"
   printf 'ENV PIKVM_SSH_OPTS=%s\n' "${PIKVM_SSH_OPTS:-}"
   printf 'ENV CIM_STATE=%s\n' "${CIM_STATE:-}"
+  printf 'ENV CIM_FOUND=%s\n' "${CIM_FOUND:-}"
   ssh-add -l 2>&1 | sed 's/^/KEY /'
 } > "$out"
 cat "$out" >> "$HOME/ansible-runs"
 # the cluster's check run leaves what runs on the members (the cluster role's compare): STUB_OBSERVED
 if [ -n "${STUB_OBSERVED:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
-  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_OBSERVED" "$CIM_STATE/cluster/observed.json"
+  mkdir -p "${CIM_FOUND:-$CIM_STATE/cluster}" && cp "$STUB_OBSERVED" "${CIM_FOUND:-$CIM_STATE/cluster}/observed.json"
 fi
 # and what it found to do for the guests: STUB_GUESTS
 if [ -n "${STUB_GUESTS:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
-  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_GUESTS" "$CIM_STATE/cluster/guests.json"
+  mkdir -p "${CIM_FOUND:-$CIM_STATE/cluster}" && cp "$STUB_GUESTS" "${CIM_FOUND:-$CIM_STATE/cluster}/guests.json"
 fi
 # and for the site's telemetry (the metric server, the webhook): STUB_TELEMETRY
 if [ -n "${STUB_TELEMETRY:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
-  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_TELEMETRY" "$CIM_STATE/cluster/telemetry.json"
+  mkdir -p "${CIM_FOUND:-$CIM_STATE/cluster}" && cp "$STUB_TELEMETRY" "${CIM_FOUND:-$CIM_STATE/cluster}/telemetry.json"
 fi
 # and for Proxmox's local storage: STUB_STORAGE
 if [ -n "${STUB_STORAGE:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
-  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_STORAGE" "$CIM_STATE/cluster/storage.json"
+  mkdir -p "${CIM_FOUND:-$CIM_STATE/cluster}" && cp "$STUB_STORAGE" "${CIM_FOUND:-$CIM_STATE/cluster}/storage.json"
 fi
 # and for cim's API token: STUB_TOKEN
 if [ -n "${STUB_TOKEN:-}" ] && [[ " $* " == *"/cluster.yml "* && " $* " == *" --check "* ]]; then
-  mkdir -p "$CIM_STATE/cluster" && cp "$STUB_TOKEN" "$CIM_STATE/cluster/token.json"
+  mkdir -p "${CIM_FOUND:-$CIM_STATE/cluster}" && cp "$STUB_TOKEN" "${CIM_FOUND:-$CIM_STATE/cluster}/token.json"
 fi
 # a kind's playbook: its check run leaves STUB_PLAY_PLAN as plan.json, an apply its outputs.json
 if [[ " $* " == *"/kinds/"*"/playbook.yml "* ]]; then
@@ -296,6 +297,12 @@ enrolled() {
   local h d="$XDG_STATE_HOME/cim/sites/sg/entries/hosts"
   mkdir -p "$d"
   for h in "$@"; do echo "enrolled 1 test" > "$d/$h.state"; done
+}
+
+# An entry's run directory in the state, made as an apply makes it (a read makes none): <layer> <name>
+render() {
+  lib "cim_site sg; cim_entry_render $1 $2"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
 # An entry recorded as applied, from what it is made of now: <layer> <name>
@@ -2154,11 +2161,12 @@ EOF
   # recorded from the recap: kvm1 failed, node2 applied
   grep -q '^failed [0-9]* apply$' "$(STATE_SG)/entries/hosts/kvm1.state"
   grep -q '^applied' "$(STATE_SG)/entries/hosts/node2.state"
-  # a plan's check run goes in too, marked as one; recorded nowhere
+  # a plan's check run is in its own log alone, in cim's cache (a plan changes nothing); recorded nowhere
   STUB_OUTPUT= stub_recap "node2 : ok=2 changed=1 unreachable=0 failed=0"
   STUB_OUTPUT= run "$CIM" host plan node2
   [ "$status" -eq 0 ]
-  grep -q '^== .* · cim host plan node2 · plan, a check run (nothing changed) · run .*-plan-hosts-node2.log$' "$n"
+  ! grep -q 'cim host plan' "$n"
+  ls "$HOME"/.cache/cim/sites/sg/logs/runs/*-plan-hosts-node2.log >/dev/null
   [ "$(grep -c '^== [0-9]' "$k")" -eq 1 ]
 }
 
@@ -2570,13 +2578,19 @@ EOF
   [ "$output" = "$fp" ]
   lib 'cim_site sg; CIM_PLAYS_FP=other; cim_host_fp kvm1'
   [ "$output" != "$fp" ]
-  # changed, and a plan that finds nothing to change on it records it again: ok, the gate open
+  # changed, and a plan that finds nothing to change on it says so, and records nothing (a plan
+  # changes nothing): its apply records it, ok, the gate open
   sed -i "s/^applied \([0-9]*\) .*/applied \1 0000000000000000/" "$(STATE_SG)/entries/hosts/kvm1.state"
   run --separate-stderr "$CIM" host ls
   [[ "${lines[0]}" == $'kvm1\tchanged\t'* ]]
   run "$CIM" host plan kvm1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"No changes."* && "$output" == *"recorded as applied"* ]]
+  [[ "$output" == *"No changes."* && "$output" == *"host kvm1: its plan found nothing to change"*"cim host apply kvm1 records it"* ]]
+  grep -q '^applied [0-9]* 0000000000000000$' "$(STATE_SG)/entries/hosts/kvm1.state"
+  run --separate-stderr "$CIM" host ls
+  [[ "${lines[0]}" == $'kvm1\tchanged\t'* ]]
+  run "$CIM" host apply kvm1 -y
+  [ "$status" -eq 0 ]
   grep -q "^applied [0-9]* $fp$" "$(STATE_SG)/entries/hosts/kvm1.state"
   run --separate-stderr "$CIM" host ls
   [[ "${lines[0]}" == $'kvm1\tok\t'* ]]
@@ -2774,9 +2788,11 @@ EOF
   grep -qx 'ARG --check' "$HOME/ansible-run"
   ! grep -q '^apply' "$STUB_LOG"
   [ ! -e "$(STATE_SG)/entries/network" ]
-  # the plan is kept beside the run, with what it was made from
-  [ -f "$(STATE_SG)/tofu/network/router/tfplan" ]
-  [ "$(cut -d' ' -f2- "$(STATE_SG)/tofu/network/router/tfplan.fp")" = "1 0 0" ]
+  # the plan is kept in cim's cache, with what it was made from; nothing in the state
+  [ -f "$HOME/.cache/cim/sites/sg/tofu/network/router/tfplan" ]
+  [ "$(cut -d' ' -f2- "$HOME/.cache/cim/sites/sg/tofu/network/router/tfplan.fp")" = "1 0 0" ]
+  [ ! -e "$(STATE_SG)/tofu" ]
+  grep -q '^plan -input=false -out=tfplan -lock=false' "$STUB_LOG"
   # a plan that takes away is a - line; nothing at all is "No changes."
   STUB_PLAN="0 1 1" run "$CIM" network plan router
   plan_lines
@@ -2809,7 +2825,17 @@ EOF
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"network router: the plan cim network plan router saved"* ]]
   ! grep -q '^plan' "$STUB_LOG"
+  # applied where it was made (the cache's run directory), then gone; what it put on the LAN
+  # kept in the state's
+  [ -f "$HOME/.cache/cim/sites/sg/tofu/network/router/applied" ]
+  [ ! -e "$HOME/.cache/cim/sites/sg/tofu/network/router/tfplan" ]
   [ ! -e "$(STATE_SG)/tofu/network/router/tfplan" ]
+  [ "$(yq -r '.hosts.vyos1.address' "$(STATE_SG)/tofu/network/router/lan_hosts.yml")" = 172.31.1.41 ]
+  # applied, the state moved: the next apply plans again
+  : > "$STUB_LOG"
+  run "$CIM" network apply router
+  [ "$status" -eq 0 ]
+  grep -q '^plan -input=false -out=tfplan' "$STUB_LOG"
   # a plan made, then the entry edited: stale, so apply plans again
   run "$CIM" service plan telemetry
   yq -i '.telemetry.otlp_http_port = 4319' "$SITES/sg/services.yml"
@@ -2958,8 +2984,7 @@ router_wd() {
 @test "router: the run directory carries the site's telemetry and its guests' datastore" {
   router_site
   yq -i '.guest_datastore = "tank-vm"' "$SITES/sg/inventory/group_vars/all.yml"
-  run "$CIM" network show router
-  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  render network router
   local wd="$(STATE_SG)/tofu/network/router"
   grep -q 'source = ".*lib/cim/kinds/router"' "$wd/main.tf"
   [ "$(yq -r '.site.datastore' "$wd/site.auto.tfvars.json")" = tank-vm ]
@@ -2969,7 +2994,7 @@ router_wd() {
   # none declared: the kind's default; no telemetry: {}
   yq -i 'del(.guest_datastore)' "$SITES/sg/inventory/group_vars/all.yml"
   printf '{}\n' > "$SITES/sg/services.yml"
-  "$CIM" network show router >/dev/null
+  render network router
   [ "$(yq -r '.site.datastore' "$wd/site.auto.tfvars.json")" = "" ]
   [ "$(yq -o=json -I0 '.site.telemetry' "$wd/site.auto.tfvars.json")" = '{}' ]
 }
@@ -3040,9 +3065,9 @@ router_wd() {
 
 @test "router: its members' node_exporter is kept with its lan_hosts and scraped by the site's telemetry" {
   telemetry_site
-  lib "cim_site sg; WD=\$SITE_STATE/tofu/network/router; mkdir -p \$WD
+  lib "cim_site sg; STATE_WD=\$SITE_STATE/tofu/network/router; mkdir -p \$STATE_WD
     cim_lan_hosts_record '{\"lan_hosts\": {\"router1\": {\"address\": \"172.31.1.41\", \"mac\": \"02:AA:BB:CC:DD:01\", \"node_exporter\": 9100}}}'
-    WD=\$SITE_STATE/tofu/network/edge; mkdir -p \$WD
+    STATE_WD=\$SITE_STATE/tofu/network/edge; mkdir -p \$STATE_WD
     cim_lan_hosts_record '{\"lan_hosts\": {\"vyos1\": {\"address\": \"172.31.1.43\", \"mac\": \"02:AA:BB:CC:DD:03\"}}}'
     cim_lan_agents_json"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -3056,7 +3081,7 @@ router_wd() {
   [ "$(yq -p=json -o=json -I0 '.lan_agents | map(.address + ":" + (.port | tostring))' <<< "$output")" = '["172.31.1.41:9100"]' ]
   grep -q 'tel.site.lan_agents' "$CIM_LIB/kinds/pcm-telemetry/playbook.yml"
   # an apply that changes them: its Next is the telemetry's apply; one that does not, nothing
-  lib "cim_site sg; was=\$(cim_lan_agents_json); WD=\$SITE_STATE/tofu/network/router
+  lib "cim_site sg; was=\$(cim_lan_agents_json); STATE_WD=\$SITE_STATE/tofu/network/router
     cim_lan_hosts_record '{\"lan_hosts\": {\"router1\": {\"address\": \"172.31.1.41\", \"node_exporter\": 9100}, \"router2\": {\"address\": \"172.31.1.42\", \"node_exporter\": 9100}}}'
     cim_next_telemetry_scrape \"\$was\"; echo ---; cim_next_telemetry_scrape \"\$(cim_lan_agents_json)\""
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -3088,8 +3113,7 @@ router_wd() {
 
 @test "the run directory: the root module, the site's facts, the entry, a local state" {
   layered_site
-  run "$CIM" network show router
-  [ "$status" -eq 0 ]
+  render network router
   local wd="$(STATE_SG)/tofu/network/router"
   grep -q 'backend "local" {}' "$wd/main.tf"
   grep -q 'source = ".*lib/cim/kinds/vyos"' "$wd/main.tf"
@@ -3106,7 +3130,7 @@ router_wd() {
   [ "$(yq -r '.proxmox.endpoint' "$wd/proxmox.auto.tfvars.json")" = null ]
   [ "$(yq -r '.proxmox.insecure' "$wd/proxmox.auto.tfvars.json")" = true ]
   yq -i '.proxmox.endpoint = "https://10.0.0.10:8006/" | .proxmox.insecure = false' "$SITES/sg/site.yml"
-  "$CIM" network show router >/dev/null
+  render network router
   [ "$(yq -r '.proxmox.endpoint' "$wd/proxmox.auto.tfvars.json")" = https://10.0.0.10:8006/ ]
   [ "$(yq -r '.proxmox.insecure' "$wd/proxmox.auto.tfvars.json")" = false ]
   run "$CIM" network show router
@@ -3116,20 +3140,20 @@ router_wd() {
   [ "$(yq -p=json -r .entry <<< "$output")" = telemetry ]
   [ "$(yq -p=json -r .definition <<< "$output")" = "$SITES/sg/services.yml" ]
   [ "$(yq -p=json -r .layer <<< "$output")" = services ]
+  render services telemetry
   grep -q "Its entry: telemetry in" "$(STATE_SG)/tofu/services/telemetry/main.tf"
 }
 
 @test "a backend from site.yml: s3 gets a key per entry, placeholders filled in" {
   layered_site
   printf 'name: sg\ntofu:\n  backend:\n    type: s3\n    config: {bucket: "cim-{site}-{layer}", region: us-east-1}\n' > "$SITES/sg/site.yml"
-  run "$CIM" service show telemetry
-  [ "$status" -eq 0 ]
+  render services telemetry
   local b="$(STATE_SG)/tofu/services/telemetry/backend.hcl"
   grep -q 'key = "cim/sg/services/telemetry.tfstate"' "$b"
   grep -q 'bucket = "cim-sg-services"' "$b"
   grep -q 'backend "s3" {}' "$(STATE_SG)/tofu/services/telemetry/main.tf"
   printf 'name: sg\ntofu: {backend: http}\n' > "$SITES/sg/site.yml"
-  run "$CIM" service show telemetry
+  render services telemetry
   grep -q 'backend "http" {}' "$(STATE_SG)/tofu/services/telemetry/main.tf"
   printf 'name: sg\ntofu: {backend: ftp}\n' > "$SITES/sg/site.yml"
   run "$CIM" service show telemetry --json
@@ -3701,7 +3725,7 @@ observed() {
   unset STUB_OBSERVED
   run "$CIM" cluster plan
   [[ "$output" == *"No changes."* ]]
-  [ ! -e "$(STATE_SG)/cluster/observed.json" ]
+  [ ! -e "$HOME/.cache/cim/sites/sg/cluster/observed.json" ]
 }
 
 @test "cluster.yml is checked first: its name, and its links the site's networks, each once" {
@@ -3895,7 +3919,7 @@ print("\n".join(g.cluster_guests_verify(dict(p, lines=[["+", "replicate x"]]), {
   [[ "${PL[0]}" == "+ cluster"*"replicate vm 100 (vyos1) from node2 to node3, every */5 (job 100-0)" ]]
   [[ "${PL[1]}" == "+ cluster"*"ha vm:100 (vyos1): restarted on another member from its replica" ]]
   [[ "$output" == *"Plan: 2 to create, 0 to change, 0 to destroy."* && "$output" == *"vm 120 (x) is on pve9"* ]]
-  [ -f "$(STATE_SG)/cluster/guests.json" ]
+  [ -f "$HOME/.cache/cim/sites/sg/cluster/guests.json" ]
   # a job cim made and no longer declares: a - line; apply with no terminal and no -y is 64
   printf '%s\n' '{"lines": [["-", "replication 100-0 (guest 100 to node3): no longer declared"]], "notes": []}' > "$BATS_TEST_TMPDIR/guests.json"
   run "$CIM" cluster plan
@@ -3909,7 +3933,7 @@ print("\n".join(g.cluster_guests_verify(dict(p, lines=[["+", "replicate x"]]), {
   unset STUB_GUESTS
   run "$CIM" cluster plan
   [[ "$output" != *replicat* ]]
-  [ ! -e "$(STATE_SG)/cluster/guests.json" ]
+  [ ! -e "$HOME/.cache/cim/sites/sg/cluster/guests.json" ]
 }
 
 @test "cluster.yml's replication and ha are checked first: a map, a quoted schedule, the guests' selectors; ha needs replication" {
@@ -4248,17 +4272,19 @@ YML
   [[ "${PL[2]}" == "~ service nas"*"nfs service: running" ]]
   [[ "$output" == *"Plan: 2 to create, 1 to change, 0 to destroy."* && "$output" == *"service nas: nfs share /mnt/tank/old is no longer declared"* ]]
   grep -q "kinds/truenas/playbook.yml" "$HOME/ansible-run" && grep -qx 'ARG --check' "$HOME/ansible-run"
-  grep -qx "ARG entry_dir=$(STATE_SG)/runs/services/nas" "$HOME/ansible-run"
+  # a plan's run directory is in cim's cache; its secrets the state's, which a plan does not make
+  grep -qx "ARG entry_dir=$HOME/.cache/cim/sites/sg/runs/services/nas" "$HOME/ansible-run"
   grep -qx "ARG secrets_dir=$(STATE_SG)/secrets/services/nas" "$HOME/ansible-run"
   grep -qx "ARG cluster_file=$SITES/sg/cluster.yml" "$HOME/ansible-run"
-  [ "$(stat -c %a "$(STATE_SG)/secrets/services/nas")" = 700 ]
+  [ ! -e "$(STATE_SG)/secrets/services/nas" ]
   # the run directory: the entry, its address a host of the site, the storage network
-  [ "$(yq -p=json -r '.address' "$(STATE_SG)/runs/services/nas/entry.json")" = nas1 ]
-  [ "$(yq -p=json -r '.storage.cidr + " " + .hosts.nas1' "$(STATE_SG)/runs/services/nas/site.json")" = "172.31.2.0/24 172.31.1.31" ]
+  [ "$(yq -p=json -r '.address' "$HOME/.cache/cim/sites/sg/runs/services/nas/entry.json")" = nas1 ]
+  [ "$(yq -p=json -r '.storage.cidr + " " + .hosts.nas1' "$HOME/.cache/cim/sites/sg/runs/services/nas/site.json")" = "172.31.2.0/24 172.31.1.31" ]
   # apply: no API token asked for; recorded; what it publishes
   run "$CIM" service apply nas -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   ! grep -qx 'ARG --check' "$HOME/ansible-run"
+  [ "$(stat -c %a "$(STATE_SG)/secrets/services/nas")" = 700 ]
   [[ "$output" == *"service nas"*" applied "* ]]
   run --separate-stderr "$CIM" service list
   [[ "$output" == *$'nas\tok\t-\ttruenas\t'* ]]
@@ -4571,7 +4597,7 @@ print(json.dumps([c[2] for c in r["run"]]), len(r["notes"]))'
   [ "${#PL[@]}" -eq 2 ]
   [[ "${PL[0]}" == "+ cluster"*"metric server cim-otlp: OpenTelemetry to 172.31.1.102:4318/v1/metrics, every node's" ]]
   [[ "${PL[1]}" == "+ cluster"*"notification webhook cim-events: every notification to VictoriaLogs"* ]]
-  [ -f "$(STATE_SG)/cluster/telemetry.json" ]
+  [ -f "$HOME/.cache/cim/sites/sg/cluster/telemetry.json" ]
   printf '%s\n' '{"lines": [["-", "metric server cim-otlp: the site'"'"'s telemetry is no longer pcm-telemetry"]], "notes": []}' > "$BATS_TEST_TMPDIR/telemetry.json"
   run "$CIM" cluster plan
   [[ "$output" == *"0 to create, 0 to change, 1 to destroy"* ]]
@@ -4581,7 +4607,7 @@ print(json.dumps([c[2] for c in r["run"]]), len(r["notes"]))'
   unset STUB_TELEMETRY
   run "$CIM" cluster plan
   [[ "$output" != *"metric server"* ]]
-  [ ! -e "$(STATE_SG)/cluster/telemetry.json" ]
+  [ ! -e "$HOME/.cache/cim/sites/sg/cluster/telemetry.json" ]
 }
 
 @test "cluster plan: local storage's content types from the check run (anfs-gdchr); none to add, no line" {
@@ -5063,7 +5089,7 @@ resolvers_vars() {
   plan_lines
   [[ "${PL[0]}" == "~ service telemetry"*"local.env: TELEMETRY_LISTEN=172.31.1.102" ]]
   grep -q "kinds/pcm-telemetry/playbook.yml" "$HOME/ansible-run"
-  [ "$(yq -p=json -o=json -I0 '.telemetry | [.kind, .address]' "$(STATE_SG)/runs/services/telemetry/site.json")" = '["pcm-telemetry","172.31.1.102"]' ]
+  [ "$(yq -p=json -o=json -I0 '.telemetry | [.kind, .address]' "$HOME/.cache/cim/sites/sg/runs/services/telemetry/site.json")" = '["pcm-telemetry","172.31.1.102"]' ]
   run "$CIM" service apply telemetry -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   run "$CIM" service verify telemetry
@@ -5608,11 +5634,11 @@ YML
   grep -q "kinds/pcm-dnsmasq/playbook.yml" "$HOME/ansible-run"
   # its run directory has the services and network entries; another kind's has none
   local wd
-  wd="$(STATE_SG)/runs/services/dns"
+  wd="$HOME/.cache/cim/sites/sg/runs/services/dns"
   [ "$(yq -p=json -r '.services.openbao.names[0] + " " + .services.dns.listen + " " + (.network | keys | length | tostring) + " " + (.lan_hosts | length | tostring)' "$wd/entries.json")" = "vault 172.31.1.102 0 0" ]
   run "$CIM" service plan openbao
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [ ! -e "$(STATE_SG)/runs/services/openbao/entries.json" ]
+  [ ! -e "$HOME/.cache/cim/sites/sg/runs/services/openbao/entries.json" ]
   run "$CIM" service apply dns -y
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   run "$CIM" service verify dns
@@ -6001,6 +6027,149 @@ while True:
   [ ! -e "$(STATE_SG)/run.lock" ]
 }
 
+# What a site has that a plan or a read must leave as it is: every file and link in the state,
+# the sites, the settings and the site's key, with its contents' hash and its modification time
+# (to the nanosecond: a file written again with the same bytes counts), and every directory
+site_files() {
+  local f
+  ( cd "$HOME" || exit 1
+    find .local/state .config sites .local/share/cim/sites \( -type f -o -type l \) -print 2>/dev/null | LC_ALL=C sort |
+      while IFS= read -r f; do printf '%s %s %s\n' "$(sha256sum < "$f" | cut -c1-16)" "$(stat -c %y "$f")" "$f"; done
+    find .local/state .config sites .local/share/cim/sites -type d -print 2>/dev/null | LC_ALL=C sort )
+}
+
+# SG's layers with a service of a playbook kind beside them (pcm-dnsmasq: its run directory has
+# entries.json too), the cluster and its token ok, kvm1 and node2 enrolled
+reads_site() {
+  layered_site
+  discover
+  stub_venv
+  enrolled kvm1 node2
+  cat >> "$SITES/sg/services.yml" <<'YML'
+dns:
+  kind: pcm-dnsmasq
+  host: node2
+YML
+  printf '%s\n' '{"lines": [["+", "dnsmasq on node2"]], "notes": []}' > "$BATS_TEST_TMPDIR/plan.json"
+  export STUB_PLAY_PLAN="$BATS_TEST_TMPDIR/plan.json" CIM_PROXMOX_API_TOKEN='cim@pve!t=x' STUB_SSH_OK="172.31.1.21 172.31.1.102"
+  ok_record cluster cluster
+  # the site's agent up, as a person's is (starting it writes its files in the state's ssh/)
+  run "$CIM" site agent
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "plan changes nothing: the site's files byte for byte as they were; what it makes is in cim's cache, and apply uses its plan there" {
+  reads_site
+  # kvm1 applied from another fingerprint, nothing to change on it (what a plan used to record);
+  # node2 would change; the discovery old (a plan used to discover again)
+  ok_record hosts kvm1
+  sed -i "s/^applied \([0-9]*\) .*/applied \1 0000000000000000/" "$(STATE_SG)/entries/hosts/kvm1.state"
+  stub_recap "kvm1 : ok=3 changed=0 unreachable=0 failed=0" "node2 : ok=3 changed=1 unreachable=0 failed=0"
+  touch -d '3 days ago' "$(STATE_SG)/discovered.yml"
+  before="$(site_files)"
+  run "$CIM" plan
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  plan_lines
+  [[ "${PL[*]}" == *"~ host node2"* && "${PL[*]}" == *"+ network router"* && "${PL[*]}" == *"+ service dns"* ]]
+  [[ "$output" == *"host kvm1: its plan found nothing to change"*"cim host apply kvm1 records it"* ]]
+  [[ "$output" == *"the discovery is "*" old: the plan uses it as it is"* ]]
+  [ "$(site_files)" = "$before" ]
+  # one layer's plan, and the whole site's again: the same
+  run "$CIM" host plan
+  [ "$status" -eq 0 ]
+  run "$CIM" network plan router
+  [ "$status" -eq 0 ]
+  run "$CIM" service plan
+  [ "$status" -eq 0 ]
+  run "$CIM" cluster plan
+  [ "$status" -eq 0 ]
+  [ "$(site_files)" = "$before" ]
+  # what it made: in the site's cache, said in its help
+  c="$HOME/.cache/cim/sites/sg"
+  ls "$c"/logs/runs/*-plan-hosts-*.log "$c"/logs/runs/*-network-router-plan.log "$c"/logs/runs/*-services-dns-plan.log >/dev/null
+  [ -f "$c/tofu/network/router/tfplan" ] && [ -f "$c/tofu/network/router/main.tf" ]
+  [ -f "$c/runs/services/dns/plan.json" ] && [ -f "$c/runs/services/dns/entries.json" ]
+  grep -qx "ARG entry_dir=$c/runs/services/dns" "$HOME/ansible-runs"
+  grep -qx "ENV CIM_FOUND=$c/cluster" "$HOME/ansible-runs"
+  grep -qx "ARG @$c/telemetry.json" "$HOME/ansible-runs"
+  # its local state where an apply keeps it, the state's run directory
+  grep -qx "path = \"$(STATE_SG)/tofu/network/router/terraform.tfstate\"" "$c/tofu/network/router/backend.hcl"
+  run "$CIM" plan --help
+  [[ "$output" == *"Changes nothing"*"~/.cache/cim/sites/<site>"* ]]
+  # the plan's fingerprint is the one an apply's run directory gives
+  lib 'cim_site sg
+    for e in "network router" "services telemetry" "services dns"; do
+      set -- $e
+      cim_entry_render "$1" "$2" -; a=$FP
+      cim_entry_render "$1" "$2" "$SITE_CACHE"; b=$FP
+      cim_entry_render "$1" "$2"; echo "$a $b $FP"
+    done'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  for l in "${lines[@]}"; do read -r a b c <<< "$l"; [ "$a" = "$b" ] && [ "$b" = "$c" ]; done
+  # apply takes the cache's plan, unasked (fresh, no - line), and the state moves
+  : > "$STUB_LOG"
+  run "$CIM" network apply router
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"the plan cim network plan router saved"* ]]
+  ! grep -q '^plan -input=false -out=tfplan$' "$STUB_LOG"
+  [ ! -e "$c/tofu/network/router/tfplan" ]
+  grep -q '^applied ' "$(STATE_SG)/entries/network/router.state"
+  # cim's cache taken away: a plan makes it again, apply plans again
+  rm -rf "$HOME/.cache/cim"
+  : > "$STUB_LOG"
+  run "$CIM" service apply telemetry -y
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^plan -input=false -out=tfplan' "$STUB_LOG"
+}
+
+@test "reads write nothing: list, show and status while an apply holds the site's lock and reads its run directories" {
+  reads_site
+  # the run directories as an apply made them
+  lib 'cim_site sg; cim_entry_render network router; cim_entry_render services telemetry; cim_entry_render services dns'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  local s
+  s="$(STATE_SG)"
+  [ -f "$s/runs/services/dns/entries.json" ] && [ -f "$s/tofu/network/router/main.tf" ]
+  # a fake apply: takes the lock (lib/anfs's, as cim_site_lock does) and reads the run
+  # directories until it is told to stop, noting any file gone or changed under it
+  cat > "$BATS_TEST_TMPDIR/fake-apply" <<'SH'
+#!/usr/bin/env bash
+lock="$1"; shift
+mkdir "$lock" && echo $$ > "$lock/pid" || exit 1
+want="$(cat "$@" | sha256sum)"
+: > "$HOME/apply-holds"
+while [ ! -e "$HOME/apply-stop" ]; do
+  [ "$(cat "$@" 2>/dev/null | sha256sum)" = "$want" ] || echo "a run directory changed under the apply" >> "$HOME/apply-saw"
+done
+rm -r "$lock"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/fake-apply"
+  "$BATS_TEST_TMPDIR/fake-apply" "$s/run.lock" "$s"/tofu/network/router/{main.tf,backend.hcl,entry.auto.tfvars.json,site.auto.tfvars.json,proxmox.auto.tfvars.json} \
+    "$s"/runs/services/dns/{entry,site,entries}.json 3>&- &
+  holder=$!
+  for _ in $(seq 50); do [ -e "$HOME/apply-holds" ] && break; sleep 0.1; done
+  [ -e "$HOME/apply-holds" ]
+  before="$(site_files)"
+  for cmd in "network list" "service list" "network show router" "service show dns" "service show telemetry" status; do
+    run --separate-stderr $CIM $cmd
+    [ "$status" -eq 0 ] || { echo "$cmd: $output $stderr"; false; }
+    run --separate-stderr $CIM $cmd --json
+    [ "$status" -eq 0 ] || { echo "$cmd --json: $output $stderr"; false; }
+  done
+  # not refused, and the lock still the apply's
+  [ "$(cat "$s/run.lock/pid")" = "$holder" ]
+  # an apply under the lock is refused
+  run "$CIM" network apply router -y
+  [ "$status" -eq 75 ]
+  touch "$HOME/apply-stop"
+  wait "$holder"
+  [ ! -e "$HOME/apply-saw" ]
+  [ "$(site_files | grep -v 'sites/sg/run\.lock')" = "$(grep -v 'sites/sg/run\.lock' <<< "$before")" ]
+  # what they said is the record's: pending, the run directory the state's
+  run --separate-stderr "$CIM" network show router --json
+  [ "$(yq -p=json -r '.status + " " + .dir' <<< "$output")" = "pending $s/tofu/network/router" ]
+}
+
 @test "events: an apply that passes is site.applied, one that fails site.failed, the gate's refusal site.blocked" {
   layered_site
   export CIM_PROXMOX_API_TOKEN='cim@pve!t=x'
@@ -6096,7 +6265,7 @@ print([l for l in r["lines"] if l[0] == "~"][0][1])'
   [ "${#PL[@]}" -eq 2 ]
   [[ "${PL[0]}" == "+ cluster"*"user cim@pve: the API token's" ]]
   [[ "${PL[1]}" == "+ cluster"*"api token cim@pve!cim" ]]
-  [ -f "$(STATE_SG)/cluster/token.json" ]
+  [ -f "$HOME/.cache/cim/sites/sg/cluster/token.json" ]
   printf '%s\n' '{"lines": [["-", "api token cim@pve!cim: its secret is not in cim'"'"'s state"], ["+", "api token cim@pve!cim"]], "notes": ["api token cim@pve!cim exists and cim keeps no secret for it"]}' > "$BATS_TEST_TMPDIR/token.json"
   run "$CIM" cluster plan
   [[ "$output" == *"1 to create, 0 to change, 1 to destroy"* ]]
@@ -6106,7 +6275,7 @@ print([l for l in r["lines"] if l[0] == "~"][0][1])'
   unset STUB_TOKEN
   run "$CIM" cluster plan
   [[ "$output" != *"api token"* ]]
-  [ ! -e "$(STATE_SG)/cluster/token.json" ]
+  [ ! -e "$HOME/.cache/cim/sites/sg/cluster/token.json" ]
 }
 
 @test "cluster verify: cim's API token authenticates, from here (GET /api2/json/version, its header on curl's stdin); none kept, refused or no answer fails" {

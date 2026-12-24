@@ -97,8 +97,8 @@ First the site's line, on stderr: the site, its discovery, its key and agent. Th
 (devices, hosts, cluster, network, services): its STATUS, a summary, its NEXT, the command that
 takes it on. A layer whose layer below is not ok is blocked. Then the one next thing: the
 site's own steps first (the key, the agent, a stale discovery), then the lowest layer's NEXT,
-then the devices'. From the records and an ssh probe of the hosts: nothing is planned or run.
-Exits 0 whatever the site's state." "${_site[@]}" --detail text \
+then the devices'. From the records and an ssh probe of the hosts: nothing is planned or run,
+and no run directory is written (an apply may hold them). Exits 0 whatever the site's state." "${_site[@]}" --detail text \
   --example "cim status" \
   --example "cim status --json  # the layers, their entries, next and reason"
 cli_cmd plan "What apply would change, for every layer in order
@@ -107,7 +107,11 @@ One line per entry it would touch (+ create, ~ change, - destroy), then the coun
 the cluster, the network, the services. For the network and the services the plan is exact,
 and kept: apply uses it while nothing it was made from has changed. For the hosts and the
 cluster it is a check run, a best guess, and says so. A layer above one that is not ok is
-said to be blocked. Changes nothing. One layer: cim host plan, cim network plan, ..." "${_site[@]}" \
+said to be blocked. Changes nothing: no record, nothing in the site's state, no discovery (an
+old one is said; apply discovers). It takes the site's lock while it runs, and what it makes
+goes to cim's cache, ~/.cache/cim/sites/<site> (its logs, the check runs' findings, the run
+directories it plans in, with the plan apply uses), safe to remove. One layer: cim host plan,
+cim network plan, ..." "${_site[@]}" \
 --example "cim plan" \
   --example "cim plan --json  # JSON Lines: an item per line (create, change, destroy), the counts"
 cli_cmd apply "Make the whole site so: every layer in order, behind the gate
@@ -398,7 +402,9 @@ cli_cmd "host plan" "What host apply would change: a check run of site.yml
 
 site.yml --check --diff for the hosts named, else every host: a ~ line for each host a task
 would change on, then the counts. Approximate: a check run cannot know all a task will
-change. Changes nothing (each host's log has the run, marked a plan)." \
+change. A host with nothing to change whose last apply was made from another fingerprint is
+said: its apply records it. Changes nothing: its run's log is in cim's cache
+(~/.cache/cim/sites/<site>/logs/runs), not in the hosts' logs (cim plan says more)." \
   --arg "[host...]: Enrolled hosts (default: every host)" "${_site[@]}" \
 --example "cim host plan" \
   --example "cim host plan node2 kvm1"
@@ -441,7 +447,8 @@ running otherwise (its name, its members, a link's addresses), a ~ line per diff
 apply refuses. Then, the cluster running, the guests' replication and HA (cluster.yml's
 replication and ha): + a job or an HA resource to make, ~ a schedule, - one of cim's no longer
 declared. Without a check run, the members against the last apply's. Says so when the hosts
-below are not all ok. Changes nothing." "${_site[@]}" \
+below are not all ok. Changes nothing: what the check run found, and its log, are in cim's
+cache, ~/.cache/cim/sites/<site> (cim plan says more)." "${_site[@]}" \
 --example "cim cluster plan"
 cli_cmd "cluster apply" "Make the cluster so: cluster.yml, behind the gate
 
@@ -473,23 +480,25 @@ cli_cmd "network list" "The network's entries, and the command that takes each o
 STATUS pending (never applied), ok (its last apply passed, and nothing it is made from has
 changed), changed, failed (its last apply or its checks failed), invalid (cim cannot make it:
 cim network show says why). NEXT, the command that takes it on. APPLIED, its last passing
-apply. --json adds the detail and its run directory." --alias ls \
+apply. --json adds the detail and its run directory. Writes nothing." --alias ls \
   --table "ENTRY:entry STATUS:status NEXT:next KIND:kind APPLIED:applied :detail :dir" "${_site[@]}" \
   --example "cim network list" \
   --example "cim network list --status=^ok"
 cli_cmd "network show" "An entry in full: STATUS, NEXT, fingerprint, run, hand-run line
 
 Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its
-last run's log and the command to run it by hand; --json adds what it publishes (outputs)." \
+last run's log and the command to run it by hand; --json adds what it publishes (outputs).
+Writes nothing: the run directory is made by plan (in cim's cache) and apply." \
   --arg "entry: An entry of network.yml" "${_site[@]}" \
   --detail "entry:Name status next kind applied detail:- dir:Run_directory layer site reason:- definition kind_dir backend fingerprint log record:Record_file facts[fact,at,detail]:Record by_hand outputs:-" \
   --example "cim network show router" \
   --example "cim network show router --json  # its outputs too"
 cli_cmd "network plan" "What network apply would change, exact and kept
 
-Each entry named, else every one: its run directory's tofu plan -out, kept, which apply uses
-while nothing it was made from has changed. Says so when the cluster below is not ok.
-Changes nothing." \
+Each entry named, else every one: tofu plan -out, made and kept in its run directory in cim's
+cache (~/.cache/cim/sites/<site>/tofu/network/<entry>), which apply uses while nothing it was
+made from has changed. Says so when the cluster below is not ok. Changes nothing in the site's
+state (cim plan says more)." \
   --arg "[entry...]: Entries of network.yml (default: every one)" "${_site[@]}" \
 --example "cim network plan" \
   --example "cim network plan router"
@@ -526,23 +535,25 @@ cli_cmd "service list" "The services, and the command that takes each on
 STATUS pending (never applied), ok (its last apply passed, and nothing it is made from has
 changed), changed, failed (its last apply or its checks failed), invalid (cim cannot make it:
 cim service show says why). NEXT, the command that takes it on. APPLIED, its last passing
-apply. --json adds the detail and its run directory." --alias ls \
+apply. --json adds the detail and its run directory. Writes nothing." --alias ls \
   --table "ENTRY:entry STATUS:status NEXT:next KIND:kind APPLIED:applied :detail :dir" "${_site[@]}" \
   --example "cim service list" \
   --example "cim service list --kind=telemetry"
 cli_cmd "service show" "A service in full: STATUS, NEXT, fingerprint, run, hand-run line
 
 Its STATUS and NEXT, what its fingerprint is made from, its record, its run directory, its
-last run's log and the command to run it by hand; --json adds what it publishes (outputs)." \
+last run's log and the command to run it by hand; --json adds what it publishes (outputs).
+Writes nothing: the run directory is made by plan (in cim's cache) and apply." \
   --arg "entry: An entry of services.yml" "${_site[@]}" \
   --detail "entry:Name status next kind applied detail:- dir:Run_directory layer site reason:- definition kind_dir backend fingerprint log record:Record_file facts[fact,at,detail]:Record by_hand outputs:-" \
   --example "cim service show telemetry" \
   --example "cim service show telemetry --json  # its outputs too"
 cli_cmd "service plan" "What service apply would change, exact and kept
 
-Each service named, else every one: its run directory's tofu plan -out, kept, which apply uses
-while nothing it was made from has changed; a playbook's kind (truenas), its check run. Says so
-when the network below is not ok. Changes nothing." \
+Each service named, else every one: tofu plan -out, made and kept in its run directory in cim's
+cache (~/.cache/cim/sites/<site>/tofu/services/<entry>), which apply uses while nothing it was
+made from has changed; a playbook's kind (truenas), its check run, there too. Says so when the
+network below is not ok. Changes nothing in the site's state (cim plan says more)." \
   --arg "[entry...]: Entries of services.yml (default: every one)" "${_site[@]}" \
 --example "cim service plan" \
   --example "cim service plan telemetry"

@@ -6,6 +6,10 @@
 #                  entries/, ssh/, logs/runs/, logs/hosts/, media/, tofu/)
 #   CIM_DATA_DIR   ~/.local/share/cim: per site, the key (sites/<site>/ssh/); beside sites/, the
 #                  toolchain (venv/, collections/, plugins/)
+#   CIM_CACHE_DIR  ~/.cache/cim: per site, what a plan makes (sites/<site>/: logs/runs/, the run
+#                  directories it plans in, tofu/ and runs/, with the plan apply uses, tfplan;
+#                  what its check runs found, cluster/), so a plan changes nothing in the state;
+#                  safe to remove (apply plans again)
 #   CIM_RUNTIME    the sites' agents (sites/<site>/): $CIM_RUNTIME_DIR, else $XDG_RUNTIME_DIR/cim (Linux, when it
 #                  is a directory: per user, memory only), else /tmp/cim-<uid> (macOS: a socket
 #                  path is capped at 104 bytes). Under bats the live one is refused when an agent
@@ -44,6 +48,7 @@ cim_paths() {
   [[ -n "$CIM_UV_VERSION" ]] || CIM_UV_VERSION=0.13.8
   CIM_STATE_DIR="${CIM_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/cim}"
   CIM_DATA_DIR="${CIM_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/cim}"
+  CIM_CACHE_DIR="${CIM_CACHE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/cim}"
   CIM_RUNTIME="${CIM_RUNTIME_DIR:-}"
   if [[ -z "$CIM_RUNTIME" ]]; then
     if [[ "$(uname -s)" == Linux && -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR" ]]; then

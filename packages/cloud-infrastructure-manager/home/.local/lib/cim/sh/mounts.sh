@@ -43,10 +43,11 @@ cim_nfs_mounts_host_fp() {
 }
 
 # Write the shares for a play ({"cim_nfs_shares": ...}, ansible-playbook -e @<file>) and print its
-# path: $SITE_STATE/nfs-shares.json, made again for every run
+# path: $SITE_STATE/nfs-shares.json (a plan's in the cache: cim_scratch), made again for every run
 cim_nfs_shares_vars() {
-  local f="$SITE_STATE/nfs-shares.json"
-  mkdir -p "$SITE_STATE"
+  local d f
+  d="$(cim_scratch)" f="$d/nfs-shares.json"
+  mkdir -p "$d"
   cim_nfs_shares_json | yq -p=json -o=json -I=2 '{"cim_nfs_shares": .}' > "$f.new"
   mv "$f.new" "$f"
   printf '%s\n' "$f"

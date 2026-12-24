@@ -79,10 +79,11 @@ cim_telemetry_cluster_fp() {
 }
 
 # Write the telemetry for a play ({"cim_telemetry": ...}, ansible-playbook -e @<file>) and print
-# its path: $SITE_STATE/telemetry.json, made again for every run
+# its path: $SITE_STATE/telemetry.json (a plan's in the cache: cim_scratch), made again for every run
 cim_telemetry_vars() {
-  local f="$SITE_STATE/telemetry.json"
-  mkdir -p "$SITE_STATE"
+  local d f
+  d="$(cim_scratch)" f="$d/telemetry.json"
+  mkdir -p "$d"
   cim_telemetry_json | yq -p=json -o=json -I=2 '{"cim_telemetry": .}' > "$f.new"
   mv "$f.new" "$f"
   printf '%s\n' "$f"

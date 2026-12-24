@@ -57,7 +57,7 @@ cim_lifetime_seconds() {
 
 # The site's agent, running with the site key: started when it is not, the key loaded when it
 # has none (or another one). No key is 77 (cim_key_require): the agent never makes one. Exports
-# SSH_AUTH_SOCK; writes the key's public half to CIM_SITE_PUB.
+# SSH_AUTH_SOCK; writes the key's public half to CIM_SITE_PUB when it is not there already.
 cim_agent_ensure() {
   local life out
   cim_agent_paths
@@ -82,7 +82,8 @@ cim_agent_ensure() {
     fi
     printf '%s %s\n' "$(date +%s)" "$life" > "$CIM_AGENT_LOADED"
   fi
-  printf '%s cim@%s\n' "$KEY_PUB" "$SITE_NAME" > "$CIM_SITE_PUB"
+  # written when it is not so already: a read that starts the agent (status) leaves it as it is
+  [[ "$(cat "$CIM_SITE_PUB" 2>/dev/null)" == "$KEY_PUB cim@$SITE_NAME" ]] || printf '%s cim@%s\n' "$KEY_PUB" "$SITE_NAME" > "$CIM_SITE_PUB"
 }
 
 # The pids of the ssh-agents serving <socket> (default CIM_AGENT_SOCK), one per line: found by

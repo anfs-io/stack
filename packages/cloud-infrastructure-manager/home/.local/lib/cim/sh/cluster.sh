@@ -89,33 +89,39 @@ cim_cluster_guests_problem() {
   fi
 }
 
+# Where the cluster's check run leaves what it found (the files below; CIM_FOUND, for the play):
+# the site's state's cluster/, a plan's in the cache (cim_scratch)
+cim_cluster_found_dir() {
+  printf '%s\n' "$(cim_scratch)/cluster"
+}
+
 # What the last check run found on the members (the cluster role's compare), "" when none
 cim_cluster_observed_file() {
-  printf '%s\n' "$SITE_STATE/cluster/observed.json"
+  printf '%s\n' "$(cim_cluster_found_dir)/observed.json"
 }
 
 # What the last check run found to do for the guests' replication and HA (the cluster role's
 # guests.yml): {lines: [[sign, what]...], notes: [...]}; none when the cluster does not run yet
 cim_cluster_guests_file() {
-  printf '%s\n' "$SITE_STATE/cluster/guests.json"
+  printf '%s\n' "$(cim_cluster_found_dir)/guests.json"
 }
 
 # What the last check run found to do for the site's telemetry (the cluster role's telemetry.yml):
 # Proxmox's metric server and notification webhook, {lines, notes} as guests.json's
 cim_cluster_telemetry_file() {
-  printf '%s\n' "$SITE_STATE/cluster/telemetry.json"
+  printf '%s\n' "$(cim_cluster_found_dir)/telemetry.json"
 }
 
 # What the last check run found to do for Proxmox's local storage (the cluster role's
 # storage.yml): the content types cim's kinds need on it, {lines, notes} as guests.json's
 cim_cluster_storage_file() {
-  printf '%s\n' "$SITE_STATE/cluster/storage.json"
+  printf '%s\n' "$(cim_cluster_found_dir)/storage.json"
 }
 
 # What the last check run found to do for cim's own API token (the cluster role's token.yml):
 # {lines, notes} as guests.json's
 cim_cluster_token_plan_file() {
-  printf '%s\n' "$SITE_STATE/cluster/token.json"
+  printf '%s\n' "$(cim_cluster_found_dir)/token.json"
 }
 
 # Where cim keeps its API token's secret (user@realm!name=secret), which the cluster layer makes

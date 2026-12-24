@@ -181,7 +181,7 @@ What each layer runs:
 |---|---|---|---|
 | hosts | `site.yml --check --diff -l H` (approximate) | `site.yml -l H` | `host-verify.yml -l H` |
 | cluster | `cluster.yml --check --diff`: the cluster that runs on the members against `cluster.yml` (else the members against the last apply's), the guests', the telemetry's and cim's API token's lines | `cluster.yml` | `verify.yml` (with members: on each, through the key), and cim's API token authenticates |
-| network, services | the entry's run directory, `tofu plan -out` (kept) | that plan while fresh, else a new one; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
+| network, services | the entry's run directory in cim's cache, `tofu plan -lock=false -out` (kept there) | that plan while fresh, applied there, else a new one in its run directory; an entry of several members, one member at a time (below) | the kind's `verify.sh`, if any |
 | a kind that is a playbook (truenas, pcm-telemetry, pcm-openbao, pcm-dnsmasq) | its `playbook.yml --check --diff`: the lines it leaves (`plan.json`) | its run | its run with `cim_verify=true` |
 
 **Several members** (a router pair): apply confirms the entry's whole plan, then applies it a
@@ -215,7 +215,8 @@ first, once:
 member's `target_ip`) or `storage` (its `.N` on `storage_cidr`); default `[compute]`. cim checks
 both before any play. The plan's check run reads each member's corosync configuration
 (`/etc/pve/corosync.conf`: the cluster's name, its members, each link's addresses) and compares
-it with `cluster.yml` (left in `~/.local/state/cim/sites/<site>/cluster/observed.json`):
+it with `cluster.yml` (left in `cluster/observed.json`: a plan's in `~/.cache/cim/sites/<site>/`,
+an apply's in `~/.local/state/cim/sites/<site>/`):
 
 | What runs | `cim cluster plan` | `cim cluster apply` |
 |---|---|---|
@@ -283,7 +284,17 @@ block it and their NEXT. A host's fingerprint is its entry in hosts.yml, the gro
 its role, its os (and `storage_network` for a node or nas), its host_vars, cim's version and its
 plays and roles: any of them changed, the host is `changed`.
 **One run at a time** changes a site (`~/.local/state/cim/sites/<site>/run.lock`, lib/anfs's
-record.sh): a second is 75, naming the first's pid; reads (status, list, show) take no lock.
+record.sh): a second is 75, naming the first's pid; a plan takes it too. Reads (status, list,
+show) take no lock and write nothing: an entry's fingerprint is made in memory, its run
+directory left to the runs that hold the lock.
+**A plan changes nothing** in the site's state: no record (a host with nothing to change whose
+last apply was made from another fingerprint is a note: its apply records it), no discovery (an
+old one is said), no host log. What it makes goes to cim's cache, `~/.cache/cim/sites/<site>/`
+(`CIM_CACHE_HOME`): its run logs (`logs/runs/`), the vars files its plays get, what the
+cluster's check run found (`cluster/`), and each entry's run directory it plans in
+(`tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/`), with the plan apply uses (`tfplan`,
+`tfplan.fp`: the same `backend.hcl`, so the same state; tofu plans there with `-lock=false`,
+cim's lock keeping cim's runs out). The cache is safe to remove: apply plans again.
 **Events** (lib/anfs's events.sh; `ANFS_EVENT_LOG=off` for none): `io.anfs.site.applied` (an
 entry's apply passed: `fingerprint`), `io.anfs.site.failed` (`step: apply`) and
 `io.anfs.site.blocked` (the gate refused a layer: `below`, `blocked_by`), subject
@@ -302,7 +313,7 @@ Every run's whole output is a run log, `~/.local/state/cim/sites/<site>/logs/run
 Each host has its own, `logs/hosts/<host>.log`: every Ansible run that touched it (a line with
 when, the command as typed and the run log; its tasks with its results only, a failure's
 `[ERROR]` and `{...}` blocks with it; then `passed` or `failed` and its PLAY RECAP counts; a
-plan's check run marked as one), and a line for each step of its life that is not a play
+check run of an apply's plan marked as one; `cim plan`'s are in its own log alone, in the cache), and a line for each step of its life that is not a play
 (defined, prepared, enrolled afresh, removed; kept after its removal). `cim host log H` prints
 it (`-f` follows, `--failed` the last failed run, `-n N` the last N runs); `cim host show H` of
 a failed host names the failed task and its run.
@@ -312,7 +323,8 @@ a failed host names the failed task and its run.
 | What | Where |
 |---|---|
 | The library, the commands, the Ansible, the kinds, the skeleton | `~/.local/lib/cim/` (`sh/`, `sh/cmd/`, `ansible/`, `kinds/`, `skel/`) |
-| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key, Grafana's admin password and token; masked in every run of the kind), `secrets/cluster/proxmox-api-token` (0600: cim's API token), `cluster/{observed,guests,telemetry,token}.json` (the cluster plan's check run), `telemetry.json` (the site's telemetry, for the plays) |
+| Per site | `~/.local/state/cim/sites/<site>/`: `discovered.yml`, `entries/<layer>/<name>.state`, `ssh/`, `logs/runs/`, `logs/hosts/`, `media/`, `tofu/<layer>/<entry>/`, `runs/<layer>/<entry>/` (a playbook kind's), `secrets/<layer>/<entry>/` (0700: the NAS's API key, Grafana's admin password and token; masked in every run of the kind), `secrets/cluster/proxmox-api-token` (0600: cim's API token), `cluster/{observed,guests,telemetry,storage,token}.json` (the check run of an apply's cluster plan), `telemetry.json`, `nfs-shares.json` (for the plays) |
+| What a plan makes | `~/.cache/cim/sites/<site>/` (`CIM_CACHE_HOME`): `logs/runs/`, `tofu/<layer>/<entry>/` (with the kept `tfplan`), `runs/<layer>/<entry>/`, `cluster/*.json`, `telemetry.json`, `nfs-shares.json`; safe to remove |
 | The site key | `~/.local/share/cim/sites/<site>/ssh/id_ed25519`, unless `CIM_SSH_PRIVATE_KEY` |
 | The toolchain | `~/.local/share/cim/{venv,collections,plugins}` |
 | The agent | `$XDG_RUNTIME_DIR/cim/sites/<site>/agent.sock` |

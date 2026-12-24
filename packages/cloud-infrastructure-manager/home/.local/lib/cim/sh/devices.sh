@@ -51,6 +51,17 @@ cim_discover() {
 # A discovery no older than the site's max age: run again when it is not (live, so sudo)
 cim_discover_ensure() {
   cim_discover_fresh && return 0
+  # a plan changes nothing: it uses the discovery as it is (said once), and apply discovers
+  if ${CIM_PLANNING:-false}; then
+    [[ -z "${CIM_DISCOVER_SAID:-}" ]] || return 0
+    CIM_DISCOVER_SAID=1
+    if [[ -f "$SITE_DISCOVERED" ]]; then
+      anfs_warn "the discovery is $(cim_age "$SITE_DISCOVERED") old: the plan uses it as it is (cim device discover, or apply, discovers again)"
+    else
+      anfs_warn "$SITE_NAME has not been discovered yet: the plan uses the inventory alone (cim device discover, or apply, discovers)"
+    fi
+    return 0
+  fi
   if [[ -f "$SITE_DISCOVERED" ]]; then
     anfs_note "the discovery is $(cim_age "$SITE_DISCOVERED") old: discovering again first"
   else

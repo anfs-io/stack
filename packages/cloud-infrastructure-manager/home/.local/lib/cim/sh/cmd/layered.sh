@@ -79,7 +79,7 @@ cim_show_failure() {
 # A check run of site.yml for <hosts>: PLAN_LINES, one ~ line for each host it says would change,
 # with the tasks that would
 cim_plan_hosts() {
-  local log host result changed tasks rc=0
+  local log host result changed tasks where rc=0
   cim_ansible_ready
   cim_discover_ensure
   log="$(cim_log_new "plan-hosts-$(cim_limit "$@" | tr , -)")"
@@ -88,14 +88,16 @@ cim_plan_hosts() {
   while read -r host result changed; do
     [[ " $* " == *" $host "* ]] || continue
     if [[ "$result" != ok ]]; then
-      PLAN_LINES+=("~ hosts $host its check run failed: apply would find out (approximate; cim host log $host)")
+      # a plan's run is in its own log alone (the cache), an apply's in the host's log too
+      if ${CIM_PLANNING:-false}; then where="its log: $(anfs_display "$log")"; else where="cim host log $host"; fi
+      PLAN_LINES+=("~ hosts $host its check run failed: apply would find out (approximate; $where)")
       PLAN_CHANGE=$((PLAN_CHANGE + 1))
     elif (( changed > 0 )); then
       tasks="$(cim_changed_tasks "$log" "$host")"
       PLAN_LINES+=("~ hosts $host $changed task(s) would change (approximate)${tasks:+: $tasks}")
       PLAN_CHANGE=$((PLAN_CHANGE + 1))
     else
-      cim_plan_hosts_rerecord "$host"
+      cim_plan_hosts_unchanged "$host"
     fi
   done < <(cim_recap "$log")
   APPROXIMATE=true
@@ -106,19 +108,15 @@ cim_plan_hosts() {
   return 0
 }
 
-# A host whose check run found nothing to change is as its apply would leave it: when its record
-# says changed (its last apply passed, made from another fingerprint: cim's plays upgraded, or
-# a declaration that changes nothing on it), its apply is recorded again with the fingerprint
-# now, so the layers above are not blocked on an apply that would change nothing. A host whose
-# last run failed, or never applied, stays as it is: that takes an apply.
-cim_plan_hosts_rerecord() {
-  local host="$1" fp
-  fp="$(cim_host_fp "$host")"
-  cim_record_stage hosts "$host" "$fp"
+# A host whose check run found nothing to change is as its apply would leave it. When its record
+# says changed (its last apply passed, made from another fingerprint: cim's plays upgraded, or a
+# declaration that changes nothing on it), the layers above stay blocked until an apply records
+# it with the fingerprint now: the plan says so and records nothing (a plan changes nothing).
+cim_plan_hosts_unchanged() {
+  local host="$1"
+  cim_record_stage hosts "$host" "$(cim_host_fp "$host")"
   [[ "$STATUS" == changed ]] || return 0
-  cim_record_put hosts "$host" applied "$fp"
-  cim_host_log_event "$host" "recorded as applied ($fp): its plan found nothing to change"
-  PLAN_NOTES+=("host $host: its plan found nothing to change; recorded as applied with what it is made from now")
+  PLAN_NOTES+=("host $host: its plan found nothing to change, but its last apply was made from another fingerprint: cim host apply $host records it, changing nothing on it")
 }
 
 # The cluster's plan: a check run of cluster.yml, which looks at the members and leaves what runs
@@ -162,12 +160,13 @@ cim_plan_cluster() {
   APPROXIMATE=true
 }
 
-# A network or service entry's plan: saved in its run directory; PLAN_LINES its line
+# A network or service entry's plan: made in its run directory in the site's cache (cim_scratch)
+# and saved there, for apply; PLAN_LINES its line
 cim_plan_entry() {
   local layer="$1" name="$2"
   cim_entry_problem "$layer" "$name"
   [[ -z "$REPLY" ]] || anfs_die "$REPLY"
-  cim_entry_render "$layer" "$name"
+  cim_entry_render "$layer" "$name" "$(cim_scratch)"
   if [[ "$ENGINE" == ansible ]]; then cim_play_plan "$layer" "$name"; return 0; fi
   cim_tofu_require_token
   cim_tofu_warn_local
@@ -197,10 +196,13 @@ cim_plan_layer() {
   esac
 }
 
-# A noun's plan: <layer>'s entries named, or all of them. Usage: cim_noun_plan <layer> [name...]
+# A noun's plan: <layer>'s entries named, or all of them. It changes nothing in the site's state:
+# its scratch, its logs and the plan apply uses go to the site's cache (CIM_PLANNING:
+# cim_scratch); it takes the site's lock, for that plan. Usage: cim_noun_plan <layer> [name...]
 cim_noun_plan() {
   local layer="$1"
   shift
+  CIM_PLANNING=true
   cim_require_yq
   cim_site
   cim_site_lock
@@ -210,9 +212,10 @@ cim_noun_plan() {
   cim_plan_end
 }
 
-# The whole site's plan: every layer, in order
+# The whole site's plan: every layer, in order; as a noun's, it changes nothing in the state
 cmd_plan() {
   local layer
+  CIM_PLANNING=true
   cim_require_yq
   cim_site
   cim_site_lock
@@ -319,7 +322,7 @@ cim_apply_members() {
 # Stop a member's apply: the entry failed, its plans gone, the reason said
 cim_apply_stop() {
   cim_record_apply "$1" "$2" failed
-  rm -f "$WD/tfplan" "$WD/tfplan.fp" "$WD/tfplan.step"
+  cim_tofu_plan_drop "$1" "$2"
   anfs_die "$(cim_entry_label "$1" "$2"): $3"
 }
 
@@ -338,8 +341,10 @@ cim_apply_entry() {
   cim_agent_start
   cim_tofu_init "$layer" "$name"
   PLAN_LINES=() PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
-  if cim_tofu_plan_fresh; then
+  if cim_tofu_plan_fresh "$(cim_tofu_plan_dir "$layer" "$name")"; then
+    # the plan cim plan kept is applied where it was made (the same backend, so the same state)
     fresh=true
+    WD="$(cim_tofu_plan_dir "$layer" "$name")"
     anfs_note "$label: the plan $(cim_layer_cmd "$layer" plan "$name") saved, made from what it is made of now"
   else
     cim_tofu_plan "$layer" "$name" || { cim_record_apply "$layer" "$name" failed; cim_show_failure "$LAST_LOG"; anfs_die "the plan of $label failed"; }
@@ -354,7 +359,7 @@ cim_apply_entry() {
   else
     cim_tofu_run "$layer" "$name" apply apply -input=false tfplan || rc=$?
   fi
-  rm -f "$WD/tfplan" "$WD/tfplan.fp"
+  cim_tofu_plan_drop "$layer" "$name"
   if (( rc != 0 )); then
     cim_record_apply "$layer" "$name" failed
     anfs_fail "$rc" "the apply of $label failed: $(anfs_display "$LAST_LOG")"
@@ -587,13 +592,14 @@ cmd_cluster_show() {
 # its record, its run directory, its last run's log and the command to run it by hand; a detail
 # view (lib/anfs/detail.sh), its list's keys first
 cim_show_entry() {
-  local layer="$1" name="$2" log="" outputs="" applied=""
+  local layer="$1" name="$2" log="" outputs="" applied="" hand
   cim_require_yq
   cim_site
   cim_layer_names "$layer" "$name"
   cim_entry_stage "$layer" "$name"
-  # shellcheck disable=SC2012 # the newest by time; cim's own log names
-  [[ "$STATUS" == invalid ]] || log="$(ls -1t "$SITE_LOGS"/runs/*-"$layer-$name"-{plan,apply,apply-*,destroy,plan-destroy}.log 2>/dev/null | sed -n 1p || true)"
+  # shellcheck disable=SC2012 # the newest by time; cim's own log names (a plan's in the cache)
+  [[ "$STATUS" == invalid ]] || log="$(ls -1t "$SITE_LOGS"/runs/*-"$layer-$name"-{plan,apply,apply-*,destroy,plan-destroy}.log \
+    "$SITE_CACHE"/logs/runs/*-"$layer-$name"-plan.log 2>/dev/null | sed -n 1p || true)"
   if [[ "$STATUS" != invalid ]]; then
     cim_record_get "$layer" "$name" applied
     if [[ -n "$REPLY" ]]; then
@@ -627,8 +633,11 @@ cim_show_entry() {
       anfs_block --label "By hand (add --check --diff for its plan)" by_hand "$(cim_play_line "$layer" "$name")"
     else
       cim_tofu_cmd
+      # its run directory once an apply made it; before, the one a plan made, in the cache
+      hand="$WD"
+      [[ -f "$WD/main.tf" || ! -f "$(cim_tofu_plan_dir "$layer" "$name")/main.tf" ]] || hand="$(cim_tofu_plan_dir "$layer" "$name")"
       anfs_block --label "By hand (the token: CIM_PROXMOX_API_TOKEN, else cim's own)" by_hand \
-        "PROXMOX_VE_API_TOKEN=\${CIM_PROXMOX_API_TOKEN:-\$(cat $(anfs_display "$(cim_cluster_token_file)"))} ${TOFU[*]} -chdir=$(anfs_display "$WD") plan"
+        "PROXMOX_VE_API_TOKEN=\${CIM_PROXMOX_API_TOKEN:-\$(cat $(anfs_display "$(cim_cluster_token_file)"))} ${TOFU[*]} -chdir=$(anfs_display "$hand") plan"
     fi
     [[ -z "$outputs" ]] || anfs_block outputs "$outputs" --json
   fi
@@ -652,6 +661,8 @@ cim_destroy_entry() {
   cim_tofu_require_token
   cim_agent_start
   cim_tofu_init "$layer" "$name"
+  # a plan cim plan kept would not hold once the state moves
+  cim_tofu_plan_drop "$layer" "$name"
   cim_tofu_run "$layer" "$name" plan-destroy plan -destroy -input=false -out=tfplan || { rm -f "$WD/tfplan" "$WD/tfplan.fp"; return 1; }
   rm -f "$WD/tfplan.fp"
   if [[ ! -t 0 ]]; then

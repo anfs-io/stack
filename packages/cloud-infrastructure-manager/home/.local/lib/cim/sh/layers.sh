@@ -99,7 +99,9 @@ cim_entry_label() {
 # One cim run at a time changes a site: its records, its run directories' plans (tfplan), its
 # discovery, hosts.yml. The lock is lib/anfs/record.sh's ($SITE_STATE/run.lock: a mkdir, broken
 # when its holder is gone; a child of the holder, a play's callback, passes), released when the
-# run ends; another run is 75. Reads (status, list, show) take none. A tool without record.sh
+# run ends; another run is 75. A plan takes it too: it keeps the plan apply uses (in the cache).
+# Reads (status, list, show) take none, and write nothing: an entry's fingerprint is made in
+# memory, its run directory left to the runs that hold the lock. A tool without record.sh
 # (a library user with an older core) runs unlocked.
 cim_site_lock() {
   declare -F anfs_record_lock >/dev/null || return 0
@@ -270,7 +272,8 @@ cim_entry_stage() {
         STATUS=invalid DETAIL="$REPLY" NEXT="$(cim_layer_cmd "$layer" show "$name")" NEXT_WHY="$REPLY" FAILED_RUNS=""
         return 0
       fi
-      cim_entry_render "$layer" "$name"
+      # a read: the fingerprint alone, its run directory left as it is (an apply may hold it)
+      cim_entry_render "$layer" "$name" -
       cim_record_stage "$layer" "$name" "$FP" ;;
   esac
   case "$STATUS" in

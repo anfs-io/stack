@@ -1,6 +1,8 @@
 # cim: a network or service entry whose kind is a playbook (lib/cim/kinds/<kind>/playbook.yml),
 # not an OpenTofu module: what has no provider, such as a NAS reached through its own API. Its
-# run directory, $SITE_STATE/runs/<layer>/<entry>/, is made again before every run:
+# run directory, $SITE_STATE/runs/<layer>/<entry>/ (a plan's in the site's cache,
+# $SITE_CACHE/runs/<layer>/<entry>/: a plan changes nothing in the state), is made again before
+# every run:
 #
 #   entry.json     the entry, with its name
 #   site.json      the site's facts (cim_site_json), with the storage network's (storage.cidr),
@@ -20,28 +22,52 @@
 # cim_verify; each through cim_playbook, as the hosts' and the cluster's (the site's agent, its
 # key alone; the run logs). Sourced by cim.sh; functions only.
 
-# Make an entry's run directory (cim_entry_problem first). Sets WD, KIND and FP: the fingerprint
-# of the entry, the site's facts, the cluster's members (where a kind's storage goes) and the
-# kind's files (its README aside).
+# Make an entry's run directory (cim_entry_problem first): in <root>'s runs/<layer>/<entry>/,
+# root the site's state (the default), or its cache (a plan: cim_scratch), or - for none (a
+# read: its fingerprint alone, nothing written). Sets WD (that directory; for -, the state's),
+# STATE_WD (the state's: outputs.json), KIND and FP: the fingerprint of the entry, the site's
+# facts, the cluster's members (where a kind's storage goes) and the kind's files (its README
+# aside), the same wherever it is made. Usage: cim_play_render <layer> <name> [<root>|-]
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_play_render() {
-  local layer="$1" name="$2"
+  local layer="$1" name="$2" root="${3:-$SITE_STATE}" f
   KIND="$(cim_entry_kind "$layer" "$name")"
   ENGINE=ansible
-  WD="$SITE_STATE/runs/$layer/$name"
+  STATE_WD="$SITE_STATE/runs/$layer/$name"
   BACKEND=""
-  mkdir -p "$WD"
-  N="$name" yq -o=json -I=2 '.[strenv(N)] + {"name": strenv(N)}' "$(cim_layer_file "$layer")" > "$WD/entry.json"
-  cim_site_json | STORAGE="$(cim_yq .storage_cidr "$SITE_INV/group_vars/all.yml")" TELEMETRY="$(cim_telemetry_json)" \
-    AGENTS="$(cim_lan_agents_json)" yq -p=json -o=json -I=2 '. + {"storage": {"cidr": strenv(STORAGE)},
-      "telemetry": (strenv(TELEMETRY) | from_json), "lan_agents": (strenv(AGENTS) | from_json)}' > "$WD/site.json"
-  rm -f "$WD/entries.json"
-  [[ "$KIND" != pcm-dnsmasq ]] || cim_play_entries_json > "$WD/entries.json"
-  FP="$( { cat "$WD/entry.json" "$WD/site.json"
-           [[ ! -f "$WD/entries.json" ]] || cat "$WD/entries.json"
+  if [[ "$root" == - ]]; then
+    WD="$STATE_WD"
+  else
+    WD="$root/runs/$layer/$name"
+    mkdir -p "$WD"
+    for f in entry site entries; do
+      rm -f "$WD/$f.json"
+      [[ "$f" != entries || "$KIND" == pcm-dnsmasq ]] || continue
+      cim_play_file "$layer" "$name" "$f" > "$WD/$f.json"
+    done
+  fi
+  FP="$( { for f in entry site entries; do
+             [[ "$f" != entries || "$KIND" == pcm-dnsmasq ]] || continue
+             if [[ "$root" == - ]]; then cim_play_file "$layer" "$name" "$f"; else cat "$WD/$f.json"; fi
+           done
            cim_cluster_members
            find "$(cim_kind_dir "$KIND")" -type f -not -path '*/tests/*' -not -path '*/__pycache__/*' -not -name '*.md' | sort | xargs cat
          } | sha256sum | cut -c1-16 )"
+}
+
+# One of a run directory's files, printed: entry (the entry, with its name), site (the site's
+# facts, with the storage network's, the site's telemetry and the network entries' VMs that run
+# node_exporter), entries (pcm-dnsmasq's: cim_play_entries_json).
+# Usage: cim_play_file <layer> <name> entry|site|entries
+cim_play_file() {
+  case "$3" in
+    entry) N="$2" yq -o=json -I=2 '.[strenv(N)] + {"name": strenv(N)}' "$(cim_layer_file "$1")" ;;
+    site)
+      cim_site_json | STORAGE="$(cim_yq .storage_cidr "$SITE_INV/group_vars/all.yml")" TELEMETRY="$(cim_telemetry_json)" \
+        AGENTS="$(cim_lan_agents_json)" yq -p=json -o=json -I=2 '. + {"storage": {"cidr": strenv(STORAGE)},
+          "telemetry": (strenv(TELEMETRY) | from_json), "lan_agents": (strenv(AGENTS) | from_json)}' ;;
+    entries) cim_play_entries_json ;;
+  esac
 }
 
 # What a kind that names the site's services and network entries reads (pcm-dnsmasq): both
@@ -59,11 +85,14 @@ cim_play_entries_json() {
     "network": (strenv(NET) | from_json), "lan_hosts": (strenv(LAN) | from_json)}'
 }
 
-# Where a playbook kind keeps its entry's secrets (an API key, a certificate's pin): made 0700
+# Where a playbook kind keeps its entry's secrets (an API key, a certificate's pin): made 0700,
+# except by a plan (CIM_PLANNING), which reads what is there and makes nothing
 cim_play_secrets() {
   local d="$SITE_STATE/secrets/$1/$2"
-  (umask 077 && mkdir -p "$d")
-  chmod 700 "$d"
+  if ! ${CIM_PLANNING:-false}; then
+    (umask 077 && mkdir -p "$d")
+    chmod 700 "$d"
+  fi
   printf '%s\n' "$d"
 }
 

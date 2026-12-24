@@ -87,11 +87,13 @@ cim_entry_dir() {
   fi
 }
 
-# Make an entry's run directory, by its kind's engine: WD, KIND, ENGINE and FP (its fingerprint)
+# Make an entry's run directory, by its kind's engine: WD, STATE_WD, KIND, ENGINE and FP (its
+# fingerprint). <root>: the site's state (the default), its cache (a plan's: cim_scratch), or -
+# (a read's: the fingerprint alone, nothing written). Usage: cim_entry_render <layer> <name> [<root>|-]
 cim_entry_render() {
   ENGINE="$(cim_kind_engine "$(cim_entry_kind "$1" "$2")")"
-  if [[ "$ENGINE" == ansible ]]; then cim_play_render "$1" "$2"
-  else cim_tofu_render "$1" "$2"
+  if [[ "$ENGINE" == ansible ]]; then cim_play_render "$@"
+  else cim_tofu_render "$@"
   fi
 }
 
@@ -182,16 +184,17 @@ cim_lan_agents_json() {
   } | yq -p=json -o=json -I=0 ea '[.[]]'
 }
 
-# Keep an entry's lan_hosts from its outputs (`tofu output -json entry`, <json>)
+# Keep an entry's lan_hosts from its outputs (`tofu output -json entry`, <json>), in its run
+# directory in the state (STATE_WD), wherever tofu ran
 cim_lan_hosts_record() {
   local json="${1:-}"
   [[ -n "$json" ]] || json="{}"
   if ! yq -p=json -o=yaml '{"hosts": ((.lan_hosts // {}) | map_values({"address": (.address // ""), "mac": (.mac // "")}
       + (select((.node_exporter // 0) > 0) | {"node_exporter": .node_exporter} // {})))}' \
-      <<< "$json" > "$WD/lan_hosts.yml.new" 2>/dev/null; then
-    rm -f "$WD/lan_hosts.yml.new"
+      <<< "$json" > "$STATE_WD/lan_hosts.yml.new" 2>/dev/null; then
+    rm -f "$STATE_WD/lan_hosts.yml.new"
     anfs_warn "the outputs do not read: what it put on the LAN is not known to discovery (cim network show <entry> --json)"
     return 0
   fi
-  mv "$WD/lan_hosts.yml.new" "$WD/lan_hosts.yml"
+  mv "$STATE_WD/lan_hosts.yml.new" "$STATE_WD/lan_hosts.yml"
 }

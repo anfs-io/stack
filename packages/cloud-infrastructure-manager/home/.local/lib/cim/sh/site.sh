@@ -41,8 +41,17 @@ cim_site_set() {
   SITE_SERVICES="$SITE_DIR/services.yml"
   SITE_STATE="$CIM_STATE_DIR/sites/$SITE_NAME"
   SITE_DATA="$CIM_DATA_DIR/sites/$SITE_NAME"
+  SITE_CACHE="$CIM_CACHE_DIR/sites/$SITE_NAME"
   SITE_DISCOVERED="$SITE_STATE/discovered.yml"
   SITE_LOGS="$SITE_STATE/logs"
+}
+
+# Where a run keeps what it makes for itself (its run logs, the vars files its plays get, what
+# the cluster's check run found, an entry's run directory): a plan's (CIM_PLANNING, set by the
+# plan commands) in the site's cache, so a plan changes nothing in its state; any other run's in
+# the site's state
+cim_scratch() {
+  if ${CIM_PLANNING:-false}; then printf '%s\n' "$SITE_CACHE"; else printf '%s\n' "$SITE_STATE"; fi
 }
 
 # The site a command works on, the first of: the name a caller gives (cim_site sg), --site

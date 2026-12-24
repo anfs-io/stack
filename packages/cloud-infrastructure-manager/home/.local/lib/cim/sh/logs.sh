@@ -23,11 +23,14 @@
 # it: a {...} block, the indented ones, the [ERROR] block Ansible prints before a failure),
 # then its result: passed or failed and the host's PLAY RECAP counts. A step is one -- line.
 
-# A run log, in the site's runs: <stamp>-<name>.log, its path printed
+# A run log, in the site's runs: <stamp>-<name>.log, its path printed. A plan's in the site's
+# cache (cim_scratch): a plan changes nothing in the state
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_log_new() {
-  mkdir -p "$SITE_LOGS/runs"
-  printf '%s\n' "$SITE_LOGS/runs/$(date +%Y%m%d-%H%M%S)-$1.log"
+  local d
+  d="$(cim_scratch)/logs/runs"
+  mkdir -p "$d"
+  printf '%s\n' "$d/$(date +%Y%m%d-%H%M%S)-$1.log"
 }
 
 # A host's log
@@ -49,9 +52,11 @@ cim_host_log_event() {
 }
 
 # Each declared host a run's PLAY RECAP names gets the run's section in its log: what the run
-# log says of it alone. Usage: cim_host_logs_split <run log> <plan: true|false>
+# log says of it alone; a plan's run (CIM_PLANNING) none, its log is the plan's (in the cache).
+# Usage: cim_host_logs_split <run log> <plan: true|false>
 cim_host_logs_split() {
   local log="$1" plan="$2" host f recap kind=""
+  ! ${CIM_PLANNING:-false} || return 0
   $plan && kind=" · plan, a check run (nothing changed)"
   while read -r host _; do
     cim_hosts_declared "$host" || continue

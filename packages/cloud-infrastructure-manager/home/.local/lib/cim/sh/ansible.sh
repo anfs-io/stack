@@ -5,12 +5,16 @@
 # cim.sh; functions only.
 
 # The environment a playbook runs in, as cim runs it (and the shows print for by hand):
-# CIM_STATE is where the plays keep what they make for the site (the media role's staging)
+# CIM_STATE is where the plays keep what they make for the site (the media role's staging);
+# CIM_FOUND where the cluster's play leaves what it found, for cim cluster plan
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
 cim_ansible_env() {
   export ANSIBLE_CONFIG="$CIM_LIB_DIR/ansible/ansible.cfg"
   export ANSIBLE_COLLECTIONS_PATH="$CIM_COLLECTIONS"
   export CIM_STATE="$SITE_STATE"
+  # where the cluster's play leaves what it found (a plan's in the cache: cim_cluster_found_dir)
+  CIM_FOUND="$(cim_cluster_found_dir)"
+  export CIM_FOUND
   export PATH="$CIM_VENV/bin:$PATH"
 }
 

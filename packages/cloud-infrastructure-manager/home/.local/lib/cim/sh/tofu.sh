@@ -10,12 +10,17 @@
 #   entry.auto.tfvars.json   the entry, with its name
 #   proxmox.auto.tfvars.json the cluster's API endpoint (site.yml's proxmox:)
 #   backend.hcl              the backend's settings (site.yml's tofu.backend; never a secret)
-#   tfplan, tfplan.fp        the plan a plan saved, and the fingerprint it was made from:
-#                            apply uses it while that is the entry's fingerprint still
+#   tfplan, tfplan.fp        the plan an apply made, and the fingerprint it was made from
 #   lan_hosts.yml            what it put on the LAN, at its last apply (entries.sh)
+#   terraform.tfstate        a local backend's state (backend.hcl's path, wherever tofu runs)
 #
 # So it can be run by hand: tofu -chdir=<that directory> plan (cim network show <entry> prints
-# it). Its runs' logs are the site's run logs (logs/runs/). Sourced by cim.sh; functions only.
+# it). Its runs' logs are the site's run logs (logs/runs/). A plan changes nothing in the state:
+# it makes the same directory in the site's cache ($SITE_CACHE/tofu/<layer>/<entry>/, the same
+# backend.hcl, so the same state), its logs there too, runs tofu plan -lock=false (cim's lock
+# keeps cim's runs out) and keeps tfplan and tfplan.fp there: apply applies that plan, in that
+# directory, while its fingerprint is the entry's still. Reads (list, show, status) write
+# nothing: the fingerprint alone (cim_tofu_render - ). Sourced by cim.sh; functions only.
 
 # The pins: OpenTofu, run through mise, and the provider every root module asks for
 # shellcheck disable=SC2034 # its globals are the library's and the commands' (cim.sh)
@@ -30,12 +35,10 @@ cim_tofu_cmd() {
   TOFU=(mise x "opentofu@$CIM_PIN_TOFU" -- tofu)
 }
 
-# The backend's settings: site.yml's tofu.backend, a type (local, s3, pg, http) or {type,
-# config}, with {site}, {layer} and {entry} filled in; a state per entry whichever it is
-# (cim.md §8). Sets BACKEND (the type) and writes backend.hcl. Default: local, in the run
-# directory.
-cim_tofu_backend() {
-  local layer="$1" name="$2" wd="$3" k v
+# The backend's type: site.yml's tofu.backend, a type (local, s3, pg, http) or {type, config};
+# a state per entry whichever it is (cim.md §8). Sets BACKEND. Default: local, in the entry's
+# run directory in the state.
+cim_tofu_backend_type() {
   BACKEND="$(cim_conf '.tofu.backend | select(tag == "!!str")')"
   [[ -n "$BACKEND" ]] || BACKEND="$(cim_conf '.tofu.backend.type')"
   [[ -n "$BACKEND" ]] || BACKEND=local
@@ -43,32 +46,32 @@ cim_tofu_backend() {
     local|s3|pg|http) ;;
     *) anfs_die "$(anfs_display "$SITE_CONF"): tofu.backend $BACKEND is not one cim sets up (local, s3, pg, http)" ;;
   esac
-  {
-    echo "# Made by cim from $(anfs_display "$SITE_CONF") (tofu.backend): remade on every run"
-    case "$BACKEND" in
-      local) printf 'path = "%s"\n' "$wd/terraform.tfstate" ;;
-      s3)    yq -e '.tofu.backend.config.key' "$SITE_CONF" >/dev/null 2>&1 || printf 'key = "cim/%s/%s/%s.tfstate"\n' "$SITE_NAME" "$layer" "$name" ;;
-      pg)    yq -e '.tofu.backend.config.schema_name' "$SITE_CONF" >/dev/null 2>&1 || printf 'schema_name = "cim_%s_%s_%s"\n' "${SITE_NAME//-/_}" "$layer" "${name//-/_}" ;;
-    esac
-    while IFS=$'\t' read -r k v; do
-      [[ -n "$k" ]] || continue
-      v="${v//\{site\}/$SITE_NAME}"; v="${v//\{layer\}/$layer}"; v="${v//\{entry\}/$name}"
-      printf '%s = "%s"\n' "$k" "$v"
-    done < <(yq -r '.tofu.backend | select(tag == "!!map") | .config // {} | to_entries | .[] | .key + "\t" + (.value | tostring)' "$SITE_CONF" 2>/dev/null)
-  } > "$wd/backend.hcl"
 }
 
-# Make an entry's run directory (cim_entry_problem first). Sets WD, KIND and FP: the
-# fingerprint of everything it is made from (the variables, the root module, the kind's and the
-# shared modules' files).
-cim_tofu_render() {
-  local layer="$1" name="$2" rel
-  KIND="$(cim_entry_kind "$layer" "$name")"
-  WD="$SITE_STATE/tofu/$layer/$name"
-  mkdir -p "$WD"
-  rel="$(realpath -m --relative-to="$WD" "$(cim_kind_dir "$KIND")")"
-  cim_tofu_backend "$layer" "$name" "$WD"
-  cat > "$WD/main.tf" <<TF
+# The backend's settings, backend.hcl, printed: site.yml's tofu.backend's config with {site},
+# {layer} and {entry} filled in; a local state's path is <state dir>/terraform.tfstate, the
+# entry's run directory in the site's state, wherever tofu runs (cim_tofu_backend_type first).
+# Usage: cim_tofu_backend_hcl <layer> <name> <state dir>
+cim_tofu_backend_hcl() {
+  local layer="$1" name="$2" wd="$3" k v
+  echo "# Made by cim from $(anfs_display "$SITE_CONF") (tofu.backend): remade on every run"
+  case "$BACKEND" in
+    local) printf 'path = "%s"\n' "$wd/terraform.tfstate" ;;
+    s3)    yq -e '.tofu.backend.config.key' "$SITE_CONF" >/dev/null 2>&1 || printf 'key = "cim/%s/%s/%s.tfstate"\n' "$SITE_NAME" "$layer" "$name" ;;
+    pg)    yq -e '.tofu.backend.config.schema_name' "$SITE_CONF" >/dev/null 2>&1 || printf 'schema_name = "cim_%s_%s_%s"\n' "${SITE_NAME//-/_}" "$layer" "${name//-/_}" ;;
+  esac
+  while IFS=$'\t' read -r k v; do
+    [[ -n "$k" ]] || continue
+    v="${v//\{site\}/$SITE_NAME}"; v="${v//\{layer\}/$layer}"; v="${v//\{entry\}/$name}"
+    printf '%s = "%s"\n' "$k" "$v"
+  done < <(yq -r '.tofu.backend | select(tag == "!!map") | .config // {} | to_entries | .[] | .key + "\t" + (.value | tostring)' "$SITE_CONF" 2>/dev/null)
+}
+
+# The root module, main.tf, printed, its kind's module at <rel> (the kind's directory, relative
+# to where it is written). Usage: cim_tofu_main_tf <layer> <name> <rel> (KIND set)
+cim_tofu_main_tf() {
+  local layer="$1" name="$2" rel="$3"
+  cat <<TF
 # Made by cim for $SITE_NAME's $layer/$name, a $KIND: remade on every run, never edited.
 # Its entry: $name in $(anfs_display "$(cim_layer_file "$layer")"); its kind: $(anfs_display "$(cim_kind_dir "$KIND")").
 
@@ -118,22 +121,61 @@ output "entry" {
   value = module.entry
 }
 TF
-  if [[ "$layer" == network ]]; then
-    cim_site_json | TELEMETRY="$(cim_telemetry_json)" yq -p=json -o=json -I=2 \
-      '{"site": (. + {"telemetry": (strenv(TELEMETRY) | from_json | with_entries(select(.key == "address" or .key == "vl_http_port"))
-        | select(.address != null and .address != "") // {})})}' > "$WD/site.auto.tfvars.json"
+}
+
+# The variables' files, each printed: site (the site's facts, a network entry's with where its
+# VMs' agents send), entry (the entry, with its name), proxmox (the cluster's API endpoint).
+# Usage: cim_tofu_vars <layer> <name> site|entry|proxmox
+cim_tofu_vars() {
+  local layer="$1" name="$2"
+  case "$3" in
+    site)
+      if [[ "$layer" == network ]]; then
+        cim_site_json | TELEMETRY="$(cim_telemetry_json)" yq -p=json -o=json -I=2 \
+          '{"site": (. + {"telemetry": (strenv(TELEMETRY) | from_json | with_entries(select(.key == "address" or .key == "vl_http_port"))
+            | select(.address != null and .address != "") // {})})}'
+      else
+        cim_site_json | yq -o=json -I=2 '{"site": .}'
+      fi ;;
+    entry)
+      N="$name" yq -o=json -I=2 '{"entry": (.[strenv(N)] + {"name": strenv(N)})}' "$(cim_layer_file "$layer")" ;;
+    proxmox)
+      USER_="$(cim_yq '.automation_user' "$SITE_INV/group_vars/all.yml")" \
+      NODES="$(yq -o=json -I=0 '(.all.hosts // {}) | with_entries(select(.value.target_ip != null and .value.target_ip != "")) | map_values(.target_ip)' "$SITE_INV/hosts.yml" 2>/dev/null || echo '{}')" \
+        yq -o=json -I=2 '{"proxmox": {
+          "nodes": (strenv(NODES) | from_json // {}),
+          "endpoint": ((.proxmox.endpoint | select(. != "")) // null),
+          "insecure": ((.proxmox.insecure | tostring) != "false"),
+          "ssh_user": (.proxmox.ssh_user // (strenv(USER_) | select(. != "")) // "ansible")}}' "$SITE_CONF" ;;
+  esac
+}
+
+# Make an entry's run directory (cim_entry_problem first): in <root>'s tofu/<layer>/<entry>/,
+# root the site's state (the default), or its cache (a plan: cim_scratch), or - for none (a
+# read: its fingerprint alone, nothing written). Sets WD (that directory; for -, the state's),
+# STATE_WD (the state's, which holds what is kept: a local state, lan_hosts.yml), KIND, BACKEND
+# and FP: the fingerprint of everything it is made from (the variables, the root module as the
+# state's run directory has it, the backend, the kind's and the shared modules' files): the
+# same wherever it is made. Usage: cim_tofu_render <layer> <name> [<root>|-]
+cim_tofu_render() {
+  local layer="$1" name="$2" root="${3:-$SITE_STATE}" v
+  KIND="$(cim_entry_kind "$layer" "$name")"
+  STATE_WD="$SITE_STATE/tofu/$layer/$name"
+  cim_tofu_backend_type
+  if [[ "$root" == - ]]; then
+    WD="$STATE_WD"
   else
-    cim_site_json | yq -o=json -I=2 '{"site": .}' > "$WD/site.auto.tfvars.json"
+    WD="$root/tofu/$layer/$name"
+    mkdir -p "$WD"
+    cim_tofu_backend_hcl "$layer" "$name" "$STATE_WD" > "$WD/backend.hcl"
+    cim_tofu_main_tf "$layer" "$name" "$(realpath -m --relative-to="$WD" "$(cim_kind_dir "$KIND")")" > "$WD/main.tf"
+    for v in site entry proxmox; do cim_tofu_vars "$layer" "$name" "$v" > "$WD/$v.auto.tfvars.json"; done
   fi
-  N="$name" yq -o=json -I=2 '{"entry": (.[strenv(N)] + {"name": strenv(N)})}' "$(cim_layer_file "$layer")" > "$WD/entry.auto.tfvars.json"
-  USER_="$(cim_yq '.automation_user' "$SITE_INV/group_vars/all.yml")" \
-  NODES="$(yq -o=json -I=0 '(.all.hosts // {}) | with_entries(select(.value.target_ip != null and .value.target_ip != "")) | map_values(.target_ip)' "$SITE_INV/hosts.yml" 2>/dev/null || echo '{}')" \
-    yq -o=json -I=2 '{"proxmox": {
-      "nodes": (strenv(NODES) | from_json // {}),
-      "endpoint": ((.proxmox.endpoint | select(. != "")) // null),
-      "insecure": ((.proxmox.insecure | tostring) != "false"),
-      "ssh_user": (.proxmox.ssh_user // (strenv(USER_) | select(. != "")) // "ansible")}}' "$SITE_CONF" > "$WD/proxmox.auto.tfvars.json"
-  FP="$( { cat "$WD"/*.auto.tfvars.json "$WD/main.tf" "$WD/backend.hcl"
+  FP="$( { for v in entry proxmox site; do
+             if [[ "$root" == - ]]; then cim_tofu_vars "$layer" "$name" "$v"; else cat "$WD/$v.auto.tfvars.json"; fi
+           done
+           cim_tofu_main_tf "$layer" "$name" "$(realpath -m --relative-to="$STATE_WD" "$(cim_kind_dir "$KIND")")"
+           if [[ "$root" == - ]]; then cim_tofu_backend_hcl "$layer" "$name" "$STATE_WD"; else cat "$WD/backend.hcl"; fi
            find "$(cim_kind_dir "$KIND")" "$CIM_LIB_DIR/kinds/modules" -type f \( -name '*.tf' -o -name '*.tftpl' -o -name verify.sh \) \
              -not -path '*/.terraform/*' -not -path '*/tests/*' | sort | xargs cat
          } | sha256sum | cut -c1-16 )"
@@ -218,6 +260,9 @@ cim_tofu_plan() {
   local layer="$1" name="$2" line
   shift 2
   rm -f "$WD/tfplan" "$WD/tfplan.fp"
+  # a plan's (CIM_PLANNING) takes no state lock: that would write beside a local state; cim's own
+  # lock keeps its other runs out
+  ! ${CIM_PLANNING:-false} || set -- -lock=false "$@"
   CIM_QUIET=true cim_tofu_run "$layer" "$name" plan plan -input=false -out=tfplan "$@" || return 1
   PLAN_ADD=0 PLAN_CHANGE=0 PLAN_DESTROY=0
   line="$(grep -E '[0-9]+ to add, [0-9]+ to change, [0-9]+ to destroy' "$LAST_LOG" | tail -1 || true)"
@@ -238,13 +283,25 @@ cim_tofu_changes() {
     | (.change.actions | join(",")) + " " + .address' <<< "$json" | LC_ALL=C sort
 }
 
-# True when the entry has a saved plan made from what it is made of now (cim_tofu_render
-# first): PLAN_ADD PLAN_CHANGE PLAN_DESTROY are that plan's
+# True when <dir> (default WD) has a saved plan made from what the entry is made of now
+# (cim_tofu_render first): PLAN_ADD PLAN_CHANGE PLAN_DESTROY are that plan's
 cim_tofu_plan_fresh() {
-  local fp
-  [[ -f "$WD/tfplan" && -f "$WD/tfplan.fp" ]] || return 1
-  read -r fp PLAN_ADD PLAN_CHANGE PLAN_DESTROY < "$WD/tfplan.fp"
+  local d="${1:-$WD}" fp
+  [[ -f "$d/tfplan" && -f "$d/tfplan.fp" ]] || return 1
+  read -r fp PLAN_ADD PLAN_CHANGE PLAN_DESTROY < "$d/tfplan.fp"
   [[ "$fp" == "$FP" ]]
+}
+
+# Where cim plan keeps an entry's plan, for apply: its run directory in the site's cache
+cim_tofu_plan_dir() {
+  printf '%s\n' "$SITE_CACHE/tofu/$1/$2"
+}
+
+# An entry's saved plans gone, its run directory's (WD) and the one cim plan kept: after an
+# apply or a destroy (passed or failed), the state has moved and neither holds
+cim_tofu_plan_drop() {
+  rm -f "$WD/tfplan" "$WD/tfplan.fp" "$WD/tfplan.step"
+  rm -f "$(cim_tofu_plan_dir "$1" "$2")"/tfplan "$(cim_tofu_plan_dir "$1" "$2")"/tfplan.fp
 }
 
 # The plan's line: "+ <layer> <entry> <what>" (create), "~" (change), "-" (destroy: a plan that
