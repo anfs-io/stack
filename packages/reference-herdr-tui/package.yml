@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+description: "The reference's herdr TUI: the ctrl+a prefix, system notifications, its aliases"
+categories: [ai]
+# The anfs reference config (anfs-k0ski): content over its framework package. herdr reads one
+# config.toml and no folder, so this package owns the whole file. A person's own
+depends: [anfs/herdr-tui]
+meta:
+  layer: person

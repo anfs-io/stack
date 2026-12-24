@@ -17,7 +17,8 @@ The packages here that configure a program are frameworks (anfs-k0ski): each ins
 and its plugin manager and gives it a drop-in folder its main file loads, with the program's own
 defaults and no one's opinions. What makes it yours (a prefix, a theme, plugins, keys, aliases) is
 a content package: one of your own source's, layer `person`, which depends on the framework and
-writes only into its folders, so removing it gives the program back stock.
+writes only into its folders, so removing it gives the program back stock. anfs's reference config,
+the packages `anfs/reference-<program>` ([the reference](reference.md)), is one to start from.
 
 | Framework | Drop-in folder |
 | --- | --- |

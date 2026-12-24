@@ -1,0 +1,10 @@
+version: 0.1.0
+author: rjayroach
+description: "The reference's Hammerspoon: window-nudging hotkeys and the BingDaily wallpaper"
+categories: [utils]
+platforms: [macos]
+# The anfs reference config (anfs-k0ski): content over its framework package, written only into
+# that package's drop-in folder (init.d). A person's own, published to start from
+depends: [anfs/hammerspoon]
+meta:
+  layer: person

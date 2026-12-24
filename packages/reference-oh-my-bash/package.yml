@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+description: "The reference's oh-my-bash: powerbash10k, its plugins, the ls aliases"
+categories: [pde]
+# The anfs reference config (anfs-k0ski): content over its framework package, written only into
+# that package's drop-in folders. A person's own, published to start from
+depends: [anfs/oh-my-bash]
+meta:
+  layer: person

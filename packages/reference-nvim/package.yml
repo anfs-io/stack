@@ -1,0 +1,18 @@
+version: 0.1.0
+author: rjayroach
+description: "The reference's nvim: options, keys, catppuccin, telescope, neo-tree, avante"
+categories: [pde]
+# The anfs reference config (anfs-k0ski): content over its framework package, written only into
+# that package's drop-in folders. A person's own, published to start from; layer person
+depends: [anfs/nvim, rust]
+# avante's native libraries are built with cargo and make (its lazy spec's build = "make")
+brew: [ripgrep]
+system:
+  debian: [build-essential]
+  fedora: [gcc, make]
+meta:
+  layer: person
+  # avante's key (its scoped name, read before ANTHROPIC_API_KEY); anfs/fnox wraps nvim with it
+  fnox:
+    wrap:
+      nvim: [AVANTE_ANTHROPIC_API_KEY]

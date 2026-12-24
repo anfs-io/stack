@@ -1,0 +1,9 @@
+version: 0.1.0
+author: rjayroach
+description: "The reference's Ruby dotfiles: gems without docs, pry's ke, RuboCop's"
+categories: [pde]
+# The anfs reference config (anfs-k0ski): content over its framework package. gem, pry and RuboCop
+# each read one file and no folder, so this package owns the three whole. A person's own
+depends: [anfs/ruby]
+meta:
+  layer: person

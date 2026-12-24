@@ -133,11 +133,12 @@ prompt='for _c in "${PROMPT_COMMAND[@]}"; do eval "$_c"; done'
 @test "an alias oh-my-bash also defines is ours: sh/20-tools/ loads after bash/10-lib/ (band-major)" {
   [ -d "$CORE/packages/core" ] || skip "no core checkout at $CORE (ANFS_TEST_CORE)"
   stub_omb
-  # anfs/git's sh/20-tools/git.sh defines both; and oh-my-bash's git plugin has gam, which
-  # anfs/gam's function takes back
+  # anfs/reference-git's sh/20-tools/reference-git.sh defines both (a content package's, anfs-k0ski);
+  # and oh-my-bash's git plugin has gam, which anfs/gam's function takes back
   printf "alias gmv='git mv -v'\nalias gpl='git pull --rebase'\nalias gam='command git am'\n" >> "$XDG_DATA_HOME/omb/oh-my-bash.sh"
   link_pkg "$CORE/packages/core" 3>/dev/null
   link_pkg "$STACK/packages/git" 3>/dev/null
+  link_pkg "$STACK/packages/reference-git" 3>/dev/null
   link_pkg "$STACK/packages/gam" 3>/dev/null
   brun 'alias gmv gpl gst; type -t gam'
   [ "$status" -eq 0 ]

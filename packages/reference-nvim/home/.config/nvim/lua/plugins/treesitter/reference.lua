@@ -1,0 +1,25 @@
+-- the reference's parsers, beside the language packages' (anfs/nvim's treesitter.lua merges them)
+return {
+  ensure_installed = {
+    "bash",
+    "css",
+    "csv",
+    "dockerfile",
+    "hcl",
+    "html",
+    "javascript",
+    "json",
+    "lua",
+    "markdown",
+    "mermaid",
+    "regex",
+    "sql",
+    "ssh_config",
+    "terraform",
+    "toml",
+    "typescript",
+    "vim",
+    "vimdoc",
+    "yaml",
+  },
+}

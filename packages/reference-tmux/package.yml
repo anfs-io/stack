@@ -1,0 +1,11 @@
+version: 0.1.0
+author: rjayroach
+description: "The reference's tmux: the C-a prefix, vi copy mode, keys, catppuccin, plugins"
+categories: [pde]
+# The anfs reference config (anfs-k0ski): content over its framework package, written only into
+# that package's drop-in folders. A person's own, published to start from; layer person
+depends: [anfs/tmux]
+# tmux-autoreload runs entr
+brew: [entr]
+meta:
+  layer: person
