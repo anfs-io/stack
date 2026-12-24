@@ -8,6 +8,9 @@ unset ANFS_WORK ANFS_WORK_SAID  # a person's ANFS_WORK never reaches a test (lib
 
 bats_require_minimum_version 1.5.0
 
+# a check that something did not happen (a bare `! cmd` counts only as the last line)
+not() { ! "$@"; }
+
 setup() {
   SSH_KEY="$BATS_TEST_DIRNAME/../home/.local/bin/ssh-key"
   local lib="${ANFS_TEST_LIB:-${ANFS_LIB:-$(a=$(command -v anfs) && a=$(readlink -f "$a") && echo "${a%/*/*}/lib/anfs")}}"
@@ -142,4 +145,33 @@ agent" ]
   "$SSH_KEY" add </dev/null >/dev/null
   run "$SSH_KEY" __complete public ""
   [[ "$output" == "SHA256:"*"local ~/.ssh/id_ed25519.pub"* ]]
+}
+
+@test "add -n: the plan (~/.ssh, the key files, no passphrase), nothing made; with a key, nothing" {
+  # ssh-keygen recorded: under -n only its reads (-l) run
+  local real calls="$BATS_TEST_TMPDIR/calls"
+  real=$(command -v ssh-keygen)
+  printf '#!/usr/bin/env bash\necho "ssh-keygen $*" >> %q\nexec %q "$@"\n' "$calls" "$real" > "$BATS_TEST_TMPDIR/bin/ssh-keygen"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ssh-keygen"
+  : > "$calls"
+  local before
+  before=$(find "$HOME" | LC_ALL=C sort)
+  run "$SSH_KEY" add -n </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == "Plan for ssh-key add; nothing is changed (-n):"* ]]
+  [[ "$output" == *"make     ~/.ssh (mode 700"* ]]
+  [[ "$output" == *"make     ~/.ssh/id_ed25519 and ~/.ssh/id_ed25519.pub (ssh-keygen -t ed25519, comment $(id -un)@$(hostname -s); no passphrase"* ]]
+  [[ "$output" == *"Nothing is changed (-n)" ]]
+  [ "$(find "$HOME" | LC_ALL=C sort)" = "$before" ]
+  not grep -q -- ' -f ' "$calls"
+  run "$SSH_KEY" add --dry-run --type rsa </dev/null
+  [[ "$output" == *"~/.ssh/id_rsa and ~/.ssh/id_rsa.pub (ssh-keygen -t rsa"* ]]
+  [ "$(find "$HOME" | LC_ALL=C sort)" = "$before" ]
+
+  # a key already: the plan says nothing would be made
+  elsewhere laptop > "$AGENT"
+  run "$SSH_KEY" add -n </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nothing  you have a key already: "*" (agent)"* ]]
+  [ ! -e "$HOME/.ssh" ]
 }
