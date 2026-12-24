@@ -90,7 +90,7 @@ hold the space's coordinator), each in a terminal you can join, on a session hos
 `hc connect`), always on one core: **`HC_SESSION=anfs`** for everything agm runs (`AGM_HC_SESSION`
 overrides it, for tests), never the calling terminal's (`HC_TERMINAL_SOCKET` is dropped).
 
-Names and labels (anfs-1msga): a terminal's **name** is for machines, agm's: the space's wsm id and a
+Names and labels (anfs-1msga): a terminal's **name** is for machines, agm's: the space's id and a
 random suffix (`hw276xomqt-k3f9`). Its **labels** say what it is: `org`, `space` (the rest of the
 space's wsm path; none for an organisation's root space), `harness`, `model`. agm
 finds its terminals by label through the core's own filter (`terminal.list` labels, as `hc ls

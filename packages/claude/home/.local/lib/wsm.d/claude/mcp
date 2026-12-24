@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # anfs/claude: a space's MCP servers (space.yml's agm.mcp, as `agm mcp list` gives them, which
-# `wsm mcp sync` hands to every harness adapter that has this script, core's wsm "MCP servers")
+# `wsm mcp apply` hands to every harness adapter that has this script, core's wsm "MCP servers")
 # into the space's .mcp.json, where Claude Code reads a project's servers. wsm's extension, like
 # hook and settings beside it.
 #

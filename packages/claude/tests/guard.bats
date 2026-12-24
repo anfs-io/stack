@@ -35,8 +35,8 @@ case "\$*" in
   "ls --all --json") s=\$(yq ea -o json -I0 '[select(tag == "!!map")] | (.[] as \$x ireduce ({}; . * \$x)) | with_entries(select(.key == "agm" or .key == "dsm"))' "$SP/space.yml" 2>/dev/null)
                      jq -c --argjson s "\${s:-null}" 'map(. + {sections: (\$s // {})})' "$BATS_TEST_TMPDIR/fx/ls.json" ;;
   "repo ls --all --json") cat "$BATS_TEST_TMPDIR/fx/repos.json" ;;
-  # wsm run (anfs-7lsa5): where it ran, and with what stdin; what it says, the fixture's
-  run) { echo "\$PWD"; [ -t 0 ] && echo terminal || echo none; } > "$BATS_TEST_TMPDIR/fx/enter.ran"
+  # wsm exec (anfs-7lsa5): where it ran, and with what stdin; what it says, the fixture's
+  exec) { echo "\$PWD"; [ -t 0 ] && echo terminal || echo none; } > "$BATS_TEST_TMPDIR/fx/enter.ran"
        cat "$BATS_TEST_TMPDIR/fx/enter.txt" 2>/dev/null || true ;;
   *) echo '[]' ;;
 esac
@@ -102,7 +102,7 @@ edit() { hook before-edit '{"session_id":"s1","cwd":"'"$SP"'","tool_name":"Edit"
   [ "$status" -eq 77 ]
 }
 
-@test "start: wsm run in the session's directory with no terminal; what it said first in the context" {
+@test "start: wsm exec in the session's directory with no terminal; what it said first in the context" {
   hook start '{"session_id":"abc-1","cwd":"'"$SP"'"}'
   [ "$status" -eq 0 ] && [ -z "$output" ]
   [ "$(cat "$BATS_TEST_TMPDIR/fx/enter.ran")" = "$SP"$'\nnone' ]

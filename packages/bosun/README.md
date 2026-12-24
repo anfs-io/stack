@@ -82,7 +82,7 @@ run it as a space's coordinator.
   project's.
 - **Instructions and the space.** The system prompt, rebuilt each turn, adds the person's
   instructions (`~/.config/bosun/AGENTS.md`, where agm apply links them) and the project's
-  (`<root>/AGENTS.md`). At start bosun runs `wsm run` and `agm hook run start --json --dir <root>`
+  (`<root>/AGENTS.md`). At start bosun runs `wsm exec` and `agm hook run start --json --dir <root>`
   in the root; what they say goes in as the space's context.
 - **Sessions.** The conversation is saved after every turn; `/resume` lists and reopens saved
   sessions. Other commands at the terminal: `/usage` (tokens, with an estimated cost), `/clear`,

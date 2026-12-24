@@ -127,7 +127,7 @@ mksource() {
 }
 
 # Write a space resource, <source>/spaces/<path>/space.yml, from stdin. It gets a fresh id: line
-# first, as wsm new writes one, unless the body has one or NOID=1.
+# first, as wsm create writes one, unless the body has one or NOID=1.
 # Usage: space_def <source> [path]  < body
 space_def() {
   local d="$BATS_TEST_TMPDIR/srcs/$1/spaces${2:+/$2}" body id

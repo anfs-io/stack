@@ -5,7 +5,7 @@ require_relative "exec"
 
 module Bosun
   # The space's context at start, as a harness's start hook gives it: what entering the space
-  # did (`wsm run`), then agm's start hook (`agm hook run start --json --dir <root>`). Each one
+  # did (`wsm exec`), then agm's start hook (`agm hook run start --json --dir <root>`). Each one
   # missing, failing or answering in another shape gives nothing.
   module SpaceContext
     module_function
@@ -16,7 +16,7 @@ module Bosun
     end
 
     def wsm(root, run)
-      result = run.call([Exec.wsm, "run"], chdir: root, timeout: 60)
+      result = run.call([Exec.wsm, "exec"], chdir: root, timeout: 60)
       return nil unless result.ran? && result.ok?
 
       text = result.out.strip

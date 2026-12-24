@@ -9,7 +9,7 @@
 #   hook start         SessionStart, sync: writes `export AGM_AGENT=claude-code` and
 #                      `export DSM_AGENT=claude-code` into CLAUDE_ENV_FILE (an agent's agm skip is
 #                      refused, and dsm verify), and `export DSM_SESSION=<the session's id>`; then
-#                      `wsm run` in <cwd>, with no terminal (anfs-7lsa5: entering the space
+#                      `wsm exec` in <cwd>, with no terminal (anfs-7lsa5: entering the space
 #                      completes it as its wsm.on_enter says; ask, the default, makes the links and
 #                      names the rest), and `agm hook run start --json --dir <cwd>`: what wsm said,
 #                      then the runner's text, as the session's additionalContext (the space's
@@ -120,7 +120,7 @@ _hook_start() {
   dir="$REPLY"
   # entering the space completes it (wsm help entering): what it did and left goes first
   if [ -x "$HOOK_WSM" ]; then
-    said=$(cd "$dir" 2>/dev/null && AGM_AGENT=claude-code "$HOOK_WSM" run < /dev/null 2>/dev/null) || true
+    said=$(cd "$dir" 2>/dev/null && AGM_AGENT=claude-code "$HOOK_WSM" exec < /dev/null 2>/dev/null) || true
   fi
   if [ -x "$HOOK_AGM" ]; then
     out=$(AGM_AGENT=claude-code "$HOOK_AGM" hook run start --json --dir "$dir" < /dev/null 2>/dev/null) || true
