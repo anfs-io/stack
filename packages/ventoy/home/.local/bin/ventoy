@@ -153,7 +153,7 @@ it is, checked against its sha256. Nothing is downloaded: iso pull <id>.
 -n prints the plan (each copy, each skip) and changes nothing; the disk is read
 only where it is mounted already: -n mounts nothing." --alias cp \
   --opt "-n --dry-run: Print the plan: each ISO copied or skipped; change nothing" \
-  --opt "-a --add: To store:, add an ISO no catalog entry names, as iso catalog add <file>" \
+  --opt "-a --add: To store:, add an ISO no catalog entry names, as iso catalog create <file>" \
   --opt "-y --yes: Do not ask to update Ventoy on the disk first" \
   --arg "[place...]" --changes
 cli_cmd remove "Delete ISOs from the disk or the store
@@ -947,7 +947,7 @@ disk_releases() {
 }
 
 # The newest release known of <id> for <arch> (the cache's; a fixed entry's own), into REPLY: ""
-# before any iso catalog update found one. No network.
+# before any iso catalog pull found one. No network.
 newest_of() {
   REPLY=""
   anfs_iso_release --offline --arch "$2" "$1" >/dev/null 2>&1 || return 0
@@ -1231,7 +1231,7 @@ copy_plan() {
       for rel in ${DISK_RELS[@]+"${DISK_RELS[@]}"}; do
         name="$(basename "$rel")" ref="${by_name[$(basename "$rel")]:-}" file="$ANFS_ISO_HOME/$(basename "$rel")"
         if [[ -z "$ref" ]]; then
-          if ${CLI_OPT[add]:-false}; then plan "  add      disk:$rel to the store as ${name%.*}, a catalog entry of your own (iso catalog add)"
+          if ${CLI_OPT[add]:-false}; then plan "  add      disk:$rel to the store as ${name%.*}, a catalog entry of your own (iso catalog create)"
           else plan "  skip     disk:$rel: no catalog entry names $name (--add makes it one of your own)"; fi
         elif [[ -n "${taken[$name]:-}" ]]; then
           plan "  skip     disk:$rel: ${taken[$name]} is $name already"; rc=1
@@ -1459,7 +1459,7 @@ copy_to_dir() {
 
 # Bring ISOs (paths on the disk) into the store as the releases the catalog says they are
 # (core's anfs_iso_names_of: an entry's file, or an older release its file: template fits),
-# checked against their sums (anfs_iso_adopt). One the catalog does not name is skipped, or with --add becomes an entry of your own (iso catalog add
+# checked against their sums (anfs_iso_adopt). One the catalog does not name is skipped, or with --add becomes an entry of your own (iso catalog create
 # <file>).
 import_to_store() {
   local rel name ref arch id file need=0 copied=0 skipped=0 rc=0 i
@@ -1516,14 +1516,14 @@ import_to_store() {
   return "$rc"
 }
 
-# --add: an ISO the catalog does not name becomes an entry of your own (iso catalog add <file>, whose
+# --add: an ISO the catalog does not name becomes an entry of your own (iso catalog create <file>, whose
 # id is the file's name without .iso)
 add_to_store() {
   local rel="$1" name id
   name="$(basename "$rel")"
   id="${name%.*}"
   anfs_info "Adding $rel to the store as $id"
-  # In a subshell: iso catalog add exits when it refuses (an id or file there already)
+  # In a subshell: iso catalog create exits when it refuses (an id or file there already)
   ( CLI_OPT=(); cmd_iso_add "$STICK_DIR/$rel" ) || return 1
 }
 
@@ -1566,7 +1566,7 @@ cmd_remove() {
   done
   for i in "${!STORE_FILES[@]}"; do
     file="${STORE_FILES[$i]}"
-    # An entry with no url (iso catalog add <file>) has no way to download it again
+    # An entry with no url (iso catalog create <file>) has no way to download it again
     [[ -z "${STORE_IDS[$i]}" || -n "$(anfs_iso_get "${STORE_IDS[$i]}" url)" ]] || lost+=("${file##*/}")
     plan "$(printf "  delete   store:  %-6s %s" "$(human_size "$file")" "${file##*/}") (with its .sha256 and .id)$([[ " ${lost[*]} " != *" ${file##*/} "* ]] || echo ": nothing can download it again, no url in the catalog")"
   done

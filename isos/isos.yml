@@ -2,7 +2,7 @@
 # machine can name as media. Files land in the store every tool shares (~/.cache/anfs/isos).
 # Debian is core's (debian-netinst), with Fedora Server.
 #
-# A product finds its releases: `iso catalog update` reads the pages under find:, and the newest is
+# A product finds its releases: `iso catalog pull` reads the pages under find:, and the newest is
 # what the id names (<id>@<version> another; @26.04 the newest 26.04.x). The fields:
 #   id            the name to ask for
 #   name          description

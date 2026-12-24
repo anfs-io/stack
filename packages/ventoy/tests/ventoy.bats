@@ -107,7 +107,7 @@ EOF
   file: fed-{version}-{arch}.iso
   url: https://example.invalid/{file}
 EOF
-  # what iso catalog update found: alp's newest is 3.2.0; fed has not been looked up
+  # what iso catalog pull found: alp's newest is 3.2.0; fed has not been looked up
   mkdir -p "$XDG_CACHE_HOME/anfs"
   printf 'alp\tamd64\t3.2.0\talp-3.2.0-x86_64.iso\t\t\t2026-11-19\n' > "$XDG_CACHE_HOME/anfs/iso-releases.tsv"
   mkdir -p "$STICK/sub"
@@ -234,7 +234,7 @@ EOF
   run "$iso" ls
   [[ "${lines[0]}" == "local/debian"$'\t'"verified"$'\t'"amd64"$'\t'"-"$'\t'"debian-13.iso"$'\t'0* ]]
   [[ "${lines[1]}" == "-"$'\t'"unlisted"$'\t'"-"$'\t'"-"$'\t'"stray.iso"$'\t'0* ]]
-  run "$iso" src ls
+  run "$iso" source ls
   [[ "${lines[0]}" == "local"$'\t'*"isos.yml"$'\t'"2"$'\t'"ok" ]]
 }
 

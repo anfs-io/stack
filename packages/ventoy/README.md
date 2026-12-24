@@ -8,7 +8,7 @@ ventoy disk list                      # USB disks: DEVICE SIZE PREPARED USB_ID B
 ventoy disk prepare /dev/sdb          # install Ventoy (Linux; ERASES the disk, asks for its path)
 ventoy disk prepare                   # later: update the Ventoy disk to the release pinned here
 ventoy disk status                    # the disk, and its Ventoy against the pin
-iso catalog update                            # ask the publishers for each ISO's newest release
+iso catalog pull                            # ask the publishers for each ISO's newest release
 iso pull alpine proxmox               # download into the store
 ventoy cp store:alpine store:proxmox disk:   # onto the disk (nothing there is removed)
 ventoy ls disk:                       # the disk's ISOs: current, replaced, outdated, unchecked, unlisted
@@ -83,18 +83,18 @@ anfs source (stack ships one), `~/.config/anfs/isos.yml` for your own entries, a
 whose functions ventoy and pmm call):
 
 ```bash
-iso src ls                   # the catalog files, in priority order, with their entry counts
-iso catalog update [alpine]                   # ask the publishers for the newest releases (no other command reads their pages)
+iso source ls                   # the catalog files, in priority order, with their entry counts
+iso catalog pull [alpine]                   # ask the publishers for the newest releases (no other command reads their pages)
 iso ls ['deb*']                       # the store: what you have, verified, outdated, unlisted
 iso catalog ls ['deb*']               # the catalog: what you could have, release by release
 iso catalog ls --missing              # what the store lacks (--status missing,unresolved: any statuses)
-iso src cd stack                  # to a source's isos/ (an id: its catalog's; none: yours)
+iso source cd stack                  # to a source's isos/ (an id: its catalog's; none: yours)
 iso catalog show 'deb*'                       # each entry, which isos.yml defines it, its releases and sums
 iso pull [-f] alpine                  # the newest, downloaded and verified (alias: get)
 iso pull ubuntu@24.04                 # the newest 24.04.x; ubuntu@24.04.3 that one
 iso pull alpine-standard-3.24.4-aarch64.iso   # a file name: that release, that architecture
-iso catalog add ~/Downloads/some.iso --id some  # your own: copied into the store, pinned
-iso catalog add https://example.org/x.iso --checksum-url https://example.org/SHA256SUMS
+iso catalog create ~/Downloads/some.iso --id some  # your own: copied into the store, pinned
+iso catalog create https://example.org/x.iso --checksum-url https://example.org/SHA256SUMS
 iso rm alpine                         # delete its files, every release (an id, alpine@3.24.1, a file name, a glob)
 iso catalog rm some                   # drop an entry of your own; its file stays
 iso path alpine
@@ -103,12 +103,12 @@ iso prune                             # delete the files no entry names now: str
 
 ISO is `<source>/<id>` (`stack/alpine`, `local/` for yours), as `ppm ls` shows packages, and an
 argument may say it so; a bare id is the entry that counts. The store's verbs are `iso`'s own; the catalog's are `iso catalog ls|rm|sources`, in the same
-columns (ISO STATUS ARCH VERSION FILE SIZE). `remove` asks before it deletes a file whose entry has no url (one `iso catalog add <file>` copied in):
+columns (ISO STATUS ARCH VERSION FILE SIZE). `remove` asks before it deletes a file whose entry has no url (one `iso catalog create <file>` copied in):
 nothing can pull it again. `prune` refuses to run while an `isos.yml` cannot be read as a list of
 entries, or when there are no entries at all, since every file would then look unnamed.
 
 Most entries are products: they say where the publisher lists its releases (`find:`) and how a
-release's file and URLs are made, so a new release needs no edit, only `iso catalog update`. A
+release's file and URLs are made, so a new release needs no edit, only `iso catalog pull`. A
 release is `<id>@<version>`; the id alone is the newest found. The ISOs go on a PC's disk, so an
 id means its amd64 release here whatever this machine is (`VENTOY_ARCH`, default amd64; an arm64
 ISO is `VENTOY_ARCH=arm64`).
@@ -160,11 +160,11 @@ iso prune                      # and out of the store
 
 Into the store from the disk, an ISO goes in as the release the catalog says it is: an entry's
 file, or a product's older release by its file name (`alpine-standard-3.24.1-x86_64.iso` is
-`alpine@3.24.1`). It is checked against that release's sha256 (a pinned one, the one `iso catalog update`
+`alpine@3.24.1`). It is checked against that release's sha256 (a pinned one, the one `iso catalog pull`
 found, else the line for it in its publisher's checksum file). One that differs, a damaged copy,
 is not put in the store. When the checksum file can't be fetched (offline) the ISO goes in
 unverified, with a warning, and is checked the next time the store fetches that id. An ISO no
-entry names is skipped, or with `-a` added as `iso catalog add <file>` would (an entry of your own,
+entry names is skipped, or with `-a` added as `iso catalog create <file>` would (an entry of your own,
 with no url to pull it again).
 
 Copies go by way of `<name>.part`, so an interrupted one is never taken for a whole file; one of
