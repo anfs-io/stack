@@ -43,7 +43,7 @@ reference's (`20-reference`) changes what it set, and nothing of the reference's
 | the shells | `~/.config/sh/<band>/<you>.sh` (or `zsh/`, `bash/`) | `bindkey -e`, `unalias` |
 | ssh | `~/.ssh/config.d/10-<you>.conf` | ssh takes the first value it reads: an earlier file wins |
 
-Keep those files in a package of your own organisation's source (`anfs organization add <you>`,
+Keep those files in a package of your own organisation's source (`anfs organization create <you>`,
 `<you>/<name>`), layer `person`, depending on the framework or on the reference package: a public
 source for what anyone may see, a private one for what is yours alone. That is how the author's
 own machines run: this reference, and over it a small private source of the author's with only

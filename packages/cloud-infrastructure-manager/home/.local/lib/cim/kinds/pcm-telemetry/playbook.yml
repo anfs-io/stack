@@ -217,8 +217,8 @@
           - tel_def.rc == 0
           - (tel_def_manifest.content | b64decode | from_yaml).version is version('0.4.0', '>=')
         fail_msg: >-
-          {{ inventory_hostname }}: pcm's telemetry {{ 'is not defined (anfs/telemetry, in the source anfs/extensions: anfs source update anfs/extensions)'
-          if tel_def.rc != 0 else 'is ' ~ (tel_def_manifest.content | b64decode | from_yaml).version ~ ', and cim needs 0.4.0 or later (anfs source update anfs/extensions)' }}
+          {{ inventory_hostname }}: pcm's telemetry {{ 'is not defined (anfs/telemetry, in the source anfs/extensions: anfs source pull anfs/extensions)'
+          if tel_def.rc != 0 else 'is ' ~ (tel_def_manifest.content | b64decode | from_yaml).version ~ ', and cim needs 0.4.0 or later (anfs source pull anfs/extensions)' }}
         quiet: true
 
     - name: The resource against the one last brought up (anfs-fmeta)

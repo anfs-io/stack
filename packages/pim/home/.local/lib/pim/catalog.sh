@@ -17,7 +17,7 @@ _PIM_KIND=""
 
 pim_kind() {
   [[ "$_PIM_KIND" != "$1" ]] || return 0
-  anfs_kind_marker "$1" || anfs_die "pim: $1 is not a kind of this anfs (anfs catalog kinds; is anfs/pim installed?)"
+  anfs_kind_marker "$1" || anfs_die "pim: $1 is not a kind of this anfs (anfs kind list; is anfs/pim installed?)"
   ANFS_RESOLVE_MARKER="$REPLY" ANFS_NAME_NEST=false
   anfs_sources "$1"
   _PIM_KIND="$1"

@@ -177,7 +177,7 @@ cim_playbook() (
   local -a mask=()
   if [[ -n "${CIM_MASK:-}" ]]; then
     declare -F anfs_run_masked >/dev/null ||
-      anfs_die_next "anfs source update anfs/kernel" "cim needs anfs/core 0.45.0 or newer (anfs_run_masked, to keep a kind's secrets out of its output)"
+      anfs_die_next "anfs source pull anfs/kernel" "cim needs anfs/core 0.45.0 or newer (anfs_run_masked, to keep a kind's secrets out of its output)"
     read -ra mask <<< "$CIM_MASK"
     argv=(anfs_run_masked "${mask[@]}" -- "${argv[@]}")
   fi

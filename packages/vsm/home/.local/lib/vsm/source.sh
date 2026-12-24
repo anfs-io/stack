@@ -110,7 +110,7 @@ vsm_source() {
     local -a users=()
     mapfile -t users < <(_vsm_user_sources)
     case ${#users[@]} in
-      0) cli_usage_err "no source of yours (anfs source list shows none in machine.yml, layer: machine): add your organisation with anfs organization add, or pass --source" ;;
+      0) cli_usage_err "no source of yours (anfs source list shows none in machine.yml, layer: machine): add your organisation with anfs organization create, or pass --source" ;;
       1) wanted=${users[0]} ;;
       *) cli_usage_err "which source holds your vsm files? pass --source (or set VSM_SOURCE), one of: ${users[*]}" ;;
     esac
@@ -120,7 +120,7 @@ vsm_source() {
   path=$(W="$wanted" yq -p json -r '.[] | select(.source == strenv(W)) | .path // ""' <<< "$REPLY")
   [[ -n "$path" ]] || anfs_fail 1 "no source $wanted (anfs source list)"
   dir=$(anfs_canon "$path") ||
-    anfs_fail 1 "source $wanted is not at $(anfs_display "$path") (anfs source update $wanted)"
+    anfs_fail 1 "source $wanted is not at $(anfs_display "$path") (anfs source pull $wanted)"
   _vsm_source_set "$dir"
   VSM_SRC_ALIAS=$wanted VSM_SRC_ORG=${wanted%%/*}
 }

@@ -147,8 +147,8 @@
           - dns_def.rc == 0
           - dns_def_version is version('0.3.0', '>=')
         fail_msg: >-
-          {{ inventory_hostname }}: pcm's dnsmasq {{ 'is not defined (anfs/dnsmasq, in the source anfs/extensions: anfs source update anfs/extensions)'
-          if dns_def.rc != 0 else 'is ' ~ dns_def_version ~ ', and cim needs 0.3.0 or later (anfs source update anfs/extensions)' }}
+          {{ inventory_hostname }}: pcm's dnsmasq {{ 'is not defined (anfs/dnsmasq, in the source anfs/extensions: anfs source pull anfs/extensions)'
+          if dns_def.rc != 0 else 'is ' ~ dns_def_version ~ ', and cim needs 0.3.0 or later (anfs source pull anfs/extensions)' }}
         quiet: true
       vars:
         dns_def_version: >-

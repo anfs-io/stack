@@ -296,7 +296,7 @@ onboard_publish() {
     [[ -n "$login" ]] || anfs_die "gh does not say who you are (gh api user)"
     url="git@github.com:$login/$name.git"
     _git_yes publish "Create the private repo github.com/$login/$name and push ${dir/#$HOME/~} to it" || return 1
-    # The machine's list is written by anfs alone (anfs organization set, anfs source set); one it
+    # The machine's list is written by anfs alone (anfs organization update, anfs source update); one it
     # cannot write stops here, before GitHub has a repo the list would not name
     declare -F anfs_gitsrc_env >/dev/null && anfs_gitsrc_env
     gitsrc_list_writable "$GITSRC_LIST" ||
@@ -312,10 +312,10 @@ onboard_publish() {
       anfs_die "gh could not create $login/$name. If it exists already: anfs organization remove $org, move ${dir/#$HOME/~} away, and anfs setup repo --repo $url"
     # Listed by its GitHub URL from here on, its owner the organisation's origin: anfs's own
     # commands, in the machine's list
-    { [[ "$login" == "$org" ]] || "$ANFS_DISTRO_BIN/anfs" organization set "$org" origin "$login"; } >/dev/null &&
-      "$ANFS_DISTRO_BIN/anfs" source set "$org/anfs" origin "$url" >/dev/null &&
+    { [[ "$login" == "$org" ]] || "$ANFS_DISTRO_BIN/anfs" organization update "$org" "origin=$login"; } >/dev/null &&
+      "$ANFS_DISTRO_BIN/anfs" source update "$org/anfs" "origin=$url" >/dev/null &&
       [[ "$(onboard_user_repo_url)" == "$url" ]] ||
-      anfs_die "could not list your repo as $url; list it by hand: anfs organization set $org origin $login; anfs source set $org/anfs origin $url"
+      anfs_die "could not list your repo as $url; list it by hand: anfs organization update $org origin=$login; anfs source update $org/anfs origin=$url"
   fi
   onboard_publish_detect
 }

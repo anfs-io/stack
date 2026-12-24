@@ -144,7 +144,7 @@ confirmation, `--dry-run` prints the plan and exits.
 
 `opm` is an anfs tool like `ppm` or `pcm`: options go after the command, `--json` gives
 `list` as objects (`scope`, `shared`, `service_account`, `token_item`, `token_vault`,
-`provisioned`), `-d` and `anfs log opm` show what it did, and a line used wrongly exits 64.
+`provisioned`), `-d` and `anfs logs opm` show what it did, and a line used wrongly exits 64.
 
 ### Finding what you have provisioned
 

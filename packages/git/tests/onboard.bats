@@ -180,7 +180,7 @@ order() { awk -F'\t' 'NF >= 3 && $3 ~ /^(ok|todo|optional|skip|n\/a)$/ { printf 
   [ "$(first_source)" = "$MEALIAS octo git@github.com:octo/.anfs.git" ]
   # the repo names itself in its own declaration (its GitHub owner is octo, its name the label)
   [ "$(yq -r '.name + " " + (.sources | to_entries | .[0] | .key + " " + .value.origin)' "$USER_REPO/organization.yml")" = "$MEALIAS anfs .anfs" ]
-  "$ANFS" source update "$MEALIAS/anfs" </dev/null >/dev/null 2>&1 || true
+  "$ANFS" source pull "$MEALIAS/anfs" </dev/null >/dev/null 2>&1 || true
   [ "$(readlink "$HOME/.config/anfs/organizations/$MEALIAS.yml")" = "$USER_REPO/organization.yml" ]
   [ -z "$(git -C "$USER_REPO" status --porcelain)" ]
   [ "$(git -C "$ST/remote.git" rev-list --count HEAD)" = "$(git -C "$USER_REPO" rev-list --count HEAD)" ]

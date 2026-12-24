@@ -35,7 +35,7 @@ connection comes back by itself. While the host is away the mount is `stale`: st
 answering. It recovers when the host does, and `remotefs umount` clears it either way.
 
 Like every anfs tool: `--json` (`list` as objects with `label`, `remote`, `mountpoint`, `state`;
-`add`, `mount`, `umount` and `remove` as one object per label), `-d`, `anfs log remotefs`, and
+`add`, `mount`, `umount` and `remove` as one object per label), `-d`, `anfs logs remotefs`, and
 exit 64 when used wrongly.
 
 Before mounting, `remotefs` checks that ssh can log in without asking for anything, because sshfs

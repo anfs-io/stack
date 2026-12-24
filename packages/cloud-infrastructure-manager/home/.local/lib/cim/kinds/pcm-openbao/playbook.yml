@@ -128,7 +128,7 @@
         that: obo_def.rc == 0
         fail_msg: >-
           {{ inventory_hostname }}: pcm's openbao is not defined (anfs/openbao, in the source anfs/extensions:
-          anfs source update anfs/extensions)
+          anfs source pull anfs/extensions)
         quiet: true
 
     - name: The resource against the one last brought up (anfs-fmeta)
