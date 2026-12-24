@@ -13,6 +13,9 @@ meta:
   service_path: [~/.local/share/mise/shims]
   # the skills CLI's agent: its id, and the name `skills list` shows for it
   agent: {pi: Pi}
+  # who acts in what it runs (core's events.sh; anfs-6g8un): pi sets PI_CODING_AGENT=true in its
+  # commands, and PI_SESSION_ID in its shell tools' (a UUIDv7): the actor is pi:<its last 8>
+  actor: {env: PI_CODING_AGENT, session: PI_SESSION_ID, session_end: true}
   # pi reads ~/.agents/skills and .agents/skills (cwd up to the repository root) itself, following
   # linked skill directories (pi's docs/skills.md): no link of its own, and a skill the skills CLI
   # put there counts as installed for it (the shared folder as project:)

@@ -91,7 +91,20 @@ claude_setup() {
   PATH="$BATS_TEST_TMPDIR/bin:$(dirname "$(command -v bash)"):$(dirname "$(command -v yq)"):$(dirname "$(command -v jq)"):/usr/bin:/bin:/usr/sbin:/sbin"
   export PATH
   claude_guard || return 1
+  claude_actor "$lib"
   cd "$HOME" || return 1
+}
+
+# Who acts in Claude Code's commands: this package's meta.actor, into core's actors cache as
+# actors.sh writes it from what ppm lists (lib/anfs/actors.sh; the test HOME has no source, so
+# ppm lists nothing). Nothing with a core that has no actors.sh.
+claude_actor() {
+  [[ -f "$1/actors.sh" ]] || return 0
+  mkdir -p "$ANFS_STATE_HOME/actors"
+  # shellcheck source=/dev/null
+  (source "$1/actors.sh"
+    yq -o json -I0 '[{"package": "anfs/claude", "value": (.meta.actor | to_json(0))}]' "$PKG/package.yml" |
+      yq -p json -r "$_ANFS_ACTORS_EXPR") > "$ANFS_STATE_HOME/actors/declared"
 }
 
 wsm() { "$WSM" "$@"; }

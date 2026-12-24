@@ -13,6 +13,9 @@ meta:
   service_path: [~/.local/share/mise/shims]
   # the skills CLI's agent: its id, and the name `skills list` shows for it
   agent: {claude-code: Claude Code}
+  # who acts in what it runs (core's events.sh; anfs-6g8un): Claude Code sets CLAUDECODE in its
+  # commands, and CLAUDE_CODE_SESSION_ID (a UUID): the actor is claude:<its first 8>
+  actor: {env: CLAUDECODE, session: CLAUDE_CODE_SESSION_ID}
   # Where Claude Code reads skills (<folder>/<name>/SKILL.md): psm links a source's skills into the
   # user folder, wsm into a space's project folder, beside .agents/skills (plan resources/03-skills)
   skills:

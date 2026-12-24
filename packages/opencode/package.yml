@@ -13,6 +13,9 @@ meta:
   service_path: [~/.local/share/mise/shims]
   # the skills CLI's agent: its id, and the name `skills list` shows for it
   agent: {opencode: OpenCode}
+  # who acts in what it runs (core's events.sh; anfs-6g8un): opencode sets OPENCODE=1 in its
+  # commands, and OPENCODE_SESSION_ID (ses_, then its time): the actor is opencode:<its last 8>
+  actor: {env: OPENCODE, session: OPENCODE_SESSION_ID, session_end: true}
   # opencode reads the shared folders itself (~/.agents, ~/.claude; .agents, .claude and .opencode
   # from the cwd up): a source's skill linked in .agents/skills needs no link of its own, and a
   # skill the skills CLI put there counts as installed for it (the shared folder as project:)
