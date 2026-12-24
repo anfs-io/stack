@@ -209,7 +209,7 @@ setup() { ovm_setup; }
   run ovm path
   [ "$status" -eq 1 ]
   [[ "$output" == *"~/loose is not in ~/.local/share/ovm/vaults: link it there"* ]]
-  run ovm validate
+  run ovm validate vault
   [ "$status" -eq 1 ]
   run ovm docs
   [ "$status" -eq 1 ]

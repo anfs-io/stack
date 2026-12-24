@@ -22,7 +22,9 @@
 #   documents  every document has frontmatter with a stable `id`, so it can be found whatever
 #              its path becomes: `ovm docs`, `ovm path ID`, `ovm show ID`.
 #   validate   documents are checked against the vocabulary in vault.yml (required keys, kinds,
-#              field types, tags), vault-wide and per vault space.
+#              field types, tags), vault-wide and per vault space: `ovm validate vault`, the
+#              validate group's rows (lib/anfs/validate.sh); `ovm mint` gives an id to those
+#              with none (the one write).
 #
 # Every command takes --json. Exit codes follow wsm: 1 not found, 2 ambiguous, 3 not a usable vault,
 # 64 usage, 69 unavailable, 73 exists, 75 lock.
@@ -140,8 +142,23 @@ cli_cmd "space unlink" "Remove a vault space's links (into SPEC, or every one) a
   --arg "space" --arg "[spec]" --changes
 cli_cmd "space apply" "Make the links links.yml declares that are missing on this machine" \
   --opt "--callback NAME: From wsm: space.installed or space.removed, for the spaces that follow" --arg "[spec...]" --changes
-cli_cmd validate "Check documents against the vault's vocabulary (vault.yml)" \
-  --opt "--fix: Mint the ids that are missing" --opt "--strict: Exit 1 on any finding" --arg "[path]"
+cli_cmd mint "Give the documents with no id one: of the vault you are in, or a PATH in a vault" \
+  --opt "-n --dry-run: Print the documents that would get one; change nothing" \
+  --arg "[path...]" --changes --example "ovm mint -n  # the documents that would get one" \
+  --example "ovm mint ./inbox/new.md"
+# validate vault: the validate group's (cli_standard), its rules cli_validate_vault's
+CLI_VALIDATE_KINDS=vault
+CLI_VALIDATE_HELP[vault]="Documents against the vault's vocabulary (vault.yml)
+
+Each document of the vault you are in, or of a PATH inside a vault (a
+file, a directory), against vault.yml's vocabulary (required keys,
+kinds, field types, tags), vault-wide and per vault space; and vault.yml
+itself. Every finding is a warn (--strict: exit 1). Only reads: a
+missing id's fix is ovm mint."
+CLI_VALIDATE_ARG[vault]="[path...]"
+CLI_VALIDATE_EXAMPLES[vault]="ovm validate  # the vault you are in
+ovm validate vault ./adr --json
+ovm validate vault --strict  # exit 1 on any finding"
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
 
@@ -204,7 +221,7 @@ frontmatter id), space (<vault>/<path>: the document's space, as ovm docs says
 it), section (the heading above), parent (the enclosing task), tags and text:
 what pjm pulls. Fenced code and the frontmatter are skipped; indented code
 blocks, %% %% and HTML comments and setext headings are not understood. #go
-marks a task for pjm; ovm validate always allows the tag go, listed in
+marks a task for pjm; ovm validate vault always allows the tag go, listed in
 vault.yml or not.
 TOPIC
 }
@@ -584,7 +601,7 @@ _lock_release() {
 # ones there to the pin. These are ovm's only network calls.
 
 OVM_SHELLCMD_DATA=.obsidian/plugins/obsidian-shellcommands/data.json
-OVM_SHELLCMD="PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH\" ovm validate"
+OVM_SHELLCMD="PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH\" ANFS_TABLE=aligned ovm validate vault"
 
 # The library, into OVM_LIB: ~/.local/lib/ovm, else the package's own beside this script's real
 # path (a checkout). Returns 1 when neither has plugins.yml and vault/.
@@ -899,7 +916,7 @@ cmd_init() {
 id: $id
 spaces_path: spaces              # the folder whose folders are the vault spaces (. the root; ovm space add PATH)
 exclude: [_templates]            # what docs and validate skip: path patterns (.obsidian/, .trash/ always)
-# The vocabulary \`ovm validate\` checks documents against; each key may also appear per space
+# The vocabulary \`ovm validate vault\` checks documents against; each key may also appear per space
 required: [type, id]             # keys every document's frontmatter must have
 #kinds:                          # allowed values of type; each may require more keys
 #  note: {}
@@ -1277,7 +1294,7 @@ cmd_show() {
       "id": strenv(ID), "vault": strenv(VAULT), "vault_id": strenv(VID), "path": strenv(P),
       "space": strenv(SPACE), "frontmatter": load(strenv(FM)), "body": load_str(strenv(BODY))
     } | (select(.space == "") | .space) = null' ||
-    die "the frontmatter of $(_display "$D_PATH") does not parse (ovm validate)"
+    die "the frontmatter of $(_display "$D_PATH") does not parse (ovm validate vault)"
 }
 
 # --- Tasks --------------------------------------------------------------------------------
@@ -2152,26 +2169,60 @@ _tag_ok() {
   done
 }
 
-cmd_validate() {
-  local path="${1:-}" fix=${CLI_OPT[fix]:-false} strict=${CLI_OPT[strict]:-false}
-  _require_yq
-  local scope root
+# The scope of a validate or a mint: <path> (a file or a directory inside a vault), or the vault
+# you are in: OV_ROOT, OV_SCOPE; 1 with OV_ERR
+_ovm_scope() {
+  local path="$1"
+  OV_ROOT="" OV_SCOPE="" OV_ERR=""
   if [[ -n "$path" ]]; then
-    [[ -e "$path" ]] || fail "$EX_NOTFOUND" "no such file or directory: $path"
-    if [[ -d "$path" ]]; then scope=$(_canon "$path"); else scope="$(_canon "$(dirname -- "$path")")/${path##*/}"; fi
-    _vault_of "$( [[ -d "$scope" ]] && echo "$scope" || dirname -- "$scope")" ||
-      fail "$EX_NOTFOUND" "$(_display "$scope") is not inside a vault"
-    root="$VA_ROOT"
+    [[ -e "$path" ]] || { OV_ERR="no such file or directory: $path"; return 1; }
+    if [[ -d "$path" ]]; then OV_SCOPE=$(_canon "$path"); else OV_SCOPE="$(_canon "$(dirname -- "$path")")/${path##*/}"; fi
+    _vault_of "$( [[ -d "$OV_SCOPE" ]] && echo "$OV_SCOPE" || dirname -- "$OV_SCOPE")" ||
+      { OV_ERR="$(_display "$OV_SCOPE") is not inside a vault"; return 1; }
   else
-    _here
-    root="$VA_ROOT" scope="$VA_ROOT"
+    _vault_of "$PWD" || { OV_ERR="not inside a vault (no $OVM_CONFIG here or above): ovm new NAME, or name a path"; return 1; }
+    OV_SCOPE="$VA_ROOT"
   fi
+  OV_ROOT="$VA_ROOT"
+}
+
+# The documents of <scope> in the vault at <root>, into OV_DOCS
+_ovm_scope_docs() {
+  OV_DOCS=()
+  if [[ -d "$2" ]]; then mapfile -t OV_DOCS < <(_doc_files "$1" "$2"); else OV_DOCS=("$2"); fi
+}
+
+# validate vault [path...]: the validate group's rules (lib/anfs/validate.sh), a row a finding.
+# THING is the document's path in its vault (vault.yml for the vocabulary's own); every finding a
+# warn, as before the group (exit 1 only with --strict); one ok row a scope with the documents read.
+# RULES: vault.yml, frontmatter (none, not closed, not YAML), required, kind, kind.required, field,
+# tag, id.duplicate; documents (the count). Read-only: a missing id's fix is `ovm mint <file>`.
+cli_validate_vault() {
+  _require_yq
+  (( $# )) || set -- ""
+  local p
+  for p in "$@"; do
+    if ! _ovm_scope "$p"; then
+      anfs_finding "${p:-$(_display "$PWD")}" vault fail "$OV_ERR" ${p:+file="$p"}
+      continue
+    fi
+    _ovm_validate "$OV_ROOT" "$OV_SCOPE"
+  done
+}
+
+# One scope's rows: _ovm_validate <root> <scope>
+_ovm_validate() {
+  local root="$1" scope="$2"
   _vault_cfg "$root"
+  V_REQ=() V_KIND=() V_KREQ=() V_FTYPE=() V_FALLOW=() V_TAG=() V_NKIND=() V_NTAG=() V_SPACE=()
+  V_FINDINGS=() V_HAS_REQ=false
   _vocab_load "$root"
 
-  local -a rows=()
   local fnd
-  for fnd in "${V_FINDINGS[@]}"; do rows+=("$OVM_CONFIG$US$fnd"); done
+  for fnd in ${V_FINDINGS[@]+"${V_FINDINGS[@]}"}; do
+    anfs_finding "$OVM_CONFIG" vault.yml warn "$fnd" file="$root/$OVM_CONFIG"
+  done
+  [[ ${#V_FINDINGS[@]} -gt 0 ]] || anfs_finding "$OVM_CONFIG" vault.yml ok "the vocabulary reads" file="$root/$OVM_CONFIG"
 
   # The whole vault's ids, so a duplicate outside PATH is still one
   local -A state_of=() id_of=() type_of=() count=() first=()
@@ -2184,12 +2235,8 @@ cmd_validate() {
     [[ -n "${first[$id]:-}" ]] || first[$id]="$f"
   done < <(_doc_scan "$root" "$root")
 
-  local -a docs=()
-  if [[ -d "$scope" ]]; then
-    mapfile -t docs < <(_doc_files "$root" "$scope")
-  else
-    docs=("$scope")
-  fi
+  _ovm_scope_docs "$root" "$scope"
+  local -a docs=("${OV_DOCS[@]}")
 
   # The inline tags, in one pass over the documents, when any tag is listed
   local -A inline=()
@@ -2201,19 +2248,20 @@ cmd_validate() {
     done < <(printf '%s\0' "${docs[@]}" | xargs -0 -r awk "$TAGS_AWK" 2>/dev/null)
   fi
 
-  local rel sc key k p ptag pval dump minted=0 new ty kn
+  local rel sc key k p ptag pval dump ty kn n=0
   local -a P=() names=() reqs=() fmtags=() items=() order=()
   local -A has=() ftag=() fval=() fitems=() asked=() told=()
   for f in "${docs[@]}"; do
     [[ -n "$f" ]] || continue
+    n=$((n + 1))
     rel="${f#"$root"/}"
     case "${state_of[$f]:-none}" in
-      none) rows+=("$rel${US}no frontmatter"); continue ;;
-      open) rows+=("$rel${US}the frontmatter is not closed (no second ---)"); continue ;;
+      none) anfs_finding "$rel" frontmatter warn "no frontmatter" file="$f"; continue ;;
+      open) anfs_finding "$rel" frontmatter warn "the frontmatter is not closed (no second ---)" file="$f"; continue ;;
     esac
     # The frontmatter, every node of it, in one read
     if ! dump=$(_fm_block "$f" | _yaml_dump - 2>/dev/null); then
-      rows+=("$rel${US}the frontmatter does not parse as YAML")
+      anfs_finding "$rel" frontmatter warn "the frontmatter does not parse as YAML" file="$f"
       continue
     fi
     has=() ftag=() fval=() fitems=() fmtags=() order=()
@@ -2233,15 +2281,6 @@ cmd_validate() {
       fi
     done <<< "$dump"
     id="${id_of[$f]}"
-    if $fix && [[ -z "${has[id]:-}" ]]; then
-      new=$(_new_id)
-      while [[ -n "${count[$new]:-}" ]]; do new=$(_new_id); done
-      _doc_set_id "$f" "$new"
-      count[$new]=1 first[$new]="$f" id="$new"
-      has[id]=1
-      minted=$((minted + 1))
-      say "$rel: minted id $new"
-    fi
     # The scope: the deepest vault space holding it that vault.yml says more of, else the vault's
     sc=.
     if [[ -n "$VC_SPACES" && "$rel" == "$VC_PFX"*/* ]]; then
@@ -2255,7 +2294,12 @@ cmd_validate() {
     for key in "${reqs[@]}"; do
       [[ -n "$key" && -z "${asked[$key]:-}" ]] || continue
       asked[$key]=1
-      [[ -n "${has[$key]:-}" ]] || rows+=("$rel${US}missing required key: $key")
+      [[ -n "${has[$key]:-}" ]] && continue
+      if [[ "$key" == id ]]; then
+        anfs_finding "$rel" required warn "missing required key: $key" file="$f" field="$key" fix="ovm mint $(printf '%q' "$f")"
+      else
+        anfs_finding "$rel" required warn "missing required key: $key" file="$f" field="$key"
+      fi
     done
     # kinds: type is one of them, and has what its kind requires
     ty="${type_of[$f]}"
@@ -2271,13 +2315,13 @@ cmd_validate() {
           [[ " ${names[*]} " == *" ${key#*|} "* ]] || names+=("${key#*|}")
         done
         mapfile -t names < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort)
-        rows+=("$rel${US}type '$ty' is not one of: ${names[*]}")
+        anfs_finding "$rel" kind warn "type '$ty' is not one of: ${names[*]}" file="$f" field=type
       else
         IFS="$US" read -ra reqs <<< "${V_KREQ[$kn]:-}"
         for key in "${reqs[@]}"; do
           [[ -n "$key" && -z "${asked[$key]:-}" ]] || continue
           asked[$key]=1
-          [[ -n "${has[$key]:-}" ]] || rows+=("$rel${US}missing required key for a $ty: $key")
+          [[ -n "${has[$key]:-}" ]] || anfs_finding "$rel" kind.required warn "missing required key for a $ty: $key" file="$f" field="$key"
         done
       fi
     fi
@@ -2292,13 +2336,13 @@ cmd_validate() {
           for p in "${items[@]}"; do
             [[ -n "$p" ]] || continue
             [[ "$US${V_FALLOW[$key]}" == *"$US${p#*"$RS"}$US"* ]] ||
-              rows+=("$rel${US}$k: '${p#*"$RS"}' is not one of: ${V_FALLOW[$key]//$US/ }")
+              anfs_finding "$rel" field warn "$k: '${p#*"$RS"}' is not one of: ${V_FALLOW[$key]//$US/ }" file="$f" field="$k"
           done
         elif [[ "$US${V_FALLOW[$key]}" != *"$US${fval[$k]}$US"* ]]; then
-          rows+=("$rel${US}$k: '${fval[$k]}' is not one of: ${V_FALLOW[$key]//$US/ }")
+          anfs_finding "$rel" field warn "$k: '${fval[$k]}' is not one of: ${V_FALLOW[$key]//$US/ }" file="$f" field="$k"
         fi
       elif ! _type_ok "${V_FTYPE[$key]}" "${ftag[$k]}" "${fval[$k]}"; then
-        rows+=("$rel${US}$k is not a ${V_FTYPE[$key]}${fval[$k]:+: ${fval[$k]}}")
+        anfs_finding "$rel" field warn "$k is not a ${V_FTYPE[$key]}${fval[$k]:+: ${fval[$k]}}" file="$f" field="$k"
       fi
     done
     # tags: in the frontmatter and inline, each listed or under a listed one
@@ -2309,23 +2353,61 @@ cmd_validate() {
         t="${t#\#}"
         [[ -n "$t" && -z "${told[$t]:-}" ]] || continue
         told[$t]=1
-        _tag_ok "$sc" "$t" || rows+=("$rel${US}tag '$t' is not in the vocabulary (vault.yml tags:)")
+        _tag_ok "$sc" "$t" || anfs_finding "$rel" tag warn "tag '$t' is not in the vocabulary (vault.yml tags:)" file="$f" field=tags
       done
     fi
     if [[ -n "$id" && ${count[$id]:-0} -gt 1 ]]; then
-      rows+=("$rel${US}duplicate id $id$( [[ "${first[$id]}" == "$f" ]] || printf ' (also %s)' "${first[$id]#"$root"/}")")
+      anfs_finding "$rel" id.duplicate warn "duplicate id $id$( [[ "${first[$id]}" == "$f" ]] || printf ' (also %s)' "${first[$id]#"$root"/}")" file="$f" field=id
     fi
   done
-
-  if anfs_json_on; then
-    if [[ ${#rows[@]} -gt 0 ]]; then printf '%s\n' "${rows[@]}"; fi | anfs_table "FILE FINDING" "path finding"
-  else
-    for f in "${rows[@]}"; do printf '%s: %s\n' "${f%%"$US"*}" "${f#*"$US"}"; done
-    say "${#docs[@]} document(s), ${#rows[@]} finding(s)$( [[ $minted -eq 0 ]] || printf ', %d id(s) minted' "$minted")"
+  rel="${scope#"$root"}" rel="${rel#/}"
+  if (( n )); then anfs_finding "${rel:-.}" documents ok "$n document(s) read" file="$scope"
+  else anfs_finding "${rel:-.}" documents skip "no documents" file="$scope"
   fi
-  if $strict && [[ ${#rows[@]} -gt 0 ]]; then return 1; fi
+}
+
+# mint [path...]: put an id into each document of the scope whose frontmatter has none (a document
+# with no frontmatter, or one that does not parse, is left: validate says so). The ids are new to
+# the whole vault; one there is never changed. -n: the documents that would get one; -v: each.
+cmd_mint() {
+  _require_yq
+  (( $# )) || set -- ""
+  local p f rel new dump dry=${CLI_OPT[dry-run]:-false} n=0
+  local -A count=()
+  local -a todo=()
+  for p in "$@"; do
+    _ovm_scope "$p" || fail "$EX_NOTFOUND" "$OV_ERR"
+    local root="$OV_ROOT" state id type title
+    count=() todo=()
+    while IFS="$US" read -r f state id type title; do
+      [[ -z "$id" ]] || count[$id]=1
+    done < <(_doc_scan "$root" "$root")
+    _ovm_scope_docs "$root" "$OV_SCOPE"
+    for f in ${OV_DOCS[@]+"${OV_DOCS[@]}"}; do
+      [[ -n "$f" ]] || continue
+      dump=$(_fm_block "$f" | _yaml_dump - 2>/dev/null) || continue
+      [[ "$(head -c 4 -- "$f")" == "---"* ]] || continue
+      # its id: a top-level id with a value (not null, not empty)
+      awk -F"$US" '$1 == "id" && $2 != "!!null" && !($2 == "!!str" && $3 == "") { found = 1 } END { exit !found }' <<< "$dump" && continue
+      _ovm_closed "$f" || continue
+      todo+=("$f")
+    done
+    for f in ${todo[@]+"${todo[@]}"}; do
+      rel="${f#"$root"/}"
+      if $dry; then anfs_item "$rel" "would mint" "an id"; n=$((n + 1)); continue; fi
+      new=$(_new_id)
+      while [[ -n "${count[$new]:-}" ]]; do new=$(_new_id); done
+      _doc_set_id "$f" "$new"
+      count[$new]=1 n=$((n + 1))
+      ! anfs_verbose || anfs_item "$rel" minted "$new"
+    done
+  done
+  ! $dry || (( n )) || anfs_info "No document is missing an id"
   return 0
 }
+
+# Whether <file>'s frontmatter is closed (a second --- line)
+_ovm_closed() { awk 'NR == 1 { next } /^---[ \t\r]*$/ { f = 1; exit } END { exit !f }' "$1"; }
 
 # --- Completion ---------------------------------------------------------------------------
 #

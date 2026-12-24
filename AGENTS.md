@@ -108,7 +108,7 @@ On it: `ventoy`, `cim`, `gem-local` (ruby), `opm` (1password), `remotefs`, `pikv
 | `ovm space list` | `space` (a vault space's path: `anfs/product`), `to` (a wsm space), `as`, `status` (`ok`, `pending`, `unlinked`, `missing`, `conflict`, `unknown`, `no folder`, `dangling`, `no vault`, `orphan`), `link`, `vault`, `path` (the folder) |
 | `ovm docs` | `id`, `type`, `title`, `space` (the deepest linked vault space holding it, else the first folder), `path`, `vault` |
 | `ovm tasks` | `vault_id`, `vault`, `file`, `line`, `doc`, `space` (`<vault>/<path>`: the document's space, as `ovm docs` says it), `section`, `parent`, `tags` (a list), `text`: exactly user/pjm's ten (its source contract; no key added without pjm) |
-| `ovm validate` | `path`, `finding` |
+| `ovm validate vault` | the validate group's: `thing` (the document's path in its vault; `vault.yml`), `rule` (`vault.yml`, `frontmatter`, `required`, `kind`, `kind.required`, `field`, `tag`, `id.duplicate`, `documents`: the count), `status` (every finding `warn`), `detail`, `file`, `line`, `field`, `fix` (a missing id's: `ovm mint <file>`), `tool` |
 | `ovm sync`, `ovm update` | `vault`, `id`, `path`, `placed`, `updated`, `kept`, `steps_left` (each a list of plugin ids or steps), one per vault |
 | `opm list` | `scope`, `shared`, `service_account`, `token_item`, `token_vault`, `provisioned` |
 | `vsm account list` | `account` (the short name: `--account`'s, the fnox provider's), `status` (`signed in`: the backend sees it; `not signed in`; `no plugin`: no package ships one for its type; `unreachable`: the plugin could not list its accounts), `type`, `url`, `remote` (`true`: it can have remote identities), `default`, `id` (what the backend calls it; `--json` only) |

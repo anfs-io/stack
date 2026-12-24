@@ -276,7 +276,7 @@ curl_calls() { grep -c . "$CURL_LOG" || true; }
   [ "$(cat "$VAULTS/apex/.obsidian/plugins/obsidian-shellcommands/data.json")" = '{"settings_version": "0.23.0", "shell_commands": []}' ]
   run ovm init "$VAULTS/apex"
   [[ "$output" == *"ovm's command is not in them"* ]]
-  [[ "$output" == *'New shell command: PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" ovm validate'* ]]
+  [[ "$output" == *'New shell command: PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" ANFS_TABLE=aligned ovm validate vault'* ]]
 }
 
 @test "the rendered templates pass validate --strict with init's vault.yml; the skeleton's JSON parses" {
@@ -290,7 +290,7 @@ curl_calls() { grep -c . "$CURL_LOG" || true; }
   grep -q '^- \[ \] $' "$v/task-list.md"
   grep -q 'command: obsidian-shellcommands:shell-command-ovm-validate' "$v/task-list.md"
   cd "$v"
-  run ovm validate --strict
+  vrun --strict
   [ "$status" -eq 0 ]
   [[ "$output" == *"2 document(s)"* ]]
   run ovm docs notes
