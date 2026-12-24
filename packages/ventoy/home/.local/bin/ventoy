@@ -81,7 +81,11 @@ A path that does not exist yet is created as a sparse disk image:
   ventoy disk prepare ~/ventoy.img --size 32G
 A mounted disk is unmounted for an update and mounted again where it was. The
 version is recorded on the disk (ventoy/anfs.json), for disk status. Other
-options go on to Ventoy2Disk.sh: -g (GPT), -s (secure boot), -L LABEL, -r MiB." \
+options go on to Ventoy2Disk.sh: -g (GPT), -s (secure boot), -L LABEL, -r MiB.
+-n prints the plan (the disk, what is erased or kept, what is unmounted and
+mounted again) and changes nothing: no fetch, no attach, no mount; without -y
+the plan comes before the question." \
+  --opt "-n --dry-run: Print the plan: the disk, what is erased or kept; change nothing" \
   --opt "-f --force: Reinstall even if Ventoy is already on the disk (erases it)" \
   --opt "--size SIZE: Size of a new image (default \$VENTOY_IMAGE_SIZE, else 64G)" \
   --opt "-y --yes: Do not ask before an update (an install always asks)" \
@@ -96,7 +100,9 @@ cli_cmd "disk prune" "Delete the disk's ISOs that a newer release on the disk re
 
 An ISO goes when a newer release of the same id and architecture is on the disk
 too (ventoy ls says replaced): never the only one of an id, never one no entry
-names. As iso prune does for the store. Lists them, and asks first." \
+names. As iso prune does for the store. Lists them, and asks first. -n prints
+the plan and changes nothing (the disk mounted already: -n mounts nothing)." \
+  --opt "-n --dry-run: Print the plan: each ISO deleted and what replaces it; change nothing" \
   --opt "-y --yes: Do not ask before deleting" --changes
 cli_cmd "disk path" "Print the disk: VENTOY_DISK, else the Ventoy disk plugged in
 
@@ -143,7 +149,10 @@ ISO) or store:<id|glob> (a catalog id, its newest release in the store, or a glo
 over the store's names and ids). A destination is disk:, store: or a directory.
 To disk:, nothing on the disk is removed: an older release left beside its newer
 one is replaced, and ventoy disk prune deletes it. To store:, from the disk, an ISO goes in as the release the catalog says
-it is, checked against its sha256. Nothing is downloaded: iso pull <id>." --alias cp \
+it is, checked against its sha256. Nothing is downloaded: iso pull <id>.
+-n prints the plan (each copy, each skip) and changes nothing; the disk is read
+only where it is mounted already: -n mounts nothing." --alias cp \
+  --opt "-n --dry-run: Print the plan: each ISO copied or skipped; change nothing" \
   --opt "-a --add: To store:, add an ISO no catalog entry names, as iso catalog add <file>" \
   --opt "-y --yes: Do not ask to update Ventoy on the disk first" \
   --arg "[place...]" --changes
@@ -151,8 +160,11 @@ cli_cmd remove "Delete ISOs from the disk or the store
 
   ventoy rm 'disk:arch*'
   ventoy rm store:arch
-  ventoy rm 'disk:*'      every ISO on the disk" \
-  --alias rm --opt "-y --yes: Do not ask before deleting" --arg "place..." --changes
+  ventoy rm 'disk:*'      every ISO on the disk
+-n prints the plan and changes nothing (the disk mounted already: -n mounts
+nothing); without -y the plan comes before the question." \
+  --alias rm --opt "-n --dry-run: Print the plan: each ISO deleted; change nothing" \
+  --opt "-y --yes: Do not ask before deleting" --arg "place..." --changes
 # The catalog and the store are anfs's, and so is their command: iso (anfs/iso, lib/anfs/iso.sh)
 ! declare -F anfs_config_declare >/dev/null || anfs_config_declare
 cli_standard
@@ -482,6 +494,119 @@ read_record() {
   [[ -n "$RECORD_VERSION" ]]
 }
 
+# --- -n: the plan ----------------------------------------------------------------------------
+
+# A line of a plan: printed even under -q (it is what was asked for); a JSON line under --json
+plan() { if anfs_json_lines; then anfs_info "$*"; else printf '%s\n' "$*"; fi; }
+dry() { ${CLI_OPT[dry-run]:-false}; }
+# The plan's first line (<what>: the command line), or with none its last
+plan_edge() {
+  if [[ $# -gt 0 ]]; then plan "Plan for ventoy $*; nothing is changed (-n):"; else plan "Nothing is changed (-n)"; fi
+}
+
+# The disk's ISO directory for a plan, into STICK_DIR: where it is already (a directory, or a
+# data partition mounted already). -n mounts nothing: 1, said, when it is not mounted
+dry_stick() {
+  local dir
+  if dir="$(reachable_disk_dir)"; then STICK_DIR="$dir"; return 0; fi
+  plan "  unknown  the disk's ISOs: it is not mounted, and -n mounts nothing (ventoy ls disk: mounts it read-only; or mount it, then -n again)"
+  return 1
+}
+
+# The release disk prepare would put on a disk, without fetching it: VENTOY_REL_VERSION, and a
+# line of the plan when the pinned release is not fetched yet
+dry_release() {
+  if [[ -n "$VENTOY_HOME" ]]; then
+    VENTOY_REL_VERSION="$(cat "$VENTOY_HOME/ventoy/version" 2>/dev/null)" || VENTOY_REL_VERSION=""
+    return 0
+  fi
+  [[ -f "$VENTOY_PINS" ]] || anfs_fail "$EX_UNAVAIL" "$(anfs_display "$VENTOY_PINS") is missing; install anfs/ventoy again (ppm install ventoy)"
+  anfs_pin_read "$VENTOY_PINS" ventoy || anfs_fail "$EX_UNAVAIL" "$PIN_ERR"
+  VENTOY_REL_VERSION="${PIN_VERSION#v}"
+  [[ -d "$VENTOY_DATA_HOME/$PIN_VERSION/${PIN_DIR##*/}" ]] ||
+    plan "  fetch    Ventoy $VENTOY_REL_VERSION (the release anfs/ventoy pins) into $(anfs_display "$VENTOY_DATA_HOME/$PIN_VERSION"), checked against its pin"
+}
+
+# What an update of <disk> from <on disk> to the release here does: the partitions unmounted and
+# mounted again, the update, the record
+plan_update() {
+  local disk="$1" from="$2" part mnt
+  while IFS=$'\t' read -r part mnt; do
+    [[ -n "$mnt" ]] || continue
+    plan "  unmount  $part from $mnt (for the update; mounted there again after it)"
+  done < <(lsblk -lnpo NAME,MOUNTPOINT "$disk" 2>/dev/null | awk 'NF >= 2 { n = $1; sub(/^[^ ]+ +/, ""); print n "\t" $0 }')
+  plan "  update   Ventoy on $disk from ${from:-an unknown version} to $VENTOY_REL_VERSION (Ventoy2Disk.sh -u): its ISOs are kept"
+  plan "  record   Ventoy $VENTOY_REL_VERSION in $VENTOY_RECORD on its data partition (for disk status)"
+}
+
+# What an install on <disk> does: <mode> -i or -I, then Ventoy2Disk.sh's own options
+plan_install() {
+  local disk="$1" mode="$2" what
+  shift 2
+  if [[ -n "${IMAGE:-}" ]]; then what="the image $IMAGE"
+  else what="$disk ($(lsblk -dno SIZE,TRAN,MODEL "$disk" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'))"; fi
+  plan "  erase    $what: Ventoy $VENTOY_REL_VERSION installed (Ventoy2Disk.sh $mode${*:+ $*}); ALL DATA on it is lost"
+  plan "  record   Ventoy $VENTOY_REL_VERSION in $VENTOY_RECORD on its data partition (for disk status)"
+}
+
+# disk prepare -n: the plan for <target> (passthrough options after it), nothing changed: no
+# release fetched, no image made or attached, no mount; the version on a Ventoy disk read from
+# its record where it is mounted, else Ventoy2Disk.sh -l when the release is here
+prepare_plan() {
+  local target="$1" size="$2" force="$3" on_disk="" part mnt attached rc=0 mode=-i
+  shift 3
+  ! $force || mode=-I
+  plan_edge "disk prepare $target"
+  dry_release
+  if [[ ! -e "$target" ]]; then
+    [[ "$target" != /dev/* ]] || die "$target not found (list disks with: ventoy disk list)"
+    plan "  make     $target (a sparse disk image of ${size:-$VENTOY_IMAGE_SIZE}): it is not there"
+    plan "  attach   it as a loop device (losetup), detached at the end"
+    IMAGE="$target" plan_install "$target" "$mode" "$@"
+    plan_edge
+    return 0
+  fi
+  [[ -z "$size" ]] || cli_usage_err "--size only sizes a new image; $target exists (delete it to recreate it with another size)"
+  DISK="$target"
+  [[ ! -L "$DISK" ]] || DISK="$(readlink -f "$DISK")"
+  if [[ -f "$DISK" ]]; then
+    IMAGE="$(readlink -f "$DISK")"
+    attached="$(sudo losetup -j "$IMAGE" 2>/dev/null | cut -d: -f1)" || attached=""
+    [[ -z "$attached" ]] || die "$IMAGE is already attached as $attached (detach with: sudo losetup -d $attached)"
+    plan "  attach   $IMAGE as a loop device (losetup), detached at the end"
+    plan "  then     Ventoy on it updated to $VENTOY_REL_VERSION when it has Ventoy (its ISOs kept)$($force && echo ", reinstalled under -f" || echo ""); else installed, which erases the image (ventoy disk status $IMAGE says which)"
+    plan_edge
+    return 0
+  fi
+  check_whole_disk "$DISK"
+  if ! $force && is_ventoy_disk "$DISK"; then
+    part="$(data_partition "$DISK")" mnt=""
+    [[ -z "$part" ]] || mnt="$(mountpoint_of "$part")"
+    if [[ -n "$mnt" ]] && read_record "$mnt"; then on_disk="$RECORD_VERSION"
+    elif [[ -n "$VENTOY_HOME" || -d "$VENTOY_DATA_HOME/${PIN_VERSION:-none}/${PIN_DIR##*/}" ]]; then
+      [[ -n "$VENTOY_HOME" ]] || VENTOY_REL="$VENTOY_DATA_HOME/$PIN_VERSION/${PIN_DIR##*/}"
+      disk_ventoy_version "$DISK"; on_disk="$REPLY"
+    fi
+    if [[ -n "$on_disk" && "$on_disk" == "$VENTOY_REL_VERSION" ]]; then
+      plan "  nothing  $DISK has Ventoy $on_disk, the release pinned here"
+    elif [[ -n "$on_disk" ]] && version_older "$VENTOY_REL_VERSION" "$on_disk"; then
+      plan "  refuse   $DISK has Ventoy $on_disk, newer than the $VENTOY_REL_VERSION pinned here: no downgrade"
+      rc=1
+    else
+      plan_update "$DISK" "$on_disk"
+    fi
+  else
+    if lsblk -nro MOUNTPOINT "$DISK" 2>/dev/null | grep -q .; then
+      plan "  refuse   $DISK has mounted partitions: unmount them first"
+      rc=1
+    else
+      plan_install "$DISK" "$mode" "$@"
+    fi
+  fi
+  plan_edge
+  return "$rc"
+}
+
 # --- disk prepare: install, or update -------------------------------------------------------
 
 cmd_disk_prepare() {
@@ -507,6 +632,7 @@ cmd_disk_prepare() {
     disk_or_pick ""
     target="$DISK_SPEC"
   fi
+  if dry; then prepare_plan "$target" "$size" "$force" ${opts[@]+"${opts[@]}"}; return; fi
 
   # A path that does not exist yet becomes a new (sparse) disk image
   if [[ ! -e "$target" ]]; then
@@ -527,10 +653,14 @@ cmd_disk_prepare() {
   fi
 
   check_disk "$DISK"
-  $new_image || confirm_erase "$DISK"
-  # Ventoy2Disk.sh asks "Continue?" twice; the typed confirmation above covers both
+  # Ventoy2Disk.sh asks "Continue?" twice; the typed confirmation below covers both
   local mode=-i
   ! $force || mode=-I
+  if ! $new_image; then
+    plan "ventoy disk prepare $target will:"
+    plan_install "$DISK" "$mode" ${opts[@]+"${opts[@]}"}
+    confirm_erase "$DISK"
+  fi
   if ! printf 'y\ny\n' | ventoy2disk "$mode" "${opts[@]}" "$DISK"; then
     ! $new_image || rm -f "$target"
     die "Ventoy2Disk.sh failed on $DISK"
@@ -550,6 +680,10 @@ update_disk() {
   fi
   if [[ -n "$on_disk" ]] && version_older "$VENTOY_REL_VERSION" "$on_disk"; then
     die "$disk has Ventoy $on_disk, newer than the $VENTOY_REL_VERSION pinned here; not downgrading it"
+  fi
+  if ! ${CLI_OPT[yes]:-false}; then
+    plan "ventoy disk prepare $disk will:"
+    plan_update "$disk" "$on_disk"
   fi
   anfs_confirm "this updates Ventoy on $disk from ${on_disk:-an unknown version} to $VENTOY_REL_VERSION (its ISOs are kept)" \
     "Update Ventoy on $disk from ${on_disk:-?} to $VENTOY_REL_VERSION (ISOs kept)?"
@@ -1048,6 +1182,7 @@ cmd_copy() {
     *) [[ -d "$dest" ]] || die "$dest is not a directory (make it first: mkdir -p $dest)" ;;
   esac
 
+  if dry; then copy_plan "$from" "$dest" "${srcs[@]}"; return; fi
   if [[ "$from" == disk ]]; then
     [[ "$dest" != store: ]] || require_iso_list
     open_stick ro
@@ -1071,6 +1206,93 @@ cmd_copy() {
     for arg in "${STORE_FILES[@]}"; do names+=("${arg##*/}"); done
     copy_to_dir "$dest" "$ANFS_ISO_HOME" "${names[@]}"
   fi
+}
+
+# ventoy copy -n: the plan, nothing changed: each ISO copied or skipped, where to and why; the
+# disk read only where it is mounted already. 1 when part of it cannot be known or would fail
+copy_plan() {
+  local from="$1" dest="$2" rel name file ref id rc=0 dir root
+  shift 2
+  plan_edge "copy $* $dest"
+  if [[ "$from" == disk ]]; then
+    [[ "$dest" != store: ]] || require_iso_list
+    dry_stick || { plan_edge; return 1; }
+    resolve_disk_globs "$@"
+    ! $DISK_MISSED || rc=1
+    if [[ "$dest" == store: ]]; then
+      local -A by_name=() taken=()
+      local -a names=()
+      for rel in ${DISK_RELS[@]+"${DISK_RELS[@]}"}; do names+=("$(basename "$rel")"); done
+      if [[ ${#names[@]} -gt 0 ]]; then
+        while IFS=$'\t' read -r name ref _; do
+          [[ -n "${by_name[$name]:-}" ]] || by_name[$name]="$ref"
+        done < <(anfs_iso_names_of "${names[@]}")
+      fi
+      for rel in ${DISK_RELS[@]+"${DISK_RELS[@]}"}; do
+        name="$(basename "$rel")" ref="${by_name[$(basename "$rel")]:-}" file="$ANFS_ISO_HOME/$(basename "$rel")"
+        if [[ -z "$ref" ]]; then
+          if ${CLI_OPT[add]:-false}; then plan "  add      disk:$rel to the store as ${name%.*}, a catalog entry of your own (iso catalog add)"
+          else plan "  skip     disk:$rel: no catalog entry names $name (--add makes it one of your own)"; fi
+        elif [[ -n "${taken[$name]:-}" ]]; then
+          plan "  skip     disk:$rel: ${taken[$name]} is $name already"; rc=1
+        elif [[ -f "$file" && "$(file_size "$file")" == "$(file_size "$STICK_DIR/$rel")" ]]; then
+          taken[$name]="$rel"
+          plan "  skip     disk:$rel: $ref, in the store already"
+        else
+          taken[$name]="$rel"
+          plan "  copy     disk:$rel into the store as $ref ($(human_size "$STICK_DIR/$rel"), checked against its sha256)"
+        fi
+      done
+      plan_edge
+      return "$rc"
+    fi
+    dir="$dest" root="$STICK_DIR"
+    local -a rels=(${DISK_RELS[@]+"${DISK_RELS[@]}"})
+  else
+    resolve_store "$@"
+    root="$ANFS_ISO_HOME"
+    local -a rels=()
+    for file in "${STORE_FILES[@]}"; do rels+=("${file##*/}"); done
+    if [[ "$dest" == disk: ]]; then
+      offer_update_note
+      dry_stick || { plan_edge; return 1; }
+      dir="$STICK_DIR"
+    else
+      dir="$dest"
+    fi
+  fi
+  local -A seen=()
+  local need=0 out
+  for rel in ${rels[@]+"${rels[@]}"}; do
+    name="$(basename "$rel")"
+    if [[ -n "${seen[$name]:-}" ]]; then plan "  skip     $rel: $name is ${seen[$name]} too"; rc=1; continue; fi
+    seen[$name]="$rel"
+    if [[ -f "$dir/$name" && "$(file_size "$dir/$name")" == "$(file_size "$root/$rel")" ]]; then
+      plan "  skip     $rel: $name is in $(anfs_display "$dir") already"
+      continue
+    fi
+    need=$(( need + $(file_size "$root/$rel") ))
+    plan "  copy     $([[ "$from" == disk ]] && echo disk: || echo store:)$rel -> $(anfs_display "$dir/$name") ($(human_size "$root/$rel"))"
+  done
+  if (( need > 0 )) && ! out=$( (check_space "$dir" "$need") 2>&1 ); then
+    plan "  refuse   ${out##*: }"
+    rc=1
+  fi
+  plan_edge
+  return "$rc"
+}
+
+# offer_update's note for a plan: the disk's Ventoy older than the release pinned here (cp
+# asks to update it first at a terminal); nothing asked, nothing mounted
+offer_update_note() {
+  local dir pinned
+  [[ -z "$VENTOY_HOME" ]] || return 0
+  dir="$(reachable_disk_dir)" || return 0
+  read_record "$dir" || return 0
+  pinned_version
+  pinned="$REPLY"
+  [[ -n "$pinned" ]] && version_older "$RECORD_VERSION" "$pinned" || return 0
+  plan "  note     the disk has Ventoy $RECORD_VERSION; $pinned is pinned here (at a terminal cp asks to update it first: ventoy disk prepare)"
 }
 
 # STORE_FILES onto the disk; nothing there is removed (ventoy disk prune does that). Before any
@@ -1130,21 +1352,37 @@ disk_replaced() {
 cmd_disk_prune() {
   local rel
   require_iso_list
+  if dry; then
+    plan_edge "disk prune"
+    dry_stick || { plan_edge; return 1; }
+    disk_replaced
+    [[ ${#REPLACED[@]} -gt 0 ]] || plan "  nothing  no ISO on the disk has a newer release of it there"
+    prune_lines
+    plan_edge
+    return 0
+  fi
   open_stick rw
   disk_replaced
   if [[ ${#REPLACED[@]} -eq 0 ]]; then
     anfs_info "Nothing to prune: no ISO on the disk has a newer release of it there"
     return 0
   fi
-  for rel in "${!REPLACED[@]}"; do
-    printf "  %-6s %s (replaced by %s)\n" "$(human_size "$STICK_DIR/$rel")" "$rel" "${REPLACED[$rel]}"
-  done | sort -k2
+  ${CLI_OPT[yes]:-false} || plan "ventoy disk prune will:"
+  prune_lines
   anfs_confirm "this deletes ${#REPLACED[@]} ISOs from the disk" "Delete them?"
   for rel in "${!REPLACED[@]}"; do
     remove_iso "$rel"
     anfs_info "Removed $rel from the disk"
   done
   sync
+}
+
+# The plan's lines for REPLACED: each ISO that goes, its size and the release that replaces it
+prune_lines() {
+  local rel
+  for rel in "${!REPLACED[@]}"; do
+    printf "  delete   %-6s %s (replaced by %s)\n" "$(human_size "$STICK_DIR/$rel")" "$rel" "${REPLACED[$rel]}"
+  done | sort -k3 | while IFS= read -r rel; do plan "$rel"; done
 }
 
 # Before writing to the disk: when the record disk prepare wrote says its Ventoy is older than
@@ -1308,22 +1546,35 @@ cmd_remove() {
   done
 
   STORE_FILES=() STORE_IDS=() DISK_RELS=() DISK_MISSED=false
+  local unknown=false
+  ! dry || plan_edge "remove $*"
   [[ ${#store_args[@]} -eq 0 ]] || resolve_store "${store_args[@]}"
   if [[ ${#disk_args[@]} -gt 0 ]]; then
-    open_stick rw
-    resolve_disk_globs "${disk_args[@]}"
+    if dry; then
+      if dry_stick; then resolve_disk_globs "${disk_args[@]}"; else unknown=true; fi
+    else
+      open_stick rw
+      resolve_disk_globs "${disk_args[@]}"
+    fi
   fi
+  if dry && [[ ${#DISK_RELS[@]} -eq 0 && ${#STORE_FILES[@]} -eq 0 ]]; then plan_edge; return 1; fi
   [[ ${#DISK_RELS[@]} -gt 0 || ${#STORE_FILES[@]} -gt 0 ]] || exit 1
 
+  dry || ${CLI_OPT[yes]:-false} || plan "ventoy remove $* will:"
   for rel in "${DISK_RELS[@]}"; do
-    printf "  disk    %-6s %s\n" "$(human_size "$STICK_DIR/$rel")" "$rel"
+    plan "$(printf "  delete   disk:   %-6s %s" "$(human_size "$STICK_DIR/$rel")" "$rel")"
   done
   for i in "${!STORE_FILES[@]}"; do
     file="${STORE_FILES[$i]}"
-    printf "  store   %-6s %s\n" "$(human_size "$file")" "${file##*/}"
     # An entry with no url (iso catalog add <file>) has no way to download it again
     [[ -z "${STORE_IDS[$i]}" || -n "$(anfs_iso_get "${STORE_IDS[$i]}" url)" ]] || lost+=("${file##*/}")
+    plan "$(printf "  delete   store:  %-6s %s" "$(human_size "$file")" "${file##*/}") (with its .sha256 and .id)$([[ " ${lost[*]} " != *" ${file##*/} "* ]] || echo ": nothing can download it again, no url in the catalog")"
   done
+  if dry; then
+    plan_edge
+    ! $DISK_MISSED && ! $unknown || return 1
+    return 0
+  fi
   [[ ${#DISK_RELS[@]} -eq 0 ]] || what="${#DISK_RELS[@]} from the disk"
   [[ ${#STORE_FILES[@]} -eq 0 ]] || what+="${what:+ and }${#STORE_FILES[@]} from the store"
   [[ ${#lost[@]} -eq 0 ]] || what+=" (nothing can download ${lost[*]} again: no url in the catalog)"
