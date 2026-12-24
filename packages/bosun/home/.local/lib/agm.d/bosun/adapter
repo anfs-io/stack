@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# agm's harness adapter for bosun (anfs/bosun; agm help harnesses). bosun runs agm's lifecycle
+# hooks itself (agm hook run start at its start, before-edit before every file its tools change):
+# there is nothing to write into a settings file of its, so the hooks are always in place.
+#
+#   hooks check|sync   in place (0, one line): bosun calls agm hook run itself
+#   hooks remove       nothing to remove
+#   guard check        in place: its edit tools ask agm hook run before-edit first
+#   mcp list <dir>     69: bosun has no MCP servers
+set -euo pipefail
+
+die() { printf 'bosun adapter: %s\n' "$*" >&2; exit "${RC:-1}"; }
+
+CMD="${1:-}"
+[[ -n "$CMD" ]] || RC=64 die "usage: adapter hooks check|sync|remove | guard check"
+shift
+case "$CMD ${1:-}" in
+  "hooks check" | "hooks sync") echo "bosun runs agm hook run itself (start, before-edit): nothing to write" ;;
+  "hooks remove") ;;
+  "guard check") echo "bosun's edit tools ask agm hook run before-edit before each change" ;;
+  *) RC=69 die "no command $CMD" ;;
+esac

@@ -1,0 +1,30 @@
+# bosun's style: the spike's (double quotes, {a: 1} hashes, endless methods, short lines of prose
+# comments). Cops are set to it rather than the code reformatted.
+plugins:
+  - rubocop-minitest
+
+AllCops:
+  TargetRubyVersion: 3.3
+  NewCops: enable
+  SuggestExtensions: false
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
+Layout/SpaceInsideHashLiteralBraces:
+  EnforcedStyle: no_space
+Layout/LineLength:
+  Max: 125
+
+# Tool definitions are long blocks of data, and the agent loop reads best in one piece.
+Metrics:
+  Enabled: false
+Naming/MethodParameterName:
+  AllowedNames: [i, n, k, io, to, at, id, fn]
+
+# The tests keep the spike's specs' shape: one test, several related assertions, no blank lines.
+Minitest/MultipleAssertions:
+  Enabled: false
+Minitest/EmptyLineBeforeAssertionMethods:
+  Enabled: false

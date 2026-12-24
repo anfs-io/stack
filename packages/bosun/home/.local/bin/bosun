@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# bosun — a coding agent on Claude, in Ruby (anfs/bosun; anfs-z4jh4): this launcher runs its app
+# (~/.local/lib/bosun) on Homebrew's Ruby (the package's brew: [ruby]) with its gems in a bundle of
+# its own. No anfs tool: a harness's program (meta.scripts), as claude and pi are.
+#
+#   bosun [--root DIR] [--model M] [--toolset tasks] [--yolo] [--headless]   the agent
+#   bosun __install     the bundle (the package's post_install)
+#   bosun __uninstall   the bundle taken away (post_remove)
+#   bosun __check       what __install puts on the machine, one line (ppm install -n)
+#
+# Its settings: ~/.config/bosun/bosun.env (the app reads them); the internal variables at that
+# file's end. The API key comes from the environment (anfs/fnox wraps bosun with it), never a file.
+set -euo pipefail
+
+# this script's package, through its links (~/.local/bin/bosun, ~/.local/lib/bosun)
+_self() {
+  local f="${BASH_SOURCE[0]}" d
+  while [[ -L "$f" ]]; do
+    d="$(cd -P "$(dirname "$f")" && pwd)"
+    f="$(readlink "$f")"
+    [[ "$f" == /* ]] || f="$d/$f"
+  done
+  cd -P "$(dirname "$f")/../lib/bosun" && pwd
+}
+APP="$(_self)"
+
+die() { printf 'bosun: %s\n' "$*" >&2; exit "${RC:-1}"; }
+show() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+
+# The Ruby into RUBY: BOSUN_RUBY, else Homebrew's (opt/ruby), never the PATH's (mise's or the
+# system's: another version's gems); 1 when there is none
+ruby_of() {
+  local p
+  if [[ -n "${BOSUN_RUBY:-}" ]]; then RUBY="$BOSUN_RUBY"; [[ -x "$RUBY" ]]; return; fi
+  for p in ${BOSUN_BREW_PREFIXES:-/opt/homebrew /home/linuxbrew/.linuxbrew /usr/local}; do
+    RUBY="$p/opt/ruby/bin/ruby"
+    [[ -x "$RUBY" ]] && return 0
+  done
+  RUBY=""
+  return 1
+}
+
+# The bundle's environment (exported): its own path, frozen to the lock, without the development
+# and test groups
+BUNDLE_DIR="${BOSUN_BUNDLE_PATH:-${XDG_DATA_HOME:-$HOME/.local/share}/bosun/bundle}"
+bundle_env() {
+  export BUNDLE_GEMFILE="$APP/Gemfile" BUNDLE_PATH="$BUNDLE_DIR" BUNDLE_APP_CONFIG="$BUNDLE_DIR/.bundle" \
+    BUNDLE_FROZEN=true BUNDLE_WITHOUT="development:test"
+}
+
+need_ruby() {
+  ruby_of || RC=69 die "no Ruby: brew install ruby (ppm install -r anfs/bosun), or set BOSUN_RUBY"
+}
+
+case "${1:-}" in
+  __check)
+    if ruby_of; then r=$(show "$RUBY"); else r="Homebrew's ruby"; fi
+    echo "bosun's gems in $(show "$BUNDLE_DIR"), on $r (ppm remove anfs/bosun takes them away)"
+    exit 0 ;;
+  __install)
+    need_ruby
+    bundle_env
+    mkdir -p -- "$BUNDLE_DIR"
+    bin="${RUBY%/*}"
+    PATH="$bin:$PATH" "$bin/bundle" check >/dev/null 2>&1 && exit 0
+    PATH="$bin:$PATH" "$bin/bundle" install --quiet || die "its gems could not be installed in $(show "$BUNDLE_DIR")"
+    exit 0 ;;
+  __uninstall)
+    rm -rf -- "$BUNDLE_DIR"
+    rmdir -- "${BUNDLE_DIR%/*}" 2>/dev/null || true
+    exit 0 ;;
+  __*) RC=64 die "no command $1" ;;
+esac
+
+need_ruby
+bundle_env
+# Ruby reads text as UTF-8 whatever started it (a session host's terminal, a service)
+export LANG="${LANG:-en_US.UTF-8}"
+exec "$RUBY" "$APP/exe/bosun" "$@"

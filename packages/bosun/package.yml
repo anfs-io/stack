@@ -1,0 +1,45 @@
+version: 0.1.0
+author: rjayroach
+description: "bosun: a coding agent on Claude, in Ruby, that can coordinate a space"
+categories: [ai]
+# bosun (anfs-z4jh4): the Ruby harness spike made a harness package. Its app (~/.local/lib/bosun)
+# runs on Homebrew's Ruby (brew: below), its gems in a bundle of its own
+# (~/.local/share/bosun/bundle, install.sh); its launcher is ~/.local/bin/bosun. It talks to the
+# Messages API through the anthropic gem, the key from the environment (anfs/fnox wraps it), never
+# a file. Headless (no terminal on its stdin, or --headless) it never prompts: its input is what
+# agm session send delivers, and at a space's root whose coordinator harness is bosun it takes the
+# coordinator and waits for the space's events (agm __listen). Its adapter
+# (~/.local/lib/agm.d/bosun) is agm's: bosun runs agm hook run start and before-edit itself.
+depends: [agm]
+brew: [ruby]
+meta:
+  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
+  layer: agents-extensions
+  # its launcher is a harness's program, not an anfs tool (anfs tool validate passes it over)
+  scripts: [bosun]
+  # who acts in what it runs (core's events.sh; anfs-6g8un): bosun sets BOSUN=1 in its commands,
+  # and BOSUN_SESSION_ID (a UUID) for the run: the actor is bosun:<its last 8>
+  actor: {env: BOSUN, session: BOSUN_SESSION_ID}
+  # bosun reads ~/.agents/skills and <root>/.agents/skills itself (the project's wins a name)
+  skills:
+    user: ~/.agents/skills
+    project: .agents/skills
+  # agm's harness (agm help harnesses): where bosun reads what agm syncs, the lifecycle events it
+  # runs itself, and the contracts it meets: coordinate, it can hold a space's coordinator
+  # (headless). Its priority is below anfs/claude's: a space or AGM_COORDINATOR_HARNESS chooses it
+  # (anfs-z4jh4: whether it becomes the default waits for its e2e, a period on a real space and an
+  # eval against Claude Code)
+  harness:
+    name: bosun
+    title: bosun
+    command: bosun
+    instructions: {user: ~/.config/bosun/AGENTS.md, project: AGENTS.md}
+    hooks: {events: [start, before-edit]}
+    contracts: [coordinate]
+    priority: 10
+  # the provider key bosun reads from the environment: anfs/fnox wraps bosun with it
+  fnox:
+    wrap:
+      bosun: [ANTHROPIC_API_KEY]
+# its app (one directory link, core AGENTS.md "Linking") and agm's adapter
+links: [.local/lib/bosun/, .local/lib/agm.d/bosun/]
