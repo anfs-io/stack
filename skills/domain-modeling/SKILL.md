@@ -1,6 +1,6 @@
 ---
 name: domain-modeling
-description: "anfs's domain-modeling (a drop-in for Matt Pocock's, which grill-with-docs and wayfinder call by this name) - settle the words of a project as you design, one per concept, and write each to its audience's glossary through dsm - the consumers' (the user docs' docs/concepts/glossary.md) or the developers' (the docs store's GLOSSARY.md) - with the decision that settled it. Use when discussing a project's terminology or naming a concept, when a word is used two ways or a vague one needs a precise term, when writing or editing a GLOSSARY.md or a glossary page, when dsm lint reports glossary or vocabulary findings, or when seeding an organisation's glossaries at onboarding. Reading a glossary for its words is not this skill: any skill does that."
+description: "anfs's domain-modeling (a drop-in for Matt Pocock's, which grill-with-docs and wayfinder call by this name) - settle the words of a project as you design, one per concept, and write each to its audience's glossary through dsm - the consumers' (the user docs' docs/concepts/glossary.md) or the developers' (the docs store's GLOSSARY.md) - with the decision that settled it. Use when discussing a project's terminology or naming a concept, when a word is used two ways or a vague one needs a precise term, when writing or editing a GLOSSARY.md or a glossary page, when dsm validate reports glossary or vocabulary findings, or when seeding an organisation's glossaries at onboarding. Reading a glossary for its words is not this skill: any skill does that."
 ---
 
 # domain-modeling: the words, settled as you go
@@ -83,12 +83,12 @@ a repository of the space's tree (`wsm repo list`, `anfs source ls`). Read both 
    - consumers': in the product repo's branch (a guarded default branch: the `agm` skill), with
      the docs change that uses the word, in the same commit (kernel AGENTS.md's rule).
    A rename carries through: every open item, unit, standard, guide and docs page that uses the old
-   word (`dsm lint`'s `vocabulary` findings list them), the old word into `Avoid` (and `Old names`
+   word (`dsm validate`'s `vocabulary` rows list them), the old word into `Avoid` (and `Old names`
    for developers).
-8. **Lint.** `dsm lint` after each write: `glossary` findings are the shape (a term twice, in both
-   glossaries, more than two sentences, an avoided word that is a term, a `Decided` or `See` that
-   does not resolve); `vocabulary` findings an avoided word in use (a store may make it `info`:
-   `dsm lint --info` lists them).
+8. **Validate.** `dsm validate` after each write: `glossary` rows are the shape (a term twice, in
+   both glossaries, more than two sentences, an avoided word that is a term, a `Decided` or `See`
+   that does not resolve); `vocabulary` rows an avoided word in use (a store may make it `info`:
+   an `ok` row, `dsm validate -a` lists them).
 
 ## Decisions
 

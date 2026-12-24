@@ -98,7 +98,7 @@ recommendations. State `draft`. Its body, in this order:
   ui lists); under it a heading naming the item, the sources and the baseline. Keep the item, at
   most about 130 lines, to the verdict, table, ideas, recommendations and links. (A source still
   in format 2, without `--attach`: the same file by hand, the same front matter.)
-- `dsm unit sync` (the unit's item list), then `dsm lint` clean (`dsm show <id>` lists
+- `dsm unit sync` (the unit's item list), then `dsm validate` clean (`dsm show <id>` lists
   the attachment under `documents`); commit only your paths
   (the item, its attachment, the unit) with `Dsm-Item: <id>`; never push.
 
