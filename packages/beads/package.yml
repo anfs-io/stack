@@ -1,9 +1,0 @@
-# packages/beads/package.yml
-version: 0.1.0
-author: rjayroach
-description: bd — dependency-graph issue tracker for coding agents (gastownhall/beads).
-# Homebrew core formula, macOS and Linux; ships the embedded-Dolt build, so no dolt server needed.
-brew: [beads]
-meta:
-  # its layer (anfs-k61py; ppm validate checks it against what it depends on)
-  layer: agents-extensions
