@@ -90,7 +90,7 @@ iso catalog ls ['deb*']               # the catalog: what you could have, releas
 iso catalog ls --missing              # what the store lacks (--status missing,unresolved: any statuses)
 iso source cd stack                  # to a source's isos/ (an id: its catalog's; none: yours)
 iso catalog show 'deb*'                       # each entry, which isos.yml defines it, its releases and sums
-iso pull [-f] alpine                  # the newest, downloaded and verified (alias: get)
+iso pull [-f] alpine                  # the newest, downloaded and verified (short form: get)
 iso pull ubuntu@24.04                 # the newest 24.04.x; ubuntu@24.04.3 that one
 iso pull alpine-standard-3.24.4-aarch64.iso   # a file name: that release, that architecture
 iso catalog create ~/Downloads/some.iso --id some  # your own: copied into the store, pinned

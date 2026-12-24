@@ -275,12 +275,12 @@ YML
   vault a
   ln -s nowhere vaults/gone
   run ovm __complete ""
-  [[ "$output" == *"list"$'\t'"The entries of the vaults home: the vaults (alias: ls)"* ]]
+  [[ "$output" == *"list"$'\t'"The entries of the vaults home: the vaults (short form: ls)"* ]]
   not grep -qE '^(ls|rm)	' <<< "$output"
   run ovm __complete path ""
   [ "$output" = "a"$'\t'"~/vaults/a"$'\n'"gone"$'\t'"~/vaults/gone" ]
   run ovm __complete space ""
-  [[ "$output" == *"remove"$'\t'*"(alias: rm)"* && "$output" == *"link"$'\t'* ]]
+  [[ "$output" == *"remove"$'\t'*"(short form: rm)"* && "$output" == *"link"$'\t'* ]]
   # A vault space: <vault>/<space> for every vault, and the bare names in the vault you are in
   mkdir -p vaults/a/spaces/product vaults/a/spaces/journal vaults/a/spaces/.hidden
   vault b
