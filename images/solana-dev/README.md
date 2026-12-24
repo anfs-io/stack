@@ -15,7 +15,7 @@ seconds.
 The image carries **core and stack**, no user source: the organization whose machine runs on it
 brings its own (anfs-j9p7: a machine from a source installs that source).
 
-    pmm image validate solana-dev
+    pmm validate image solana-dev
     pmm image build --test solana-dev       # about two hours on arm64, once per host
 
 ## What a machine gets

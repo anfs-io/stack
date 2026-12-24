@@ -42,7 +42,7 @@ driven by `files/`, for that move.
 
 ## Use
 
-    pmm image validate router
+    pmm validate image router
     pmm image build --test router            # on node2 (amd64, KVM)
     pmm image export -c router               # the qcow2 for Proxmox
 

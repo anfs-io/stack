@@ -15,7 +15,7 @@ server: a machine's PostgreSQL is a container (pcm) or another machine.
 The image carries **core and stack**, no user source: the organization whose machine runs on it
 brings its own (anfs-j9p7: a machine from a source installs that source).
 
-    pmm image validate rails-dev
+    pmm validate image rails-dev
     pmm image build --test rails-dev
 
 ## What a machine gets

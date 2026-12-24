@@ -28,7 +28,7 @@ fights Docker's rules, and a lab target needs none), unattended-upgrades, an OTe
 (the research's fuller app-host; it wants stack's telemetry endpoint per machine, a `user_data:`
 job).
 
-    pmm image validate app-host
+    pmm validate image app-host
     pmm image build --test app-host
 
 ## What a machine gets

@@ -29,7 +29,7 @@ generated password and DHCP on every interface, follows the progress into the bu
 
 ```sh
 ppm install anfs/pmm-installers         # the kind (python3's standard library)
-pmm image validate truenas
+pmm validate image truenas
 pmm image build -v --test truenas        # one install, a few minutes with KVM
 cat ~/.local/state/pmm/installs/truenas/admin-password
 ```

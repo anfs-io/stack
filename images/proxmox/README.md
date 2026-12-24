@@ -29,7 +29,7 @@ cached in `~/.cache/pmm/proxmox/` by their hash. The ISO boots as a CD; the inst
 - The subscription dialog at login is left alone (the API and `qm` are unaffected).
 
 ```sh
-pmm image validate proxmox
+pmm validate image proxmox
 pmm image build --test proxmox      # one install, 10-20 minutes on an SSD
 ```
 
