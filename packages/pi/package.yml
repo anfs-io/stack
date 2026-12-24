@@ -11,9 +11,11 @@ meta:
   # The services' PATH (core's anfs_service_path; anfs-k61py): mise installs it, so anfsd and the
   # runs it starts find it through mise's shims, never the installing shell's PATH
   service_path: [~/.local/share/mise/shims]
-  agent: pi
+  # the skills CLI's agent: its id, and the name `skills list` shows for it
+  agent: {pi: Pi}
   # pi reads ~/.agents/skills and .agents/skills (cwd up to the repository root) itself, following
-  # linked skill directories (pi's docs/skills.md): no link of its own
+  # linked skill directories (pi's docs/skills.md): no link of its own, and a skill the skills CLI
+  # put there counts as installed for it (the shared folder as project:)
   skills:
     user: ~/.agents/skills
     project: .agents/skills

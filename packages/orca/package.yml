@@ -3,7 +3,7 @@ author: rjayroach
 description: AI Console (macOS)
 categories: [ai-x]
 # meta:
-#   agent: hermes-agent
+#   agent: {hermes-agent: Hermes Agent}
 cask:
   macos: [stablyai/orca/orca]
 meta:

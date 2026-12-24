@@ -11,9 +11,11 @@ meta:
   # The services' PATH (core's anfs_service_path; anfs-k61py): mise installs it, so anfsd and the
   # runs it starts find it through mise's shims, never the installing shell's PATH
   service_path: [~/.local/share/mise/shims]
-  agent: opencode
+  # the skills CLI's agent: its id, and the name `skills list` shows for it
+  agent: {opencode: OpenCode}
   # opencode reads the shared folders itself (~/.agents, ~/.claude; .agents, .claude and .opencode
-  # from the cwd up): a source's skill linked in .agents/skills needs no link of its own
+  # from the cwd up): a source's skill linked in .agents/skills needs no link of its own, and a
+  # skill the skills CLI put there counts as installed for it (the shared folder as project:)
   skills:
     user: ~/.agents/skills
     project: .agents/skills

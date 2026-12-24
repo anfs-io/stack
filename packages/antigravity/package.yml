@@ -5,8 +5,9 @@ categories: [ai]
 meta:
   # its layer (anfs-k61py; ppm validate checks it against what it depends on)
   layer: agents-extensions
+  # the skills CLI's agents: each id, and the name `skills list` shows for it
   agent:
-    - antigravity
-    - antigravity-cli
+    antigravity: Antigravity
+    antigravity-cli: Antigravity CLI
 platforms: [macos]
 cask: [antigravity, antigravity-cli]
