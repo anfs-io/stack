@@ -298,9 +298,8 @@ the job `pcm-<dependent>` in `scrape.d`, removed by unbind), `metrics_path=` (de
 `/metrics`), `interval=` (default `30s`). The hook's header has the detail; its tests:
 `bats containers/telemetry/tests </dev/null`.
 
-A dependent reaches the containers by name only on the shared network, which telemetry joins
-only when it is listed in `PCM_ATTACHED_SERVICES` (`~/.config/pcm/pcm.local.env`; the default
-is `postgres valkey`); bind warns when it is not. An app outside pcm uses `host=localhost`.
+A dependent reaches the containers by name on the shared network, which pcm puts telemetry on
+as the dependency of a resource (anfs-38x8q). An app outside pcm uses `host=localhost`.
 
 For a Ruby app:
 

@@ -8,8 +8,8 @@
 #        [interval=<duration>]
 #
 #   host          where the dependent reaches telemetry. Default: the containers' names on the
-#                 shared network, with their own ports (a pcm dependent; telemetry must be on
-#                 that network: PCM_ATTACHED_SERVICES). Given (localhost for an app on this
+#                 shared network, with their own ports (a pcm dependent; pcm puts a dependency
+#                 on that network, as it does the dependent). Given (localhost for an app on this
 #                 host, a site's management address), every key uses it and the published
 #                 ports (OTLP_HTTP_PORT, VM_HTTP_PORT, VL_HTTP_PORT, SYSLOG_PORT ...)
 #   scrape        Prometheus targets VictoriaMetrics scrapes for the dependent (its container
@@ -122,12 +122,6 @@ else
   v=$(container_of victoriametrics)
   l=$(container_of victorialogs)
   collector="${c}:4318" grpc="${c}:4317" vm="${v}:8428" vl="${l}:9428" syslog="${l}:1514"
-  # Names resolve only on the shared network, which telemetry joins when it is attached
-  network="${PCM_SHARED_NETWORK:-dev-net}"
-  nets=$(podman inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c" 2>/dev/null || true)
-  if [[ " $nets " != *" $network "* ]]; then
-    echo "bind: telemetry is not on the shared network $network, so a dependent cannot reach $c: add telemetry to PCM_ATTACHED_SERVICES, or bind with host=" >&2
-  fi
 fi
 
 if (( ${#targets[@]} > 0 )); then

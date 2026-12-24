@@ -12,7 +12,7 @@ setup() {
   mkdir -p "$T/bin" "$T/vol"
   export OTLP_HTTP_PORT=4318 OTLP_GRPC_PORT=4317 VM_HTTP_PORT=8428 VL_HTTP_PORT=9428 SYSLOG_PORT=1514
   export PCM_VOLUMES_HOME="$T/vol" PCM_PROJECT=telemetry PCM_DEPENDENT=shop STUB_DIR="$T"
-  unset STUB_NONE STUB_NETS PCM_SHARED_NETWORK
+  unset STUB_NONE PCM_SHARED_NETWORK
   JOB="$T/vol/telemetry/scrape.d/pcm-shop.yml"
   cat > "$T/bin/podman" <<'STUB'
 #!/usr/bin/env bash
@@ -23,7 +23,6 @@ case "$1" in
     for a in "$@"; do
       case "$a" in label=com.docker.compose.service=*) echo "telemetry_${a#*service=}_1" ;; esac
     done ;;
-  inspect) echo "${STUB_NETS-dev-net telemetry_default}" ;;
 esac
 STUB
   chmod +x "$T/bin/podman"
@@ -65,12 +64,12 @@ key() { printf '%s\n' "$output" | sed -n "s/^$1=//p"; }
   [ ! -e "$T/calls" ]
 }
 
-@test "not on the shared network: a warning on stderr, the keys still printed" {
-  export STUB_NETS=telemetry_default
+@test "the default asks podman for the containers only, never their networks (pcm attaches a dependency)" {
   run --separate-stderr "$DEF/bind"
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"PCM_ATTACHED_SERVICES"* ]]
+  [ -z "$stderr" ]
   [ -n "$(key OTLP_HTTP)" ]
+  ! grep -q '^inspect' "$T/calls"
 }
 
 @test "containers not running: exit 1" {
