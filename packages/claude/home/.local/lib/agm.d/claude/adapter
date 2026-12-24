@@ -91,7 +91,7 @@ common_args() {
 
 cmd_interactive() {
   agent_json "$@"
-  ARGS=(/usr/bin/env ANFS_COORDINATOR=off ANFS_INBOX_HINT=off "AGM_AGENT_DIR=$AD" "$CLAUDE")
+  ARGS=(/usr/bin/env ANFS_COORDINATOR=off ANFS_MESSAGE_HINT=off "AGM_AGENT_DIR=$AD" "$CLAUDE")
   session_args
   common_args
   local sl
@@ -127,7 +127,7 @@ cmd_turn() {
     left=$(budget_left) || die "its budget_usd is spent for the last 24 h"
     ARGS+=(--max-budget-usd "$left")
   fi
-  out=$(ANFS_COORDINATOR=off ANFS_INBOX_HINT=off "${ARGS[@]}") || rc=$?
+  out=$(ANFS_COORDINATOR=off ANFS_MESSAGE_HINT=off "${ARGS[@]}") || rc=$?
   usd=$(yq -p json -oy -r '.total_cost_usd // 0' <<< "$out" 2>/dev/null) || usd=0
   [[ "$usd" =~ ^[0-9.eE+-]+$ ]] || usd=0
   [[ "$usd" == 0 ]] || spend "$usd"

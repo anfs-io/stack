@@ -5,7 +5,7 @@
 # claude (so ps says claude on macOS and Linux) running a driver that runs the hook as its child on
 # request through two FIFOs, alive until the test ends it: one session's hooks share its pid, as
 # Claude Code's do. No real Claude, no bus: wsm and the lease library from the core checkout
-# (helper.bash), the inbox summary a fixture. The helper's isolation and guard (every XDG_*,
+# (helper.bash), the summary of what waits a fixture. The helper's isolation and guard (every XDG_*,
 # ANFS_*_HOME, WSM_*_HOME and ANFSD_STATE_HOME in the test's temp directory).
 # anfs: none (or WSM_ANFS=none, a space saying nothing) silences every entry (agents/06's anfs-key).
 # The SessionStart pair test is tagged slow (over 10 s) and the idle bound timing.
@@ -118,7 +118,7 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   hook a session-start SessionStart source=startup
   [ "$HRC" -eq 0 ] || { echo "rc=$HRC out=$HOUT err=$HERR"; false; }
   [[ "$HOUT" == "anfs: this session is the coordinator of acme (acme/coordinator, space acmeroot22)."* ]]
-  [[ "$HOUT" == *"anfs inbox"* && "$HOUT" == *"ANFS_COORDINATOR=off claude"* ]]
+  [[ "$HOUT" == *"agm message ls --to person"* && "$HOUT" == *"ANFS_COORDINATOR=off claude"* ]]
   [ "$(lease_field kind)" = claude ]
   [ "$(lease_field pid)" = "$(spid a)" ]
   [ "$(lease_field session)" = "$(sid a)" ]
@@ -350,11 +350,11 @@ emit() { ANFS_ACTOR=shell:other bash -c 'source "$HOME/.local/lib/anfs/bash.sh";
   [ "$HRC" -eq 0 ] && [ -z "$HERR" ]
 }
 
-# --- the inbox line ------------------------------------------------------------------------------
+# --- the messages line ---------------------------------------------------------------------------
 
 summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
 
-@test "the inbox line: from the summary, on change and every 30 minutes, ANFS_INBOX_HINT=off, nothing when nothing waits" {
+@test "the messages line: from the summary, on change and every 30 minutes, ANFS_MESSAGE_HINT=off, nothing when nothing waits" {
   session a
   hook a session-start SessionStart source=startup
   hook a prompt UserPromptSubmit prompt=x
@@ -362,36 +362,36 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install anfs/pcm"]},"cnfs234567":{"space":"cnfs","approvals":0,"unhandled":1,"oldest":"2026-10-24T12:00:00.000Z","items":["dispatch report.created r-9 for triage (held: queue)"]}}}'
   printf '%s\n' "$EPOCHSECONDS" > "$T/clock"
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = "anfs inbox: 2 waiting here (merge core +3 (r-20261024-2), install anfs/pcm), 1 elsewhere: anfs inbox" ]
+  [ "$HOUT" = "agm message: 2 waiting here (merge core +3 (r-20261024-2), install anfs/pcm), 1 elsewhere: agm message ls --to person" ]
   hook a prompt UserPromptSubmit prompt=x
   [ -z "$HOUT" ]
   printf '%s\n' "$(( EPOCHSECONDS + 1801 ))" > "$T/clock"
   hook a prompt UserPromptSubmit prompt=x
-  [[ "$HOUT" == "anfs inbox: 2 waiting here"* ]]
+  [[ "$HOUT" == "agm message: 2 waiting here"* ]]
   # changed: printed at once; more than two: the count
   summary '{"v":1,"total":3,"spaces":{"acmeroot22":{"space":"acme","approvals":2,"unhandled":1,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +3 (r-20261024-2)","install \"anfs/pcm\""]}}}'
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = 'anfs inbox: 3 waiting here (merge core +3 (r-20261024-2), install "anfs/pcm", +1 more): anfs inbox' ]
+  [ "$HOUT" = 'agm message: 3 waiting here (merge core +3 (r-20261024-2), install "anfs/pcm", +1 more): agm message ls --to person' ]
   # elsewhere only
   summary '{"v":1,"total":1,"spaces":{"cnfs234567":{"space":"cnfs","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["push core: origin main"]}}}'
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = "anfs inbox: 1 waiting in other spaces: anfs inbox" ]
+  [ "$HOUT" = "agm message: 1 waiting in other spaces: agm message ls --to person" ]
   # off for a session
-  ANFS_INBOX_HINT=off session b
+  ANFS_MESSAGE_HINT=off session b
   hook b prompt UserPromptSubmit prompt=x
   [ -z "$HOUT" ]
   # nothing waits: nothing, and the next item is news again
   summary '{"v":1,"total":0,"spaces":{}}'
   hook a prompt UserPromptSubmit prompt=x
   [ -z "$HOUT" ]
-  [ ! -e "$XDG_STATE_HOME/anfs/claude/$(sid a).inbox" ]
+  [ ! -e "$XDG_STATE_HOME/anfs/claude/$(sid a).messages" ]
   # anfsd never ran: no file, no line
   rm -f "$SUM"
   hook a prompt UserPromptSubmit prompt=x
   [ "$HRC" -eq 0 ] && [ -z "$HOUT" ]
 }
 
-@test "coordinator: none: no claim, no listener, the inbox line only; the session's files go at SessionEnd" {
+@test "coordinator: none: no claim, no listener, the messages line only; the session's files go at SessionEnd" {
   space_def acme <<<$'id: acmeroot22\ncoordinator: none'
   wsm install acme >/dev/null
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
@@ -401,16 +401,16 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   hook a "listen --max 60" SessionStart source=startup
   [ "$HRC" -eq 0 ] && [ -z "$HERR" ]
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = "anfs inbox: 1 waiting here (merge core +1): anfs inbox" ]
+  [ "$HOUT" = "agm message: 1 waiting here (merge core +1): agm message ls --to person" ]
   [ ! -e "$L" ]
-  [ -e "$XDG_STATE_HOME/anfs/claude/$(sid a).inbox" ]
+  [ -e "$XDG_STATE_HOME/anfs/claude/$(sid a).messages" ]
   hook a session-end SessionEnd reason=other
-  [ ! -e "$XDG_STATE_HOME/anfs/claude/$(sid a).inbox" ]
+  [ ! -e "$XDG_STATE_HOME/anfs/claude/$(sid a).messages" ]
   [ ! -e "$L" ]
-  # with no Claude ancestor too (the inbox needs none)
+  # with no Claude ancestor too (the messages line needs none)
   input "$T/in" z UserPromptSubmit prompt=x
   run "$HOOK" prompt < "$T/in"
-  [ "$output" = "anfs inbox: 1 waiting here (merge core +1): anfs inbox" ]
+  [ "$output" = "agm message: 1 waiting here (merge core +1): agm message ls --to person" ]
 }
 
 # --- outside the spaces ----------------------------------------------------------------------
@@ -477,7 +477,7 @@ summary() { mkdir -p "${SUM%/*}"; printf '%s\n' "$1" > "$SUM"; }
   hook a "listen --max 60" SessionStart source=startup cwd="$SP/sub/dir"
   [ "$HRC" -eq 0 ] && [ -z "$HERR" ]
   hook a prompt UserPromptSubmit prompt=x cwd="$SP/sub/dir"
-  [ "$HOUT" = "anfs inbox: 1 waiting here (merge core +1): anfs inbox" ]
+  [ "$HOUT" = "agm message: 1 waiting here (merge core +1): agm message ls --to person" ]
   [ ! -e "$L" ]
   # lgat is a directory of acme, not a space: below acme's root too
   hook a session-start SessionStart source=startup cwd="$SP/lgat"
@@ -635,7 +635,7 @@ silent_everywhere() {
 # A machine default for agent sessions in the person's wsm.local.env (what wsm config set writes)
 machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CONFIG_HOME/wsm.local.env"; }
 
-@test "anfs: none silences every entry and the status line: no claim, no listen, no brief, no inbox line" {
+@test "anfs: none silences every entry and the status line: no claim, no listen, no brief, no messages line" {
   space_def acme <<<$'id: acmeroot22\nanfs: none'
   wsm install acme >/dev/null
   summary '{"v":1,"total":1,"spaces":{"acmeroot22":{"space":"acme","approvals":1,"unhandled":0,"oldest":"2026-10-24T10:00:00.000Z","items":["merge core +1"]}}}'
@@ -670,7 +670,7 @@ machine() { mkdir -p "$WSM_CONFIG_HOME"; printf 'WSM_ANFS=%s\n' "$1" > "$WSM_CON
   statusline a
   [ "$SOUT" = "space: acme role: coordinator" ]
   hook a prompt UserPromptSubmit prompt=x
-  [ "$HOUT" = "anfs inbox: 1 waiting here (merge core +1): anfs inbox" ]
+  [ "$HOUT" = "agm message: 1 waiting here (merge core +1): agm message ls --to person" ]
   # the environment wins over the file
   SOUT=$(WSM_ANFS=none "$HOOK" statusline < "$T/sl.in")
   [ -z "$SOUT" ]

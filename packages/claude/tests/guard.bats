@@ -14,9 +14,10 @@ setup() {
   [[ -x "$AGM" ]] || skip "no agm in the core checkout ($AGM)"
   mkdir -p "$HOME/.local/lib/agm.d" "$HOME/.config/agm"
   ln -s "$PKG/home/.local/lib/agm.d/claude" "$HOME/.local/lib/agm.d/claude"
-  ln -s "$AGM" "$HOME/.local/bin/agm"
-  ln -s "$CORE/packages/agm/home/.local/lib/agm" "$HOME/.local/lib/agm"
-  ln -s "$CORE/packages/agm/home/.config/agm/agm.env" "$HOME/.config/agm/agm.env"
+  # agm, its library and settings: claude_setup links them (the messages line's agm); again here
+  ln -sfn "$AGM" "$HOME/.local/bin/agm"
+  ln -sfn "$CORE/packages/agm/home/.local/lib/agm" "$HOME/.local/lib/agm"
+  ln -sfn "$CORE/packages/agm/home/.config/agm/agm.env" "$HOME/.config/agm/agm.env"
   GUARD="$HOME/.local/lib/agm.d/claude/hook"
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig" GIT_CONFIG_NOSYSTEM=1
   printf '[user]\n  name = t\n  email = t@t\n[init]\n  defaultBranch = main\n' > "$GIT_CONFIG_GLOBAL"

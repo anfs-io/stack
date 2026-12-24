@@ -22,7 +22,7 @@ tools:
   - Edit
   - Write
   - Agent
-  - "Bash(anfs inbox:*)"
+  - "Bash(agm message:*)"
   - "Bash(dsm:*)"
   - "Bash(wsm event ls:*)"
   - "Bash(wsm lease holder:*)"

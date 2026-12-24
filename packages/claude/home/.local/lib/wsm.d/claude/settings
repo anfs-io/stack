@@ -20,7 +20,7 @@
 #   SessionStart       hook session-start (sync, 10 s) and hook listen (asyncRewake, a day: the
 #                      listener; --max a minute less)
 #   Stop               hook listen (the same)
-#   UserPromptSubmit   hook prompt (5 s: a takeover, the inbox line)
+#   UserPromptSubmit   hook prompt (5 s: a takeover, the messages line)
 #   SessionEnd         hook session-end (3 s)
 #
 # The hook exits at once when its directory is not under the spaces' home (no library sourced): a

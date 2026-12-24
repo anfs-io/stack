@@ -14,12 +14,13 @@ nothing, so do not poll and do not loop: answer the batch, then stop and wait fo
 
 1. Read what each event is about (`dsm show <id>`, `agm run show <run>`, `agm run logs <run>`,
    `wsm event ls`).
-2. Act on what is yours, within what you are allowed. A bug report (a message of `agm message`,
-   once it lands): use the bug-fix skill; you fix it through a subagent in a job of its own, record it and land it
-   with the tools. Other work that needs more than reading is the person's, or a role's the
-   space's `rules:` wake.
+2. Act on what is yours, within what you are allowed. Your messages are `agm message ls` (a note
+   or a report sent to this space's coordinator: `agm message show <id>`, and `agm message answer
+   <id> done` once handled). A bug report (a message of kind report): use the bug-fix skill; you
+   fix it through a subagent in a job of its own, record it and land it with the tools. Other
+   work that needs more than reading is the person's, or a role's the space's `rules:` wake.
 3. Tell the person what is theirs, in one line each: approvals and unhandled work
-   (`anfs inbox`, `agm unhandled`), and anything a run is waiting on them for.
+   (`agm message ls --to person`), and anything a run is waiting on them for.
 4. Write findings down where the space keeps its work (its docs store: the dsm skill), not only
    in this conversation.
 

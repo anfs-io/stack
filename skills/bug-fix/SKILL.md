@@ -5,10 +5,10 @@ description: Fix a bug report as a space's coordinator - read it, decide whether
 
 # bug-fix: a bug report, fixed through a subagent
 
-A report reaches you, the space's coordinator, as a message (`agm message`, anfs-iwpr3 and
-anfs-tu6kr; it has not landed yet, so for now nothing files one and none arrives): what broke, the
-package and its source, the title, what was expected and what happened. `<id>` below is the
-message's id. You do not fix it in your own context: you start a job, brief a subagent with Part 2, check
+A report reaches you, the space's coordinator, as a message (`agm message ls`: kind report, its
+`message.sent` wakes you; `agm message show <id>` reads it): what broke, the package and its
+source, the title, what was expected and what happened. `<id>` below is the message's id (its
+last 8 characters do). You do not fix it in your own context: you start a job, brief a subagent with Part 2, check
 what it brings back, record it, land it through the tools, and answer the report.
 
 Load the `dsm` and `agm` skills first. **An organisation's specifics are not in this skill**: its
@@ -63,7 +63,9 @@ AGENTS.md. Read them; where they and this skill differ, they win.
    the person's too, unless the approvals give `install` to you, and one it marks by hand always
    is. Push stays the person's.
 8. **Answer the report** once the merge is done (`agm work merge` printed each repo's `FROM` and `TO`;
-   `--json`'s `head` is the whole commit): fixed in `<source> <head>`. Then
+   `--json`'s `head` is the whole commit): `agm message answer <id> done --reason "fixed in
+   <source> <head>"` (already-fixed and not-a-bug: `--reason` its line). When the sender's space
+   should hear more, a note back: `agm message send --to <its space> "<text>"`. Then
    `agm work rm fix-<id>`, and an older item for the same bug `dsm state <item> done --note
    "fixed by <id>, <sha>"`.
 9. **Tell the person**, one line: `<id>: fixed in <source> <sha>, merged`, or what waits on

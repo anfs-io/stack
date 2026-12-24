@@ -4,7 +4,7 @@
 # writes into the person's ~/.claude/settings.json (exec form: this absolute path and an entry, no
 # shell), so in every session on the machine. Claude Code is one kind of lease holder (core's
 # lib/anfs/lease.sh); this is where it becomes one, and where every session of a space hears what
-# waits in the person's inbox. It sources core's libraries (the installed anfs's: the layering rule).
+# waits on the person (agm message). It sources core's libraries (the installed anfs's: the layering rule).
 # It is wsm's extension (core AGENTS.md, "Linking"): ~/.local/lib/wsm.d/claude/, one link.
 #
 #   hook session-start                SessionStart, sync: claim the space's coordinator role, or
@@ -14,7 +14,7 @@
 #                                     the role, wsm wait --hook until events wake it (exit 2:
 #                                     the batch on stderr wakes Claude even when it is idle)
 #   hook prompt                       UserPromptSubmit, sync: take over a dead, expired or free
-#                                     lease; say once when this session lost it; then the inbox line
+#                                     lease; say once when this session lost it; then the messages line
 #   hook session-end                  SessionEnd: release the role when this session holds it
 #   hook statusline                   statusLine (settings writes it): in a space anfs acts in,
 #                                     `space: <space path> role: coordinator` when this
@@ -35,7 +35,7 @@
 # the line wsm install recorded beside the role's lease, $ANFS_STATE_HOME/leases/<space id>/
 # coordinator.policy: "claude hooks" (also when there is none: every space has a coordinator by
 # default), "claude task" (the model runs the listener: no listen, the brief and prompt say so) or
-# "none" (the inbox line only).
+# "none" (the messages line only).
 #
 # The input is the hook's JSON on stdin (session_id, cwd, hook_event_name, source, reason,
 # agent_id), read with bash patterns (no jq). The space is the one at or above cwd (its id is
@@ -47,18 +47,19 @@
 # Only a session started AT the space's root is a candidate for its coordinator: cwd is the
 # directory of the deepest space at or above it (<spaces>/lgat for lgat, <spaces>/lgat/next for
 # lgat/next). One started below the root (<spaces>/lgat/core) never claims, takes over or listens;
-# its session-start says who holds the role, its prompt carries the inbox line. A holder whose cwd
+# its session-start says who holds the role, its prompt carries the messages line. A holder whose cwd
 # later moves below the root stays the holder (Stop re-arms it, SessionEnd releases it).
 #
 # Never coordinates, and exits 0 at once: inside a dispatched run (ANFS_RUN; a run loads no
 # settings file anyway, the user's included: --setting-sources=, and wsm lease claim refuses
 # there), in a subagent's hook (agent_id). With ANFS_COORDINATOR=off or coordinator: none only the
-# inbox line is left; ANFS_INBOX_HINT=off turns that off. Neither variable is a setting: each is
+# messages line is left; ANFS_MESSAGE_HINT=off turns that off. Neither variable is a setting: each is
 # one session's environment.
 #
-# The inbox line comes from `anfs inbox summary --json` (anfs/anfsd's: its summary.json, runtime's
-# internal/land, one compact line; about 40 ms), printed when it changed since this session last printed it
-# or every 30 minutes while items wait. Per session: $ANFS_STATE_HOME/claude/<session id>.inbox
+# The messages line comes from `agm message summary --json` (agm's fast path: anfsd's summary.json
+# through anfsd's library, runtime's internal/land, one compact line), printed when it changed
+# since this session last printed it or every 30 minutes while items wait. Per session:
+# $ANFS_STATE_HOME/claude/<session id>.messages
 # (the last line) and .lease (the space and claim it held), removed at SessionEnd, pruned after
 # a week.
 #
@@ -118,7 +119,7 @@ for _hook_l in paths log files events lease; do
 done
 
 HOOK_ROLE=coordinator
-HOOK_INBOX_EVERY=1800
+HOOK_MESSAGE_EVERY=1800
 HOOK_DIR="$ANFS_STATE_HOME/claude"
 
 # --- the input --------------------------------------------------------------------------------
@@ -236,9 +237,9 @@ _hook_brief() {
   if [[ "$HOOK_ARM" == task ]]; then
     printf -- '- Wait for the space'\''s events yourself: run `wsm wait --claim %s %s` with Bash run_in_background in %s, and run it again after you handle each batch.\n' "$HOOK_CLAIM" "$HOOK_ROLE" "$HOOK_SDIR"
   else
-    printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default reports created, runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused) arrive as one batch, even while you are idle.\n'
+    printf -- '- The events that wake a coordinator (space.yml'\''s coordinator: wake; by default runs that end or wait on the person, unhandled work, approvals requested and what came of them: done, failed, expired, refused, and the notes and reports sent to this coordinator: agm message ls) arrive as one batch, even while you are idle.\n'
   fi
-  printf -- '- Act on what is yours; tell the person what is theirs (approvals and unhandled work: anfs inbox).\n'
+  printf -- '- Act on what is yours; tell the person what is theirs (approvals and unhandled work: agm message ls --to person).\n'
   printf -- '- More: wsm event ls (in %s). Who holds the role: wsm lease holder %s.\n' "$HOOK_SDIR" "$HOOK_ROLE"
   printf -- '- Other sessions in this space do not listen. ANFS_COORDINATOR=off claude starts a session that never coordinates.\n'
 }
@@ -255,16 +256,16 @@ _hook_free_line() {
     "$HOOK_SPATH" "$(anfs_display "$HOOK_SDIR")"
 }
 
-# The inbox line, when the person has items and it is news to this session
-_hook_inbox() {
-  [[ "${ANFS_INBOX_HINT:-on}" != off ]] || return 0
+# The messages line, when the person has items and it is news to this session
+_hook_messages() {
+  [[ "${ANFS_MESSAGE_HINT:-on}" != off ]] || return 0
   local line total here=0 else items="" n=0 s
-  # anfsd's summary of the inbox, one compact line (anfs inbox summary --json: anfs/anfsd's)
-  [[ -x "$ANFS_BIN_DIR/anfs-inbox" ]] || return 0
-  line=$("$ANFS_BIN_DIR/anfs-inbox" summary --json </dev/null 2>/dev/null) || return 0
+  # anfsd's summary of what waits, one compact line (agm message summary --json: agm's fast path)
+  [[ -x "$ANFS_BIN_DIR/agm" ]] || return 0
+  line=$("$ANFS_BIN_DIR/agm" message summary --json </dev/null 2>/dev/null) || return 0
   [[ "$line" =~ ^\{\"v\":1,\"total\":([0-9]+), ]] || return 0
   total="${BASH_REMATCH[1]}"
-  if (( total == 0 )); then _hook_session_drop inbox; return 0; fi
+  if (( total == 0 )); then _hook_session_drop messages; return 0; fi
   s='"(([^"\\]|\\.)*)"'
   local re='"'"$HOOK_SID"'":\{"space":'"$s"',"approvals":([0-9]+),"unhandled":([0-9]+),"oldest":'"$s"',"items":\[(('"$s"')(,'"$s"')*)?\]\}'
   if [[ "$line" =~ $re ]]; then
@@ -280,19 +281,19 @@ _hook_inbox() {
   fi
   else=$(( total - here ))
   if (( here > 0 )); then
-    line="anfs inbox: $here waiting here ($items)"
+    line="agm message: $here waiting here ($items)"
     (( else == 0 )) || line+=", $else elsewhere"
   else
-    line="anfs inbox: $else waiting in other spaces"
+    line="agm message: $else waiting in other spaces"
   fi
-  line+=": anfs inbox"
+  line+=": agm message ls --to person"
   local now last="" at=0
   _anfs_lease_now; now="$REPLY"
-  if _hook_session_read inbox; then at="${REPLY%%$'\t'*}" last="${REPLY#*$'\t'}"; fi
+  if _hook_session_read messages; then at="${REPLY%%$'\t'*}" last="${REPLY#*$'\t'}"; fi
   [[ "$at" =~ ^[0-9]+$ ]] || at=0
-  if [[ "$line" == "$last" ]] && (( now - at < HOOK_INBOX_EVERY )); then return 0; fi
+  if [[ "$line" == "$last" ]] && (( now - at < HOOK_MESSAGE_EVERY )); then return 0; fi
   printf '%s\n' "$line"
-  _hook_session_save inbox "$now"$'\t'"$line"
+  _hook_session_save messages "$now"$'\t'"$line"
 }
 
 # --- the entries ------------------------------------------------------------------------------
@@ -301,7 +302,7 @@ _hook_session_start() {
   local rc=0 src
   _hook_str source; src="$REPLY"
   # a week-old session's files: gone
-  find "$HOOK_DIR" -maxdepth 1 -type f \( -name '*.inbox' -o -name '*.lease' \) -mtime +7 -delete 2>/dev/null || true
+  find "$HOOK_DIR" -maxdepth 1 -type f \( -name '*.messages' -o -name '*.lease' \) -mtime +7 -delete 2>/dev/null || true
   if ! $HOOK_COORD; then
     # below the root: who holds the role, so the session knows where the space's events go
     $HOOK_BELOW || return 0
@@ -343,7 +344,7 @@ _hook_prompt() {
       fi
     fi
   fi
-  _hook_inbox
+  _hook_messages
 }
 
 _hook_listen() {
@@ -403,7 +404,7 @@ _hook_session_end() {
     fi
   fi
   _hook_session_drop lease
-  _hook_session_drop inbox
+  _hook_session_drop messages
 }
 
 # --- main -------------------------------------------------------------------------------------
