@@ -1,0 +1,917 @@
+#!/usr/bin/env bash
+# claude-port — import a project's Claude Code memory and sessions from another Mac over ssh
+#
+# Run on the Mac the project moves to. The old Mac needs only Remote Login, never this tool, and
+# is never written to. `import create HOST --from DIR` copies the project's sessions (each
+# <id>.jsonl and its <id>/ folder), the files uploaded in them and its memory into a staging
+# folder, writes BOOTSTRAP.md for the agent that resumes here, checks everything against what is
+# here, and only then puts it in place, recording what --undo needs: `import remove` takes the
+# newest import back. -n is the whole rehearsal (it connects, copies, asks for the handoff note
+# and checks) with nothing put in place.
+#
+# What is Claude Code's (where it keeps a project, the handoff prompt) is kept apart from what is
+# not (ssh, staging, the checks, the undo record, BOOTSTRAP.md's facts), so the tool can sit
+# behind a harness-neutral contract later (anfs-4ekph).
+#
+# Traps it keeps clear of (the script it came from, ~/claude-port, found them):
+# - What runs on a side is a script fed to /bin/bash -s, the same on both; over ssh that is macOS's
+#   bash 3.2, whatever runs here, and 3.2 cannot parse some heredocs inside $( ) (an unbalanced
+#   ")" or an apostrophe): so each script is a function's heredoc, and those scripts stay 3.2.
+# - A plain ssh session's PATH lacks claude (mise, Homebrew): CLAUDE_PORT_PATH's folders are added.
+# - The handoff prompt goes on stdin: --tools "" takes a following argument as its value.
+# - The ssh control socket is in /tmp: macOS limits a socket's path to about 104 characters.
+set -euo pipefail
+# lib/anfs: ANFS_LIB when set, else the installed anfs's: <prefix>/lib/anfs beside the anfs on PATH,
+# <prefix>/bin/anfs, its links followed until one has it (core AGENTS.md, "Where the library is")
+_anfs_lib=${ANFS_LIB:-}
+if [ -z "$_anfs_lib" ] && _anfs_lib=$(command -v anfs); then
+  while [ ! -d "${_anfs_lib%/*/*}/lib/anfs" ] && [ -L "$_anfs_lib" ]; do
+    _anfs_l=$(readlink "$_anfs_lib"); case $_anfs_l in /*) _anfs_lib=$_anfs_l ;; *) _anfs_lib=${_anfs_lib%/*}/$_anfs_l ;; esac
+  done
+  _anfs_lib=${_anfs_lib%/*/*}/lib/anfs
+fi
+# A job's copy of this tool runs instead when ANFS_JOB names one (lib/anfs/job.sh)
+[ -z "${ANFS_JOB:-}" ] || [ ! -f "$_anfs_lib/job.sh" ] || . "$_anfs_lib/job.sh"
+
+if [[ ! -f "$_anfs_lib/table.sh" ]]; then
+  echo "claude-port: ${_anfs_lib:-the anfs library} is missing or out of date: install or upgrade anfs, or set ANFS_LIB" >&2
+  exit 69
+fi
+# The bash floor, first: re-execs under bash 5 when this is macOS's 3.2 (lib/anfs/bash.sh)
+# shellcheck source=/dev/null
+source "$_anfs_lib/bash.sh"
+# shellcheck source=/dev/null
+source "$_anfs_lib/paths.sh"
+for _lib in log.sh cli.sh table.sh config.sh files.sh record.sh; do
+  # shellcheck source=/dev/null
+  source "$ANFS_LIB_DIR/$_lib"
+done
+unset _lib
+
+# claude-port's directories and settings (~/.config/claude-port/claude-port.env, then
+# claude-port.local.env, the environment over both). STATE: the imports' undo records, the
+# staging folders, the dry run's preview and the lock, all this machine's working data
+anfs_tool_paths claude-port
+CLAUDE_PORT_IMPORTS="$CLAUDE_PORT_STATE_HOME/imports"
+CLAUDE_PORT_STAGING="$CLAUDE_PORT_STATE_HOME/staging"
+CLAUDE_PORT_PREVIEW="$CLAUDE_PORT_STATE_HOME/preview/BOOTSTRAP.md"
+CLAUDE_PORT_LOCK="$CLAUDE_PORT_STATE_HOME/run.lock"
+
+CLI_TOOL=claude-port
+CLI_DESCRIPTION="import a project's Claude Code sessions and memory from another Mac"
+CLI_COMMON="import"
+
+cli_group import "The imports: a project's sessions and memory, from another Mac"
+cli_cmd "import create" "Import a project's sessions and memory from another Mac
+
+Run it on the Mac the project moves to. HOST is the old Mac as ssh takes
+it (user@mac.local, an ssh alias, a tailnet name); it needs Remote Login,
+not this tool, and nothing there is changed. Close the session there first.
+
+Everything is copied into a staging folder and checked before anything
+here changes: a failure or a conflict changes nothing. A session or a
+memory file that differs here is replaced only with --force (MEMORY.md is
+merged by line); a session already here under another project is refused
+even with --force (two copies break claude --resume). BOOTSTRAP.md, in the
+--to directory, tells the agent here what moved (claude-port help
+bootstrap). -n is the whole rehearsal: it connects, copies, asks for the
+handoff note and checks, then throws the copy away and keeps a preview of
+BOOTSTRAP.md. import remove takes it back.
+
+Paths under your home are taken relative to each Mac's own home." --changes \
+  --arg "host: The old Mac, as ssh takes it" \
+  --opt "--from DIR: The project on the old Mac (default: the --to path)" \
+  --opt "-t --to DIR: The project here, which must exist (default: .)" \
+  --opt "-s --session ID: Only this conversation (default: all of the project's)" \
+  --opt "-m --memory-only: No conversations" \
+  --opt "-S --sessions-only: No memory" \
+  --opt "--scan DIR: Where BOOTSTRAP.md finds repos there (default: --from)" \
+  --opt "--no-handoff: Do not ask the old session for a handoff note" \
+  --opt "--no-bootstrap: Do not write BOOTSTRAP.md (nor ask for a note)" \
+  --opt "-f --force: Replace what differs here (import remove puts it back)" \
+  --opt "-n --dry-run: Rehearse all of it and report; change nothing here" \
+  --example "claude-port import create me@sapphire.local --from ~/code/app -n" \
+  --example "claude-port import create sapphire --from ~/code/app --scan ~/code"
+cli_cmd "import list" "The imports on this Mac, newest last, and whether each is as made
+
+ok: every file is as the import left it; changed: some were changed since
+(import remove refuses without --force); partial: it stopped part way.
+--json has each one's directories too." \
+  --example "claude-port import ls" \
+  --table "RECORD:import STATUS:status HOST:host DATE:date :sessions :files :from :to :config"
+cli_cmd "import show" "One import: where from and to, its sessions, what changed since" \
+  --arg "[import]: An import (default: the newest)" \
+  --example "claude-port import show  # the newest" \
+  --detail "import:Name status host from to config sessions[] created# restored# changed[]:Changed_since"
+cli_cmd "import remove" "Take the newest import back: remove what it added, restore the rest
+
+Removes the files the import added and puts back the ones it changed, as
+they were; nothing else is touched. Only the newest import is taken back
+(take the newer ones back first). Refused when its files were changed
+since, which would lose that work, unless --force (which asks first, at a
+terminal). -n prints what it would remove and restore." --changes \
+  --arg "[import]: The import (default: the newest)" \
+  --opt "-f --force: Take it back though its files were changed since" \
+  --opt "-n --dry-run: Print what would be removed and restored; change nothing" \
+  --opt "-y --yes: Do not ask before discarding what changed since (--force)" \
+  --example "claude-port import rm -n" --example "claude-port import rm"
+cli_topic bootstrap "BOOTSTRAP.md and the handoff note: what the agent here is told"
+anfs_config_declare
+cli_standard
+
+cli_help_epilogue() { echo "What the agent here is told: claude-port help bootstrap"; }
+
+topic_bootstrap() {
+  cat <<'EOF'
+BOOTSTRAP.md, written into the --to directory, tells the agent here what moved,
+what did not, and what to check first: the two machines (host, user, home,
+Claude Code's version), the project's old and new directories, then a list of
+steps (place yourself, find the repositories, the files git does not carry,
+assume nothing is running, use this machine's setup, question the old
+machine's rules, correct your memory, resume, delete the file).
+
+claude-port finds the facts on the old Mac: the repositories under --scan
+(default: --from) with their remote (credentials taken out of the URL), branch,
+commit, commits on no remote, uncommitted files and stashes; the files git
+ignores that a clone lacks (keys, .env files, local databases, *.local.*),
+listed by name, never by content; the memories that name a path.
+
+What only the agent there knows (services, rules, open work) it asks a
+throwaway copy of the conversation: claude -p --resume <id> --fork-session
+--no-session-persistence --safe-mode --tools "", the prompt on stdin. No tools,
+no hooks, nothing saved. When that fails, or with --no-handoff, it uses the
+handoff.md in the project's folder under ~/.claude/projects there, if there is
+one; the import never fails for want of a note. Each run, a dry run too, makes
+that one model call (--no-handoff skips it).
+
+Start the agent here with: claude --resume <id> "Read BOOTSTRAP.md and follow
+it". Do not start a session in the --to directory before the import: the
+memory it saves there could conflict with the import's.
+
+Not copied: ~/.claude/file-history (rewinding to old file checkpoints may not
+work). Paths over 200 characters are refused.
+EOF
+}
+
+# --- the two sides (generic: any harness) ------------------------------------------------------
+
+# The run's state: the old Mac, the ssh options, the temp folder (the control socket), the staging
+# folder
+HOST="" TMP="" STAGE="" SSH_OPTS=()
+
+# Run the script on stdin on one side (local or remote), with arguments: /bin/bash -s on both,
+# through ssh for the old Mac
+_on() {
+  local side="$1" arg cmd='/bin/bash -s --'
+  shift
+  if [[ "$side" == local ]]; then /bin/bash -s -- "$@"; return; fi
+  for arg in "$@"; do cmd+=" $(printf %q "$arg")"; done
+  ssh "${SSH_OPTS[@]}" "$HOST" "$cmd"
+}
+
+_cleanup() {
+  [[ -z "$STAGE" ]] || rm -rf -- "$STAGE"
+  if [[ -n "$TMP" ]]; then
+    ssh "${SSH_OPTS[@]}" -O exit "$HOST" >/dev/null 2>&1 || true
+    rm -rf -- "$TMP"
+  fi
+  anfs_record_unlock "$CLAUDE_PORT_LOCK" 2>/dev/null || true
+}
+
+# One run at a time (75 when another holds the lock); a staging folder left by a run that was
+# killed is removed under it
+_lock() {
+  anfs_record_lock "$CLAUDE_PORT_LOCK" ||
+    anfs_fail 75 "another claude-port run is importing or undoing${ANFS_LOCK_WHY:+ ($ANFS_LOCK_WHY)}"
+  local d
+  for d in "$CLAUDE_PORT_STAGING"/*/; do
+    [[ -d "$d" ]] || continue
+    rm -rf -- "${d%/}"
+    anfs_note "removed a staging folder a stopped run left: $(anfs_display "${d%/}")"
+  done
+}
+
+# A path as each Mac reads it: under home as ~/..., else absolute; a relative one is this Mac's
+# only. Into REPLY. Usage: _portable <path> local|remote
+_portable() {
+  local p="$1"
+  case "$p" in
+    '~'|'~/'*|/*) ;;
+    *) [[ "$2" == local ]] || cli_usage_err "give the directory on $HOST as an absolute path or ~/..., not $p"
+       p="$PWD/$p" ;;
+  esac
+  case "$p" in "$HOME") p='~' ;; "$HOME"/*) p="~/${p#"$HOME"/}" ;; esac
+  REPLY="$p"
+}
+
+# A file's checksum
+_sum() {
+  if command -v shasum >/dev/null; then shasum -a 256 < "$1" | cut -d' ' -f1
+  else sha256sum < "$1" | cut -d' ' -f1
+  fi
+}
+
+# Is <a> the start of <b>: the copy here older than the old Mac's
+_older() { head -c "$(wc -c < "$1" | tr -d ' ')" "$2" | cmp -s - "$1"; }
+
+# Every file of staged <dir> the same at <place>
+_same_tree() {
+  local f
+  while IFS= read -r f; do
+    cmp -s "$f" "$2/${f#"$1/"}" || return 1
+  done < <(find "$1" -type f)
+}
+
+# --- Claude Code: where a side keeps a project --------------------------------------------------
+
+# Where a side keeps the project: sessions go by directory, memory by git repository. Five lines:
+# found (yes|no), the directory (physical), the config dir, the sessions' folder, the memory's
+_resolve() { _on "$1" "$2" <<'R'
+set -eu
+d=$1; case $d in '~') d=$HOME;; '~/'*) d=$HOME/${d#??};; esac
+claude=${CLAUDE_CONFIG_DIR:-$HOME/.claude} found=no
+if [ -d "$d" ]; then
+  found=yes; d=$(cd "$d" && pwd -P); root=$d
+  g=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  case $g in '') ;; */.git) root=${g%/.git};; *) root=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null || echo "$d");; esac
+else root=$d; fi
+enc() { printf '%s' "$1" | sed 's/[^a-zA-Z0-9]/-/g'; }
+[ ${#d} -le 200 ] && [ ${#root} -le 200 ] || { echo "claude-port: path over 200 characters: $d" >&2; exit 1; }
+printf '%s\n' "$found" "$d" "$claude" "$claude/projects/$(enc "$d")" "$claude/projects/$(enc "$root")/memory"
+R
+}
+
+# What there is to copy on the old Mac: "session NAME", "uploads ID" and "memory" lines
+# Usage: _list_source <sessions dir> <memory dir> <session> <sessions?> <memory?> <config dir>
+_list_source() { _on remote "$@" <<'L'
+set -eu
+if [ -n "$4" ] && [ -d "$1" ]; then
+  cd "$1"
+  for f in *.jsonl; do
+    id=${f%.jsonl}; [ -f "$f" ] || continue; [ -z "$3" ] || [ "$3" = "$id" ] || continue
+    case $id in *[!a-zA-Z0-9-]*) continue;; esac
+    echo "session $f"; [ ! -d "$id" ] || echo "session $id"
+    [ ! -d "$6/uploads/$id" ] || echo "uploads $id"
+    [ -z "$(find "$f" -mmin -2)" ] || echo "claude-port: session $id changed in the last 2 minutes; close it first, or its latest messages may be missing" >&2
+  done
+fi
+if [ -n "$5" ] && [ -d "$2" ] && [ -n "$(ls -A "$2")" ]; then echo memory; fi
+L
+}
+
+# The projects Claude Code has on the old Mac, a name a line
+_projects() { _on remote "$1" <<<'ls "$1" 2>/dev/null'; }
+
+# One side's machine, as a table row. Usage: _machine local|remote <path folders>
+_machine() { _on "$1" "$2" <<'M'
+p=''; IFS=:; for d in $1; do case $d in '~/'*) d=$HOME/${d#??};; esac; p=$p$d:; done; unset IFS
+v=$(PATH="$p$PATH" claude --version 2>/dev/null | head -1)
+printf '%s | %s | %s | %s |\n' "$(hostname -s)" "$(id -un)" "$HOME" "${v:-unknown}"
+M
+}
+
+# Ask a throwaway copy of the conversation what only it knows: no tools, no hooks, nothing saved.
+# Its messages on stderr; the note (or the old handoff.md) on stdout; 0 unless the side is lost.
+# Usage: _ask_handoff <sessions dir> <dir> <session> <ask?> <path folders>
+_ask_handoff() { _on remote "$@" <<'H'
+set -u
+p=''; IFS=:; for d in $5; do case $d in '~/'*) d=$HOME/${d#??};; esac; p=$p$d:; done; unset IFS
+PATH=$p$PATH
+old=$1/handoff.md
+fallback() { echo "claude-port: $1" >&2; [ ! -f "$old" ] || { echo "claude-port: using the handoff.md written there earlier" >&2; cat "$old"; }; exit 0; }
+[ -n "$4" ] || { [ ! -f "$old" ] || cat "$old"; exit 0; }
+id=$3; [ -n "$id" ] || { id=$(ls -t "$1"/*.jsonl 2>/dev/null | head -1); id=${id##*/}; id=${id%.jsonl}; }
+[ -n "$id" ] || fallback "no conversation to ask for a handoff note"
+command -v claude >/dev/null || fallback "claude not found there, so no new handoff note"
+[ ! -d "$2" ] || cd "$2"
+ask() {
+  cat <<'P'
+This project is moving to another Mac. You will be resumed there with this conversation and your
+memory, but the machine around you will be different. Write the handoff note for yourself.
+Include only what this conversation knows and a script can't find:
+- why the project moved, and what is waiting on the move;
+- work under way, and what waits on the person, with ids or paths;
+- services, containers, servers and background agents that were running, with their ports;
+- rules, sessions or tools tied to this machine that may not hold on the new one;
+- traps: things that must not be run, or files that must not be lost.
+A script already lists each repository's remote, commit and unpushed work, and the files git
+ignores, so leave those out unless there is something to add. Put no secrets in it.
+Use the date for anything that may change. Markdown, headings no higher than ###, under 70 lines.
+You have no tools: answer from what you know. Reply with the note alone, no preamble.
+P
+  if [ -f "$old" ]; then echo; echo "An earlier note follows. Keep what is still true, and update the rest."; echo; cat "$old"; fi
+}
+out=$(ask | claude -p --resume "$id" --fork-session --no-session-persistence --safe-mode --tools "" 2>&1) && [ -n "$out" ] ||
+  fallback "the old session gave no handoff note: $(head -c 300 <<<"${out:-no output}")"
+printf '%s\n' "$out"
+H
+}
+
+# --- BOOTSTRAP.md's facts (generic) -------------------------------------------------------------
+
+# The old Mac's repositories, local-only files and memories naming a path, as Markdown. Names
+# only, never contents; credentials taken out of remote URLs.
+# Usage: _facts <scan dir> <dir> <memory dir>
+_facts() { _on remote "$@" <<'F'
+set -u
+scan=$1; case $scan in '~') scan=$HOME;; '~/'*) scan=$HOME/${scan#??};; esac
+[ -d "$scan" ] && scan=$(cd "$scan" && pwd -P)
+repos=$( { [ ! -d "$2" ] || git -C "$2" rev-parse --show-toplevel 2>/dev/null
+  find "$scan" -maxdepth 5 \( -name node_modules -o -name vendor \) -prune -o -name .git -print 2>/dev/null | sed 's#/.git$##'; } | sort -u)
+echo "## Repositories on the old machine"; echo
+echo "Under \`$scan\`, when the copy was made. \"Not pushed\" counts commits on no remote, from any branch."; echo
+if [ -z "$repos" ]; then echo "None found."; else
+  echo "| Old path | Remote | Branch | Commit | Not pushed | Uncommitted | Stashes |"; echo "|---|---|---|---|---|---|---|"
+  while IFS= read -r d; do
+    u=$(git -C "$d" remote get-url origin 2>/dev/null | sed 's#//[^/@]*@#//#')
+    echo "| \`$d\` | ${u:-**none**} | $(git -C "$d" branch --show-current) | $(git -C "$d" rev-parse --short HEAD 2>/dev/null) | $(git -C "$d" log --branches --not --remotes --oneline 2>/dev/null | wc -l | tr -d ' ') | $(git -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' ') | $(git -C "$d" stash list | wc -l | tr -d ' ') |"
+  done <<<"$repos"
+fi
+echo; echo "## Files git does not carry"; echo
+files=$(while IFS= read -r d; do [ -z "$d" ] || git -C "$d" ls-files -oi --exclude-standard 2>/dev/null |
+  grep -E '(^|/)(\.env[^/]*|[^/]*\.(key|pem|sqlite3|db)|[^/]*\.local\.[^/]*)$' | grep -vE '(^|/)(node_modules|vendor|tmp)/|(^|/)test\.sqlite3$' | sed "s#^#$d/#"; done <<<"$repos")
+if [ -z "$files" ]; then echo "None found by name (keys, .env files, local databases, *.local.*)."; else
+  echo "Ignored by git, so a clone lacks them. Found by name; there may be others."; echo
+  head -60 <<<"$files" | sed 's/.*/- `&`/'
+  n=$(wc -l <<<"$files"); [ "$n" -le 60 ] || echo "- ... and $((n - 60)) more"
+fi
+if [ -d "$3" ]; then
+  old=$(cd "$3" && grep -lF -e "$HOME" -e '~/' -- *.md 2>/dev/null)
+  if [ -n "$old" ]; then echo; echo "## Memories that name a path"; echo; sed 's/.*/- `&`/' <<<"$old"; fi
+fi
+F
+}
+
+# BOOTSTRAP.md, from what the run found: the machines, the directories, the steps, the facts and
+# the handoff note. 1 when the old Mac was lost on the way
+_bootstrap() {
+  local m='not copied' what='memory and conversation were' old new facts
+  [[ -z "$HAS_MEMORY" ]] || m="copied to \`$DMEM\`"
+  [[ "$COUNT" != 0 ]] || what='memory was'
+  [[ -n "$HAS_MEMORY" ]] || what='conversation was'
+  old=$(_machine remote "$CLAUDE_PORT_PATH" 2>/dev/null) || return 1
+  new=$(_machine local "$CLAUDE_PORT_PATH" 2>/dev/null) || new="| | | | unknown |"
+  facts=$(_facts "$SCAN" "$SDIR" "$SMEM" 2>/dev/null) || return 1
+  cat <<B
+<!-- written by claude-port -->
+# Bootstrap: this project moved here from another machine
+
+For the agent. Your $what copied here on $(date '+%Y-%m-%d %H:%M').
+The work continues, but the machine around it changed. What you remember about paths, running processes and installed tools describes the old machine.
+
+| | Host | User | Home | Claude Code |
+|---|---|---|---|---|
+| Old | $old
+| New | $new
+
+- **Project directory:** \`$SDIR\` is now \`$DDIR\`
+- **Memory:** $m
+- **Conversations copied:** $COUNT
+
+## Do this first
+
+Look and report before you change anything. Finish with a short summary for the person: what
+matches, what is missing, and what you need them to decide.
+
+1. **Place yourself.** Confirm the hostname and the working directory against the table above.
+2. **Find the repositories.** For each one below, find its new path and check that it has the
+   listed commit. Report any that are missing or behind. A repository with no remote, or with
+   commits not pushed or files not committed, is safe only on the old machine until it is copied.
+3. **Check the files git does not carry.** Say which are missing here and what stops working
+   without them. Never print their contents.
+4. **Assume nothing is running.** Servers, containers, databases and background agents did not
+   move. Check before you rely on one; start one only when the work needs it.
+5. **Use this machine's setup.** Its CLAUDE.md, settings, skills, hooks and tools apply, not the
+   old machine's. Note what you used before and is missing.
+6. **Question rules tied to the old machine,** such as which session pushes or which port is
+   taken. Ask the person which still hold.
+7. **Correct your memory.** Update old paths and machine facts once you have confirmed the new ones.
+8. **Resume the work** when the person agrees, from here only: the old copy of the conversation
+   should not be continued.
+9. **Delete this file** when all of this is done. Don't commit it.
+
+$facts
+B
+  if [[ -s "$TMP/handoff.md" ]]; then
+    echo; echo "## Handoff note from the agent on the old machine"; echo; cat "$TMP/handoff.md"
+  fi
+}
+
+# A side's messages (stderr lines, "claude-port: " taken off), as notes. Usage: _relay <file> [warn]
+_relay() {
+  local l
+  [[ -s "$1" ]] || return 0
+  while IFS= read -r l; do
+    l="${l#claude-port: }"
+    [[ -n "$l" ]] || continue
+    if [[ "${2:-}" == warn ]]; then anfs_warn "$l"; else anfs_note "$l"; fi
+  done < "$1"
+}
+
+# --- the plan: what the staged copy would change here -------------------------------------------
+
+# The rows: kind, thing, change, status (- or refused), detail, US-separated; REFUSED counts the
+# refused, FORCE_HELPS is set when --force would settle one
+PLAN=() REFUSED=0 FORCE_HELPS=""
+
+_row() { PLAN+=("$1$ANFS_US$2$ANFS_US$3$ANFS_US$4$ANFS_US$5"); [[ "$4" != refused ]] || REFUSED=$((REFUSED + 1)); }
+
+_plan() {
+  local force="$1" f n id other r new d
+  for f in "$STAGE"/sessions/*.jsonl; do
+    [[ -f "$f" ]] || continue
+    n="${f##*/}" id="${n%.jsonl}"
+    other=$(find "$DCLAUDE/projects" -mindepth 2 -maxdepth 2 -name "$n" ! -path "$DSESS/*" 2>/dev/null | head -1 || true)
+    if [[ -n "$other" ]]; then
+      _row session "$id" create refused "already here under another project, $(anfs_display "${other%/*}"): two copies break claude --resume"
+    elif [[ ! -f "$DSESS/$n" ]]; then _row session "$id" create - "new here"
+    elif cmp -s "$DSESS/$n" "$f"; then _row session "$id" keep - "the same here"
+    elif _older "$DSESS/$n" "$f"; then _row session "$id" update - "the old Mac's copy has more messages"
+    elif [[ -n "$force" ]]; then _row session "$id" update - "replaced, with messages here the old Mac's copy lacks (--force)"
+    else _row session "$id" update refused "has messages here that the old Mac's copy lacks"; FORCE_HELPS=1
+    fi
+  done
+  for d in "$STAGE"/uploads/*/; do
+    [[ -d "$d" ]] || continue
+    d="${d%/}" id="${d##*/}"
+    if [[ ! -d "$DCLAUDE/uploads/$id" ]]; then _row uploads "$id" create - "the files uploaded in it"
+    elif _same_tree "$d" "$DCLAUDE/uploads/$id"; then _row uploads "$id" keep - "the same here"
+    else _row uploads "$id" update - "the files uploaded in it, into the folder here"
+    fi
+  done
+  if [[ -d "$STAGE/memory" ]]; then
+    while IFS= read -r f; do
+      r="${f#"$STAGE/memory/"}"
+      if [[ "$r" == MEMORY.md && -s "$DMEM/MEMORY.md" ]]; then
+        new=$(grep -cvxF -f "$DMEM/MEMORY.md" "$f" || true)
+        if [[ "$new" == 0 ]]; then _row memory "$r" keep - "merged by line: nothing new"
+        else _row memory "$r" update - "merged by line: $new added"
+        fi
+      elif [[ ! -e "$DMEM/$r" ]]; then _row memory "$r" create - "new here"
+      elif cmp -s "$f" "$DMEM/$r"; then _row memory "$r" keep - "the same here"
+      elif [[ "$r" == MEMORY.md || -n "$force" ]]; then _row memory "$r" update - "replaced${force:+ (--force)}"
+      else _row memory "$r" update refused "differs here"; FORCE_HELPS=1
+      fi
+    done < <(find "$STAGE/memory" -type f | LC_ALL=C sort)
+  fi
+  if [[ -f "$STAGE/BOOTSTRAP.md" ]]; then
+    if [[ ! -e "$DDIR/BOOTSTRAP.md" ]]; then _row bootstrap BOOTSTRAP.md create - "into $(anfs_display "$DDIR")"
+    elif head -1 "$DDIR/BOOTSTRAP.md" | grep -q 'written by claude-port'; then
+      _row bootstrap BOOTSTRAP.md update - "replaces the one an earlier import wrote"
+    else _row bootstrap BOOTSTRAP.md create refused "$(anfs_display "$DDIR/BOOTSTRAP.md") is there already and is not claude-port's: move it, or use --no-bootstrap"
+    fi
+  fi
+}
+
+# The plan's rows: refused ones only, when <only refused> is given
+_rows() {
+  local r kind thing change status detail
+  for r in ${PLAN[@]+"${PLAN[@]}"}; do
+    IFS="$ANFS_US" read -r kind thing change status detail <<< "$r"
+    [[ -z "${1:-}" || "$status" == refused ]] || continue
+    local -a extra=(kind="$kind")
+    [[ -z "${2:-}" ]] || extra+=(undo="$2")
+    anfs_change "$kind:$thing" "$change" "$status" "$detail" "${extra[@]}"
+  done
+}
+
+# The things' column: the widest of the plan's
+_rows_width() {
+  local r kind thing
+  local -a things=()
+  for r in ${PLAN[@]+"${PLAN[@]}"}; do
+    IFS="$ANFS_US" read -r kind thing _ <<< "$r"
+    things+=("$kind:$thing")
+  done
+  anfs_item_width ${things[@]+"${things[@]}"}
+}
+
+# --- the undo record (generic) ------------------------------------------------------------------
+#
+# $CLAUDE_PORT_IMPORTS/<id>/: host, from, to, config, sess, mem (one line each); created (the
+# files it added, a path a line), keep/<n> and keep/<n>.path (a copy of each file it changed, and
+# where it goes), dirs (the folders it made, removed when empty), sums (each file's checksum as the import
+# left it, written last: none means it stopped part way)
+
+_record_new() {
+  local id base
+  base=$(date +%Y%m%d-%H%M%S) id="$base"
+  local i=1
+  while [[ -e "$CLAUDE_PORT_IMPORTS/$id" ]]; do i=$((i + 1)); id="$base-$i"; done
+  REC="$CLAUDE_PORT_IMPORTS/$id" REC_ID="$id"
+  mkdir -p "$REC/keep"
+  : > "$REC/created"
+  printf '%s\n' "$HOST" > "$REC/host"
+  printf '%s\n' "$SDIR" > "$REC/from"
+  printf '%s\n' "$DDIR" > "$REC/to"
+  printf '%s\n' "$DCLAUDE" > "$REC/config"
+  printf '%s\n' "$DSESS" > "$REC/sess"
+  printf '%s\n' "$DMEM" > "$REC/mem"
+  : > "$REC/dirs"
+}
+
+# Record the folders the import makes, for undo to take away again: each one of staged <dir>'s
+# folders that is not at <place> yet, with its parents up to the first that is
+_record_dirs() {
+  local d p
+  [[ -d "$1" ]] || return 0
+  while IFS= read -r d; do
+    p="$2${d#"$1"}"
+    while [[ ! -d "$p" ]]; do
+      grep -qxF -- "$p" "$REC/dirs" || printf '%s\n' "$p" >> "$REC/dirs"
+      p="${p%/*}"
+    done
+  done < <(find "$1" -type d)
+}
+
+KEEP_N=0
+# Record what undo needs for one staged file going to <place>: added, or a copy of what is there
+_record() {
+  if [[ ! -e "$2" ]]; then printf '%s\n' "$2" >> "$REC/created"
+  elif ! cmp -s "$1" "$2"; then
+    KEEP_N=$((KEEP_N + 1))
+    cp -p "$2" "$REC/keep/$KEEP_N"
+    printf '%s\n' "$2" > "$REC/keep/$KEEP_N.path"
+  fi
+}
+_record_all() {
+  local f
+  [[ -d "$1" ]] || return 0
+  while IFS= read -r f; do _record "$f" "$2/${f#"$1/"}"; done < <(find "$1" -type f)
+}
+
+# The files an import's record names, as the import left them: added, then changed
+_record_files() {
+  local k
+  cat "$1/created"
+  for k in "$1"/keep/*.path; do [[ ! -f "$k" ]] || cat "$k"; done
+}
+
+# An import's status: ok, changed (CHANGED: the files changed since) or partial
+_record_status() {
+  local sum f
+  CHANGED=()
+  if [[ ! -f "$1/sums" ]]; then REPLY=partial; return 0; fi
+  while read -r sum f; do
+    [[ ! -f "$f" ]] || [[ "$(_sum "$f")" == "$sum" ]] || CHANGED+=("$f")
+  done < "$1/sums"
+  if (( ${#CHANGED[@]} )); then REPLY=changed; else REPLY=ok; fi
+}
+
+# The thing a recorded path belongs to (session:<id>, uploads:<id>, memory:<file>, BOOTSTRAP.md),
+# from the record's directories. Into REPLY. Usage: _thing <record> <path>
+_thing() {
+  local sess mem config to r
+  sess=$(< "$1/sess") mem=$(< "$1/mem") config=$(< "$1/config") to=$(< "$1/to")
+  # memory first: without a git repository it is a folder in the sessions'
+  case "$2" in
+    "$mem"/*) REPLY="memory:${2#"$mem"/}" ;;
+    "$sess"/*) r="${2#"$sess"/}"; r="${r%%/*}"; REPLY="session:${r%.jsonl}" ;;
+    "$config/uploads"/*) r="${2#"$config/uploads/"}"; REPLY="uploads:${r%%/*}" ;;
+    "$to/BOOTSTRAP.md") REPLY="bootstrap:BOOTSTRAP.md" ;;
+    *) REPLY="$(anfs_display "$2")" ;;
+  esac
+}
+
+# The imports, oldest first, as their record directories
+_records() {
+  local d
+  for d in "$CLAUDE_PORT_IMPORTS"/*/; do [[ ! -d "$d" ]] || printf '%s\n' "${d%/}"; done
+}
+
+# The record of <import> (the newest when none), into REC; 69 when there is none
+_find_record() {
+  local all
+  mapfile -t all < <(_records)
+  (( ${#all[@]} )) || anfs_fail 69 "no import on this Mac"
+  if [[ -z "${1:-}" ]]; then REC="${all[-1]}"; return 0; fi
+  [[ "$1" =~ ^[0-9]{8}-[0-9]{6}(-[0-9]+)?$ && -d "$CLAUDE_PORT_IMPORTS/$1" ]] ||
+    anfs_die_next "claude-port import list" "no import $1 on this Mac"
+  REC="$CLAUDE_PORT_IMPORTS/$1"
+}
+
+# --- import create ------------------------------------------------------------------------------
+
+cmd_import_create() {
+  HOST="$1"
+  local from="${CLI_OPT[from]:-}" to="${CLI_OPT[to]:-}" session="${CLI_OPT[session]:-}"
+  local scan="${CLI_OPT[scan]:-}" memory=1 sessions=1 bootstrap=1 handoff=1 force="" dry=""
+  ! ${CLI_OPT[memory-only]:-false} || sessions=""
+  ! ${CLI_OPT[sessions-only]:-false} || memory=""
+  ! ${CLI_OPT[no-bootstrap]:-false} || bootstrap=""
+  ! ${CLI_OPT[no-handoff]:-false} || handoff=""
+  ! ${CLI_OPT[force]:-false} || force=1
+  ! anfs_dry_run || dry=1
+  [[ -n "$memory$sessions" ]] || cli_usage_err "--memory-only and --sessions-only together leave nothing to copy"
+  [[ -z "$session" || -n "$sessions" ]] || cli_usage_err "--session and --memory-only contradict each other"
+  [[ "$session" != *[!a-zA-Z0-9-]* ]] || cli_usage_err "not a session id: $session"
+  [[ "$HOST" != -* ]] || cli_usage_err "not a host: $HOST"
+  [[ -n "${CLAUDE_PORT_PATH:-}" ]] || CLAUDE_PORT_PATH="~/.local/bin:~/.local/share/mise/shims:~/.claude/local:/opt/homebrew/bin:/usr/local/bin"
+
+  to="${to:-$PWD}" from="${from:-$to}"
+  _portable "${scan:-$from}" remote; SCAN="$REPLY"
+  _portable "$from" remote; from="$REPLY"
+  _portable "$to" local; to="$REPLY"
+
+  umask 077
+  _lock
+  # the control socket's folder, short (macOS: about 104 characters for a socket's path)
+  TMP=$(mktemp -d /tmp/claude-port.XXXXXX)
+  SSH_OPTS=(-o ControlMaster=auto -o "ControlPath=$TMP/ssh" -o ControlPersist=60)
+  anfs_on_exit _cleanup
+  trap 'exit 130' INT TERM
+
+  local out found dir claude sess mem err="$TMP/err"
+  out=$(_resolve remote "$from" 2> "$err") ||
+    anfs_die_next "ssh $HOST true" "could not read $HOST: $(_last "$err")"
+  { read -r found; read -r SDIR; read -r SCLAUDE; read -r SSESS; read -r SMEM; } <<< "$out"
+  out=$(_resolve local "$to" 2> "$err") || anfs_die "could not read this Mac's Claude Code folder: $(_last "$err")"
+  { read -r found; read -r DDIR; read -r DCLAUDE; read -r DSESS; read -r DMEM; } <<< "$out"
+  [[ "$found" == yes ]] || anfs_die "$DDIR does not exist here: create it, or name another with --to"
+  [[ "$SCLAUDE$DCLAUDE" != *[!a-zA-Z0-9/._-]* ]] || anfs_die "unsupported characters in $SCLAUDE or $DCLAUDE"
+
+  local list
+  list=$(_list_source "$SSESS" "$SMEM" "$session" "$sessions" "$memory" "$SCLAUDE" 2> "$err") ||
+    anfs_die "lost $HOST while listing the project: $(_last "$err")"
+  _relay "$err" warn
+  if [[ -z "$list" ]] || { [[ -n "$session" ]] && ! grep -q '^session ' <<< "$list"; }; then
+    local p
+    while IFS= read -r p; do [[ -z "$p" ]] || anfs_note "a project on $HOST: $p"; done < <(_projects "$SCLAUDE/projects" 2>/dev/null)
+    anfs_die "nothing found for ${session:+session $session in }$SDIR on $HOST"
+  fi
+
+  local kind name
+  local -a names=() uploads=()
+  COUNT=0 HAS_MEMORY=""
+  while read -r kind name; do
+    case "$kind" in
+      memory) HAS_MEMORY=1 ;;
+      uploads) uploads+=("$name") ;;
+      *) names+=("$name"); [[ "$name" != *.jsonl ]] || COUNT=$((COUNT + 1)) ;;
+    esac
+  done <<< "$list"
+  anfs_note "from $HOST: $SDIR"
+  anfs_note "to here: $DDIR"
+
+  # Copy into a staging folder first, so a failed copy or a conflict changes nothing
+  mkdir -p "$CLAUDE_PORT_STAGING"
+  STAGE=$(mktemp -d "$CLAUDE_PORT_STAGING/XXXXXX")
+  mkdir "$STAGE/sessions" "$STAGE/uploads"
+  local -a paths=()
+  if (( COUNT > 0 )); then
+    for name in "${names[@]}"; do paths+=("$HOST:$SSESS/$name"); done
+    anfs_run "copy the sessions" -- scp -rpq "${SSH_OPTS[@]}" "${paths[@]}" "$STAGE/sessions/" ||
+      anfs_die "could not copy the sessions from $HOST: nothing changed"
+  fi
+  if (( ${#uploads[@]} )); then
+    paths=()
+    for name in "${uploads[@]}"; do paths+=("$HOST:$SCLAUDE/uploads/$name"); done
+    anfs_run "copy the uploads" -- scp -rpq "${SSH_OPTS[@]}" "${paths[@]}" "$STAGE/uploads/" ||
+      anfs_die "could not copy the uploaded files from $HOST: nothing changed"
+  fi
+  if [[ -n "$HAS_MEMORY" ]]; then
+    anfs_run "copy the memory" -- scp -rpq "${SSH_OPTS[@]}" "$HOST:$SMEM" "$STAGE/" ||
+      anfs_die "could not copy the memory from $HOST: nothing changed"
+  fi
+  anfs_note "copied $COUNT session(s)${HAS_MEMORY:+ and memory}, $(du -sh "$STAGE" | cut -f1 | tr -d ' '), into staging"
+
+  local asked=""
+  if [[ -n "$bootstrap" ]]; then
+    [[ -z "$handoff" ]] || anfs_note "asking the old session for a handoff note..."
+    _ask_handoff "$SSESS" "$SDIR" "$session" "$handoff" "$CLAUDE_PORT_PATH" > "$TMP/handoff.md" 2> "$TMP/handoff.err" ||
+      { : > "$TMP/handoff.md"; anfs_warn "no handoff note: BOOTSTRAP.md goes without it"; }
+    _relay "$TMP/handoff.err"
+    [[ -z "$handoff" || -s "$TMP/handoff.err" ]] || asked=1
+    _bootstrap > "$STAGE/BOOTSTRAP.md" || anfs_die "lost $HOST while writing BOOTSTRAP.md: nothing changed"
+  fi
+
+  _plan "$force"
+  _rows_width
+  local what="$COUNT session(s)${HAS_MEMORY:+, memory}${bootstrap:+, BOOTSTRAP.md}"
+  if [[ -n "$dry" ]]; then
+    if [[ -n "$bootstrap" ]]; then
+      if [[ -n "$asked" ]]; then anfs_note "the old session wrote its handoff note"
+      elif [[ -s "$TMP/handoff.md" ]]; then anfs_note "handoff note: the handoff.md already there, not a new one"
+      else anfs_note "no handoff note: BOOTSTRAP.md will go without it"
+      fi
+      mkdir -p "${CLAUDE_PORT_PREVIEW%/*}"
+      cp "$STAGE/BOOTSTRAP.md" "$CLAUDE_PORT_PREVIEW"
+      anfs_note "BOOTSTRAP.md, to read: $(anfs_display "$CLAUDE_PORT_PREVIEW")"
+    fi
+    _rows
+    if (( REFUSED )); then
+      anfs_changes_plan "Would import nothing: $REFUSED refused${FORCE_HELPS:+ (--force replaces what differs)}"
+    else
+      anfs_changes_plan "Would import $what from $HOST"
+    fi
+  fi
+  if (( REFUSED )); then
+    _rows refused
+    anfs_changes_end "Nothing changed: $REFUSED refused${FORCE_HELPS:+; --force replaces what differs, import remove puts it back}" || true
+    exit 1
+  fi
+
+  # Record what undo needs before changing anything: files to add, and copies of files to change
+  _record_new
+  _record_all "$STAGE/sessions" "$DSESS"
+  _record_all "$STAGE/uploads" "$DCLAUDE/uploads"
+  _record_all "$STAGE/memory" "$DMEM"
+  [[ ! -f "$STAGE/BOOTSTRAP.md" ]] || _record "$STAGE/BOOTSTRAP.md" "$DDIR/BOOTSTRAP.md"
+  _record_dirs "$STAGE/sessions" "$DSESS"
+  _record_dirs "$STAGE/uploads" "$DCLAUDE/uploads"
+  [[ ! -d "$STAGE/memory" ]] || _record_dirs "$STAGE/memory" "$DMEM"
+  local undo="claude-port import remove $REC_ID"
+  _install || {
+    anfs_warn "stopped part way: claude-port import remove puts everything back"
+    anfs_changes_end "Stopped part way" "$undo"
+    exit 1
+  }
+  local f
+  _record_files "$REC" | while IFS= read -r f; do printf '%s %s\n' "$(_sum "$f")" "$f"; done > "$REC/sums"
+  _rows "" "$undo"
+  anfs_note "import remove takes it all back: $undo"
+  anfs_result import "$REC_ID" sessions# "$COUNT" memory? "${HAS_MEMORY:+true}" dir "$DDIR"
+  local prompt="" go
+  [[ -z "$bootstrap" ]] || prompt=' "Read BOOTSTRAP.md and follow it"'
+  printf -v go 'cd %q && claude' "$DDIR"
+  if (( COUNT == 1 )); then
+    for name in "${names[@]}"; do [[ "$name" != *.jsonl ]] || go+=" --resume ${name%.jsonl}"; done
+  elif (( COUNT > 1 )); then go+=" --resume <session id>"
+  fi
+  anfs_changes_end "Imported $what from $HOST" "$go$prompt"
+}
+
+# The last line of a side's messages, "claude-port: " taken off
+_last() {
+  local l=""
+  [[ ! -s "$1" ]] || l=$(grep -v '^$' "$1" | tail -1 || true)
+  l="${l#claude-port: }"
+  printf '%s' "${l:-no answer}"
+}
+
+# Put the staged copy in place; 1 at the first step that fails (the rows say which)
+_install() {
+  local new
+  if [[ -n "$(ls -A "$STAGE/sessions")" ]]; then
+    mkdir -p "$DSESS" && cp -Rp "$STAGE/sessions/." "$DSESS/" || { _failed session; return 1; }
+  fi
+  if [[ -n "$(ls -A "$STAGE/uploads")" ]]; then
+    mkdir -p "$DCLAUDE/uploads" && cp -Rp "$STAGE/uploads/." "$DCLAUDE/uploads/" || { _failed uploads; return 1; }
+  fi
+  if [[ -d "$STAGE/memory" ]]; then
+    mkdir -p "$DMEM" || { _failed memory; return 1; }
+    # The index is merged: the lines here stay, and the old Mac's missing ones are added
+    if [[ -s "$DMEM/MEMORY.md" && -f "$STAGE/memory/MEMORY.md" ]]; then
+      { [[ -z "$(tail -c 1 "$DMEM/MEMORY.md")" ]] || echo >> "$DMEM/MEMORY.md"; } &&
+        new=$(grep -vxF -f "$DMEM/MEMORY.md" "$STAGE/memory/MEMORY.md" || true) &&
+        { [[ -z "$new" ]] || printf '%s\n' "$new" >> "$DMEM/MEMORY.md"; } &&
+        rm "$STAGE/memory/MEMORY.md" || { _failed memory; return 1; }
+    fi
+    cp -Rp "$STAGE/memory/." "$DMEM/" || { _failed memory; return 1; }
+  fi
+  if [[ -f "$STAGE/BOOTSTRAP.md" ]]; then
+    cp "$STAGE/BOOTSTRAP.md" "$DDIR/BOOTSTRAP.md" || { _failed bootstrap; return 1; }
+  fi
+}
+
+# The rows of <kind>: failed (the step that stopped the import)
+_failed() {
+  local r kind thing change status detail
+  for r in "${PLAN[@]}"; do
+    IFS="$ANFS_US" read -r kind thing change status detail <<< "$r"
+    [[ "$kind" == "$1" ]] || continue
+    anfs_change "$kind:$thing" "$change" failed "could not put it in place" kind="$kind"
+  done
+}
+
+# Is <path> a session's transcript in <sessions dir> (not a file in a session's folder)
+_top_session() { local r="${2#"$1"/}"; [[ "$r" != "$2" && "$r" != */* && "$r" == *.jsonl ]]; }
+
+# --- import list, show --------------------------------------------------------------------------
+
+_import_row() {
+  local rec="$1" n=0 sessions=0 f sess
+  _record_status "$rec"
+  local status="$REPLY"
+  sess=$(< "$rec/sess")
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    n=$((n + 1))
+    ! _top_session "$sess" "$f" || sessions=$((sessions + 1))
+  done < <(_record_files "$rec")
+  local id="${rec##*/}"
+  local date="${id:0:4}-${id:4:2}-${id:6:2} ${id:9:2}:${id:11:2}"
+  anfs_row "$id" "$status" "$(< "$rec/host")" "$date" "$sessions" "$n" "$(< "$rec/from")" "$(< "$rec/to")" "$(< "$rec/config")"
+}
+
+cmd_import_list() {
+  local rec
+  while IFS= read -r rec; do _import_row "$rec"; done < <(_records) | anfs_table
+}
+
+cmd_import_show() {
+  _find_record "${1:-}"
+  local f sess restored=0
+  local -a ids=()
+  sess=$(< "$REC/sess")
+  _record_status "$REC"
+  local status="$REPLY" to config
+  to=$(< "$REC/to") config=$(< "$REC/config")
+  anfs_field import "${REC##*/}"
+  anfs_field status "$status"
+  anfs_field host "$(< "$REC/host")"
+  anfs_field from "$(< "$REC/from")"
+  anfs_field --text "$(anfs_display "$to")" to "$to"
+  anfs_field --text "$(anfs_display "$config")" config "$config"
+  while IFS= read -r f; do
+    ! _top_session "$sess" "$f" || { f="${f##*/}"; ids+=("${f%.jsonl}"); }
+  done < <(_record_files "$REC")
+  for f in "$REC"/keep/*.path; do [[ ! -f "$f" ]] || restored=$((restored + 1)); done
+  anfs_items sessions ${ids[@]+"${ids[@]}"}
+  anfs_field created "$(grep -c . "$REC/created" || true)"
+  anfs_field restored "$restored"
+  local -a shown=()
+  for f in ${CHANGED[@]+"${CHANGED[@]}"}; do shown+=("$(anfs_display "$f")"); done
+  anfs_items changed ${shown[@]+"${shown[@]}"}
+  anfs_detail
+}
+
+# --- import remove ------------------------------------------------------------------------------
+
+cmd_import_remove() {
+  local force=""
+  ! ${CLI_OPT[force]:-false} || force=1
+  _find_record "${1:-}"
+  local newest
+  newest=$(_records | tail -1)
+  [[ "$REC" == "$newest" ]] ||
+    anfs_die_next "claude-port import remove ${newest##*/}" "${REC##*/} is not the newest import: take ${newest##*/} back first"
+  _lock
+  anfs_on_exit _cleanup
+  local id="${REC##*/}" f k
+  _record_status "$REC"
+  local -a changed=(${CHANGED[@]+"${CHANGED[@]}"})
+  # each thing's files: added (removed now) and changed (restored)
+  local -A removes=() restores=() lost=()
+  local -a order=()
+  for f in ${changed[@]+"${changed[@]}"}; do _thing "$REC" "$f"; lost[$REPLY]=1; done
+  while IFS= read -r f; do
+    [[ -n "$f" && -f "$f" ]] || continue
+    _thing "$REC" "$f"
+    [[ -n "${removes[$REPLY]+x}${restores[$REPLY]+x}" ]] || order+=("$REPLY")
+    removes[$REPLY]=$(( ${removes[$REPLY]:-0} + 1 ))
+  done < "$REC/created"
+  for k in "$REC"/keep/*.path; do
+    [[ -f "$k" ]] || continue
+    _thing "$REC" "$(< "$k")"
+    [[ -n "${removes[$REPLY]+x}${restores[$REPLY]+x}" ]] || order+=("$REPLY")
+    restores[$REPLY]=$(( ${restores[$REPLY]:-0} + 1 ))
+  done
+  anfs_item_width ${order[@]+"${order[@]}"}
+  anfs_note "taking back the import of $id, from $(< "$REC/host"):$(< "$REC/from")"
+  local t change detail status kind
+  if (( ${#changed[@]} )) && [[ -z "$force" ]]; then
+    for t in "${order[@]}"; do
+      [[ -n "${lost[$t]:-}" ]] || continue
+      anfs_change "$t" remove refused "changed since the import" kind="${t%%:*}"
+    done
+    anfs_changes_end "Nothing undone: that work would be lost; --force undoes it anyway" || true
+    exit 1
+  fi
+  _undo_rows() {
+    for t in ${order[@]+"${order[@]}"}; do
+      change=remove detail="${removes[$t]:-0} file(s) removed"
+      if [[ -n "${restores[$t]:-}" ]]; then
+        change=update detail="${restores[$t]} restored as it was${removes[$t]:+, ${removes[$t]} removed}"
+      fi
+      [[ -z "${lost[$t]:-}" ]] || detail+="; changed since: those changes are lost (--force)"
+      anfs_change "$t" "$change" "${1:--}" "$detail" kind="${t%%:*}"
+    done
+  }
+  if anfs_dry_run; then
+    _undo_rows
+    anfs_changes_plan "Would take back the import of $id"
+  fi
+  (( ${#changed[@]} == 0 )) ||
+    anfs_confirm "import remove discards what was changed since in ${#changed[@]} file(s)" "Take back the import of $id anyway?"
+  local removed=0 restored=0
+  while IFS= read -r f; do [[ ! -f "$f" ]] || { rm -- "$f"; removed=$((removed + 1)); }; done < "$REC/created"
+  for k in "$REC"/keep/*.path; do
+    [[ -f "$k" ]] || continue
+    f=$(< "$k")
+    mkdir -p "${f%/*}"
+    cp -p "${k%.path}" "$f"
+    restored=$((restored + 1))
+  done
+  # the folders it made, deepest first, each only when empty
+  while IFS= read -r f; do [[ ! -d "$f" ]] || rmdir -- "$f" 2>/dev/null || true; done < <(LC_ALL=C sort -r "$REC/dirs")
+  _undo_rows
+  rm -r -- "$REC"
+  rmdir "$CLAUDE_PORT_IMPORTS" 2>/dev/null || true
+  anfs_changes_end "Took back the import of $id: $removed file(s) removed, $restored restored"
+}
+
+# Completion: the imports, newest last
+complete_import() { local d; for d in "$CLAUDE_PORT_IMPORTS"/*/; do [[ ! -d "$d" ]] || { d="${d%/}"; printf '%s\n' "${d##*/}"; }; done; }
+
+cli_dispatch "$@"
