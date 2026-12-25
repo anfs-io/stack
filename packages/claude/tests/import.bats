@@ -143,9 +143,9 @@ tree() { [[ -d "$1" ]] || { echo none; return; }; (cd "$1" && find . -type f -ex
 standard() { session "$SID"; memory "- [Topic](topic.md) — a synthetic memory"; fake_claude; }
 
 # Plan the import falcon, from ~/code/app there, into this directory, with create's options
-plan() { "$TOOL" import create there --from '~/code/app' --name falcon "$@" >/dev/null; }
+plan() { "$TOOL" create there --from '~/code/app' --name falcon "$@" >/dev/null; }
 # Run falcon (planning it first when there is none), with run's options
-port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@"; }
+port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" run falcon "$@"; }
 
 @test "the stand-ins are the ones found, and both homes are inside the test" {
   [ "$(command -v ssh)" = "$T/bin/ssh" ]
@@ -158,7 +158,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   run "$TOOL"
   [ "$status" -eq 0 ]
   [[ "$output" == *"import"* ]]
-  run "$TOOL" import run -h
+  run "$TOOL" run -h
   [ "$status" -eq 0 ]
   [[ "$output" == *"--force"* && "$output" == *"--dry-run"* ]]
   run "$TOOL" help bootstrap
@@ -167,7 +167,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
 }
 
 @test "create: saved under a generated name, nothing connected; the next step is the rehearsal" {
-  run "$TOOL" import create there --from '~/code/app'
+  run "$TOOL" create there --from '~/code/app'
   [ "$status" -eq 0 ]
   [[ "$output" == *"falcon"*created*"there:~/code/app to ~/code/app, all conversations"* ]]
   [ "${lines[-1]}" = "next: claude-import run falcon -n" ]
@@ -176,7 +176,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   grep -qx "source=there" "$IMPORTS/falcon/plan"
   grep -qx "from=~/code/app" "$IMPORTS/falcon/plan"
   # falcon is taken: the next is a word of core's list no import has
-  run "$TOOL" import create there --json
+  run "$TOOL" create there --json
   [ "$status" -eq 0 ]
   local w; w=$(jq -r 'select(.result) | .result.import' <<< "$output")
   [ "$w" != falcon ]
@@ -185,26 +185,26 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
 }
 
 @test "create --name: its own; a clash is 73, a bad name 64; the --to default is this directory" {
-  run "$TOOL" import create there --name heron
+  run "$TOOL" create there --name heron
   [ "$status" -eq 0 ]
   grep -qx "to=~/code/app" "$IMPORTS/heron/plan"
   grep -qx "from=~/code/app" "$IMPORTS/heron/plan"
-  run "$TOOL" import create there --name heron
+  run "$TOOL" create there --name heron
   [ "$status" -eq 73 ]
   [[ "$output" == *"an import named heron is here already"* ]]
-  run "$TOOL" import create there --name 'Not A Word'
+  run "$TOOL" create there --name 'Not A Word'
   [ "$status" -eq 64 ]
 }
 
 @test "SOURCE: an ssh config name or user@host, checked with ssh -G; what ssh refuses is 64" {
-  run "$TOOL" import create me@there --name a1
+  run "$TOOL" create me@there --name a1
   [ "$status" -eq 0 ]
   grep -qx "source=me@there" "$IMPORTS/a1/plan"
-  FAKE_G_BAD=bad run "$TOOL" import create bad --name a2
+  FAKE_G_BAD=bad run "$TOOL" create bad --name a2
   [ "$status" -eq 64 ]
   [[ "$output" == *"ssh does not take 'bad': ssh: hostname contains invalid characters"* ]]
   [ ! -e "$IMPORTS/a2" ]
-  run "$TOOL" import create --name a3
+  run "$TOOL" create --name a3
   [ "$status" -eq 64 ]
   [ ! -e "$FAKE/connections" ]
 }
@@ -212,22 +212,35 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
 @test "create, run -n, run: planned, rehearsed (its result on it), imported; a second run is refused" {
   standard
   plan
-  run "$TOOL" import list
+  run "$TOOL" list
   [[ "${lines[0]}" == falcon$'\tplanned\tthere\tall\t'* ]]
   port -n
   [ "$status" -eq 0 ]
-  run "$TOOL" import list
+  run "$TOOL" list
   [[ "${lines[0]}" == falcon$'\trehearsed\tthere\t1\t'* ]]
-  run "$TOOL" import show falcon
+  run "$TOOL" show falcon
   [[ "$output" == *"Status: rehearsed"* && "$output" == *"Rehearsal: passed (Would import 1 session(s), memory, BOOTSTRAP.md from there)"* ]]
   [[ "$output" == *"Preview: ~/.local/state/claude-import/imports/falcon/preview.md"* ]]
   port
   [ "$status" -eq 0 ]
-  run "$TOOL" import list
+  run "$TOOL" list
   [[ "${lines[0]}" == falcon$'\timported\tthere\t1\t'* ]]
   port
   [ "$status" -eq 73 ]
   [[ "$output" == *"falcon was imported on"*"remove it first"* ]]
+}
+
+@test "the noun is implicit: import create, import list, import show are the same commands" {
+  run "$TOOL" import create there --name heron
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "next: claude-import run heron -n" ]
+  run "$TOOL" import list
+  [[ "${lines[0]}" == heron$'\tplanned\t'* ]]
+  run "$TOOL" ls
+  [[ "${lines[0]}" == heron$'\tplanned\t'* ]]
+  run "$TOOL" import show heron
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Status: planned"* ]]
 }
 
 @test "run -n: the whole rehearsal, nothing changed here or there; the fork asked on stdin" {
@@ -261,7 +274,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   port --json
   [ "$status" -eq 0 ]
   while IFS= read -r l; do jq -e . <<< "$l" >/dev/null; done <<< "$output"
-  jq -s -e 'map(select(.item == "session:'"$SID"'"))[0] | .status == "done" and .undo == "claude-import import remove falcon"' <<< "$output"
+  jq -s -e 'map(select(.item == "session:'"$SID"'"))[0] | .status == "done" and .undo == "claude-import remove falcon"' <<< "$output"
   jq -s -e 'map(select(.result))[0].result | .import == "falcon" and .sessions == ["'"$SID"'"]' <<< "$output"
   [[ "$output" != *"synthetic widget"* ]]
 }
@@ -291,12 +304,12 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
 @test "show: the sessions with their resume lines; --json has no prompt" {
   standard
   port
-  run "$TOOL" import show falcon
+  run "$TOOL" show falcon
   [ "$status" -eq 0 ]
   [[ "$output" == *"Status: imported"* && "$output" == *"Source: there"* ]]
   [[ "$output" == *"- $SID  (2020-01-01 00:00, “${PROMPT:0:60}…”)"* ]]
   [[ "$output" == *"- cd $HERE_DIR && claude --resume $SID \"Read BOOTSTRAP.md and follow it\""* ]]
-  run "$TOOL" import show falcon --json
+  run "$TOOL" show falcon --json
   jq -e '.status == "imported" and .sessions[0].id == "'"$SID"'" and .sessions[0].date == "2020-01-01 00:00" and (.resume[0] | endswith("--resume '"$SID"' \"Read BOOTSTRAP.md and follow it\"")) and .added > 0' <<< "$output"
   [[ "$output" != *"synthetic widget"* ]]
 }
@@ -317,13 +330,13 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [ ! -e "$IMPORTS/falcon/ran" ]
   port -n
   [ "$status" -eq 1 ]
-  run "$TOOL" import show falcon
+  run "$TOOL" show falcon
   [[ "$output" == *"Rehearsal: refused"* && "$output" == *"- memory:topic.md: differs here"* ]]
   port --force
   [ "$status" -eq 0 ]
   cmp "$TSESS/$SID.jsonl" "$HSESS/$SID.jsonl"
   cmp "$TMEM/topic.md" "$HMEM/topic.md"
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
   [ "$(tree "$CLAUDE_CONFIG_DIR")" = "$before" ]
   [ ! -e "$HERE_DIR/BOOTSTRAP.md" ]
@@ -363,7 +376,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [ "$status" -eq 0 ]
   [[ "$output" == *"memory:MEMORY.md"*update*done*"merged by line: 1 added"* ]]
   [ "$(cat "$HMEM/MEMORY.md")" = "$(printf '%s\n' "- [A](a.md) — both" "- [B](b.md) — this Mac's" "- [C](c.md) — the old Mac's")" ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
   [ "$(cat "$HMEM/MEMORY.md")" = "$was" ]
 }
@@ -375,12 +388,12 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   local before; before=$(tree "$CLAUDE_CONFIG_DIR")
   port
   [ "$status" -eq 0 ]
-  run "$TOOL" import remove falcon -n
+  run "$TOOL" remove falcon -n
   [ "$status" -eq 0 ]
   [[ "$output" == *"session:$SID"*remove*plan* ]]
   [[ "$output" == *"memory:MEMORY.md"*remove*plan* ]]
   [ -f "$HSESS/$SID.jsonl" ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
   [[ "$output" == *"Took back falcon"* ]]
   [ "$(tree "$CLAUDE_CONFIG_DIR")" = "$before" ]
@@ -388,22 +401,22 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [ ! -e "$CLAUDE_CONFIG_DIR/uploads/$SID" ]
   [ ! -e "$HERE_DIR/BOOTSTRAP.md" ]
   [ ! -e "$IMPORTS/falcon" ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 69 ]
 }
 
 @test "remove of a plan, planned or rehearsed: its record deleted (-n leaves it)" {
   standard
   plan
-  run "$TOOL" import remove falcon -n
+  run "$TOOL" remove falcon -n
   [ "$status" -eq 0 ]
   [[ "$output" == *"import:falcon"*remove*plan*"a plan, planned, never run"* ]]
   [ -d "$IMPORTS/falcon" ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
   [ ! -e "$IMPORTS/falcon" ]
   port -n
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
   [ ! -e "$IMPORTS/falcon" ]
   [ ! -e "$CLAUDE_CONFIG_DIR/projects" ]
@@ -413,16 +426,16 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   standard
   port
   echo '{"type":"user","text":"a new message here"}' >> "$HSESS/$SID.jsonl"
-  run "$TOOL" import list
+  run "$TOOL" list
   [[ "${lines[0]}" == *$'\tchanged\t'* ]]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 1 ]
   [[ "$output" == *"session:$SID"*remove*refused*"changed since"* ]]
   [ -f "$HSESS/$SID.jsonl" ]
-  run "$TOOL" import remove falcon --force
+  run "$TOOL" remove falcon --force
   [ "$status" -eq 77 ]
   [ -f "$HSESS/$SID.jsonl" ]
-  run "$TOOL" import remove falcon --force -y
+  run "$TOOL" remove falcon --force -y
   [ "$status" -eq 0 ]
   [ ! -e "$HSESS/$SID.jsonl" ]
 }
@@ -431,15 +444,15 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   standard
   port
   session "$SID2"
-  "$TOOL" import create there --from '~/code/app' --name heron --session "$SID2" >/dev/null
-  run "$TOOL" import run heron
+  "$TOOL" create there --from '~/code/app' --name heron --session "$SID2" >/dev/null
+  run "$TOOL" run heron
   [ "$status" -eq 0 ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 1 ]
   [[ "$output" == *"heron was imported after falcon: take it back first"* ]]
-  run "$TOOL" import remove heron
+  run "$TOOL" remove heron
   [ "$status" -eq 0 ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
 }
 
@@ -465,9 +478,9 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [[ "$output" == *"memory:"*failed* ]]
   [[ "$output" == *"stopped part way"* ]]
   [ -f "$HSESS/$SID.jsonl" ]
-  run "$TOOL" import list
+  run "$TOOL" list
   [[ "${lines[0]}" == *$'\tpartial\t'* ]]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
   [ "$(tree "$CLAUDE_CONFIG_DIR")" = "$before" ]
 }
@@ -488,7 +501,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [[ "$output" == *"claude not found there"* ]]
   ! grep -q "Handoff note" "$HERE_DIR/BOOTSTRAP.md"
   grep -q "| Old | .* | unknown |" "$HERE_DIR/BOOTSTRAP.md"
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   echo "- an earlier, synthetic note" > "$TSESS/handoff.md"
   port
   [ "$status" -eq 0 ]
@@ -512,7 +525,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [ "$status" -eq 0 ]
   [ ! -e "$FAKE/claude.args" ]
   [ -f "$HERE_DIR/BOOTSTRAP.md" ]
-  run "$TOOL" import remove falcon
+  run "$TOOL" remove falcon
   plan --no-bootstrap
   port
   [ "$status" -eq 0 ]
@@ -529,9 +542,9 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   cmp "$TMEM/MEMORY.md" "$HMEM/MEMORY.md"
   grep -q "Your memory was copied here" "$HERE_DIR/BOOTSTRAP.md"
   [[ "${lines[-1]}" == "next: cd $HERE_DIR && claude \"Read BOOTSTRAP.md and follow it\"" ]]
-  run "$TOOL" import create there --memory-only --sessions-only
+  run "$TOOL" create there --memory-only --sessions-only
   [ "$status" -eq 64 ]
-  run "$TOOL" import create there --memory-only --session "$SID"
+  run "$TOOL" create there --memory-only --session "$SID"
   [ "$status" -eq 64 ]
 }
 
@@ -545,25 +558,25 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   [ "$status" -eq 0 ]
   [ -f "$HSESS/$SID2.jsonl" ] && [ -f "$HSESS/$third.jsonl" ]
   [ ! -e "$HSESS/$SID.jsonl" ]
-  "$TOOL" import create there --from '~/code/app' --name gone --session 99999999-0000-0000-0000-000000000000 >/dev/null
-  run "$TOOL" import run gone -n
+  "$TOOL" create there --from '~/code/app' --name gone --session 99999999-0000-0000-0000-000000000000 >/dev/null
+  run "$TOOL" run gone -n
   [ "$status" -eq 1 ]
   [[ "$output" == *"nothing found for session(s) 99999999-0000-0000-0000-000000000000"* ]]
-  run "$TOOL" import create there --session 'bad id'
+  run "$TOOL" create there --session 'bad id'
   [ "$status" -eq 64 ]
 }
 
 @test "missing directories: here (refused at create), there (nothing found at run, its projects named), relative there (64)" {
   standard
-  run "$TOOL" import create there --from '~/code/app' --to "$HOME/nowhere"
+  run "$TOOL" create there --from '~/code/app' --to "$HOME/nowhere"
   [ "$status" -eq 1 ]
   [[ "$output" == *"nowhere does not exist here"* ]]
-  "$TOOL" import create there --from '~/code/gone' --name gone >/dev/null
-  run "$TOOL" import run gone
+  "$TOOL" create there --from '~/code/gone' --name gone >/dev/null
+  run "$TOOL" run gone
   [ "$status" -eq 1 ]
   [[ "$output" == *"a project on there: ~/code/app"* ]]
   [[ "$output" == *"nothing found for $THERE/code/gone on there"* ]]
-  run "$TOOL" import create there --from code/app
+  run "$TOOL" create there --from code/app
   [ "$status" -eq 64 ]
   [ ! -e "$CLAUDE_CONFIG_DIR/projects" ]
 }
@@ -586,7 +599,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   rm -f "$FAKE/connections"
   FAKE_DROP_AFTER=5 port -n
   [ "$status" -eq 1 ]
-  run "$TOOL" import show falcon
+  run "$TOOL" show falcon
   [[ "$output" == *"Rehearsal: failed (lost there while writing BOOTSTRAP.md: nothing changed)"* ]]
 }
 
@@ -629,8 +642,8 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   standard
   local long="$HOME/$(printf 'a%.0s' {1..100})/$(printf 'b%.0s' {1..100})"
   mkdir -p "$long"
-  "$TOOL" import create there --from '~/code/app' --to "$long" --name long >/dev/null
-  run "$TOOL" import run long
+  "$TOOL" create there --from '~/code/app' --to "$long" --name long >/dev/null
+  run "$TOOL" run long
   [ "$status" -eq 1 ]
   [[ "$output" == *"path over 200 characters"* ]]
   [ ! -e "$CLAUDE_CONFIG_DIR/projects" ]
@@ -644,7 +657,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   printf 'Host *.wild\n  User x\nHost sapphire there\n  User me\n' > "$HOME/.ssh/config"
   # there (2), the directory here (Enter), the project (1), the second session only (its number,
   # newest first: 1), yes
-  ANFS_TEST_TERMINAL=1 run "$TOOL" import create -i <<< $'2\n\n1\n1\ny'
+  ANFS_TEST_TERMINAL=1 run "$TOOL" create -i <<< $'2\n\n1\n1\ny'
   [ "$status" -eq 0 ]
   [[ "$output" == *"1) sapphire"* && "$output" == *"2) there"* ]]
   [[ "$output" != *"wild"* ]]
@@ -656,7 +669,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" import run falcon "$@";
   grep -qx "to=~/code/app" "$IMPORTS/falcon/plan"
   grep -qx "sessions=$SID2" "$IMPORTS/falcon/plan"
   # no at the confirmation: nothing saved
-  ANFS_TEST_TERMINAL=1 run "$TOOL" import create there --from '~/code/app' --name heron -i <<< $'\n\nn'
+  ANFS_TEST_TERMINAL=1 run "$TOOL" create there --from '~/code/app' --name heron -i <<< $'\n\nn'
   [ "$status" -eq 1 ]
   [ ! -e "$IMPORTS/heron" ]
 }

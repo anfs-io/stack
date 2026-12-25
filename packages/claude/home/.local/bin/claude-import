@@ -3,11 +3,11 @@
 #
 # Run on the Mac the project moves to. The old Mac needs only Remote Login, never this tool, and
 # is never written to. An import is planned first and kept, by a name people can say (a word of
-# core's list, as the items' aliases are): `import create SOURCE --from DIR` saves the plan and
-# connects to nothing; `import run NAME -n` rehearses all of it (connects, copies the project's
+# core's list, as the items' aliases are): `create SOURCE --from DIR` saves the plan and
+# connects to nothing; `run NAME -n` rehearses all of it (connects, copies the project's
 # sessions, their uploads and memory into staging, asks for the handoff note, writes
-# BOOTSTRAP.md, checks it all against what is here) and records the result; `import run NAME`
-# does it, recording what undo needs before anything is put in place; `import remove NAME` takes
+# BOOTSTRAP.md, checks it all against what is here) and records the result; `run NAME`
+# does it, recording what undo needs before anything is put in place; `remove NAME` takes
 # it back exactly (or deletes a plan never run).
 #
 # What is Claude Code's (where it keeps a project, the handoff prompt) is kept apart from what is
@@ -65,10 +65,10 @@ CLAUDE_IMPORT_LOCK="$CLAUDE_IMPORT_STATE_HOME/run.lock"
 
 CLI_TOOL=claude-import
 CLI_DESCRIPTION="import a project's Claude Code sessions and memory from another Mac"
-CLI_COMMON="import"
+CLI_NOUN=import
+CLI_COMMON="create run list show remove"
 
-cli_group import "The imports: a project's sessions and memory, from another Mac"
-cli_cmd "import create" "Plan an import from another Mac: saved by name, nothing copied yet
+cli_cmd "import create" "Plan an import from another Mac, by name: nothing copied yet
 
 SOURCE is the old Mac as ssh takes it: a Host of your ssh config
 (sapphire) or user@host. It is checked with ssh -G; nothing connects.
@@ -102,7 +102,7 @@ all of it, then throws the copy away and records the result on the import
 was made is not run again: remove it first. claude-import help bootstrap:
 what the agent here is told." --changes \
   --arg "import: The import's name" \
-  --opt "-f --force: Replace what differs here (import remove puts it back)" \
+  --opt "-f --force: Replace what differs here (remove puts it back)" \
   --opt "-n --dry-run: Rehearse all of it and record the result; change nothing" \
   --example "claude-import run falcon -n" --example "claude-import run falcon"
 cli_cmd "import list" "The imports on this Mac, and the state of each
@@ -112,11 +112,11 @@ imported: made, every file as it left them; changed: made, and some of
 its files were changed since (remove refuses without --force); partial:
 it stopped part way (remove puts everything back). --json has each one's
 directories too." \
-  --example "claude-import import ls" \
+  --example "claude-import ls" \
   --table "IMPORT:import STATUS:status HOST:source SESSIONS:sessions DATE:date :from :to :created"
 cli_cmd "import show" "One import: its plan, state, rehearsal, sessions and resume lines" \
   --arg "import: The import's name" \
-  --example "claude-import import show falcon" \
+  --example "claude-import show falcon" \
   --detail "import:Name status source from to options[] created rehearsed rehearsal refused[] imported sessions[id,date] resume[] preview added#:Files_added restored#:Files_restored changed[]:Changed_since"
 cli_cmd "import remove" "Take an import back, or delete a plan never run
 
@@ -130,7 +130,7 @@ what it would do." --changes \
   --opt "-f --force: Take it back though its files were changed since" \
   --opt "-n --dry-run: Print what would be removed and restored; change nothing" \
   --opt "-y --yes: Do not ask before discarding what changed since (--force)" \
-  --example "claude-import import rm falcon -n" --example "claude-import import rm falcon"
+  --example "claude-import rm falcon -n" --example "claude-import rm falcon"
 cli_topic bootstrap "BOOTSTRAP.md and the handoff note: what the agent here is told"
 anfs_config_declare
 cli_standard
@@ -580,7 +580,7 @@ declare -gA PLANV=() RANV=() REHV=()
 _load() {
   _name_ok "$1" || cli_usage_err "not an import's name: $1"
   _rec "$1"; REC="$REPLY"
-  [[ -f "$REC/plan" ]] || anfs_fail_next 69 "claude-import import list" "no import $1 on this Mac"
+  [[ -f "$REC/plan" ]] || anfs_fail_next 69 "claude-import list" "no import $1 on this Mac"
   _kv_read "$REC/plan" PLANV
   _kv_read "$REC/ran" RANV
   _kv_read "$REC/rehearsal" REHV
@@ -814,7 +814,7 @@ _rehearsal_failed() {
 
 # --- import create ------------------------------------------------------------------------------
 
-cmd_import_create() {
+cmd_create() {
   local source="${1:-}" from="${CLI_OPT[from]:-}" to="${CLI_OPT[to]:-}" scan="${CLI_OPT[scan]:-}"
   local name="${CLI_OPT[name]:-}" ids="" memory=1 sessions=1 bootstrap=1 handoff=1 asks=false id
   ${CLI_OPT[interactive]:-false} && asks=true
@@ -833,7 +833,7 @@ cmd_import_create() {
   if [[ -n "$name" ]]; then
     _name_ok "$name" || cli_usage_err "--name is a word: lowercase letters, digits and . _ - (at most 40)"
     [[ ! -e "$CLAUDE_IMPORT_IMPORTS/$name" ]] ||
-      anfs_fail_next 73 "claude-import import show $name" "an import named $name is here already"
+      anfs_fail_next 73 "claude-import show $name" "an import named $name is here already"
   fi
 
   if [[ -z "$source" ]]; then
@@ -939,13 +939,13 @@ cmd_import_create() {
 
 # --- import run ---------------------------------------------------------------------------------
 
-cmd_import_run() {
+cmd_run() {
   local name="$1" force="" dry=""
   _load "$name"
   ! ${CLI_OPT[force]:-false} || force=1
   ! anfs_dry_run || dry=1
   if [[ -f "$REC/ran" ]]; then
-    anfs_fail_next 73 "claude-import import remove $name" "$name was imported on ${RANV[date]:-?}: remove it first (that takes it back), or create another"
+    anfs_fail_next 73 "claude-import remove $name" "$name was imported on ${RANV[date]:-?}: remove it first (that takes it back), or create another"
   fi
   local source="${PLANV[source]}" from="${PLANV[from]}" to="${PLANV[to]}" ids="${PLANV[sessions]:-}"
   local memory="${PLANV[memory]:-}" sessions="${PLANV[conversations]:-}"
@@ -1052,7 +1052,7 @@ cmd_import_run() {
   fi
   if (( REFUSED )); then
     _rows refused
-    anfs_changes_end "Nothing changed: $REFUSED refused${FORCE_HELPS:+; --force replaces what differs, import remove puts it back}" || true
+    anfs_changes_end "Nothing changed: $REFUSED refused${FORCE_HELPS:+; --force replaces what differs, remove puts it back}" || true
     exit 1
   fi
 
@@ -1066,7 +1066,7 @@ cmd_import_run() {
   _record_dirs "$STAGE/sessions" "$DSESS"
   _record_dirs "$STAGE/uploads" "$DCLAUDE/uploads"
   [[ ! -d "$STAGE/memory" ]] || _record_dirs "$STAGE/memory" "$DMEM"
-  local undo="claude-import import remove $name"
+  local undo="claude-import remove $name"
   _install || {
     anfs_warn "stopped part way: $undo puts everything back"
     anfs_changes_end "Stopped part way" "$undo"
@@ -1093,7 +1093,7 @@ cmd_import_run() {
   anfs_result import "$name" sessions[] "$(printf '%s\n' ${ran_ids[@]+"${ran_ids[@]}"})" memory? "${HAS_MEMORY:+true}" dir "$DDIR"
   local next
   if (( ${#ran_ids[@]} == 1 )); then _resume "$DDIR" "${ran_ids[0]}"; next="$REPLY"
-  elif (( ${#ran_ids[@]} > 1 )); then next="claude-import import show $name"
+  elif (( ${#ran_ids[@]} > 1 )); then next="claude-import show $name"
   else _resume "$DDIR"; next="$REPLY"
   fi
   anfs_changes_end "Imported $what from $source" "$next"
@@ -1142,7 +1142,7 @@ _names() {
   for d in "$CLAUDE_IMPORT_IMPORTS"/*/; do [[ ! -f "$d/plan" ]] || { d="${d%/}"; printf '%s\n' "${d##*/}"; }; done
 }
 
-cmd_import_list() {
+cmd_list() {
   local name n date
   while IFS= read -r name; do
     _load "$name"
@@ -1158,7 +1158,7 @@ cmd_import_list() {
   done < <(_names) | anfs_table
 }
 
-cmd_import_show() {
+cmd_show() {
   _load "$1"
   _state "$REC"
   local status="$REPLY" sid sdate n f restored=0
@@ -1216,7 +1216,7 @@ cmd_import_show() {
 
 # --- import remove ------------------------------------------------------------------------------
 
-cmd_import_remove() {
+cmd_remove() {
   local name="$1" force=""
   ! ${CLI_OPT[force]:-false} || force=1
   _load "$name"
@@ -1239,7 +1239,7 @@ cmd_import_remove() {
     (( ${o[epoch]:-0} <= when )) || later="$other"
   done < <(_names)
   [[ -z "$later" ]] ||
-    anfs_die_next "claude-import import remove $later" "$later was imported after $name: take it back first"
+    anfs_die_next "claude-import remove $later" "$later was imported after $name: take it back first"
   local f k
   _state "$REC"
   local -a changed=(${CHANGED[@]+"${CHANGED[@]}"})
@@ -1285,7 +1285,7 @@ cmd_import_remove() {
     anfs_changes_plan "Would take back $name"
   fi
   (( ${#changed[@]} == 0 )) ||
-    anfs_confirm "import remove discards what was changed since in ${#changed[@]} file(s)" "Take back $name anyway?"
+    anfs_confirm "remove discards what was changed since in ${#changed[@]} file(s)" "Take back $name anyway?"
   local removed=0 restored=0
   while IFS= read -r f; do [[ ! -f "$f" ]] || { rm -- "$f"; removed=$((removed + 1)); }; done < "$REC/created"
   for k in "$REC"/keep/*.path; do
