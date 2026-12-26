@@ -1,4 +1,4 @@
-version: 0.9.1
+version: 0.10.0
 author: rjayroach
 description: "Claude Code (mise), its anfs and agm hooks, MCP servers, claude-import"
 categories: [ai]
@@ -6,7 +6,7 @@ categories: [ai]
 # adapter (~/.local/lib/agm.d/claude) is agm's, so agm too (anfs-k61py: an anfs extension names its tool)
 depends: [mise, agm]
 meta:
-  # claude-import's imports (anfs-4ekph): a project's sessions and memory brought from another Mac,
+  # claude-import's imports (anfs-4ekph): a project's sessions and memory brought from another machine (macOS or Linux),
   # each one's plan, rehearsal and undo record in ~/.local/state/claude-import/imports/<name>/
   kinds:
     - {name: imports, class: state, noun: import, tool: claude-import}

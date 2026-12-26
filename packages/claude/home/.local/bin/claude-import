@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# claude-import — import a project's Claude Code sessions and memory from another Mac over ssh
+# claude-import — import a project's Claude Code sessions and memory from another machine over ssh
 #
-# Run on the Mac the project moves to. The old Mac needs only Remote Login, never this tool, and
-# is never written to. An import is planned first and kept, by a name people can say (a word of
-# core's list, as the items' aliases are): `create SOURCE --from DIR` saves the plan and
-# connects to nothing; `run NAME -n` rehearses all of it (connects, copies the project's
-# sessions, their uploads and memory into staging, asks for the handoff note, writes
-# BOOTSTRAP.md, checks it all against what is here) and records the result; `run NAME`
-# does it, recording what undo needs before anything is put in place; `remove NAME` takes
-# it back exactly (or deletes a plan never run).
+# Run on the machine the project moves to, macOS or Linux; the old machine is either too. It needs
+# only an ssh login (Remote Login, on a Mac) and bash, never this tool, and is never written to.
+# An import is planned first and kept, by a name people can say (a word of core's list, as the
+# items' aliases are): `create SOURCE --from DIR` saves the plan and connects to nothing; `run
+# NAME -n` rehearses all of it (connects, copies the project's sessions, their uploads and memory
+# into staging, asks for the handoff note, writes BOOTSTRAP.md, checks it all against what is
+# here) and records the result; `run NAME` does it, recording what undo needs before anything is
+# put in place; `remove NAME` takes it back exactly (or deletes a plan never run).
 #
 # What is Claude Code's (where it keeps a project, the handoff prompt) is kept apart from what is
 # not (ssh, staging, the checks, the undo record, BOOTSTRAP.md's facts), so the tool can sit
@@ -16,12 +16,23 @@
 #
 # Traps it keeps clear of (the script it came from, ~/claude-port, found them):
 # - What runs on a side is a script fed to /bin/bash -s, the same on both; over ssh that is macOS's
-#   bash 3.2, whatever runs here, and 3.2 cannot parse some heredocs inside $( ) (an unbalanced
-#   ")" or an apostrophe): so each script is a function's heredoc, and those scripts stay 3.2.
-# - A plain ssh session's PATH lacks claude (mise, Homebrew): CLAUDE_IMPORT_PATH's folders are
-#   added.
+#   bash 3.2 or Linux's 5, whatever runs here, and 3.2 cannot parse some heredocs inside $( ) (an
+#   unbalanced ")" or an apostrophe): so each script is a function's heredoc, and those scripts
+#   stay 3.2 and use only what BSD and GNU tools share (date -r FILE, find -mmin, head -c, no
+#   stat, no sed -i). What runs here (bash 5) picks shasum or sha256sum.
+# - Each side is its own: its home (/Users/<user> or /home/<user>; ~/... in the plan is each
+#   side's), its CLAUDE_CONFIG_DIR, and the name Claude Code gives the project's folder (the
+#   directory, every character not a letter or digit a -), worked out there. The directory is
+#   its physical path, unless only the path as given has a folder (a link Claude Code was
+#   started through).
+# - The conversations name the old directories: the project's, its sessions' and memory's
+#   folders and the uploads' are rewritten to here's in the staged copy (_rewrite), the rest
+#   left as the old machine had them (BOOTSTRAP.md says so).
+# - A plain ssh session's PATH lacks claude (mise, Homebrew, ~/.local/bin): CLAUDE_IMPORT_PATH's
+#   folders are added. No tty is asked for (-T): a script on stdin.
 # - The handoff prompt goes on stdin: --tools "" takes a following argument as its value.
-# - The ssh control socket is in /tmp: macOS limits a socket's path to about 104 characters.
+# - The ssh control socket is in /tmp: a socket's path is limited (macOS about 104 characters,
+#   Linux 108), and macOS's TMPDIR is long.
 #
 # The start of a session's first prompt (60 characters) is transcript text: it is shown to the
 # person (-i, show, the end of run) and never written to the log, a record or --json.
@@ -61,24 +72,26 @@ CLAUDE_IMPORT_IMPORTS="$CLAUDE_IMPORT_STATE_HOME/imports"
 CLAUDE_IMPORT_STAGING="$CLAUDE_IMPORT_STATE_HOME/staging"
 CLAUDE_IMPORT_LOCK="$CLAUDE_IMPORT_STATE_HOME/run.lock"
 [[ -n "${CLAUDE_IMPORT_PATH:-}" ]] ||
-  CLAUDE_IMPORT_PATH="~/.local/bin:~/.local/share/mise/shims:~/.claude/local:/opt/homebrew/bin:/usr/local/bin"
+  CLAUDE_IMPORT_PATH="~/.local/bin:~/.local/share/mise/shims:~/.claude/local:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin"
 
 CLI_TOOL=claude-import
-CLI_DESCRIPTION="import a project's Claude Code sessions and memory from another Mac"
+CLI_DESCRIPTION="import a project's Claude Code sessions and memory from another machine"
 CLI_NOUN=import
 CLI_COMMON="create run list show remove"
 
-cli_cmd "import create" "Plan an import from another Mac, by name: nothing copied yet
+cli_cmd "import create" "Plan an import from another machine, by name: nothing copied yet
 
-SOURCE is the old Mac as ssh takes it: a Host of your ssh config
+SOURCE is the old machine as ssh takes it: a Host of your ssh config
 (sapphire) or user@host. It is checked with ssh -G; nothing connects.
 The plan is saved under a name to say (a word, as the items' aliases are;
 --name chooses one), and run with claude-import run NAME (-n first: the
 rehearsal). -i asks for what is missing: SOURCE from your ssh config, the
-directory from the old Mac's Claude Code projects, the sessions from a
-list, then confirms. Paths under your home are each Mac's own." --asks \
-  --arg "[source]: The old Mac, as ssh takes it: a Host of your ssh config, or user@host" \
-  --opt "--from DIR: The project on the old Mac (default: the --to path)" \
+directory from the old machine's Claude Code projects, the sessions from a
+list, then confirms. Either machine is macOS or Linux; paths under your
+home are each machine's own (~/spaces is /home/<user>/spaces on Linux),
+so a project kept elsewhere there needs --from." --asks \
+  --arg "[source]: The old machine, as ssh takes it: a Host of your ssh config, or user@host" \
+  --opt "--from DIR: The project on the old machine, ~/... or absolute (default: the --to path)" \
   --opt "-t --to DIR: The project here, which must exist (default: .)" \
   --opt "-s --session ID...: Only these conversations (default: all of the project's)" \
   --opt "-m --memory-only: No conversations" \
@@ -105,7 +118,7 @@ what the agent here is told." --changes \
   --opt "-f --force: Replace what differs here (remove puts it back)" \
   --opt "-n --dry-run: Rehearse all of it and record the result; change nothing" \
   --example "claude-import run falcon -n" --example "claude-import run falcon"
-cli_cmd "import list" "The imports on this Mac, and the state of each
+cli_cmd "import list" "The imports on this machine, and the state of each
 
 planned: saved, never run; rehearsed: its last -n's result is on it;
 imported: made, every file as it left them; changed: made, and some of
@@ -141,12 +154,13 @@ topic_bootstrap() {
   cat <<'EOF'
 BOOTSTRAP.md, written into the --to directory, tells the agent here what moved,
 what did not, and what to check first: the two machines (host, user, home,
-Claude Code's version), the project's old and new directories, then a list of
-steps (place yourself, find the repositories, the files git does not carry,
-assume nothing is running, use this machine's setup, question the old
-machine's rules, correct your memory, resume, delete the file).
+system, Claude Code's version), the project's old and new directories (and the
+operating system, when it changed), then a list of steps (place yourself, find
+the repositories, the files git does not carry, assume nothing is running, use
+this machine's setup, question the old machine's rules, correct your memory,
+resume, delete the file).
 
-claude-import finds the facts on the old Mac: the repositories under --scan
+claude-import finds the facts on the old machine: the repositories under --scan
 (default: --from) with their remote (credentials taken out of the URL), branch,
 commit, commits on no remote, uncommitted files and stashes; the files git
 ignores that a clone lacks (keys, .env files, local databases, *.local.*),
@@ -160,6 +174,14 @@ handoff.md in the project's folder under ~/.claude/projects there, if there is
 one; the import never fails for want of a note. Each run, a rehearsal too,
 makes that one model call (--no-handoff skips it).
 
+The conversations are copied with the old directories rewritten to here's: the
+project's, and its sessions', memory's and uploads' folders under Claude Code's
+(the cwd of each message, and every path under them). Other paths stay as the
+old machine had them; BOOTSTRAP.md says so.
+
+On a Mac the old machine's claude may not reach its login keychain over ssh,
+so the note fails there: the import goes on without it.
+
 Start the agent here with the line run and show give for each session:
 cd DIR && claude --resume <id> "Read BOOTSTRAP.md and follow it". Do not start
 a session in the --to directory before the import: the memory it saves there
@@ -172,18 +194,18 @@ EOF
 
 # --- the two sides (generic: any harness) ------------------------------------------------------
 
-# The run's state: the old Mac, the ssh options, the temp folder (the control socket), the staging
-# folder
+# The run's state: the old machine, the ssh options, the temp folder (the control socket), the
+# staging folder
 HOST="" TMP="" STAGE="" SSH_OPTS=()
 
 # Run the script on stdin on one side (local or remote), with arguments: /bin/bash -s on both,
-# through ssh for the old Mac
+# through ssh for the old machine
 _on() {
   local side="$1" arg cmd='/bin/bash -s --'
   shift
   if [[ "$side" == local ]]; then /bin/bash -s -- "$@"; return; fi
   for arg in "$@"; do cmd+=" $(printf %q "$arg")"; done
-  ssh "${SSH_OPTS[@]}" "$HOST" "$cmd"
+  ssh -T "${SSH_OPTS[@]}" "$HOST" "$cmd"
 }
 
 # The connection: its control socket's folder, short (macOS: about 104 characters for a socket's
@@ -225,13 +247,13 @@ _lock() {
 # Stop with <msg>: the rehearsal's result too, when one is running
 _stop() { STOPPED="$*"; anfs_die "$@"; }
 
-# A path as each Mac reads it: under home as ~/..., else absolute; a relative one is this Mac's
-# only. Into REPLY. Usage: _portable <path> local|remote
+# A path as each machine reads it: under home as ~/..., else absolute; a relative one is this
+# machine's only. Into REPLY. Usage: _portable <path> local|remote
 _portable() {
   local p="$1"
   case "$p" in
     '~'|'~/'*|/*) ;;
-    *) [[ "$2" == local ]] || cli_usage_err "give the directory on the old Mac as an absolute path or ~/..., not $p"
+    *) [[ "$2" == local ]] || cli_usage_err "give the directory on the old machine as an absolute path or ~/..., not $p"
        p="$PWD/$p" ;;
   esac
   case "$p" in "$HOME") p='~' ;; "$HOME"/*) p="~/${p#"$HOME"/}" ;; esac
@@ -248,7 +270,7 @@ _sum() {
 # A file's time, as a person reads it
 _mtime() { date -r "$1" '+%Y-%m-%d %H:%M'; }
 
-# Is <a> the start of <b>: the copy here older than the old Mac's
+# Is <a> the start of <b>: the copy here older than the old machine's
 _older() { head -c "$(wc -c < "$1" | tr -d ' ')" "$2" | cmp -s - "$1"; }
 
 # Every file of staged <dir> the same at <place>
@@ -290,8 +312,8 @@ _source_check() {
   REPLY="${user:+$user@}${hostname:-$src}"
 }
 
-# The Hosts of this Mac's ssh config (and the files it includes), none with a wildcard: a name a
-# line
+# The Hosts of this machine's ssh config (and the files it includes), none with a wildcard: a
+# name a line
 _ssh_hosts() {
   local f l w
   local -a files=("$HOME/.ssh/config") more=()
@@ -337,23 +359,25 @@ _first_user_line() { grep '"type":"user"' "$1" 2>/dev/null | grep -v '"isMeta":t
 # --- Claude Code: where a side keeps a project --------------------------------------------------
 
 # Where a side keeps the project: sessions go by directory, memory by git repository. Five lines:
-# found (yes|no), the directory (physical), the config dir, the sessions' folder, the memory's
+# found (yes|no), the directory (physical, unless only the path as given has a sessions' folder:
+# Claude Code started through a link), the config dir, the sessions' folder, the memory's
 _resolve() { _on "$1" "$2" <<'R'
 set -eu
 d=$1; case $d in '~') d=$HOME;; '~/'*) d=$HOME/${d#??};; esac
 claude=${CLAUDE_CONFIG_DIR:-$HOME/.claude} found=no
+enc() { printf '%s' "$1" | sed 's/[^a-zA-Z0-9]/-/g'; }
 if [ -d "$d" ]; then
-  found=yes; d=$(cd "$d" && pwd -P); root=$d
+  found=yes; l=$(cd "$d" && pwd -L); d=$(cd "$d" && pwd -P); root=$d
+  [ -d "$claude/projects/$(enc "$d")" ] || [ ! -d "$claude/projects/$(enc "$l")" ] || d=$l
   g=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
   case $g in '') ;; */.git) root=${g%/.git};; *) root=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null || echo "$d");; esac
 else root=$d; fi
-enc() { printf '%s' "$1" | sed 's/[^a-zA-Z0-9]/-/g'; }
 [ ${#d} -le 200 ] && [ ${#root} -le 200 ] || { echo "claude-import: path over 200 characters: $d" >&2; exit 1; }
 printf '%s\n' "$found" "$d" "$claude" "$claude/projects/$(enc "$d")" "$claude/projects/$(enc "$root")/memory"
 R
 }
 
-# What there is to copy on the old Mac: "session NAME", "uploads ID" and "memory" lines
+# What there is to copy on the old machine: "session NAME", "uploads ID" and "memory" lines
 # Usage: _list_source <sessions dir> <memory dir> <ids, space-separated> <sessions?> <memory?> <config dir>
 _list_source() { _on remote "$@" <<'L'
 set -eu
@@ -372,8 +396,8 @@ if [ -n "$5" ] && [ -d "$2" ] && [ -n "$(ls -A "$2")" ]; then echo memory; fi
 L
 }
 
-# The projects Claude Code has on the old Mac, by the directory each was worked in (a transcript's
-# cwd), ~/... under its home: one a line, then "claude <config dir>"
+# The projects Claude Code has on the old machine, by the directory each was worked in (a
+# transcript's cwd), ~/... under its home: one a line, then "claude <config dir>"
 _remote_projects() { _on remote <<'P'
 claude=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 for p in "$claude"/projects/*/; do
@@ -386,7 +410,7 @@ done | sort -u
 P
 }
 
-# The sessions of a project on the old Mac, newest first: id TAB date TAB its first user line
+# The sessions of a project on the old machine, newest first: id TAB date TAB its first user line
 # (cut short). Usage: _remote_sessions <sessions dir>
 _remote_sessions() { _on remote "$1" <<'S'
 [ -d "$1" ] || exit 0
@@ -399,11 +423,18 @@ done
 S
 }
 
-# One side's machine, as a table row. Usage: _machine local|remote <path folders>
+# One side's machine: a table row (host, user, home, its system, Claude Code's version), then its
+# kernel's name (uname -s). Usage: _machine local|remote <path folders>
 _machine() { _on "$1" "$2" <<'M'
 p=''; IFS=:; for d in $1; do case $d in '~/'*) d=$HOME/${d#??};; esac; p=$p$d:; done; unset IFS
 v=$(PATH="$p$PATH" claude --version 2>/dev/null | head -1)
-printf '%s | %s | %s | %s |\n' "$(hostname -s)" "$(id -un)" "$HOME" "${v:-unknown}"
+k=$(uname -s 2>/dev/null); h=$(hostname -s 2>/dev/null || uname -n)
+case $k in
+  Darwin) os="macOS $(sw_vers -productVersion 2>/dev/null)";;
+  Linux) os=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | tr -d '"'); os=${os:-Linux};;
+  *) os=${k:-unknown};;
+esac
+printf '%s | %s | %s | %s | %s |\n%s\n' "${h%%.*}" "$(id -un)" "$HOME" "$os" "${v:-unknown}" "${k:-unknown}"
 M
 }
 
@@ -428,8 +459,9 @@ command -v claude >/dev/null || fallback "claude not found there, so no new hand
 [ ! -d "$2" ] || cd "$2"
 ask() {
   cat <<'Q'
-This project is moving to another Mac. You will be resumed there with this conversation and your
-memory, but the machine around you will be different. Write the handoff note for yourself.
+This project is moving to another machine. You will be resumed there with this conversation and your
+memory, but the machine around you will be different, perhaps another operating system.
+Write the handoff note for yourself.
 Include only what this conversation knows and a script can't find:
 - why the project moved, and what is waiting on the move;
 - work under way, and what waits on the person, with ids or paths;
@@ -451,7 +483,7 @@ H
 
 # --- BOOTSTRAP.md's facts (generic) -------------------------------------------------------------
 
-# The old Mac's repositories, local-only files and memories naming a path, as Markdown. Names
+# The old machine's repositories, local-only files and memories naming a path, as Markdown. Names
 # only, never contents; credentials taken out of remote URLs.
 # Usage: _facts <scan dir> <dir> <memory dir>
 _facts() { _on remote "$@" <<'F'
@@ -485,28 +517,35 @@ F
 }
 
 # BOOTSTRAP.md, from what the run found: the machines, the directories, the steps, the facts and
-# the handoff note. 1 when the old Mac was lost on the way
+# the handoff note. 1 when the old machine was lost on the way
 _bootstrap() {
-  local m='not copied' what='memory and conversation were' old new facts
+  local m='not copied' what='memory and conversation were' old new facts os="" oos nos paths=""
   [[ -z "$HAS_MEMORY" ]] || m="copied to \`$DMEM\`"
   [[ "$COUNT" != 0 ]] || what='memory was'
   [[ -n "$HAS_MEMORY" ]] || what='conversation was'
   old=$(_machine remote "$CLAUDE_IMPORT_PATH" 2>/dev/null) || return 1
-  new=$(_machine local "$CLAUDE_IMPORT_PATH" 2>/dev/null) || new="| | | | unknown |"
+  new=$(_machine local "$CLAUDE_IMPORT_PATH" 2>/dev/null) || new=$' | | | unknown | unknown |\nunknown'
+  # each row's kernel (its second line): another one is said, with what changes with it
+  oos="${old#*$'\n'}" nos="${new#*$'\n'}" old="${old%%$'\n'*}" new="${new%%$'\n'*}"
+  if [[ "$oos" != "$nos" ]]; then
+    os=$'\n'"- **Operating system:** $(_os_of "$old") is now $(_os_of "$new"): its package manager, service"
+    os+=$'\n'"  manager, paths and tools' flags differ from what you used"
+  fi
+  [[ "${REWROTE:-0}" == 0 ]] || paths=" The project's own paths in the conversation were rewritten to the new directory; any other path in it is still the old machine's."
   facts=$(_facts "$SCAN" "$SDIR" "$SMEM" 2>/dev/null) || return 1
   cat <<B
 <!-- written by claude-import -->
 # Bootstrap: this project moved here from another machine
 
 For the agent. Your $what copied here on $(date '+%Y-%m-%d %H:%M').
-The work continues, but the machine around it changed. What you remember about paths, running processes and installed tools describes the old machine.
+The work continues, but the machine around it changed. What you remember about paths, running processes and installed tools describes the old machine.$paths
 
-| | Host | User | Home | Claude Code |
-|---|---|---|---|---|
+| | Host | User | Home | System | Claude Code |
+|---|---|---|---|---|---|
 | Old | $old
 | New | $new
 
-- **Project directory:** \`$SDIR\` is now \`$DDIR\`
+- **Project directory:** \`$SDIR\` is now \`$DDIR\`$os
 - **Memory:** $m
 - **Conversations copied:** $COUNT
 
@@ -538,6 +577,9 @@ B
     echo; echo "## Handoff note from the agent on the old machine"; echo; cat "$TMP/handoff.md"
   fi
 }
+
+# A machine's system, from its row (the fourth column). Usage: _os_of <row>
+_os_of() { local -a c; IFS='|' read -ra c <<< "$1"; local o="${c[3]:-}"; o="${o# }"; printf '%s' "${o% }"; }
 
 # --- the import's record ------------------------------------------------------------------------
 #
@@ -580,7 +622,7 @@ declare -gA PLANV=() RANV=() REHV=()
 _load() {
   _name_ok "$1" || cli_usage_err "not an import's name: $1"
   _rec "$1"; REC="$REPLY"
-  [[ -f "$REC/plan" ]] || anfs_fail_next 69 "claude-import list" "no import $1 on this Mac"
+  [[ -f "$REC/plan" ]] || anfs_fail_next 69 "claude-import list" "no import $1 on this machine"
   _kv_read "$REC/plan" PLANV
   _kv_read "$REC/ran" RANV
   _kv_read "$REC/rehearsal" REHV
@@ -667,6 +709,58 @@ _thing() {
   esac
 }
 
+# --- the conversations: the old machine's directories rewritten to here's --------------------
+
+# The pairs, old then new, a line each, longest old first: the memory's folder, the sessions',
+# the uploads', the project's; only those that differ, and none with a character JSON escapes
+# (" \ or a control character: the transcript's text would not hold the path as it is)
+_rewrite_pairs() {
+  local -a pairs=("$SMEM" "$DMEM" "$SSESS" "$DSESS" "$SCLAUDE/uploads" "$DCLAUDE/uploads" "$SDIR" "$DDIR")
+  local i
+  for (( i = 0; i < ${#pairs[@]}; i += 2 )); do
+    [[ "${pairs[i]}" != "${pairs[i+1]}" ]] || continue
+    [[ "${pairs[i]}${pairs[i+1]}" != *[\"\\[:cntrl:]]* ]] || {
+      anfs_warn "not rewritten in the conversations, a character JSON escapes: ${pairs[i]}"; continue; }
+    printf '%s\t%s\t%s\n' "${#pairs[i]}" "${pairs[i]}" "${pairs[i+1]}"
+  done | LC_ALL=C sort -t $'\t' -k1,1nr | cut -f2-
+}
+
+# Rewrite the old machine's directories in the staged conversations (every .jsonl, the
+# sessions' folders' too) to here's, in one pass: each old path whole (not inside a longer name
+# nor under another directory: /x/home/a is not /home/a), so a new path that holds an old one is
+# never rewritten again. Each file keeps its time. REWROTE: the files changed
+_rewrite() {
+  local script="$TMP/rewrite.sed" n=0 old new e f soh=$'\001' stx=$'\002'
+  local -a olds=() news=()
+  REWROTE=0
+  while IFS=$'\t' read -r old new; do
+    [[ -z "$old" ]] || { olds+=("$old"); news+=("$new"); }
+  done < <(_rewrite_pairs)
+  (( ${#olds[@]} )) || return 0
+  : > "$script"
+  # first each old path becomes a marker (no transcript holds a raw control character), then each
+  # marker its new path: so one pair's new path is never matched by the next
+  for old in "${olds[@]}"; do
+    n=$((n + 1))
+    e=$(printf '%s' "$old" | sed 's/[][\\.*^$()+?{}|#]/\\&/g')
+    # twice: a match takes the character after it, which may be the one before the next
+    printf 's#(^|[^A-Za-z0-9._/~-])%s([^A-Za-z0-9._-]|$)#\\1%s%s%s\\2#g\n' "$e" "$soh" "$n" "$stx" >> "$script"
+    printf 's#(^|[^A-Za-z0-9._/~-])%s([^A-Za-z0-9._-]|$)#\\1%s%s%s\\2#g\n' "$e" "$soh" "$n" "$stx" >> "$script"
+  done
+  n=0
+  for new in "${news[@]}"; do
+    n=$((n + 1))
+    e=$(printf '%s' "$new" | sed 's/[\\&#]/\\&/g')
+    printf 's#%s%s%s#%s#g\n' "$soh" "$n" "$stx" "$e" >> "$script"
+  done
+  while IFS= read -r f; do
+    LC_ALL=C sed -E -f "$script" "$f" > "$f.new" || { rm -f "$f.new"; return 1; }
+    if cmp -s "$f" "$f.new"; then rm -f "$f.new"; continue; fi
+    touch -r "$f" "$f.new" && mv -f "$f.new" "$f" || return 1
+    REWROTE=$((REWROTE + 1))
+  done < <(find "$STAGE/sessions" -type f -name '*.jsonl')
+}
+
 # --- the plan: what the staged copy would change here -------------------------------------------
 
 # The rows: kind, thing, change, status (- or refused), detail, US-separated; REFUSED counts the
@@ -685,9 +779,9 @@ _plan() {
       _row session "$id" create refused "already here under another project, $(anfs_display "${other%/*}"): two copies break claude --resume"
     elif [[ ! -f "$DSESS/$n" ]]; then _row session "$id" create - "new here"
     elif cmp -s "$DSESS/$n" "$f"; then _row session "$id" keep - "the same here"
-    elif _older "$DSESS/$n" "$f"; then _row session "$id" update - "the old Mac's copy has more messages"
-    elif [[ -n "$force" ]]; then _row session "$id" update - "replaced, with messages here the old Mac's copy lacks (--force)"
-    else _row session "$id" update refused "has messages here that the old Mac's copy lacks"; FORCE_HELPS=1
+    elif _older "$DSESS/$n" "$f"; then _row session "$id" update - "the old machine's copy has more messages"
+    elif [[ -n "$force" ]]; then _row session "$id" update - "replaced, with messages here the old machine's copy lacks (--force)"
+    else _row session "$id" update refused "has messages here that the old machine's copy lacks"; FORCE_HELPS=1
     fi
   done
   for d in "$STAGE"/uploads/*/; do
@@ -837,13 +931,13 @@ cmd_create() {
   fi
 
   if [[ -z "$source" ]]; then
-    $asks || cli_usage_err "which Mac? give SOURCE (a Host of your ssh config, or user@host), or -i"
+    $asks || cli_usage_err "which machine? give SOURCE (a Host of your ssh config, or user@host), or -i"
     local -a hosts=()
     mapfile -t hosts < <(_ssh_hosts)
     if (( ${#hosts[@]} )); then
-      anfs_prompt select "Which Mac is the project on?"$'\n'"A Host of your ssh config, or type user@host" "${hosts[0]}" "${hosts[@]}"
+      anfs_prompt select "Which machine is the project on?"$'\n'"A Host of your ssh config, or type user@host" "${hosts[0]}" "${hosts[@]}"
     else
-      anfs_prompt input "Which Mac is the project on? (user@host, as ssh takes it)" ""
+      anfs_prompt input "Which machine is the project on? (user@host, as ssh takes it)" ""
     fi
     source="$REPLY"
   fi
@@ -963,7 +1057,7 @@ cmd_run() {
     anfs_die_next "ssh $source true" "$STOPPED"
   }
   { read -r found; read -r SDIR; read -r SCLAUDE; read -r SSESS; read -r SMEM; } <<< "$out"
-  out=$(_resolve local "$to" 2> "$err") || _stop "could not read this Mac's Claude Code folder: $(_last "$err")"
+  out=$(_resolve local "$to" 2> "$err") || _stop "could not read this machine's Claude Code folder: $(_last "$err")"
   { read -r found; read -r DDIR; read -r DCLAUDE; read -r DSESS; read -r DMEM; } <<< "$out"
   [[ "$found" == yes ]] || _stop "$DDIR does not exist here: create it, or another import with --to"
   [[ "$SCLAUDE$DCLAUDE" != *[!a-zA-Z0-9/._-]* ]] || _stop "unsupported characters in $SCLAUDE or $DCLAUDE"
@@ -1015,6 +1109,8 @@ cmd_run() {
       _stop "could not copy the memory from $source: nothing changed"
   fi
   anfs_note "copied $COUNT session(s)${HAS_MEMORY:+ and memory}, $(du -sh "$STAGE" | cut -f1 | tr -d ' '), into staging"
+  _rewrite || _stop "could not rewrite the old directories in the staged conversations: nothing changed"
+  (( REWROTE == 0 )) || anfs_note "the old directories rewritten to here's in $REWROTE conversation file(s): $SDIR is $DDIR"
 
   local asked=""
   if [[ -n "$bootstrap" ]]; then
@@ -1110,7 +1206,7 @@ _install() {
   fi
   if [[ -d "$STAGE/memory" ]]; then
     mkdir -p "$DMEM" || { _failed memory; return 1; }
-    # The index is merged: the lines here stay, and the old Mac's missing ones are added
+    # The index is merged: the lines here stay, and the old machine's missing ones are added
     if [[ -s "$DMEM/MEMORY.md" && -f "$STAGE/memory/MEMORY.md" ]]; then
       { [[ -z "$(tail -c 1 "$DMEM/MEMORY.md")" ]] || echo >> "$DMEM/MEMORY.md"; } &&
         new=$(grep -vxF -f "$DMEM/MEMORY.md" "$STAGE/memory/MEMORY.md" || true) &&

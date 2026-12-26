@@ -1,13 +1,15 @@
 #!/usr/bin/env bats
 # claude-import: planning, rehearsing, running and taking back an import of a project's Claude Code
-# sessions and memory from another Mac, every case the script it came from was tested on
+# sessions and memory from another machine, every case the script it came from was tested on
 # (~/claude-port.md, "Tested") and the redesign's (anfs-4ekph): the names, SOURCE, create then
-# run -n then run, remove of a plan and of an import, -i, the sessions listed at the end. With
-# stand-ins: the old Mac is a HOME of its own on this machine, reached through a fake ssh (ssh -G
-# too) and scp first on PATH (each side its own HOME and CLAUDE_CONFIG_DIR), and a fake claude
-# there writes the handoff note. Only synthetic transcripts; no real ssh, scp or claude runs (the
-# guard test checks which are found). anfs's libraries: ANFS_TEST_LIB's (a core checkout's
-# distro/lib/anfs), else ANFS_LIB's, else the installed anfs's.
+# run -n then run, remove of a plan and of an import, -i, the sessions listed at the end; then
+# either side Linux (node2's shape: /home/ansible, ~/spaces, uname, hostname and id faked there or
+# here), the conversations' directories rewritten. With stand-ins: the old machine is a HOME of
+# its own on this machine, reached through a fake ssh (ssh -G too) and scp first on PATH (each
+# side its own HOME and CLAUDE_CONFIG_DIR), and a fake claude there writes the handoff note. Only
+# synthetic transcripts; no real ssh, scp or claude runs (the guard test checks which are found).
+# anfs's libraries: ANFS_TEST_LIB's (a core checkout's distro/lib/anfs), else ANFS_LIB's, else
+# the installed anfs's.
 #   bats packages/claude/tests/import.bats </dev/null
 
 unset ANFS_JOB ANFS_JOB_SAID  # a person's ANFS_JOB never reaches a test (lib/anfs/job.sh)
@@ -66,6 +68,7 @@ enc() { printf '%s' "$1" | sed 's/[^a-zA-Z0-9]/-/g'; }
 
 # The stand-ins: ssh runs the command in the old Mac's HOME (ssh -G prints its config and connects
 # to nothing; FAKE_G_BAD names a host it refuses), scp copies from it; claude there writes a note.
+# THERE_PATH is put first on PATH there (a Linux machine's uname, hostname and id: linux_there);
 # FAKE_LOGIN=denied refuses the login; FAKE_DROP_AFTER=N loses the connection after N connections
 # (ssh and scp alike); FAKE_SCP_FAIL=1 fails every copy
 fakes() {
@@ -78,13 +81,13 @@ if [ "$1" = -G ]; then
   case $2 in *@*) echo "user ${2%%@*}";; *) echo "user tester";; esac
   echo "hostname ${2#*@}.example"; echo "port 22"; exit 0
 fi
-while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -*) shift;; *) break;; esac; done
+while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -T) echo "no tty" >> "$FAKE/log"; shift;; -*) shift;; *) break;; esac; done
 host=$1; shift
 n=$(( $(cat "$FAKE/connections" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE/connections"
 echo "ssh $host" >> "$FAKE/log"
 [ "${FAKE_LOGIN:-ok}" = ok ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
 if [ -n "${FAKE_DROP_AFTER:-}" ] && [ "$n" -gt "$FAKE_DROP_AFTER" ]; then echo "Connection to $host closed by remote host." >&2; exit 255; fi
-cd "$THERE" && exec env HOME="$THERE" CLAUDE_CONFIG_DIR="$THERE_CLAUDE" /bin/bash -c "$*"
+cd "$THERE" && exec env HOME="$THERE" CLAUDE_CONFIG_DIR="$THERE_CLAUDE" PATH="${THERE_PATH:+$THERE_PATH:}$PATH" /bin/bash -c "$*"
 EOF
   cat > "$T/bin/scp" <<'EOF'
 #!/bin/bash
@@ -133,6 +136,9 @@ memory() {
   echo "the topic, as the old Mac has it" > "$TMEM/topic.md"
   old "$TMEM"
 }
+
+# A session as the copy here has it: the old directory the new one (_rewrite). Usage: here_copy <id>
+here_copy() { sed "s#$THERE_DIR#$HERE_DIR#g" "$TSESS/$1.jsonl"; }
 
 # Older than two minutes (a session written that recently draws a warning)
 old() { find "$@" -exec touch -t 202001010000 {} +; }
@@ -284,7 +290,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" run falcon "$@"; }
   local before; before=$(tree "$THERE")
   ANFS_LOG= port
   [ "$status" -eq 0 ]
-  cmp "$TSESS/$SID.jsonl" "$HSESS/$SID.jsonl"
+  here_copy "$SID" | cmp - "$HSESS/$SID.jsonl"
   cmp "$TSESS/$SID/subagents/a.jsonl" "$HSESS/$SID/subagents/a.jsonl"
   cmp "$THERE_CLAUDE/uploads/$SID/notes.txt" "$CLAUDE_CONFIG_DIR/uploads/$SID/notes.txt"
   cmp "$TMEM/MEMORY.md" "$HMEM/MEMORY.md"
@@ -334,7 +340,7 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" run falcon "$@"; }
   [[ "$output" == *"Rehearsal: refused"* && "$output" == *"- memory:topic.md: differs here"* ]]
   port --force
   [ "$status" -eq 0 ]
-  cmp "$TSESS/$SID.jsonl" "$HSESS/$SID.jsonl"
+  here_copy "$SID" | cmp - "$HSESS/$SID.jsonl"
   cmp "$TMEM/topic.md" "$HMEM/topic.md"
   run "$TOOL" remove falcon
   [ "$status" -eq 0 ]
@@ -345,11 +351,11 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" run falcon "$@"; }
 @test "a copy here that is the start of the old Mac's is brought up to date without --force" {
   standard
   mkdir -p "$HSESS"
-  head -1 "$TSESS/$SID.jsonl" > "$HSESS/$SID.jsonl"
+  here_copy "$SID" | head -1 > "$HSESS/$SID.jsonl"
   port
   [ "$status" -eq 0 ]
   [[ "$output" == *"session:$SID"*update*done*"more messages"* ]]
-  cmp "$TSESS/$SID.jsonl" "$HSESS/$SID.jsonl"
+  here_copy "$SID" | cmp - "$HSESS/$SID.jsonl"
 }
 
 @test "a session already here under another project is refused, even with --force" {
@@ -672,4 +678,177 @@ port() { [[ -d "$IMPORTS/falcon" ]] || plan; run "$TOOL" run falcon "$@"; }
   ANFS_TEST_TERMINAL=1 run "$TOOL" create there --from '~/code/app' --name heron -i <<< $'\n\nn'
   [ "$status" -eq 1 ]
   [ ! -e "$IMPORTS/heron" ]
+}
+
+# --- either side Linux ------------------------------------------------------------------------
+
+# A Debian machine's stand-ins in <dir>: uname (Linux; -n node2), hostname that fails (a minimal
+# install has none: uname -n is used), id -un <user>. Usage: linux_bin <dir> <user>
+linux_bin() {
+  mkdir -p "$1"
+  cat > "$1/uname" <<'EOF'
+#!/bin/bash
+case ${1:--s} in -s) echo Linux ;; -n) echo node2 ;; -r) echo 6.12.0-amd64 ;; *) echo Linux ;; esac
+EOF
+  printf '#!/bin/bash\nexit 1\n' > "$1/hostname"
+  printf '#!/bin/bash\n[ "$1" = -un ] && echo %s || exec /usr/bin/id "$@"\n' "$2" > "$1/id"
+  chmod +x "$1/uname" "$1/hostname" "$1/id"
+}
+
+# The old machine as node2 is: Debian, its home /home/ansible (here $T/home/ansible), the project
+# ~/spaces, claude in mise's shims; uname, hostname and id faked there only
+linux_there() {
+  export THERE="$T/home/ansible" THERE_CLAUDE="$T/home/ansible/.claude" THERE_PATH="$T/linux"
+  linux_bin "$THERE_PATH" ansible
+  mkdir -p "$THERE/spaces/lib" "$THERE/.local/share/mise/shims" "$THERE/.local/bin"
+  THERE_DIR="$THERE/spaces"
+  TSESS="$THERE_CLAUDE/projects/$(enc "$THERE_DIR")" TMEM="$THERE_CLAUDE/projects/$(enc "$THERE_DIR")/memory"
+  export CLAUDE_IMPORT_PATH="~/.local/share/mise/shims:~/.local/bin"
+  fake_claude
+  mv "$THERE/.local/bin/claude" "$THERE/.local/share/mise/shims/claude"
+}
+
+# A Linux transcript: its cwd, the paths a session names (the project's files, its memory, an
+# upload), and paths it must keep (another directory, a longer name, a deeper path)
+linux_session() {
+  mkdir -p "$TSESS/$1/subagents" "$THERE_CLAUDE/uploads/$1"
+  cat > "$TSESS/$1.jsonl" <<EOF
+{"type":"user","cwd":"$THERE_DIR","message":{"role":"user","content":"$PROMPT"}}
+{"type":"assistant","cwd":"$THERE_DIR","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"$THERE_DIR/lib/a.rb"}}]}}
+{"type":"assistant","cwd":"$THERE_DIR","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"$TMEM/topic.md"}}]}}
+{"type":"user","cwd":"$THERE_DIR","message":{"content":"see $THERE_CLAUDE/uploads/$1/notes.txt and $THERE/other/x, $THERE_DIR-old/y, /srv$THERE_DIR/z"}}
+EOF
+  echo "{\"type\":\"user\",\"cwd\":\"$THERE_DIR\",\"text\":\"sub\"}" > "$TSESS/$1/subagents/a.jsonl"
+  echo "an uploaded file" > "$THERE_CLAUDE/uploads/$1/notes.txt"
+  old "$TSESS" "$THERE_CLAUDE/uploads"
+}
+
+@test "Linux there: node2's ~/spaces found by its own name for the folder, copied here, the handoff asked with claude from mise's shims" {
+  linux_there
+  linux_session "$SID"
+  memory "- [Topic](topic.md) — a synthetic memory"
+  [[ "$TSESS" == *-home-ansible-spaces ]]
+  run "$TOOL" create node2 --from '~/spaces' --name falcon
+  [ "$status" -eq 0 ]
+  grep -qx "from=~/spaces" "$IMPORTS/falcon/plan"
+  run "$TOOL" run falcon
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"from node2: $THERE_DIR"* && "$output" == *"to here: $HERE_DIR"* ]]
+  [ -f "$HSESS/$SID.jsonl" ] && [ -f "$HSESS/$SID/subagents/a.jsonl" ]
+  cmp "$THERE_CLAUDE/uploads/$SID/notes.txt" "$CLAUDE_CONFIG_DIR/uploads/$SID/notes.txt"
+  cmp "$TMEM/MEMORY.md" "$HMEM/MEMORY.md"
+  [ "$(paste -sd' ' "$FAKE/claude.args")" = "-p --resume $SID --fork-session --no-session-persistence --safe-mode --tools " ]
+  # every script went without a tty (-T): its stdin is the script
+  [ "$(grep -c '^ssh node2$' "$FAKE/log")" -eq "$(grep -c '^no tty$' "$FAKE/log")" ]
+  grep -q "the synthetic task" "$HERE_DIR/BOOTSTRAP.md"
+  # the machines: node2 by uname -n (no hostname there), its user, home and system; then this one
+  grep -qF "| Old | node2 | ansible | $THERE | Linux | 9.9.9 (Claude Code) |" "$HERE_DIR/BOOTSTRAP.md"
+  grep -qE "^\| New \| [^|]+ \| [^|]+ \| $HOME \| macOS " "$HERE_DIR/BOOTSTRAP.md"
+  grep -qF -- "- **Operating system:** Linux is now macOS" "$HERE_DIR/BOOTSTRAP.md"
+  grep -qF "is now \`$HERE_DIR\`" "$HERE_DIR/BOOTSTRAP.md"
+  [[ "${lines[-1]}" == "next: cd $HERE_DIR && claude --resume $SID \"Read BOOTSTRAP.md and follow it\"" ]]
+}
+
+@test "Linux there: the conversations' old directories rewritten to here's, the rest kept, each file's time too; a later import of more still takes it" {
+  linux_there
+  linux_session "$SID"
+  memory "- x"
+  plan_l() { "$TOOL" create node2 --from '~/spaces' --name "$1" >/dev/null; }
+  plan_l falcon
+  run "$TOOL" run falcon
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the old directories rewritten to here's in 2 conversation file(s): $THERE_DIR is $HERE_DIR"* ]]
+  local f="$HSESS/$SID.jsonl"
+  ! grep -qF "\"cwd\":\"$THERE_DIR\"" "$f"
+  [ "$(grep -cF "\"cwd\":\"$HERE_DIR\"" "$f")" -eq 4 ]
+  grep -qF "\"file_path\":\"$HERE_DIR/lib/a.rb\"" "$f"
+  grep -qF "\"file_path\":\"$HMEM/topic.md\"" "$f"
+  grep -qF "see $CLAUDE_CONFIG_DIR/uploads/$SID/notes.txt and $THERE/other/x, $THERE_DIR-old/y, /srv$THERE_DIR/z" "$f"
+  grep -qF "\"cwd\":\"$HERE_DIR\"" "$HSESS/$SID/subagents/a.jsonl"
+  while IFS= read -r l; do jq -e . <<< "$l" >/dev/null; done < "$f"
+  # the old machine's copy is as it was; the copy here keeps its time
+  grep -qF "\"cwd\":\"$THERE_DIR\"" "$TSESS/$SID.jsonl"
+  run "$TOOL" show falcon
+  [[ "$output" == *"- $SID  (2020-01-01 00:00, “${PROMPT:0:60}…”)"* ]]
+  grep -qF "The project's own paths in the conversation were rewritten to the new directory" "$HERE_DIR/BOOTSTRAP.md"
+  # the conversation went on there: the copy here, rewritten the same way, is the start of it
+  echo "{\"type\":\"user\",\"cwd\":\"$THERE_DIR\",\"text\":\"later\"}" >> "$TSESS/$SID.jsonl"
+  old "$TSESS"
+  plan_l heron
+  run "$TOOL" run heron
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"session:$SID"*update*done*"more messages"* ]]
+  [ "$(tail -1 "$f")" = "{\"type\":\"user\",\"cwd\":\"$HERE_DIR\",\"text\":\"later\"}" ]
+}
+
+@test "the same directory on both machines: nothing rewritten" {
+  standard
+  plan
+  # there the project is ~/code/app as here, but each home its own: rewritten; the same absolute
+  # path on both is not
+  run "$TOOL" run falcon -n
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rewritten to here's in 1 conversation file(s)"* ]]
+  rm -r "$IMPORTS/falcon"
+  local shared="$T/shared/app"
+  mkdir -p "$shared"
+  export THERE_DIR="$shared"
+  TSESS="$THERE_CLAUDE/projects/$(enc "$shared")"
+  session "$SID2"
+  "$TOOL" create there --from "$shared" --to "$shared" --name heron >/dev/null
+  run "$TOOL" run heron
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rewritten"* ]]
+  cmp "$TSESS/$SID2.jsonl" "$CLAUDE_CONFIG_DIR/projects/$(enc "$shared")/$SID2.jsonl"
+}
+
+@test "Linux there: ~/spaces a link, its folder under the name Claude Code was started through" {
+  linux_there
+  mkdir -p "$THERE/work"
+  rm -r "$THERE/spaces"
+  local mv_to="$THERE/work/spaces"; mkdir -p "$mv_to"
+  ln -s "$mv_to" "$THERE/spaces"
+  # sessions under the link's name (-home-ansible-spaces), none under the physical path's
+  linux_session "$SID"
+  [ ! -e "$THERE_CLAUDE/projects/$(enc "$mv_to")" ]
+  "$TOOL" create node2 --from '~/spaces' --name falcon --no-bootstrap >/dev/null
+  run "$TOOL" run falcon
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"from node2: $THERE/spaces"* ]]
+  [ -f "$HSESS/$SID.jsonl" ]
+  grep -qF "\"file_path\":\"$HERE_DIR/lib/a.rb\"" "$HSESS/$SID.jsonl"
+}
+
+@test "Linux here: from a Mac (its system said), and Linux to Linux (none said)" {
+  # this machine Linux, the old one a Mac: uname here only, the Mac's own there
+  linux_bin "$T/bin" tester
+  mkdir -p "$T/mac"
+  printf '#!/bin/bash\nexec /usr/bin/uname "$@"\n' > "$T/mac/uname"; chmod +x "$T/mac/uname"
+  export THERE_PATH="$T/mac"
+  standard
+  plan
+  run "$TOOL" run falcon -n
+  [ "$status" -eq 0 ]
+  grep -qE "^\| Old \| [^|]+ \| [^|]+ \| $THERE \| macOS " "$IMPORTS/falcon/preview.md"
+  grep -qF "| New | node2 | tester | $HOME | Linux | unknown |" "$IMPORTS/falcon/preview.md"
+  grep -qF -- "- **Operating system:** macOS" "$IMPORTS/falcon/preview.md"
+  grep -qF "is now Linux:" "$IMPORTS/falcon/preview.md"
+  # Linux to Linux: the same system, not said
+  export THERE_PATH="$T/bin"
+  run "$TOOL" run falcon -n
+  [ "$status" -eq 0 ]
+  grep -qF "| Old | node2 | tester | $THERE | Linux |" "$IMPORTS/falcon/preview.md"
+  ! grep -q "Operating system" "$IMPORTS/falcon/preview.md"
+}
+
+@test "-i, Linux there: node2's projects by the directory each was worked in, ~/spaces under its home" {
+  linux_there
+  linux_session "$SID"
+  memory "- x"
+  # the directory here (Enter), the project (1), every conversation (Enter), yes
+  ANFS_TEST_TERMINAL=1 run "$TOOL" create node2 -i --name falcon <<< $'\n1\n\ny'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"~/spaces"* ]]
+  grep -qx "from=~/spaces" "$IMPORTS/falcon/plan"
+  grep -qx "sessions=" "$IMPORTS/falcon/plan"
 }
