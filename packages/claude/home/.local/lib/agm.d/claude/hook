@@ -8,7 +8,7 @@
 #
 #   hook start         SessionStart, sync: writes `export AGM_AGENT=claude-code` and
 #                      `export DSM_AGENT=claude-code` into CLAUDE_ENV_FILE (an agent's agm skip is
-#                      refused, and dsm verify), and `export DSM_SESSION=<the session's id>`; then
+#                      refused, and wim verify), and `export DSM_SESSION=<the session's id>`; then
 #                      `wsm exec` in <cwd>, with no terminal (anfs-7lsa5: entering the space
 #                      completes it as its wsm.on_enter says; ask, the default, makes the links and
 #                      names the rest), and `agm hook run start --json --dir <cwd>`: what wsm said,

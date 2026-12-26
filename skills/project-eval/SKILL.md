@@ -45,9 +45,9 @@ dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**`
      the space and its docs store; read the store's README, its root docs
      (for anfs: AGENT-NATIVE.md, DELIVERABLE.md, ROADMAP.md) and each governed repo's
      AGENTS.md;
-   - the units: `dsm unit list` and their objectives; for each area X touches,
-     `dsm list --unit <unit>` and `dsm show <id>` of the items that matter; feature
-     catalogs where kept (`dsm feature list <unit>`);
+   - the units: `wim unit list` and their objectives; for each area X touches,
+     `wim list --unit <unit>` and `wim show <id>` of the items that matter; feature
+     catalogs where kept (`wim feature list <unit>`);
    - earlier evaluations: `dsm search '<X>'` and `dsm search '<its category>'` (the category in a
      few words: "orchestrat", "front end", "message bus") - an evaluation of X or its peers, or a
      contract written for its kind (anfs: `notes/orchestrators-eval.md`), is the baseline; say
@@ -71,7 +71,7 @@ dsm to its FORMAT.md (`type: item`, `kind`, `state`, the `**Needs the person:**`
 
 ## Output
 
-**One item** in the space's docs store: `dsm create --kind plan --needs person --unit <best
+**One item** in the space's docs store: `wim create --kind plan --needs person --unit <best
 unit> "Evaluate: <X> vs <project> (<focus>)"` (FORMAT has no research kind: a plan whose Plan is
 the research; `--kind idea` for a one-paragraph look). `--needs person` writes an empty
 `**Needs the person:**` line under the title: delete it, the marker belongs above the
@@ -92,14 +92,14 @@ recommendations. State `draft`. Its body, in this order:
   - **Follow**: when X is worth watching, one line to add to the project's news item (anfs:
     anfs-pu32, "follow X: why, what to watch"); proposed, not written there.
   - **Sources**: every primary link read, with the date read.
-- When the research runs past about 80 lines, put it in a typed attachment: `dsm create
+- When the research runs past about 80 lines, put it in a typed attachment: `dsm doc create
   --attach research <id> "<the verdict in one sentence>"` writes `items/<id>-<slug>.research.md`
   with its front matter (`type: research`, `date`, the `description`: what it concluded, which the
   ui lists); under it a heading naming the item, the sources and the baseline. Keep the item, at
   most about 130 lines, to the verdict, table, ideas, recommendations and links. (A source still
   in format 2, without `--attach`: the same file by hand, the same front matter.)
-- `dsm unit render` (the unit's item list), then `dsm validate` clean (`dsm show <id>` lists
-  the attachment under `documents`); commit only your paths
+- `wim unit render` (the unit's item list), then `dsm validate` and `wim validate` clean (`wim
+  show <id>` lists the attachment under `documents`); commit only your paths
   (the item, its attachment, the unit) with `Dsm-Item: <id>`; never push.
 
 **Report to the caller in at most 12 lines**: the item id and path; the verdict; the table's
