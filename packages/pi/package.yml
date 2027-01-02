@@ -35,6 +35,12 @@ meta:
     # the lifecycle events its adapter runs through agm hook run (agm help hooks): agm-guard.ts
     hooks: {events: [before-edit]}
     instructions: {user: ~/.pi/agent/AGENTS.md, project: AGENTS.md}
+    # how it is given a model and an effort at start (agm help harnesses; basin 99da0b2c6m):
+    # --model <provider>/<id>, its providers mostly models.dev's, not Kimi For Coding's (pi's
+    # kimi-coding, pi 1.12); --thinking, its levels (pi --help), clamped to the model; no extra
+    # directories, no options
+    model: {argv: [--model, "{provider}/{id}"], providers: any, rename: {kimi-for-coding: kimi-coding}}
+    effort: {argv: [--thinking, "{effort}"], levels: [off, minimal, low, medium, high, xhigh, max]}
   # Every provider key pi reads from the environment: the table in pi's docs/providers.md (pi 1.9),
   # providers with one key. anfs/fnox wraps pi with them; one no fnox file declares costs nothing.
   fnox:

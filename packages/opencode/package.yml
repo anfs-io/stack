@@ -36,6 +36,15 @@ meta:
     hooks: {events: [before-edit]}
     instructions: {user: ~/.config/opencode/AGENTS.md, project: AGENTS.md}
     mcp: {project: opencode.json}
+    # how it is given a model, an effort and its options at start (agm help harnesses; basin
+    # 99da0b2c6m): -m <provider>/<model>#<variant>, models.dev's ids (its own catalog), the effort
+    # its variant (built from the model's reasoning options: no levels of its own); no extra
+    # directories; permissions: auto, --auto (what is not explicitly denied is approved)
+    model: {argv: [-m, "{provider}/{id}{effort:#}"], providers: any}
+    effort: {levels: any}
+    options:
+      permissions:
+        auto: [--auto]
   # Provider keys opencode reads from the environment (its catalog, models.dev's `env` per provider):
   # the providers pi's list has too, under the same names. Not GITHUB_TOKEN (Copilot: gh's token
   # would reach opencode) nor the clouds' multi-variable credentials (AWS_*, Azure, Vertex).

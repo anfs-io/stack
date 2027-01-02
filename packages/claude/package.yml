@@ -70,6 +70,19 @@ meta:
     # its sign-in, as argv words after its command (agm harness login claude: in a terminal
     # window, the browser does the rest); the adapter's auth check says whether it is needed
     login: [auth, login]
+    # how it is given a model, an effort, extra directories and its options at start (agm help
+    # harnesses; basin 99da0b2c6m): Anthropic's models by their bare id (claude-opus-5-6), or its
+    # own aliases (opus); the efforts claude --help lists; --add-dir once a directory;
+    # permissions: its --permission-mode, or skip (every check bypassed)
+    model: {argv: [--model, "{id}"], providers: [anthropic]}
+    effort: {argv: [--effort, "{effort}"], levels: [low, medium, high, xhigh, max]}
+    dirs: {argv: [--add-dir, "{dir}"]}
+    options:
+      permissions:
+        skip: [--dangerously-skip-permissions]
+        auto: [--permission-mode, auto]
+        accept-edits: [--permission-mode, acceptEdits]
+        plan: [--permission-mode, plan]
 # the coordinator adapter (hook, settings) is wsm's extension: one link, ~/.local/lib/wsm.d/claude
 # (core AGENTS.md, "Linking"); agm's adapter and its lifecycle hook are agm's, ~/.local/lib/agm.d/claude
 links: [.local/lib/wsm.d/claude/, .local/lib/agm.d/claude/, .local/lib/anfs.d/claude/]
