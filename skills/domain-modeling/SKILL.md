@@ -68,7 +68,7 @@ a repository of the space's tree (`wsm repo list`, `anfs source ls`). Read both 
 4. **Cross-reference with the code.** When the person says how something works, check the code
    and the docs; say where they disagree.
 5. **Check the store before reopening a word** (ours, upstream lacks it): `dsm search <word>`,
-   the decisions (`wim list --kind decision`, the units' D<n>; `dsm decision list`, the ADRs),
+   the decisions (`dsm document list --kind decision`, the units' D<n>; `dsm decision list`, the ADRs),
    `notes/old-names.md`. A term settled in an item or a unit's `D<n>` is cited, not argued again;
    name the item if the person wants to revisit it.
 6. **Propose, the person settles.** An unreviewed, agent-written glossary is worse than none. Put

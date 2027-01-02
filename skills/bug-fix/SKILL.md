@@ -52,9 +52,9 @@ AGENTS.md. Read them; where they and this skill differ, they win.
      none): the person's, saying what you saw.
    After already-fixed and not-a-bug, `agm job rm <job>`.
 6. **Record it** in the document store, when the report has an item (step 1): it gets a line in
-   its `## Log`, `wim log create <item> "<verdict>: job <job>, <commits>" --more -` with the suite's
+   its `## Log`, `dsm item log create <item> "<verdict>: job <job>, <commits>" --more -` with the suite's
    last line, who and when on stdin: one commit of its own, `Dsm-Item: <item>` (never the file by
-   hand: its fields and log are wim's).
+   hand: its fields and log are dsm's).
 7. **Land it** with `agm job merge <job>`: it checks every repo before it merges any (the
    worktree committed, the clone on main and clean, a fast-forward) and fast-forwards each repo's
    main, with `source.pulled`. The merge is the person's unless the space's approvals give it to
@@ -70,7 +70,7 @@ AGENTS.md. Read them; where they and this skill differ, they win.
    `--json`'s `head` is the whole commit): `agm message answer <id> done --reason "fixed in
    <source> <head>"` (already-fixed and not-a-bug: `--reason` its line). When the sender's space
    should hear more, a note back: `agm message send --to <its space> "<text>"`. Then
-   `agm job rm <job>`, and an older item for the same bug `wim set <item> state=done --note
+   `agm job rm <job>`, and an older item for the same bug `dsm item close <item> --note
    "fixed by <id>, <sha>"`.
 9. **Tell the person**, one line: `<id>: fixed in <source> <sha>, merged`, or what waits on
    them and where (the merge to run, the question's link).

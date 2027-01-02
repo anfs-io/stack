@@ -1,4 +1,4 @@
 kind: original
 version: 0.1.0
-requires: [anfs, agm, dsm, wim]
+requires: [anfs, agm, dsm]
 audience: user

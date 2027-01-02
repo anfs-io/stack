@@ -8,7 +8,7 @@
 #
 #   hook start         SessionStart, sync: writes `export ANFS_ACTOR=<the session's actor>` into
 #                      CLAUDE_ENV_FILE (claude:<8 of its session_id>, below: an agent's agm skip
-#                      is refused, and wim verify; dsm records it as who wrote and asked); then
+#                      is refused, and dsm item update verified=; dsm records it as who wrote and asked); then
 #                      `wsm exec` in <cwd>, with no terminal (anfs-7lsa5: entering the space
 #                      completes it as its wsm.on_enter says; ask, the default, makes the links and
 #                      names the rest), and `agm hook run start --json --dir <cwd> --pid <Claude
